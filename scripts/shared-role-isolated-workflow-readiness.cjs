@@ -10,7 +10,14 @@ const emptyErrors=x=>x===undefined||Array.isArray(x)&&x.length===0;
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 const STEP_QUERY='query WorkflowReadiness($accountTag:string!,$start:Time!,$end:Time!) { viewer { accounts(filter:{accountTag:$accountTag}) { workflowsAdaptiveGroups(limit:1,filter:{datetimeHour_geq:$start,datetimeHour_leq:$end,eventType:"STEP_START"}) { count } } } }';
 function parseSteps(b){
- if(!emptyErrors(b?.errors)&&b?.errors!==null)return {state:'GRAPHQL_ERROR'};
+ const errors=b?.errors;
+ if(!emptyErrors(errors)&&errors!==null){
+  if(!Array.isArray(errors)||errors.length>10||errors.some(x=>!x||typeof x.message!=='string'||!x.message.trim()))return {state:'INVALID_RESPONSE'};
+  // Report bounded metadata only. The original GEN199 record has no
+  // provider error details from which to establish an approved cause.
+  const providerCodes=[...new Set(errors.map(x=>x.extensions?.code??x.code).filter(x=>uint(x)&&x<=999999))];
+  return {state:b.data==null?'GRAPHQL_ERROR':'PARTIAL_RESPONSE',errorCount:errors.length,providerCodes,approvedCauseVerified:false};
+ }
  const a=b?.data?.viewer?.accounts,r=a?.[0]?.workflowsAdaptiveGroups;
  if(!Array.isArray(a)||a.length!==1||!Array.isArray(r)||r.length>1)return {state:'UNKNOWN'};
  if(!r.length)return {state:'NO_DATA'};
@@ -39,7 +46,9 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now}={}){
  const end=new Date(now).toISOString(),day=end.slice(0,10),start=day+'T00:00:00.000Z';
  const request=async(path,query)=>{
   let r,b;try{r=await fetcher(BASE+path,{method:query?'POST':'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(query?{'content-type':'application/json'}:{})},...(query?{body:JSON.stringify(query)}:{}),signal:AbortSignal.timeout(15000)});}catch{return {state:'UNAVAILABLE'}}
-  if(r?.status===401||r?.status===403)return {state:'ACCESS_DENIED'};
+  if(r?.redirected!==false)return {state:'INVALID_RESPONSE'};
+  if(r.status===401)return {state:'AUTHENTICATION_FAILED',httpStatus:401};
+  if(r.status===403)return {state:'ACCESS_DENIED',httpStatus:403};
   if(r?.status===429)return {state:'RATE_LIMIT'};
   if(r?.redirected!==false||r?.ok!==true)return {state:'HTTP_ERROR',status:Number.isInteger(r?.status)?r.status:null};
   try{b=await r.json()}catch{return {state:'INVALID_RESPONSE'}}
@@ -54,17 +63,18 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now}={}){
   if(kind==='DO'&&(rows.some(x=>typeof x?.id!=='string'||!(/^[a-f0-9]{32}$/.test(x.id)||uuid(x.id)))||new Set(rows.map(x=>x.id)).size!==rows.length))return {state:'UNKNOWN'};
   return {state:'COMPLETE',count:rows.length,...(kind==='WORKFLOW'?{fixedNameAbsent:!rows.some(x=>x.name===NAME),isolatedWorkerAbsent:!rows.some(x=>x.script_name===WORKER)}:{})};
  }
+ const blocked=x=>['AUTHENTICATION_FAILED','ACCESS_DENIED','RATE_LIMIT','UNAVAILABLE','HTTP_ERROR','INVALID_RESPONSE'].includes(x.state);
  const workflows=await list('/workflows','WORKFLOW');
- if(['ACCESS_DENIED','RATE_LIMIT','UNAVAILABLE','HTTP_ERROR'].includes(workflows.state))return {day,observedAt:end,workflows,readOnly:true,deploymentAllowed:false};
+ if(blocked(workflows))return {day,observedAt:end,workflows,readOnly:true,deploymentAllowed:false};
  const namespaces=await list('/workers/durable_objects/namespaces','DO');
- if(['ACCESS_DENIED','RATE_LIMIT','UNAVAILABLE','HTTP_ERROR'].includes(namespaces.state))return {day,observedAt:end,workflows,namespaces,readOnly:true,deploymentAllowed:false};
+ if(blocked(namespaces))return {day,observedAt:end,workflows,namespaces,readOnly:true,deploymentAllowed:false};
  const a=await request('/graphql',{query:STEP_QUERY,variables:{accountTag:account,start,end}});
- const steps=a.state==='OK'?parseSteps(a.body):{state:a.state};
- if(['ACCESS_DENIED','RATE_LIMIT','UNAVAILABLE','HTTP_ERROR'].includes(steps.state))return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
+ const steps=a.state==='OK'?parseSteps(a.body):a;
+ if(blocked(steps)||steps.state==='PARTIAL_RESPONSE')return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  // Documented restricted read endpoint. It may not be available under the
  // existing token; absence/denial is NOT zero, and no new scope is requested.
  const b=await request('/accounts/'+account+'/billable/usage?from='+day+'&to='+day);
- const billing=b.state==='OK'?parseBilling(b.body,day):{state:b.state,currentStorageProven:false};
+ const billing=b.state==='OK'?parseBilling(b.body,day):{...b,currentStorageProven:false};
  const after=clock();
  if(!uint(after)||after<now||after-now>120000||new Date(after).toISOString().slice(0,10)!==day)stop('STALE');
  return {day,observedAt:end,workflows,namespaces,steps,billing,readOnly:true,freePlanProven:false,storageHeadroomProven:false,deploymentAllowed:false};
@@ -78,8 +88,12 @@ if(require.main===module){
   (async()=>{
    const assert=require('node:assert/strict'),now=Date.parse('2026-12-06T12:00:00Z'),day='2026-12-06',token='a'.repeat(40);
    assert.throws(()=>assertExecution({}),/EXECUTION/);
+   assert.deepEqual(parseSteps({errors:{message:'unexpected'}}),{state:'INVALID_RESPONSE'});
+   assert.equal(parseSteps({data:{},errors:[{message:'partial'}]}).state,'PARTIAL_RESPONSE');
+   const graphFailure=parseSteps({errors:[{message:'private provider message',extensions:{code:123}},{message:'another error',code:'UNAUTHENTICATED'}]});
+   assert.deepEqual(graphFailure,{state:'GRAPHQL_ERROR',errorCount:2,providerCodes:[123],approvedCauseVerified:false});
    const body=x=>Response.json(x),graph=rows=>body({data:{viewer:{accounts:[{workflowsAdaptiveGroups:rows}]}}});
-   for(const mode of ['measured','empty','billingDenied','workflowDenied','incomplete','existing','graphError','overReserve']){
+   for(const mode of ['measured','empty','billingDenied','billingUnauthenticated','workflowDenied','incomplete','existing','graphError','overReserve']){
     const calls=[];
     const fetcher=async(url,o)=>{
      calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
@@ -92,6 +106,7 @@ if(require.main===module){
      if(url===BASE+'/graphql'){assert.equal(o.method,'POST');assert.equal(JSON.parse(o.body).query,STEP_QUERY);if(mode==='graphError')return body({errors:[{message:'not logged'}]});return graph(mode==='empty'?[]:[{count:mode==='overReserve'?2000:10}])}
      assert.equal(o.method,'GET');assert.ok(url.includes('/billable/usage?'));
      if(mode==='billingDenied')return new Response(null,{status:403});
+     if(mode==='billingUnauthenticated')return new Response(null,{status:401});
      return body({success:true,result:mode==='empty'?[]:[{BillingAccountId:ACCOUNT,BillingAccountName:'must not be logged',ChargeCategory:'Usage',ChargePeriodStart:day+'T00:00:00Z',x_BillableMetricId:'workflow_storage_example',x_BillableMetricName:'Workflow Storage Example',ConsumedUnit:'GB-month',ConsumedQuantity:0.001}]});
     };
     const x=await observeWorkflow({account:ACCOUNT,token,clock:()=>now,fetcher});
@@ -99,10 +114,11 @@ if(require.main===module){
     if(mode==='workflowDenied'){assert.equal(calls.length,1);continue;}
     assert.equal(calls.length,4);assert.equal(x.storageHeadroomProven,false);assert.ok(!JSON.stringify(x).includes('must not be logged'));
     if(mode==='empty'){assert.equal(x.steps.state,'NO_DATA');assert.equal(x.billing.state,'NO_DATA')}
-    if(mode==='billingDenied')assert.equal(x.billing.state,'ACCESS_DENIED');
+    if(mode==='billingDenied')assert.deepEqual(x.billing,{state:'ACCESS_DENIED',httpStatus:403,currentStorageProven:false});
+    if(mode==='billingUnauthenticated')assert.deepEqual(x.billing,{state:'AUTHENTICATION_FAILED',httpStatus:401,currentStorageProven:false});
     if(mode==='incomplete')assert.equal(x.workflows.state,'INCOMPLETE');
     if(mode==='existing')assert.equal(x.workflows.fixedNameAbsent,false);
-    if(mode==='graphError')assert.equal(x.steps.state,'GRAPHQL_ERROR');
+    if(mode==='graphError')assert.deepEqual(x.steps,{state:'GRAPHQL_ERROR',errorCount:1,providerCodes:[],approvedCauseVerified:false});
     if(mode==='overReserve')assert.equal(x.steps.withinReserve,false);
    }
    console.log('GEN198 Workflow readiness read-only mock PASS');

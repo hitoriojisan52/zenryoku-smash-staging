@@ -25,7 +25,7 @@ function createPermit({clock=Date.now}={}){
   if(k?.state!=='MEASURED_ESTIMATE'||!uint(k.requests)||k.requests+100>=70000||!fresh({day,observedAt:k.periodEnd})||k.periodStart!==day+'T00:00:00.000Z')stop('WORKER_RESERVE');
   if([b.doInvocations,b.doPeriodic,b.doStorage].some(x=>x?.state!=='NO_DATA'))stop('DO');
   if(w.workflows?.state!=='COMPLETE'||w.workflows.count!==0||w.workflows.fixedNameAbsent!==true||w.workflows.isolatedWorkerAbsent!==true||w.namespaces?.state!=='COMPLETE'||w.namespaces.count!==0)stop('INVENTORY');
-  if(w.steps?.state!=='GRAPHQL_ERROR'||w.billing?.state!=='ACCESS_DENIED'||w.billing.currentStorageProven!==false)stop('METRIC_STATE');
+  if(w.steps?.state!=='GRAPHQL_ERROR'||w.steps.approvedCauseVerified!==true||w.billing?.state!=='ACCESS_DENIED'||w.billing.httpStatus!==403||w.billing.currentStorageProven!==false)stop('METRIC_STATE');
   const permit=Object.freeze({approval:APPROVAL,mode:'WORKFLOW_FIRST_USE_ONLY',day,observedAt:w.observedAt,usageZeroProven:false,storageHeadroomProven:false,maxSteps:MAX_STEPS,maxCalls:MAX_CALLS,additionalUseAllowed:false});issued.add(permit);return permit;
  };
 }
@@ -53,8 +53,15 @@ function createDriver({request,proveTarget,arm,readPostimage,clock=Date.now,wait
   await target();
   const def=await call('PUT',PATH,{class_name:CLASS,script_name:WORKER,concurrency:{limit:1},limits:{steps:MAX_STEPS},schedules:[]});
   if(!uuid(def.id)||!uuid(def.version_id)||def.name!==NAME||def.class_name!==CLASS||def.script_name!==WORKER||def.is_deleted!==0)stop('DEFINITION_ACK');
-  const detail=await call('GET',PATH),states=['complete','errored','paused','queued','rollingBack','running','terminated','waiting','waitingForPause'];
-  if(detail.id!==def.id||detail.name!==NAME||detail.class_name!==CLASS||detail.script_name!==WORKER||!Array.isArray(detail.schedules)||detail.schedules.length!==0||!exact(detail.instances,states.join(','))||states.some(k=>detail.instances[k]!==0))stop('DEFINITION_READBACK');
+  const detail=await call('GET',PATH);
+  if(detail.id!==def.id||detail.name!==NAME||detail.class_name!==CLASS||detail.script_name!==WORKER)stop('DEFINITION_READBACK');
+  if(detail.schedules!==undefined&&(!Array.isArray(detail.schedules)||detail.schedules.length!==0))stop('DEFINITION_READBACK');
+  const counts=detail.instances;
+  if(counts!==undefined&&(!counts||typeof counts!=='object'||Array.isArray(counts)||Object.values(counts).some(count=>count!==0)))stop('DEFINITION_READBACK');
+  // A sparse summary is valid. Prove emptiness with the complete instance
+  // list instead of inferring it from missing status keys.
+  const instances=await call('GET',PATH+'/instances?page=1&per_page=100');
+  if(!Array.isArray(instances)||instances.length!==0)stop('INSTANCE_EXISTS');
   await target();
   const deadline=start+WINDOW_MS;
   if(await arm({instanceId:INSTANCE,revision:REVISION,deadline})!==true)stop('ARM');
@@ -79,19 +86,28 @@ function createDriver({request,proveTarget,arm,readPostimage,clock=Date.now,wait
 module.exports={createPermit,createDriver,verifyOutput};
 if(require.main===module){(async()=>{
  const a=require('node:assert/strict'),t=Date.parse('2026-12-06T13:31:40Z'),day='2026-12-06',at=new Date(t-2000).toISOString();
- const fixture=()=>({account:ACCOUNT,freeConfirmed:true,baseline:{day,observedAt:at,readOnly:true,targetPrivateUndeployed:true,d1:{day,observedAt:at,rowsRead:62,rowsWritten:5,withinReserve:true},worker:{state:'MEASURED_ESTIMATE',requests:10,periodStart:day+'T00:00:00.000Z',periodEnd:at},doInvocations:{state:'NO_DATA'},doPeriodic:{state:'NO_DATA'},doStorage:{state:'NO_DATA'}},workflow:{day,observedAt:new Date(t-1000).toISOString(),readOnly:true,workflows:{state:'COMPLETE',count:0,fixedNameAbsent:true,isolatedWorkerAbsent:true},namespaces:{state:'COMPLETE',count:0},steps:{state:'GRAPHQL_ERROR'},billing:{state:'ACCESS_DENIED',currentStorageProven:false}}});
+ const fixture=()=>({account:ACCOUNT,freeConfirmed:true,baseline:{day,observedAt:at,readOnly:true,targetPrivateUndeployed:true,d1:{day,observedAt:at,rowsRead:62,rowsWritten:5,withinReserve:true},worker:{state:'MEASURED_ESTIMATE',requests:10,periodStart:day+'T00:00:00.000Z',periodEnd:at},doInvocations:{state:'NO_DATA'},doPeriodic:{state:'NO_DATA'},doStorage:{state:'NO_DATA'}},workflow:{day,observedAt:new Date(t-1000).toISOString(),readOnly:true,workflows:{state:'COMPLETE',count:0,fixedNameAbsent:true,isolatedWorkerAbsent:true},namespaces:{state:'COMPLETE',count:0},steps:{state:'GRAPHQL_ERROR',approvedCauseVerified:true},billing:{state:'ACCESS_DENIED',httpStatus:403,currentStorageProven:false}}});
  const make=()=>createPermit({clock:()=>t});
+ for(const change of [
+  x=>delete x.workflow.steps.approvedCauseVerified,
+  x=>x.workflow.steps.approvedCauseVerified=false,
+  x=>x.workflow.billing.httpStatus=401,
+  x=>delete x.workflow.billing.httpStatus
+ ]){
+  const x=fixture();change(x);a.throws(()=>make()(x),/METRIC_STATE/);
+ }
  let p=make();const permit=p(fixture());a.equal(permit.usageZeroProven,false);a.equal(permit.additionalUseAllowed,false);a.throws(()=>p(fixture()),/REUSE/);
  const rejects=[x=>x.account='wrong',x=>x.freeConfirmed=false,x=>x.baseline.targetPrivateUndeployed=false,x=>x.baseline.observedAt=new Date(t-300001).toISOString(),x=>x.baseline.d1.rowsRead=3450000,x=>x.baseline.d1.rowsWritten=68000,x=>x.baseline.worker.requests=69900,x=>x.baseline.worker.state='NO_DATA',x=>x.baseline.doStorage.state='ACCESS_DENIED',x=>x.workflow.workflows.state='INCOMPLETE',x=>x.workflow.workflows.count=1,x=>x.workflow.namespaces.count=1,x=>x.workflow.steps.state='ACCESS_DENIED',x=>x.workflow.steps.state='NO_DATA',x=>x.workflow.billing.state='RATE_LIMIT',x=>x.workflow.billing.state='NO_DATA',x=>x.workflow.observedAt=new Date(t+1).toISOString(),x=>x.workflow.observedAt=new Date(t-3000).toISOString(),x=>delete x.workflow.billing,x=>x.baseline.d1.withinReserve=false];
  for(const mutate of rejects){const x=fixture();mutate(x);p=make();a.throws(()=>p(x),/FIRST_USE/);a.throws(()=>p(fixture()),/REUSE/)}
  const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',v='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',def={id,version_id:v,name:NAME,class_name:CLASS,script_name:WORKER,is_deleted:0},detail={...def,schedules:[],instances:Object.fromEntries(['complete','errored','paused','queued','rollingBack','running','terminated','waiting','waitingForPause'].map(k=>[k,0]))};
  const output={calls:34,checks:11,counters:{200:23,403:7,404:1,409:2,429:1},postimageVerified:true,oneShotConsumed:true,additionalUseAllowed:false};
- for(const mode of ['ok','existing','lostPut','badDef','scheduled','armFail','lostPost','wrongId','wrongVersion','tooMany','badOutput','postimageFail','timeout','failed']){
+ for(const mode of ['ok','existing','lostPut','badDef','scheduled','instanceExists','armFail','lostPost','wrongId','wrongVersion','tooMany','badOutput','postimageFail','timeout','failed']){
   let now=t,armed=0,posts=0,polls=0,puts=0;
   const request=async(m,u,b)=>{
    if(m==='GET'&&u===BASE+'?page=1&per_page=100')return mode==='existing'?[def]:[];
    if(m==='PUT'&&u===PATH){puts++;a.deepEqual(b,{class_name:CLASS,script_name:WORKER,concurrency:{limit:1},limits:{steps:100},schedules:[]});if(mode==='lostPut')throw Error('lost');return mode==='badDef'?{...def,script_name:'wrong'}:def}
-   if(m==='GET'&&u===PATH)return mode==='scheduled'?{...detail,schedules:[{}]}:detail;
+   if(m==='GET'&&u===PATH)return mode==='scheduled'?{...detail,schedules:[{}]}:{...def,instances:{complete:0}};
+   if(m==='GET'&&u===PATH+'/instances?page=1&per_page=100')return mode==='instanceExists'?[{id:INSTANCE}]:[];
    if(m==='POST'&&u===PATH+'/instances'){posts++;a.equal(armed,1);a.deepEqual(b,{instance_id:INSTANCE,params:JSON.stringify({revision:REVISION})});if(mode==='lostPost')throw Error('lost');return {id:mode==='wrongId'?'wrong':INSTANCE,workflow_id:id,version_id:v,trigger_source:'api',status:'queued'}}
    a.equal(m,'GET');a.equal(u,PATH+'/instances/'+INSTANCE);polls++;
    return {versionId:mode==='wrongVersion'?id:v,trigger:{source:'api'},status:mode==='failed'?'errored':mode==='timeout'||polls===1?'running':'complete',step_count:mode==='tooMany'?101:36,params:{revision:REVISION},output:JSON.stringify(mode==='badOutput'?{...output,calls:35}:output)};
@@ -100,7 +116,7 @@ if(require.main===module){(async()=>{
   const single=make()(fixture());
   if(mode==='ok'){const r=await run(single);a.equal(r.calls,34);a.equal(r.steps,36);a.equal(r.additionalUseAllowed,false);a.equal(polls,2)}else await a.rejects(run(single),/FIRST_USE/);
   await a.rejects(run(single),/REUSE/);a.ok(puts<=1&&posts<=1&&polls<=12);
-  if(['existing','lostPut','badDef','scheduled','armFail'].includes(mode))a.equal(posts,0);
+  if(['existing','lostPut','badDef','scheduled','instanceExists','armFail'].includes(mode))a.equal(posts,0);
  }
- console.log('GEN200 Workflow first-use permit and REST contract PASS: 20 rejected evidence cases, 13 failed REST scenarios, no remote calls');
+ console.log('GEN200 Workflow first-use permit and REST contract PASS: 24 rejected evidence cases, 14 failed REST scenarios, no remote calls');
 })().catch(()=>{console.error('GEN200_WORKFLOW_FIRST_USE_TEST_FAILED');process.exitCode=1})}

@@ -47,6 +47,7 @@ async function simulate(mode){
    if(url.includes('/billable/usage?'))return new Response(null,{status:403});
    if(url===wfPath&&o.method==='PUT'){if(mode==='workflowLostPut')throw Error('lost PUT');return res(wfDef)}
    if(url===wfPath&&o.method==='GET')return res({...wfDef,schedules:[],instances:Object.fromEntries(['complete','errored','paused','queued','rollingBack','running','terminated','waiting','waitingForPause'].map(k=>[k,0]))});
+   if(url===wfPath+'/instances?page=1&per_page=100')return res([]);
    if(url===wfPath+'/instances'){
     assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),{instance_id:INSTANCE,params:JSON.stringify({revision:REVISION})});
     const row=db.prepare(READ).get();assert.equal(row.state,'armed');assert.equal(row.next_step,0);
@@ -98,9 +99,25 @@ async function simulate(mode){
  for(const [mode,pattern,n] of [['public',/WORKER_TARGET/,0],['noData',/NO_DATA/,0],['nonempty',/NOT_EMPTY/,1],['lost',/RECONCILE/,2],['badPost',/POSTIMAGE/,3],['versionExists',/VERSION_EXISTS/,0],['incompleteList',/PAGINATION/,0],['workerNoData',/WORKER_QUOTA/,0],['lostDeploy',/RECONCILE/,3],['publicVersion',/VERSION_READBACK/,3],['badActive',/ACTIVE_VERSION/,3],['badDO',/DO_NAMESPACE/,3]]){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,n);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,['lostDeploy','publicVersion','badActive','badDO'].includes(mode)?1:0);
  }
- const wf=await simulate('workflowOk');assert.ifError(wf.error);assert.equal(wf.result.runtimeInvocationVerified,true);assert.equal(wf.result.runtimeCalls,34);assert.equal(wf.result.workflowSteps,36);assert.equal(wf.result.additionalUseAllowed,false);
- for(const [mode,puts,starts,deploys] of [['workflowMetricDenied',0,0,0],['workflowExists',0,0,0],['workflowLostPut',1,0,1],['workflowLostStart',1,1,1],['workflowPostimageBad',1,1,1]]){
-  const x=await simulate(mode);assert.ok(x.error,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath&&c[1]==='PUT').length,puts,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath+'/instances'&&c[1]==='POST').length,starts,mode);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys,mode);
+ const blocked=await simulate('workflowOk');
+ assert.match(blocked.error?.message||'',/METRIC_STATE/);
+ assert.ok(blocked.calls.every(([url,method])=>method==='GET'||url.endsWith('/graphql')));
+
+ // Supply verified fictional evidence only for downstream wiring regressions.
+ const readiness=require('../scripts/shared-role-isolated-workflow-readiness.cjs');
+ const observeWorkflow=readiness.observeWorkflow;
+ readiness.observeWorkflow=async options=>{
+  const result=await observeWorkflow(options);
+  if(result.steps?.state==='GRAPHQL_ERROR')result.steps.approvedCauseVerified=true;
+  return result;
+ };
+ try{
+  const wf=await simulate('workflowOk');assert.ifError(wf.error);assert.equal(wf.result.runtimeInvocationVerified,true);assert.equal(wf.result.runtimeCalls,34);assert.equal(wf.result.workflowSteps,36);assert.equal(wf.result.additionalUseAllowed,false);
+  for(const [mode,puts,starts,deploys] of [['workflowMetricDenied',0,0,0],['workflowExists',0,0,0],['workflowLostPut',1,0,1],['workflowLostStart',1,1,1],['workflowPostimageBad',1,1,1]]){
+   const x=await simulate(mode);assert.ok(x.error,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath&&c[1]==='PUT').length,puts,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath+'/instances'&&c[1]==='POST').length,starts,mode);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys,mode);
+  }
+ }finally{
+  readiness.observeWorkflow=observeWorkflow;
  }
  console.log('GEN201 fixed Workflow live-runner wiring and artifact verification PASS; simulated provider only');
  console.log('GEN185 pinned candidate artifact + fixed ID initialization and deployment + strict metadata readback + no retry PASS');
