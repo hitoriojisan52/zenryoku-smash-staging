@@ -1,6 +1,6 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker,receiptLegacyCloseStage,financeRecoveryStage,receiptOptionalStage} from './auth-bff.mjs';
-import {sharedRuntimeBindingValid,sharedLegacyReadySql,sharedNoWitnessSql} from './effective-role.mjs';
+import {sharedRuntimeBindingValid,sharedLegacyReadySql,sharedNoWitnessSql,sharedRuntimeDb,sharedRuntimeReady} from './effective-role.mjs';
 import {lineLastAccessEnabled} from './member-last-access.mjs';
 import releasePolicy from './tournament-entry-release-policy.cjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection} from './tournament-entry-navigation.mjs';
@@ -121,7 +121,7 @@ export const BUSINESS_STAGE_CRON='0 15 * * *';
 export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
 export const BUSINESS_STAGE_NOTIFICATION_CRON=NOTIFICATION_CRON;
 export async function handleBusinessStageScheduled(controller,env,options={}){
- if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')throw Error('ZS_APP_STAGE_CRON_NO_GO');
+ const shared=env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true';
  const {clock=()=>new Date(),fetchImpl=fetch}=options;
  if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
@@ -132,11 +132,13 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
     env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.ZS_APP_STAGE_SETUP_ONLY!=='true'||
     env.ZS_APP_NATIVE_SYNTHETIC_ONLY==='true'||env.APP_NATIVE_DB||!env.APP_NATIVE_BFF_DB||!setupEnabled(env))noGo();
- const db=env.APP_NATIVE_BFF_DB;
+ if(shared&&(!sharedRuntimeBindingValid(env)||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined))noGo();
+ const db=sharedRuntimeDb(env);
  const marker=await db.prepare('SELECT marker FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1').bind(MARK).first();
  if(marker?.marker!==MARK)noGo();
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
+ if(shared){if(!await sharedRuntimeReady(env))return {ok:true,skipped:true};env={...env,APP_NATIVE_BFF_DB:db};}
  if(controller.cron===ENTRY_MENU_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl});}
  if(controller.cron===BUSINESS_STAGE_NOTIFICATION_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))noGo();return runNotifications(controller,env,{clock,fetchImpl});}
  // Use actual JST execution day; a delayed event must not publish past dates.

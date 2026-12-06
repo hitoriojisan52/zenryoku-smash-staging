@@ -70,6 +70,7 @@ function prepareProductionSources(input,sources){
  worker=replaceExact(worker,"export async function handleBusinessStage(","async function handleBusinessStage(");
  worker=replaceExact(worker,"async function handleBusinessStage(req,env,options={}){","async function handleBusinessStage(req,env,options={}){\n if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')return reply(503,{ok:false,error:'unavailable'});");
  worker=replaceExact(worker,"export async function handleBusinessStageScheduled(","async function handleBusinessStageScheduled(");
+ worker=replaceExact(worker,"async function handleBusinessStageScheduled(controller,env,options={}){","async function handleBusinessStageScheduled(controller,env,options={}){\n if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')throw Error('ZS_APP_STAGE_CRON_NO_GO');");
  worker=replaceExact(worker,"if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);","env=entryReleaseEnvironment(env);");
  const start="export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){",end="\nexport async function handleAppNativeBff(";
  const a=sources.auth.indexOf(start),b=sources.auth.indexOf(end,a);

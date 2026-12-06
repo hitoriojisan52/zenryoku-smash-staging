@@ -105,3 +105,6 @@ GEN157初回CI：署名Webhook回帰成功、既存本番normal生成器のsetup
 GEN157全CI5/5成功。開発者メニューの従来パスフレーズ入口に対応する共有設定入口を共有modeかつ現開発者のみ表示。登録済み全員の正式起動は既存承認のLINE「権限切替」を維持。初回設定前は大会等の別entryを先に処理せず共有画面へ。閉じるは秘密入力画面から分離したSDK shellでLINEトークへ戻す候補（外部ブラウザは閉じる案内）。非表示中の非同期応答から署名要求/PINが復活しないようvisibility世代を検証、bfcache復帰時再照会。大会entry adapterのshared属性維持。既存Sky素材・権限・旧API保護を維持。実機/実配備未実施。定期処理・通知・実環境移行packageは後続。
 
 GEN158ブラウザ追加：既存business-stage CIのChromium、生成済みSky CSS/スプライト/共通JSと同一CSPを用い、320/400/720/920 CSS px、ヘッダー同一行（400以上）、横溢れ、実アイコン、タイトル装飾、setup・切替・非表示秘密消去・結果不明再送なしを架空HTTPで確認する。実端末/実LINEではない。
+
+## GEN159 — 定期業務・外部通知の共有認可接続候補
+GEN158全CI5/5・実Chromium 320/400/720/920幅・Sky素材/操作回帰成功（47612952733 job145966659153）。Cronは既存時刻/独立承認flag/target/marker/setup世代を維持し、共有modeは専用binding/旧flag排他/会員/LINE/共有設定readyを追加、未設定は何も書かずskip、期限切れの旧通知fixtureは拒否。共有adapterを既存日程/欠席/通知/大会reward/メニュー定期処理へ渡し、通常の権限分離・既存残高/操作receipt/無料枠条件を変更しない。visitor/application/大会通知の共有readyを直接の外部送信入口でも確認。旧本番生成物はCron含め共有flag拒否維持。実Cron/実LINE/実DB変更なし。残：新DO/実schemaの隔離配備package・旧Worker退役/実使用量/独立評価/実環境確認。

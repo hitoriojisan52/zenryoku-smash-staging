@@ -114,8 +114,9 @@ export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),wai
 export async function sendVisitorNotification(env,notice,{fetchImpl=fetch,deliver}={}){
  if(!messagingReady(env))return 'unconfirmed';
  try{
+  if(env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'&&!await sharedRuntimeReady(env))return 'unconfirmed';
   if(!notice||!['request','decision'].includes(notice.kind)||typeof notice.ownerMemberId!=='string'||!dateOk(notice.date))return 'unconfirmed';
-  const db=env.APP_NATIVE_BFF_DB;
+  const db=sharedRuntimeDb(env);
   const owner=await db.prepare('SELECT line_user_id,display_name FROM members WHERE member_id=? AND active=1').bind(notice.ownerMemberId).first();
   if(!owner||!SUBJECT.test(owner.line_user_id||''))return 'unconfirmed';
   const name=clean(notice.name,60),kana=clean(notice.kana,100),memo=clean(notice.memo,200),place=clean(notice.place,100),applicant=clean(owner.display_name,80);
