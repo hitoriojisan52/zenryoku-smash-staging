@@ -11,7 +11,8 @@ assert.throws(()=>validateArtifact(artifact,'0'.repeat(64),raw),/ARTIFACT/);
 assert.throws(()=>assertExecution({}),/EXECUTION/);
 async function simulate(mode){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');if(mode==='nonempty')db.exec('CREATE TABLE unrelated(x)');
- const calls=[];let deployed=false,versionBody;
+ const calls=[];let deployed=false,versionBody,proxyOpens=0;
+ const runtime=mode.startsWith('runtime')?{getPlatformProxy:async()=>{proxyOpens++;throw Error('mock unavailable')},proveBudget:async({phase,maxCalls})=>{assert.equal(maxCalls,40);return mode!=='runtimeBudgetDenied'&&!(mode==='runtimeInvocationBudgetDenied'&&phase==='before-invocation')}}:undefined;
  const fetcher=async(url,o)=>{
   calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
   const res=(result,errors=[])=>Response.json({success:true,errors,result,...(url.endsWith('?page=1&per_page=100')?{result_info:{page:1,per_page:100,count:result.length,total_count:mode==='incompleteList'?result.length+1:result.length}}:{})});
@@ -41,9 +42,13 @@ async function simulate(mode){
   if(batch.length===2&&mode==='badPost')result[1].results[0].opening=0;
   return res(result);
  };
- try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,fetcher,clock:()=>now}),calls}}catch(error){return {error,calls}}finally{db.close()}
+ try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
 }
 (async()=>{
+ await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true}),/RUNTIME_UNAVAILABLE/);
+ for(const [mode,pattern,queries,deploys,opens] of [['runtimeBudgetDenied',/RUNTIME_BUDGET/,0,0,0],['runtimeInvocationBudgetDenied',/RUNTIME_BUDGET/,3,1,0],['runtimeProxyFailure',/RUNTIME_RECONCILE/,3,1,1]]){
+  const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,queries);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys);assert.equal(x.proxyOpens,opens);
+ }
  const ok=await simulate('ok');assert.ifError(ok.error);assert.equal(ok.result.initialized,true);assert.equal(ok.result.deploymentAllowed,false);assert.equal(ok.result.deployed,true);assert.equal(ok.result.activeVersionVerified,true);assert.equal(ok.result.sqliteNamespaceVerified,true);assert.equal(ok.result.runtimeInvocationVerified,false);
  for(const [mode,pattern,n] of [['public',/WORKER_TARGET/,0],['noData',/NO_DATA/,0],['nonempty',/NOT_EMPTY/,1],['lost',/RECONCILE/,2],['badPost',/POSTIMAGE/,3],['versionExists',/VERSION_EXISTS/,0],['incompleteList',/PAGINATION/,0],['workerNoData',/WORKER_QUOTA/,0],['lostDeploy',/RECONCILE/,3],['publicVersion',/VERSION_READBACK/,3],['badActive',/ACTIVE_VERSION/,3],['badDO',/DO_NAMESPACE/,3]]){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,n);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,['lostDeploy','publicVersion','badActive','badDO'].includes(mode)?1:0);
