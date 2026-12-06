@@ -12,13 +12,14 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   db.exec('PRAGMA foreign_keys=ON');for(const x of buildPlan().batch)db.prepare(x.sql).all(...x.params);
   for(const f of ['shared-role-state-candidate.sql','shared-role-config-candidate.sql'])db.exec(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native',f),'utf8'));
   function member(c,admin=0,active=1){const id='M-'+c,sub='U'+c.repeat(32);db.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,?,?,?)').run(id,'架空',sub,active,admin,'カクウ');return {source:'liff',memberBinding:id,sub,sh:c.repeat(64),bh:('1'+c).repeat(32)}}
-  const owner=member('a',1),other=member('b'),third=member('c'),inactive=member('d',0,0),admin=member('e',1);
+  const owner=member('a',1);
   const at=new Date(now*1000).toISOString();
   db.prepare("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready',?,1,'ADMIN-TEST',?)").run(owner.memberBinding,at);
   db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('ADMIN-TEST','setup.admin',?,?,'app','{}')").run(owner.memberBinding,at);
   db.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN-TEST','2026-12-05','初期残高',0,0,0,'opening','confirmed',1,?)").run(owner.memberBinding);
   db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at=? WHERE singleton_key='app'").run(at);
   db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OPEN-OP','setup.opening',?,?,'OPEN-TEST','{}')").run(owner.memberBinding,at);
+  const other=member('b'),third=member('c'),inactive=member('d',0,0),admin=member('e',1);
   for(const s of [owner,other,third,inactive,admin]){
    const ch='2'+s.sh.slice(1),access='3'+s.sh.slice(1);
    db.prepare('INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)').run(s.bh,now+3600);
