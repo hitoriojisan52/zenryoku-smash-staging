@@ -16,6 +16,8 @@ on:
       - 'tests/check-shared-role-credential-workerd.cjs'
       - 'd1-staging/app-native/shared-role-credential-object-candidate.mjs'
       - 'tests/check-shared-role-credential-object.cjs'
+      - 'scripts/shared-role-stage-package.cjs'
+      - 'tests/check-shared-role-stage-package.cjs'
       - 'd1-staging/app-native/shared-role-config-candidate.sql'
       - 'd1-staging/app-native/shared-role-last-admin-candidate.sql'
       - 'd1-staging/app-native/shared-role-service-candidate.mjs'
@@ -67,3 +69,12 @@ jobs:
         env:
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
         run: node tests/check-shared-role-credential-object.cjs
+      - name: Pinned artwork encoder for exact stage package
+        run: |
+          python3 -m venv "$RUNNER_TEMP/shared-role-art"
+          "$RUNNER_TEMP/shared-role-art/bin/python" -m pip install --disable-pip-version-check --only-binary=:all --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/shared-role-art/bin/python" >> "$GITHUB_ENV"
+      - name: Offline exact stage bundle and atomic migration plan
+        env:
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
+        run: node tests/check-shared-role-stage-package.cjs

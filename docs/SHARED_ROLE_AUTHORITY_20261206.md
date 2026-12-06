@@ -108,3 +108,6 @@ GEN158ブラウザ追加：既存business-stage CIのChromium、生成済みSky 
 
 ## GEN159 — 定期業務・外部通知の共有認可接続候補
 GEN158全CI5/5・実Chromium 320/400/720/920幅・Sky素材/操作回帰成功（47612952733 job145966659153）。Cronは既存時刻/独立承認flag/target/marker/setup世代を維持し、共有modeは専用binding/旧flag排他/会員/LINE/共有設定readyを追加、未設定は何も書かずskip、期限切れの旧通知fixtureは拒否。共有adapterを既存日程/欠席/通知/大会reward/メニュー定期処理へ渡し、通常の権限分離・既存残高/操作receipt/無料枠条件を変更しない。visitor/application/大会通知の共有readyを直接の外部送信入口でも確認。旧本番生成物はCron含め共有flag拒否維持。実Cron/実LINE/実DB変更なし。残：新DO/実schemaの隔離配備package・旧Worker退役/実使用量/独立評価/実環境確認。
+
+## GEN160 — 実配備と分離した移行・Worker package候補
+GEN159全CI5/5成功。既存検証Worker生成素材と最適化WebP、実Wrangler固定版を再利用し、SQLite DO export・private binding・new_sqlite_classes migration、対象revision一致/旧3flagなし/共有flag trueの起動fenceを追加するオフラインpackage。秘密は名前のみ、実DB ID/Tokenなし。D1はSQLiteから厳密なDDL定義を取得し、全schema preimage/postimage、5新表・旧2guard置換、旧登録の原子的投影、準備済bootstrap admin、旧行保存、再実行/中途失敗rollbackのbatch候補を架空DBで検証。現行通常配備器/実DB/実LINE/本番は変更しない。実対象schema・排他・旧Worker全経路停止と進行中処理drain・DO/Free実測・実移行器/安全なforward recovery・独立評価は未完。旧Workerに戻すだけではD1/DO状態は戻らないためmarker後は旧版復帰禁止。候補bundleと架空DB結果は配備許可ではない。
