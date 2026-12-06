@@ -16,18 +16,23 @@ const closedFlag='ZS_APP_PRODUCTION_RELEASE_ENABLED';
 const expectedRetained=Object.freeze(['PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256']);
 const assetBinding='APP_NATIVE_PDF_ASSETS';
 const pdfConfig=Object.freeze({...assetConfig,run_worker_first:true});
-function bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified=false}={}){
+function publicBindingPlan(input,{lastAccessSchemaVerified=false}={}){
  const t=validateProductionTarget(input);
+ const plain={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_SETUP_ENABLED:'false',APP_NATIVE_BFF_ORIGIN:t.origin,LINE_LOGIN_CHANNEL_ID:t.loginChannelId,ZS_APP_PRODUCTION_REVISION:t.revision,[closedFlag]:'false',APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:t.fullLiffId,ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_DELETE_ENABLED:'true',ZS_APP_STAGE_GUEST_ENABLED:'true',ZS_APP_STAGE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_GAS_URL:t.receiptUrl,APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED:'true',APP_NATIVE_RECEIPT_RECOVERY_V2:'true',APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED:'true',APP_NATIVE_RECEIPT_OPTIONAL_ENABLED:'true',APP_NATIVE_FINANCE_RECOVERY_ENABLED:'true',APP_NATIVE_LONG_SESSION_ENABLED:'true',APP_NATIVE_DEVELOPER_ENABLED:'true',APP_NATIVE_DEVELOPER_PIN_ENABLED:'true',APP_NATIVE_DEVELOPER_MASTER_ENABLED:'true',APP_NATIVE_LAST_ACCESS_ENABLED:lastAccessSchemaVerified===true?'true':'false',APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENABLED:'true'};
+ const bindings=[{name:'APP_NATIVE_BFF_DB',type:'d1',id:t.databaseId},{name:assetBinding,type:'assets'},...Object.entries(plain).map(([name,text])=>({name,type:'plain_text',text}))];
+ return {bindings,expectedRetained,releaseAllowed:false,deploymentAllowed:false,missingActivationScope:['developer-enrollment',...(lastAccessSchemaVerified===true?[]:['last-access-schema']),'my-smash','messaging-cutover','notification-send','cron','tournament-entry']};
+}
+function bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified=false}={}){
+ const publicPlan=publicBindingPlan(input,{lastAccessSchemaVerified});
  if(!/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')||!/^\S{16,128}$/.test(lineSecret||'')||seed===lineSecret)fail('CONFIG');
  const derive=s=>crypto.createHmac('sha256',seed).update('zs-app-production-'+s+'-v1').digest('hex');
  // Never rotate the audit or encryption keys: exact initialization derivation.
  // This is a closed candidate; no Messaging, Cron, notification sends, entry,
  // setup/initialization secret bindings or public-release activation.
- const plain={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_SETUP_ENABLED:'false',APP_NATIVE_BFF_ORIGIN:t.origin,LINE_LOGIN_CHANNEL_ID:t.loginChannelId,ZS_APP_PRODUCTION_REVISION:t.revision,[closedFlag]:'false',APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:t.fullLiffId,ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_DELETE_ENABLED:'true',ZS_APP_STAGE_GUEST_ENABLED:'true',ZS_APP_STAGE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_GAS_URL:t.receiptUrl,APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED:'true',APP_NATIVE_RECEIPT_RECOVERY_V2:'true',APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED:'true',APP_NATIVE_RECEIPT_OPTIONAL_ENABLED:'true',APP_NATIVE_FINANCE_RECOVERY_ENABLED:'true',APP_NATIVE_LONG_SESSION_ENABLED:'true',APP_NATIVE_DEVELOPER_ENABLED:'true',APP_NATIVE_DEVELOPER_PIN_ENABLED:'true',APP_NATIVE_DEVELOPER_MASTER_ENABLED:'true',APP_NATIVE_LAST_ACCESS_ENABLED:lastAccessSchemaVerified===true?'true':'false',APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENABLED:'true'};
  const secrets={APP_NATIVE_LINE_CHANNEL_SECRET:lineSecret,APP_NATIVE_AUTH_KEY_HEX:derive('auth-encryption'),APP_NATIVE_AUDIT_HMAC_KEY:derive('audit'),APP_NATIVE_RECEIPT_GAS_KEY:receiptKey(seed)};
- const bindings=[{name:'APP_NATIVE_BFF_DB',type:'d1',id:t.databaseId},{name:assetBinding,type:'assets'},...Object.entries(plain).map(([name,text])=>({name,type:'plain_text',text})),...Object.entries(secrets).map(([name,text])=>({name,type:'secret_text',text}))];
+ const bindings=[...publicPlan.bindings,...Object.entries(secrets).map(([name,text])=>({name,type:'secret_text',text}))];
  if(bindings.length+expectedRetained.length>64||new Set(bindings.map(b=>b.name)).size!==bindings.length||bindings.some(b=>expectedRetained.includes(b.name)))fail('BINDINGS');
- return {bindings,expectedRetained,releaseAllowed:false,deploymentAllowed:false,missingActivationScope:['developer-enrollment',...(lastAccessSchemaVerified===true?[]:['last-access-schema']),'my-smash','messaging-cutover','notification-send','cron','tournament-entry']};
+ return {...publicPlan,bindings};
 }
 // The known PDF library keeps the existing Workers Static Assets architecture.
 // No session token or upload is created here. Public assets contain only
@@ -77,4 +82,4 @@ function materializeBundle({input,root,dir,runtimeDir,builtAt,pdfDist}){
  if(!source.includes(closedFlag)||!source.includes('production_not_approved')||!source.includes('PRODUCTION_NOT_APPROVED'))fail('BUNDLE_FENCE');
  return {main:moduleName,modules:{[moduleName]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={bindingPlan,materializeBundle,pdfPlan,expectedRetained,closedFlag,moduleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,bindingPlan,materializeBundle,pdfPlan,expectedRetained,closedFlag,moduleName,assetBinding,pdfConfig};

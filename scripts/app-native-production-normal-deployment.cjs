@@ -4,7 +4,7 @@
 // target and owner permit, then use this exact request/readback contract.
 const crypto=require('node:crypto'),path=require('node:path');
 const {spec}=require('./app-native-production-target.cjs');
-const {bindingPlan,pdfPlan,pdfConfig,assetBinding,expectedRetained,closedFlag,moduleName}=require('./app-native-production-normal-package.cjs');
+const {publicBindingPlan,bindingPlan,pdfPlan,pdfConfig,assetBinding,expectedRetained,closedFlag,moduleName}=require('./app-native-production-normal-package.cjs');
 const {verifyStandardDeploymentList}=require('./app-native-production-initialization-transport.cjs');
 const fail=c=>{throw Error('PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_'+c)};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
@@ -173,12 +173,12 @@ function verifyOrdinaryPrior({versions,deployments,priorId,priorRevision,now}={}
 }
 // Reuse existing target binding plan; preserve all existing nonsecret values
 // except revision. Only the closed configuration is supported by this contract.
-function prepareOrdinaryClosedUpload({input,seed,lineSecret,pack,prior,priorBindings,priorSecretList,assetJwt,lastAccessSchemaVerified}={}){
+function prepareOrdinaryClosedUpload({input,pack,prior,priorBindings,priorSecretList,assetJwt,lastAccessSchemaVerified}={}){
  verifyPack(pack);
  const p=ordinaryPriorProofs.get(prior);
  if(!p||!jwt(assetJwt)||lastAccessSchemaVerified!==true)fail('ORDINARY_UPLOAD_SCOPE');
- const plan=bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified});
- const plain=plan.bindings.filter(b=>b.type!=='secret_text'),allSecrets=[...priorSecrets,receiptSecret].sort();
+ const plan=publicBindingPlan(input,{lastAccessSchemaVerified});
+ const plain=plan.bindings,allSecrets=[...priorSecrets,receiptSecret].sort();
  const expected=sorted(plain.concat(allSecrets.map(name=>({name,type:'secret_text'}))));
  const expectedBefore=expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:prior.priorRevision}:b);
  verifyBindings({expected:expectedBefore},priorBindings,priorSecretList);

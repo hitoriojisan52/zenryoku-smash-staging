@@ -89,7 +89,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const priorProof=verifyOrdinaryPrior({versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,priorId:vId(18),priorRevision,now:start});
  const priorFull=upload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:priorRevision}:b);
  const priorSecretList=priorFull.filter(b=>b.type==='secret_text');
- const ordinaryArgs={input,seed,lineSecret,pack,prior:priorProof,priorBindings:priorFull,priorSecretList,assetJwt:token,lastAccessSchemaVerified:true};
+ const ordinaryArgs={input,pack,prior:priorProof,priorBindings:priorFull,priorSecretList,assetJwt:token,lastAccessSchemaVerified:true};
  const ordinaryUpload=prepareOrdinaryClosedUpload(ordinaryArgs);
  const ordinaryMeta=JSON.parse(await ordinaryUpload.form.get('metadata').text());
  assert.equal(ordinaryMeta.bindings.filter(b=>b.type==='inherit').length,6);
