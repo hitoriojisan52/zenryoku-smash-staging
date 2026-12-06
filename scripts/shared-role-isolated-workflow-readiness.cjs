@@ -16,13 +16,28 @@ function errorCause(e){
  const m=e.message.trim().toLowerCase(),p=e.path,code=e.extensions?.code??e.code;
  const target=Array.isArray(p)&&p.length===4&&p[0]==='viewer'&&p[1]==='accounts'&&(p[2]===0||p[2]==='0')&&p[3]==='workflowsAdaptiveGroups';
  if(code===401||['UNAUTHENTICATED','UNAUTHORIZED','FORBIDDEN','PERMISSION_DENIED','ACCESS_DENIED'].includes(code)||/unauthori[sz]ed|not authorized|not authorised|authentication|invalid token|expired token|permission denied/.test(m))return 'AUTH_OR_PERMISSION';
- if(code===429||/rate limit|rate limiter|too many queries|excessive resources/.test(m))return 'RATE_OR_RESOURCE_LIMIT';
- if(/internal server error|try again later|temporarily unavailable|timeout|timed out/.test(m))return 'SERVICE_UNAVAILABLE';
+ if(code===429||code==='budget'||/rate limit|rate limiter|too many queries|too many nodes|excessive resources/.test(m))return 'RATE_OR_RESOURCE_LIMIT';
+ if(/internal server error|try again later|temporarily unavailable|service unavailable|timeout|timed out/.test(m))return 'SERVICE_UNAVAILABLE';
  if(/unknown field|error parsing args|query contains error|cannot query field|syntax error|must have selections|must have no selections/.test(m))return 'QUERY_SCHEMA';
  if(/cannot request data older|query time range is too large|number of fields|limit must be positive/.test(m))return 'QUERY_LIMIT';
  if(target&&/^does not have access to the path\b/.test(m))return 'DATASET_ACCESS_PATH';
  if(code===403)return 'AUTH_OR_PERMISSION';
  return 'UNKNOWN';
+}
+// GEN213: exact, conservative classifier for the newly approved first-use case.
+// Never infer this from the broad diagnostic cause alone or a previous run.
+function approvedServiceUnavailable(b,httpStatus){
+ if(httpStatus!==200||!b||typeof b!=='object'||Array.isArray(b)||b.data!=null||!Array.isArray(b.errors)||b.errors.length<1||b.errors.length>10)return false;
+ // Generic internal errors and code 500 are not a proven service outage.
+ const messages=new Set(['unable to execute query, please try again later','service unavailable','temporarily unavailable','service temporarily unavailable']);
+ const codes=new Set([503,'503','SERVICE_UNAVAILABLE']);
+ return b.errors.every(e=>{
+  if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.message!=='string'||!messages.has(e.message.trim().toLowerCase().replace(/\.$/,'')))return false;
+  if(e.extensions!=null&&(typeof e.extensions!=='object'||Array.isArray(e.extensions)))return false;
+  if([e.code,e.extensions?.code].some(c=>c!=null&&!codes.has(c)))return false;
+  if(e.path!=null&&!(Array.isArray(e.path)&&e.path.length===4&&e.path[0]==='viewer'&&e.path[1]==='accounts'&&(e.path[2]===0||e.path[2]==='0')&&e.path[3]==='workflowsAdaptiveGroups'))return false;
+  return true;
+ });
 }
 function parseSettings(b){
  if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))return {state:'GRAPHQL_ERROR'};
@@ -61,7 +76,7 @@ function parseBilling(b,day){
  }
  return {state:'METERED_RECORDS',metrics,currentStorageProven:false};
 }
-async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now}={}){
+async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,firstUseServiceUnavailable=false}={}){
  if(account!==ACCOUNT||typeof token!=='string'||!/^\S{20,500}$/.test(token))stop('CONFIG');
  const now=clock();if(!uint(now)||now>8640000000000000)stop('CLOCK');
  const end=new Date(now).toISOString(),day=end.slice(0,10),start=day+'T00:00:00.000Z';
@@ -92,9 +107,13 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now}={}){
  const a=await request('/graphql',{query:STEP_QUERY,variables:{accountTag:account,start,end}});
  const steps=a.state==='OK'?{...parseSteps(a.body),httpStatus:a.httpStatus}:a;
  if(blocked(steps)||steps.state==='PARTIAL_RESPONSE')return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
- if(steps.state==='GRAPHQL_ERROR'&&steps.causes.some(c=>['AUTH_OR_PERMISSION','RATE_OR_RESOURCE_LIMIT','SERVICE_UNAVAILABLE'].includes(c)))return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
+ const firstUseApproved=firstUseServiceUnavailable===true&&workflows.state==='COMPLETE'&&workflows.count===0&&workflows.fixedNameAbsent===true&&workflows.isolatedWorkerAbsent===true&&namespaces.state==='COMPLETE'&&namespaces.count===0&&steps.state==='GRAPHQL_ERROR'&&steps.causes?.length===1&&steps.causes[0]==='SERVICE_UNAVAILABLE'&&approvedServiceUnavailable(a.body,a.httpStatus);
+ if(firstUseApproved){steps.approvedCauseVerified=true;steps.firstUseApproval='7461350109'}
+ if(steps.state==='GRAPHQL_ERROR'&&!firstUseApproved&&steps.causes.some(c=>['AUTH_OR_PERMISSION','RATE_OR_RESOURCE_LIMIT','SERVICE_UNAVAILABLE'].includes(c)))return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
+ // A rejected first-use observation cannot trigger further diagnostic queries.
+ if(firstUseServiceUnavailable===true&&!firstUseApproved)return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  let datasetAvailability;
- if(steps.state==='GRAPHQL_ERROR'){
+ if(steps.state==='GRAPHQL_ERROR'&&!firstUseApproved){
   const settings=await request('/graphql',{query:SETTINGS_QUERY,variables:{accountTag:account}});
   datasetAvailability=settings.state==='OK'?parseSettings(settings.body):{state:settings.state};
   if(blocked(datasetAvailability))return {day,observedAt:end,workflows,namespaces,steps,datasetAvailability,readOnly:true,deploymentAllowed:false};
