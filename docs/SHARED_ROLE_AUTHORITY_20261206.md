@@ -171,3 +171,7 @@ GEN173 全CI5/5再取得。承認7453754223。専用.invalid origin、固定revi
 
 ## GEN175 — 隔離専用bundleと実SQLite DO/local D1ランタイム統合候補
 GEN174全CI5/5再取得（47624596989/993/985/992/978）。承認7453754223。既存固定Wranglerで隔離private BFFと実SharedCredentialObjectCandidateを単一bundleにdry-run。workers.dev/preview無効、dummy D1、専用SQLite DO migration tag、secret値を含まない設定。Miniflare（既存固定Wrangler依存）のlocal workerd/D1/SQLite DOへ実bundleとGEN173の空DB fixtureを接続する回帰を追加。localhost限定・global outbound拒否、空DB/不正gate/LINE/領収書経路拒否、実BFFの模擬本人認証→setup→自己切替→別人/再送拒否→5回誤認証lock→ランタイム再起動後もlockと権限維持、残高/拒否監査/外部通信0を検証予定。CI未確定。参考 https://github.com/cloudflare/workers-sdk/blob/main/packages/miniflare/README.md 。実CF・実DO namespace/D1/Worker作成、配備、独立評価、実機は未実施。既存環境/本番/LINE/Secrets/in-place No-Go維持。次：CI結果、必要修正、独立評価と隔離実行器・共有quota/排他/対象確認、既存承認内の実配備。予約連鎖ルール維持。
+
+
+## GEN176 — Miniflare v5 統合起動設定修正
+GEN175 CI4/5、専用47625259920失敗。job146005174470のログでGEN174 mock DO、GEN172 fixture、GEN143実DO単体は成功、GEN175 Miniflare constructor ERR_VALIDATION（旧flat options）で未起動と確認。固定Wrangler 4.166.0同梱Miniflareの公式v4-convert.ts/CHANGELOGに基づきconvertV4MiniflareOptions、resourcePersistencePath、専用upstream/registry無効/CF metadata無取得へ修正。変換後の単一module bytes、D1型、SQLite DO storage、外部遮断handler、永続rootをassert。既存の認証/lock/restart/監査/残高テストは緩めない。新CI未確定、実CF資源・既存環境・本番未変更。次はCI不備修正または独立品質評価・隔離実配備機構/実行能力/無料枠/非公開条件へ進む。承認7453754223継続、in-place No-Go維持。

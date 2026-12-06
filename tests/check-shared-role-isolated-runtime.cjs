@@ -6,7 +6,8 @@ const {inventorySql,inventoryDigest}=require('../scripts/shared-role-stage-packa
 (async()=>{
  const root=path.resolve(__dirname,'..'),runtimeDir=process.env.ZS_OFFLINE_RUNTIME_DIR,revision='a'.repeat(40);
  assert.ok(path.isAbsolute(runtimeDir||''));
- const {Miniflare}=require(require.resolve('miniflare',{paths:[runtimeDir]}));
+ const {Miniflare,convertV4MiniflareOptions}=require(require.resolve('miniflare',{paths:[runtimeDir]}));
+ assert.equal(typeof convertV4MiniflareOptions,'function');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-isolated-runtime-'));
  let mf,external=0;
  const origin='https://shared-role-isolated.invalid',keys=Object.fromEntries(secretNames.map((k,i)=>[k,String(i+1).repeat(64)]));
@@ -17,9 +18,20 @@ const {inventorySql,inventoryDigest}=require('../scripts/shared-role-stage-packa
   assert.deepEqual(art.config.migrations,[{tag:'isolated-shared-role-sqlite-v1',new_sqlite_classes:[cls]}]);
   const fixture=await buildIsolatedFixture(root,{revision});
   const start=async()=>{
-   mf=new Miniflare({modules:true,script:art.source,compatibilityDate:'2026-11-24',host:'127.0.0.1',port:0,
-    bindings:{...keys,ISOLATED_REVISION:revision,SHARED_CREDENTIAL_SCOPE:scope},d1Databases:{ISOLATED_DB:dummyDb},durableObjects:{SHARED_CREDENTIAL_OBJECT:{className:cls,useSQLite:true}},d1Persist:path.join(dir,'d1'),durableObjectsPersist:path.join(dir,'do'),
+   // The pinned Wrangler includes Miniflare v5: use the official converter,
+   // a single explicit module manifest and the new shared persistence root.
+   const opts=convertV4MiniflareOptions({name:'zs-isolated-local',modules:true,script:art.source,compatibilityDate:'2026-11-24',host:'127.0.0.1',port:0,upstream:origin,cf:false,unsafeRegisterWorker:false,
+    bindings:{...keys,ISOLATED_REVISION:revision,SHARED_CREDENTIAL_SCOPE:scope},d1Databases:{ISOLATED_DB:dummyDb},durableObjects:{SHARED_CREDENTIAL_OBJECT:{className:cls,useSQLite:true}},resourcePersistencePath:path.join(dir,'state'),
     outboundService:async()=>{external++;return new Response(null,{status:503})}});
+   assert.equal(opts.workers.length,1);
+   assert.equal(opts.resourcePersistencePath,path.join(dir,'state'));
+   const worker=opts.workers[0];
+   assert.equal(worker.config.manifest.modules[worker.config.manifest.mainModule].contents,art.source);
+   assert.equal(worker.config.exports[cls].storage,'sqlite');
+   assert.equal(worker.config.env.ISOLATED_DB.type,'d1');
+   assert.equal(worker.dev.outboundService.type,'fetcher');
+   assert.equal(opts.enableDevRegistry,false);
+   mf=new Miniflare(opts);
    await mf.ready;
    return await mf.getD1Database('ISOLATED_DB');
   };
