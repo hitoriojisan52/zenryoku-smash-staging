@@ -135,6 +135,50 @@ async function simulate(mode){
  }finally{db.close()}
 }
 // GEN17: actual read adapter against fictional provider. No live I/O.
+// GEN19: exact immutable per-run approval, real GitHub response shape.
+async function ordinaryAuthFixture(mode){
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=50,runId=90000101,permitId=90000102,approvalId=90000103,workflow='.github/workflows/app-native-production-normal-closed.yml';
+ const authEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
+ const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),ordinary_closed_update:'true'},ref:'main'};
+ const scope={revision,workflowId,runNumber,targetHash,priorVersionHash:versionHash(id(4)),priorDeploymentHash:deploymentCommitment(old[0].id),priorRevision:'c'.repeat(40)};
+ const permit={kind:'zs-prod-ordinary-closed-permit-v1',approvalRecord:approvalId,...scope,validUntil:new Date(now+600000).toISOString()};
+ const approval={kind:'zs-prod-ordinary-closed-approval-v1',...scope};
+ const comment=(id,body,at)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:at,updated_at:at});
+ let p=comment(permitId,permit,new Date(now-120000).toISOString()),a=comment(approvalId,approval,new Date(now-180000).toISOString()),r={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:new Date(now-60000).toISOString()},time=now,main=true,calls=0;
+ const setPermit=change=>p={...p,body:JSON.stringify({...permit,...change})};
+ if(mode==='edited')p.updated_at=date;
+ if(mode==='prior-drift')setPermit({priorVersionHash:'f'.repeat(64)});
+ if(mode==='number')setPermit({runNumber:runNumber-1});
+ if(mode==='wrong-target')setPermit({targetHash:'f'.repeat(64)});
+ if(mode==='revision')setPermit({revision:'f'.repeat(40)});
+ if(mode==='expiry')setPermit({validUntil:new Date(now).toISOString()});
+ if(mode==='extra')setPermit({other:true});
+ if(mode==='old-permit')setPermit({kind:'zs-prod-normal-closed-recovery-permit-v4'});
+ if(mode==='approval-edited')a.updated_at=date;
+ if(mode==='approval-missing')a=null;
+ if(mode==='replay')authEnv.GITHUB_RUN_ATTEMPT='2';
+ if(mode==='other-run')r.run_number++;
+ if(mode==='other-workflow')r.workflow_id++;
+ if(mode==='other-actor')r.triggering_actor.id++;
+ if(mode==='run-before-permit')r.created_at=new Date(now-240000).toISOString();
+ if(mode==='wrong-repo')r.repository.full_name='another/repo';
+ if(mode==='old-main')main=false;
+ if(mode==='no-mode')delete event.inputs.ordinary_closed_update;
+ const githubFetcher=async(url,o)=>{
+  calls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+  const path=url.split(repo)[1];
+  const v=path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:null;
+  return new Response(JSON.stringify(v),{status:v===null?404:200});
+ };
+ const make=()=>mod.exports.ordinaryAuthorization({env:authEnv,event,proveMain:async x=>main&&x===revision,fetcher:githubFetcher,clock:()=>time});
+ const accepted=['ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift'];
+ if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
+ const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,3);
+ if(mode==='changed-after-proof'){setPermit({validUntil:new Date(now+700000).toISOString()});await assert.rejects(auth,/ORDINARY_PERMIT/);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return}
+ if(mode==='local-stale'){time+=15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);return}
+ if(mode==='main-changed'){main=false;await assert.rejects(auth,/MAIN_CHANGED/);main=true;await assert.rejects(auth,/TERMINAL/);return}
+ if(mode.startsWith('runner'))return {auth,authEnv,githubFetcher,proveMain:async x=>main&&x===revision,scope};
+}
 async function observeOrdinary(mode){
  const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
  const {publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
@@ -144,7 +188,8 @@ async function observeOrdinary(mode){
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
  let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null;
- const runnerMode=mode.startsWith('runner-');const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
+ const authorizedMode=mode.startsWith('authorized-');
+ const runnerMode=mode.startsWith('runner-')||authorizedMode;const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
  const auth=async()=>{authorizations++;return true};auth.assertLocal=()=>true;
  const fetcher=async(url,o)=>{
   calls++;
@@ -181,14 +226,14 @@ async function observeOrdinary(mode){
   assert.ok(url.startsWith(root));assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
   const p=url.slice(root.length),bindings=expected(post?revision:priorRevision);
   if(p==='workers/workers?page=1&per_page=100'){workerReads++;return response(page([mode==='open-surface'?{...w,logpush:true}:w]))}
-  if(p==='d1/database?page=1&per_page=100')return response(page([{name:spec.database,uuid:mode==='bad-target'?id(9):databaseId}]));
+  if(p==='d1/database?page=1&per_page=100')return response(page([{name:spec.database,uuid:mode==='bad-target'||mode==='authorized-metadata-drift'?id(9):databaseId}]));
   if(p===wp)return response(envelope(mode==='open-surface'?{...w,logpush:true}:w));
   if(p===sp+'/subdomain')return response(envelope(w.subdomain));
   if(p==='workers/domains?service='+encodeURIComponent(spec.worker))return response(envelope([]));
   if(p===sp+'/schedules')return response(envelope({schedules:[]}));
   if(p==='workers/scripts')return response(envelope([{id:spec.worker,routes:[]}]));
   if(p==='pages/projects?page=1&per_page=10')return response(page([]));
-  if(p===wp+'/versions?page=1&per_page=100')return response(post?inv([5,4,3,2]):beforeV);
+  if(p===wp+'/versions?page=1&per_page=100')return response(post?inv([5,4,3,2]):mode==='authorized-prior-drift'?inv([5,3,2]):beforeV);
   if(p===sp+'/deployments?page=1&per_page=100')return response(mode==='missing-page'?envelope({deployments:old}):ds(post?next:old));
   if(p===sp+'/versions/'+(post?id(5):priorId)){versionReads++;return response(envelope({id:post?id(5):priorId,number:post?5:4,resources:{bindings}}))}
   if(p===wp+'/versions/'+id(5)+'?include=modules'){versionReads++;if(runnerMode){const v=mode==='runner-post-drift'?{...ordinaryVersion,modules:[]}:ordinaryVersion;return response(envelope(v))}return response(envelope({id:id(5),number:5,modules:[],...(mode==='alternative'?{}:{bindings})}))}
@@ -196,6 +241,15 @@ async function observeOrdinary(mode){
   if(p===sp+'/secrets')return response(envelope(bindings.filter(b=>b.type==='secret_text')));
   throw Error('unexpected read');
  };
+ if(authorizedMode){
+  const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture('runner');
+  const run=()=>mod.exports.runAuthorizedOrdinaryCandidate({env:authEnv,authorize:verified,proveMain,fetcher,githubFetcher,clock:()=>at});
+  if(mode==='authorized-ok'||mode==='authorized-repeat'){
+   const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.equal(result.rowsWritten,0);assert.equal(puts,1);assert.equal(sql,3);assert.ok(calls<=60);
+   if(mode==='authorized-repeat'){const end=calls;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls,end)}
+  }else{await assert.rejects(run);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0)}
+  return;
+ }
  if(runnerMode){
   const run=()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at});
   if(['runner-ok','runner-five-buckets'].includes(mode)){
@@ -229,6 +283,9 @@ async function observeOrdinary(mode){
  console.log('GEN17 fixed-target ordinary reader: 9/9, exact SELECT, no Workflow/DO queries, non-resend PASS');
  for(const mode of ['runner-ok','runner-five-buckets','runner-six-buckets','runner-no-data','runner-asset-unknown','runner-put-unknown','runner-post-drift'])await observeOrdinary(mode);
  console.log('GEN18 complete ordinary candidate: 7/7, unified 60-call budget, exact PUT/readback and non-resend PASS');
+ for(const mode of ['ok','edited','prior-drift','number','wrong-target','revision','expiry','extra','old-permit','approval-edited','approval-missing','replay','other-run','other-workflow','other-actor','run-before-permit','wrong-repo','old-main','no-mode','changed-after-proof','local-stale','main-changed'])await ordinaryAuthFixture(mode);
+ for(const mode of ['authorized-ok','authorized-repeat','authorized-prior-drift','authorized-metadata-drift'])await observeOrdinary(mode);
+ console.log('GEN19 ordinary per-run approval/metadata: 26/26, immutable run scope, prior pins, shared 60-call budget and no replay PASS');
  for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate','three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'])await simulate(mode);
   const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=4,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const now=Date.parse('2026-12-05T18:45:00Z'),created='2026-12-05T18:44:00Z';
