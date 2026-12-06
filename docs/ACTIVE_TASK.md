@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN204 / 再認証UX改善候補** — #517 独立評価7458701094、GEN203実診断47660724489 offline/audit成功、D1 62/5・Worker 10推計・Workflow/DO空、STEP_START SERVICE_UNAVAILABLE（原因未確定）で書込不可、billing/Settings未実行。PR972固定 b32284049b6507fe6909f29d224b99ca45aed1c6 とPR976を変更せず別候補。セッション失効・403原因区別・秘密消去・既存LIFF再認証・成功後読込失敗/再送禁止、当番/管理者切替画面の模擬回帰追加。実LINE/実権限・本番・安全条件不変。実環境検証は安全停止、受入未完。
+
 - **PROD-RESUME-20261202 GEN184 / 隔離新規資源作成成功・初期化候補** — #517 comment7455512445。run47635757300 offline/create-empty成功、非公開WorkerとD1の新規ID取得・独立GET一致。再作成禁止。D1空schema未証明、実初期化/DO/配備未実施。固定IDの初期化候補はfresh quota・対象metadata・empty schema・非公開Workerを照合し、REST文字列パラメータ化とローカル再現、単回batch・ACK/metadata/postimage確認を行う。mainへの実行workflow接続は未実施。PR972 draft維持、既存環境/本番変更なし。
 
 - **PROD-RESUME-20261202 GEN183 / 隔離空資源の作成実行器** — #517 承認7453754223。実接続run47634225409、Worker HTTP200/success true/errors null/9件、D1 HTTP200/4件、D1 quota 2026-12-06 18:39 JST 62読取/5書込/70%内。Worker正常nullだけ適合、9/4再現回帰。初回offline CIでD1診断コードの数字を固定コード正規表現が拒否したため、数字許容に修正。別専用workflowはowner/main/初回dispatch/Free確認チェック/共有排他/最新main/新鮮D1・Worker観測/100 Worker・10 D1上限/名前不存在を必須、固定名の非公開空Workerと空D1だけ一度作成・各不変ID独立GET、結果不明・既存名で停止し非再送、削除/初期化SQL/配備/課金/本番/既存資源変更なし。ユーザーはFree確認後の新規workflow起動のみ。実作成後のempty schema・初期化/DO/配備・独立評価は別判定。PR972 draft維持、main追従必要。
