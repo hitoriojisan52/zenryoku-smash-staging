@@ -8,6 +8,10 @@ on:
       - 'scripts/shared-role-isolated-live.cjs'
       - 'scripts/shared-role-isolated-private-transport.cjs'
       - 'scripts/shared-role-isolated-fixed-scenario.cjs'
+      - 'scripts/shared-role-isolated-scenario-core.cjs'
+      - 'scripts/shared-role-isolated-workflow-engine.cjs'
+      - 'scripts/shared-role-isolated-workflow-entry.mjs'
+      - 'tests/check-shared-role-isolated-workflow.cjs'
       - 'scripts/shared-role-isolated-first-use.cjs'
       - 'scripts/shared-role-isolated-runtime-audit.cjs'
       - 'tests/check-shared-role-isolated-live.cjs'
@@ -55,6 +59,8 @@ jobs:
         run: node scripts/shared-role-isolated-private-transport.cjs
       - name: Verify fixed scenario against local workerd, D1 and SQLite DO
         run: node scripts/shared-role-isolated-fixed-scenario.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime"
+      - name: Verify single-use Workflow engine against exact local Worker
+        run: node tests/check-shared-role-isolated-workflow.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime"
       - uses: actions/upload-artifact@v4
         with:
           name: isolated-reviewed-artifact
