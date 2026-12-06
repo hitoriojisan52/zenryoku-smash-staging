@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
-const {run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
+const {run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyRecoveryRecord,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
 const raw=fs.readFileSync(process.argv[2]),artifact=JSON.parse(raw),digest=crypto.createHash('sha256').update(raw).digest('hex');
 const workflowRaw=fs.readFileSync(process.argv[3]),workflowDigest=crypto.createHash('sha256').update(workflowRaw).digest('hex');
 const {NAME:workflowName,INSTANCE,REVISION,READ}=require('../scripts/shared-role-isolated-workflow-engine.cjs');
@@ -18,7 +18,7 @@ assert.doesNotThrow(()=>validateWorkflowBundle(workflowRaw,workflowDigest,artifa
 assert.throws(()=>validateWorkflowBundle(workflowRaw,'0'.repeat(64),artifact.bundle),/WORKFLOW_ARTIFACT/);
 assert.throws(()=>validateWorkflowBundle(workflowRaw,workflowDigest,{digest:'0'.repeat(64)}),/WORKFLOW_ARTIFACT/);
 assert.throws(()=>assertExecution({}),/EXECUTION/);
-async function simulate(mode){
+async function simulate(mode,dispatchPermit){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');if(mode==='nonempty')db.exec('CREATE TABLE unrelated(x)');
  const calls=[];let deployed=false,versionBody,proxyOpens=0,workflowStarted=false;
  const workflowMode=mode.startsWith('workflow');
@@ -78,18 +78,50 @@ async function simulate(mode){
   if(batch.length===2&&mode==='badPost')result[1].results[0].opening=0;
   return res(result);
  };
- try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
+ try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,dispatchPermit,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
 }
 (async()=>{
  const workflowPath='.github/workflows/shared-role-isolated-initialize-deploy.yml',repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,actorId=357278270;
- const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR_ID:String(actorId),GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'initialize',GITHUB_WORKFLOW_REF:repo+'/'+workflowPath+'@refs/heads/main',GITHUB_WORKFLOW_SHA:mainRevision,GITHUB_SHA:mainRevision,ZS_ISOLATED_ACCOUNT_ID:account,ZS_ISOLATED_FREE_CONFIRMED:'true',GITHUB_RUN_ID:'12345',GITHUB_TOKEN:token,ZS_ISOLATED_ARTIFACT_DIGEST:digest,ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST:workflowDigest};
- const runRecord={id:12345,event:'workflow_dispatch',run_attempt:1,status:'in_progress',head_branch:'main',head_sha:mainRevision,path:workflowPath,repository:{id:repoId,full_name:repo},head_repository:{id:repoId},actor:{id:actorId},triggering_actor:{id:actorId}};
- const fetchHistory=async(url,o)=>{assert.equal(url,'https://api.github.com/repos/'+repo+'/actions/workflows/shared-role-isolated-initialize-deploy.yml/runs?event=workflow_dispatch&per_page=100');assert.equal(o.method,'GET');assert.equal(o.headers.authorization,'Bearer '+token);return Response.json({total_count:1,workflow_runs:[runRecord]})};
+ const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR_ID:String(actorId),GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'initialize',GITHUB_WORKFLOW_REF:repo+'/'+workflowPath+'@refs/heads/main',GITHUB_WORKFLOW_SHA:mainRevision,GITHUB_SHA:mainRevision,ZS_ISOLATED_ACCOUNT_ID:account,ZS_ISOLATED_FREE_CONFIRMED:'true',GITHUB_RUN_ID:'12345',GITHUB_RUN_NUMBER:'98',GITHUB_TOKEN:token,ZS_ISOLATED_ARTIFACT_DIGEST:digest,ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST:workflowDigest};
+ const runRecord={id:12345,run_number:98,event:'workflow_dispatch',run_attempt:1,status:'in_progress',head_branch:'main',head_sha:mainRevision,path:workflowPath,repository:{id:repoId,full_name:repo},head_repository:{id:repoId},actor:{id:actorId},triggering_actor:{id:actorId}};
+ const failedRecord={...runRecord,id:47680486976,head_sha:'1866ed1a1b3159f938e9d3450c69bb5f6fd63b73',status:'completed',conclusion:'failure'};
+ const recordUrl='https://api.github.com/repos/'+repo+'/issues/comments/7463024740';
+ const recordBody='ZS_ISOLATED_RECOVERY_V1\napproval=7462365924\nstate=BOUND\nrevision='+mainRevision+'\nrunNumber=98\nrunId=12345';
+ const record={id:7463024740,user:{id:actorId},issue_url:'https://api.github.com/repos/'+repo+'/issues/517',body:recordBody};
+ const goodHistory={total_count:2,workflow_runs:[runRecord,failedRecord]};
+ const fetchFixture=(history=goodHistory,receipt=record)=>async(url,o)=>{
+  assert.equal(o.method,'GET');
+  if(url===recordUrl){assert.equal(o.headers.authorization,undefined);return Response.json(receipt)}
+  assert.equal(url,'https://api.github.com/repos/'+repo+'/actions/workflows/shared-role-isolated-initialize-deploy.yml/runs?event=workflow_dispatch&per_page=100');
+  assert.equal(o.headers.authorization,'Bearer '+token);return Response.json(history);
+ };
+ const fetchHistory=fetchFixture();
  assert.equal((await verifySingleDispatch(env,fetchHistory)).runId,12345);
- for(const body of [{total_count:2,workflow_runs:[runRecord,{...runRecord,id:12344}]},{total_count:2,workflow_runs:[runRecord]},{total_count:0,workflow_runs:[]},{total_count:1,workflow_runs:[{...runRecord,id:12344}]},{total_count:1,workflow_runs:[{...runRecord,run_attempt:2}]},{total_count:1,workflow_runs:[{...runRecord,head_sha:'c'.repeat(40)}]},{total_count:1,workflow_runs:[{...runRecord,actor:{id:1}}]}])await assert.rejects(verifySingleDispatch(env,async()=>Response.json(body)),/DISPATCH/);
- await assert.rejects(verifySingleDispatch(env,async()=>new Response(null,{status:403})),/DISPATCH/);
+ for(const body of [{total_count:1,workflow_runs:[runRecord]},{total_count:3,workflow_runs:[runRecord,failedRecord,{...runRecord,id:12344}]},{total_count:2,workflow_runs:[runRecord,{...failedRecord,conclusion:'success'}]},{total_count:2,workflow_runs:[runRecord,{...failedRecord,run_attempt:2}]},{total_count:2,workflow_runs:[runRecord,{...failedRecord,head_sha:'c'.repeat(40)}]},{total_count:2,workflow_runs:[runRecord,{...runRecord,id:12344}]},{total_count:2,workflow_runs:[runRecord]},{total_count:0,workflow_runs:[]},{total_count:1,workflow_runs:[{...runRecord,id:12344}]},{total_count:1,workflow_runs:[{...runRecord,run_attempt:2}]},{total_count:1,workflow_runs:[{...runRecord,head_sha:'c'.repeat(40)}]},{total_count:1,workflow_runs:[{...runRecord,actor:{id:1}}]}])await assert.rejects(verifySingleDispatch(env,fetchFixture(body)),/DISPATCH/);
+ await assert.rejects(verifySingleDispatch(env,async()=>new Response(null,{status:403})),/RECOVERY_RECORD_READ/);
  await assert.rejects(verifySingleDispatch({...env,GITHUB_RUN_ATTEMPT:'2'},fetchHistory),/EXECUTION/);
  await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,workflowRaw,workflowDigest}),/DISPATCH_PROOF/);
+ // A vanished first recovery run must not authorize another run even
+ // when the surviving Actions history again looks like exactly two entries.
+ const later={...env,GITHUB_RUN_ID:'12346',GITHUB_RUN_NUMBER:'99'};
+ const laterRecord={...runRecord,id:12346,run_number:99};
+ let fenceCount=0;
+ const reserved={...record,body:recordBody.replace('BOUND','RESERVED').replace('\nrunId=12345','')};
+ for(const receipt of [null,{...record,id:7463024741},{...record,user:{id:1}},{...record,issue_url:'https://api.github.com/repos/'+repo+'/issues/981'},{...record,body:'PENDING'},reserved,{...record,body:recordBody.replace('runId=12345','runId=12346')},{...record,body:recordBody.replace('runNumber=98','runNumber=99')},{...record,body:recordBody.replace(mainRevision,'c'.repeat(40))},{...record,body:recordBody.replace('7462365924','7462365925')},{...record,body:recordBody+'\nextra'}]){
+  await assert.rejects(verifySingleDispatch(env,fetchFixture(goodHistory,receipt)),/RECOVERY_RECORD/);fenceCount++;
+ }
+ await assert.rejects(verifySingleDispatch(later,fetchFixture({total_count:2,workflow_runs:[laterRecord,failedRecord]})),/RECOVERY_RECORD/);fenceCount++;
+ await assert.rejects(verifySingleDispatch({...env,GITHUB_RUN_NUMBER:'098'},fetchHistory),/RECOVERY_RECORD_SCOPE/);fenceCount++;
+ await assert.rejects(verifySingleDispatch(env,fetchFixture({total_count:2,workflow_runs:[{...runRecord,run_number:99},failedRecord]})),/DISPATCH_IDENTITY/);fenceCount++;
+ for(const status of [403,404,429,500]){await assert.rejects(verifySingleDispatch(env,async()=>new Response(null,{status})),/RECOVERY_RECORD_READ/);fenceCount++}
+ let waits=0,reads=0;
+ assert.equal(await verifyRecoveryRecord({...env,GITHUB_JOB:'artifact'},async()=>Response.json(++reads===1?reserved:record),{wait:async()=>{waits++}}),true);
+ assert.equal(waits,1);assert.equal(reads,2);fenceCount++;
+ waits=0;reads=0;
+ await assert.rejects(verifyRecoveryRecord({...env,GITHUB_JOB:'artifact'},async()=>{reads++;return Response.json(reserved)},{wait:async()=>{waits++}}),/RECOVERY_RECORD_MISMATCH/);
+ assert.equal(waits,2);assert.equal(reads,3);fenceCount++;
+ await assert.rejects(verifyRecoveryRecord(env,fetchHistory,{wait:async()=>{throw Error('unexpected')}}),/RECOVERY_RECORD_SCOPE/);fenceCount++;
+ console.log('GEN219 permanent recovery fence '+fenceCount+'/'+fenceCount+' PASS (mock only)');
  console.log('GEN202 first-dispatch history fence PASS; no provider calls');
  await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true}),/RUNTIME_UNAVAILABLE/);
  for(const [mode,pattern,queries,deploys,opens] of [['runtimeBudgetDenied',/RUNTIME_BUDGET/,0,0,0],['runtimeExistingDO',/NOT_FIRST_USE/,1,0,0],['runtimePartialDO',/NOT_FIRST_USE/,1,0,0],['runtimeProbeLost',/ROLLBACK_PROBE_RECONCILE/,2,0,0],['runtimeProbeUnexpected',/ROLLBACK_PROBE_RECONCILE/,2,0,0],['runtimeProbePartial',/ROLLBACK_POSTIMAGE_RECONCILE/,3,0,0],['runtimeInvocationBudgetDenied',/RUNTIME_BUDGET/,5,1,0],['runtimeProxyFailure',/RUNTIME_RECONCILE/,5,1,1]]){
@@ -102,6 +134,10 @@ async function simulate(mode){
  // GEN213: exercise the real observer -> permit -> live runner wiring without modifying evidence.
  for(const mode of ['workflowUnknown','workflowPartial','workflowMixed','workflowConcurrency','workflowGenericInternal','workflowBillingAuth','workflowBillingRate']){
   const blocked=await simulate(mode);assert.match(blocked.error?.message||'',/METRIC_STATE/);assert.ok(blocked.calls.every(([url,method])=>method==='GET'||url.endsWith('/graphql')),mode);
+ }
+ const recovery=await simulate('workflowGenericInternal',await verifySingleDispatch(env,fetchHistory));assert.ifError(recovery.error);assert.equal(recovery.result.runtimeInvocationVerified,true);assert.equal(recovery.result.workflowSteps,36);
+ for(const mode of ['workflowUnknown','workflowPartial','workflowMixed','workflowConcurrency','workflowBillingAuth','workflowBillingRate','workflowExists']){
+  const rejected=await simulate(mode,await verifySingleDispatch(env,fetchHistory));assert.ok(rejected.error,mode);assert.ok(rejected.calls.every(([url,method])=>method==='GET'||url.endsWith('/graphql')),mode);
  }
  const wf=await simulate('workflowOk');assert.ifError(wf.error);assert.equal(wf.result.runtimeInvocationVerified,true);assert.equal(wf.result.runtimeCalls,34);assert.equal(wf.result.workflowSteps,36);assert.equal(wf.result.additionalUseAllowed,false);
  for(const [mode,puts,starts,deploys] of [['workflowMetricDenied',0,0,0],['workflowExists',0,0,0],['workflowLostPut',1,0,1],['workflowLostStart',1,1,1],['workflowPostimageBad',1,1,1]]){
