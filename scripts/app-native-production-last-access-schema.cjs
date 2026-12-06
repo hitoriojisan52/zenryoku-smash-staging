@@ -53,6 +53,22 @@ function verifyBatch(plan,index,body){
  }
  return {rowsRead:reads,rowsWritten:writes};
 }
+// Code-only update: prove the exact catalog without reading member, ledger
+// or audit rows. Initial registration/count guards remain in makePlan/verifyBatch.
+function ordinarySchemaPlan(){
+ const original=buildPlan();
+ if(definition!==ddl||original.digest!==schemaDigest||original.expected.tables.length!==59||original.expected.objects.length!==162)fail('SOURCE');
+ const objects=original.expected.objects.concat({type:'table',name:table,tbl_name:table,sql:ddl.slice(0,-1)}).sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
+ return {query:q(schemaSql+' LIMIT 164'),objects};
+}
+function verifyOrdinarySchema(body){
+ const {objects}=ordinarySchemaPlan(),rs=body?.result;
+ if(body?.success!==true||!(body.errors===null||body.errors===undefined||empty(body.errors))||!Array.isArray(rs)||rs.length!==1)fail('SQL_RESULT');
+ const r=rs[0];
+ if(r?.success!==true||!Array.isArray(r.results)||!Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||r.meta.rows_read>2048||r.meta.rows_written!==0)fail('SQL_METRICS');
+ if(r.results.some(x=>!x||Object.keys(x).length!==4)||!same(catalog(r.results),catalog(objects)))fail('CATALOG');
+ return Object.freeze({rowsRead:r.meta.rows_read,rowsWritten:0,catalogDigest:hash(JSON.stringify(catalog(objects))),remoteAuthorized:false});
+}
 async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const rev=env.GITHUB_SHA,runId=Number(env.GITHUB_RUN_ID),runNumber=Number(env.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
  if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='add_schema'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!/^[a-f0-9]{40}$/.test(rev||'')||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs.expected_sha!==rev||!['main','refs/heads/main'].includes(event.ref)||!pos(id)||!pos(runId)||!pos(runNumber)||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
@@ -131,4 +147,4 @@ async function main(){
  console.log('PRODUCTION_LAST_ACCESS_SCHEMA_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={makePlan,verifyBatch,authorization,run};
+module.exports={ordinarySchemaPlan,verifyOrdinarySchema,makePlan,verifyBatch,authorization,run};

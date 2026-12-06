@@ -9,7 +9,7 @@ const {createMainProof,createReadOnlyFetch}=require('./app-native-production-ini
 const {collectQuota,verifyCombinedQuota}=require('./app-native-production-initialization-preflight.cjs');
 const {inspectOnly,inventoryState}=require('./app-native-production-closure-diagnostic.cjs');
 const {validateClosure,rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
-const {makePlan,verifyBatch}=require('./app-native-production-last-access-schema.cjs');
+const {makePlan,verifyBatch,verifyOrdinarySchema}=require('./app-native-production-last-access-schema.cjs');
 const {complete}=require('./app-native-production-upload-diagnostic.cjs');
 const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
@@ -174,13 +174,29 @@ function createClosedUpdateSequence({beforeTransfer,transfer,prepare,put,verify}
 // Ordinary candidate: the same sequence is exercised with fixture transport.
 // The legacy main-only CLI does NOT select this path. No live authorization
 // can be derived from these observations or callbacks.
-function createOrdinaryClosedUpdateSequence({input,pack,prior,readPrior,transfer,put,readAfter,clock=Date.now}={}){
+// Raw evidence, not a caller-provided boolean. A future credentialed adapter
+// must obtain these responses through the existing fixed-target read fence,
+// bind the account and IDs to the approved target commitment, and hold the
+// shared exclusion across the final read and PUT. No permission issued here.
+function verifyOrdinaryClosedSurface({input,workerId,observation}={}){
+ const target=validateProductionTarget(input),x=observation,w=x?.worker,s=x?.subdomain,settings=x?.settings;
+ if(!/^[a-f0-9]{32}$/.test(workerId||'')||x?.accountId!==target.accountId||x?.database?.uuid!==target.databaseId||x.database.name!==spec.database||w?.id!==workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on)))fail('ORDINARY_TARGET');
+ if(w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||w.observability?.enabled!==false||w.logpush!==false||s?.enabled!==false||s?.previews_enabled!==false||!empty(x.domains)||!empty(x.schedules)||!empty(x.zones)||!empty(x.pages)||!Array.isArray(x.scripts)||x.scripts.length!==1||x.scripts[0]?.id!==spec.worker||!empty(x.scripts[0].routes))fail('ORDINARY_SURFACE');
+ if(settings?.compatibility_date!=='2026-11-24'||!empty(settings.compatibility_flags)||settings.cache_options?.enabled!==false||settings.observability?.enabled!==false||settings.logpush!==false)fail('ORDINARY_SETTINGS');
+ return verifyOrdinarySchema(x.schema);
+}
+function createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior,transfer,put,readAfter,clock=Date.now}={}){
  if([readPrior,transfer,put,readAfter,clock].some(x=>typeof x!=='function'))fail('ORDINARY_SEQUENCE_SCOPE');
+ let schemaDigest=null;
  const check=async()=>{
   const x=await readPrior(),now=clock();
+  const schema=verifyOrdinaryClosedSurface({input,workerId,observation:x});
+  if(schemaDigest!==null&&schemaDigest!==schema.catalogDigest)fail('ORDINARY_SCHEMA_CHANGED');schemaDigest=schema.catalogDigest;
   verifyOrdinaryPriorUnchanged({prior,versions:x?.versions,deployments:x?.deployments,now});
-  const args={input,prior,priorBindings:x?.bindings,priorSecretList:x?.secrets,lastAccessSchemaVerified:x?.lastAccessSchemaVerified};
-  ordinaryBindingPlan(args);
+  const args={input,prior,priorBindings:x?.bindings,priorSecretList:x?.secrets,lastAccessSchemaVerified:true};
+  const plan=ordinaryBindingPlan(args);
+  const priorExpected=plan.expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:prior.priorRevision}:b);
+  verifyBindings({expected:priorExpected},x.settings.bindings,x.secrets);
   return args;
  };
  return createClosedUpdateSequence({
@@ -190,6 +206,8 @@ function createOrdinaryClosedUpdateSequence({input,pack,prior,readPrior,transfer
   put,
   verify:async(upload,notBefore)=>{
    const x=await readAfter(),now=clock();
+   const schema=verifyOrdinaryClosedSurface({input,workerId,observation:x});
+   if(schema.catalogDigest!==schemaDigest)fail('ORDINARY_SCHEMA_CHANGED');
    const id=x?.afterVersions?.result?.find(v=>v.number===prior.priorNumber+1)?.id;
    const result=verifyOrdinaryClosedReadback({upload,pack,version:x?.version,id,bindings:x?.bindings,secrets:x?.secrets,afterVersions:x?.afterVersions,afterDeployments:x?.afterDeployments,notBefore,now});
    if(x?.settings?.compatibility_date!=='2026-11-24')fail('SETTINGS');
@@ -361,4 +379,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
