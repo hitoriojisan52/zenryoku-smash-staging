@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN182 / 隔離接続復旧** — #517。PR973統合54e6ea96、ユーザーmain限定/bypass無効完了報告。run47632999387 offline成功、read-only job146029646567 `ISOLATED_PREFLIGHT_RESPONSE` 停止。API応答の具体原因未特定、トークン再発行不要。endpoint別固定型/件数/数値エラーコードの診断、成功かつ完全paginationの場合のみ空errors省略を許容、独立D1/quota観測、auth/429/transport即停止を追加。書込/作成なし。実観測未完、PR972本体draft、main追従必要。本番/既存資源保護維持。
+
 - **PROD-RESUME-20261202 GEN180 / 隔離検証・読取接続** — #517 承認7453754223、PR972 GEN179 925c794d3566ae7bb79992a32309f11808cab5b7 全CI5/5。ユーザー専用Environment/secret/var登録画像確認（値・完全変数名・有効性は未確認）。短期検証account専用token、main限定ブランチ保護を案内。独立した読取専用workflow候補（main dispatch初回のみ、既存stage排他、PRは秘密なし、対象account固定、GET inventory/GraphQL quotaのみ）。実資源作成・本番変更なし。main統合/実行/Free plan/権限・独立評価・配備は別判定。PR972本体を先に統合しない。
 
 - **PROD-RESUME-20261202 GEN138** — #517。GEN136非公開通常版5コード/headers完成7443951137、限定初期開発者登録承認7443992603/7320670924。GEN137 PR969/main b8f3ba30…・専用登録/架空CI5/5・Drive保全、統合後ブラウザ既存警告fixture失敗2回（7444193407）。GEN138はcloseイベント完了を待つfixture修正と限定版単一bundle/strict inherit既存6secret/keep_assets worker-first/版のみPOST・厳密readback/閉鎖状態のみ元版復元contractをoffline検証。live実行器・通常quota/NO_DATA/排他/単回permit・独立評価/配備/本人実機/再閉鎖未完。既存5/旧3版・60表/初期登録保護、初期化/一般公開/通常業務/旧LINE/外部送信/Cron/実残高/secret削除禁止。

@@ -9,22 +9,32 @@ const accountOk=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
 const shaOk=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const tokenOk=x=>typeof x==='string'&&/^\S{20,500}$/.test(x);
 const base='https://api.cloudflare.com/client/v4/accounts/';
-async function observe({account,revision,token,fetcher=fetch,clock=Date.now}={}){
+async function observe({account,revision,token,fetcher=fetch,clock=Date.now,diagnostic=()=>{}}={}){
  if(!accountOk(account)||!shaOk(revision)||!tokenOk(token))stop('CONFIG');
- const get=async endpoint=>{
+ const get=async (endpoint,kind)=>{
   let r,b;
   try{r=await fetcher(base+account+endpoint,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json'},signal:AbortSignal.timeout(15000)})}catch{stop('UNAVAILABLE')}
   if(r?.status===401||r?.status===403)stop('ACCESS_DENIED');
   if(r?.status===429)stop('RATE_LIMIT');
   if(r?.ok!==true||r.redirected!==false)stop('HTTP');
-  try{b=await r.json()}catch{stop('RESPONSE')}
-  if(b?.success!==true||!Array.isArray(b.errors)||b.errors.length||!Array.isArray(b.result))stop('RESPONSE');
+  const type=v=>v===null?'null':Array.isArray(v)?'array':typeof v;
+  try{b=await r.json()}catch{diagnostic({kind,status:r.status,json:false});stop(kind+'_JSON')}
+  // Only fixed labels, booleans, shape types and bounded numeric metadata.
+  // Never log response body, error messages, names, IDs, headers or credentials.
+  const info=b?.result_info,errors=b?.errors;
+  diagnostic({kind,status:r.status,json:true,bodyType:type(b),success:b?.success===true?'true':b?.success===false?'false':type(b?.success),errorsType:type(errors),errorCount:Array.isArray(errors)?Math.min(errors.length,100):null,errorCodes:Array.isArray(errors)?errors.slice(0,5).map(e=>Number.isSafeInteger(e?.code)&&e.code>=1000&&e.code<=999999?e.code:null):[],resultType:type(b?.result),resultCount:Array.isArray(b?.result)?Math.min(b.result.length,1001):null,infoType:type(info),page:Number.isSafeInteger(info?.page)?info.page:null,perPage:Number.isSafeInteger(info?.per_page)?info.per_page:null,count:Number.isSafeInteger(info?.count)?info.count:null,totalCount:Number.isSafeInteger(info?.total_count)?info.total_count:null});
+  if(b?.success!==true)stop(kind+'_SUCCESS');
+  // Some successful API envelopes omit the empty errors array. Require
+  // explicit success, an array result and independently complete pagination;
+  // null, wrong type and all nonempty errors remain rejected.
+  if(errors!==undefined&&(!Array.isArray(errors)||errors.length))stop(kind+'_ERRORS');
+  if(!Array.isArray(b.result))stop(kind+'_RESULT');
   return b;
  };
- async function list(endpoint){
+ async function list(endpoint,kind){
   const rows=[];let total;
   for(let page=1;page<=10;page++){
-   const b=await get(endpoint+'?page='+page+'&per_page=100'),i=b.result_info;
+   const b=await get(endpoint+'?page='+page+'&per_page=100',kind),i=b.result_info;
    if(!i||i.page!==page||i.per_page!==100||i.count!==b.result.length||!Number.isSafeInteger(i.total_count)||i.total_count<0||i.total_count>1000||(total!==undefined&&total!==i.total_count)||b.result.length>100)stop('PAGINATION');
    total=i.total_count;rows.push(...b.result);
    if(rows.length>total)stop('PAGINATION');
@@ -33,10 +43,23 @@ async function observe({account,revision,token,fetcher=fetch,clock=Date.now}={})
   }
   stop('PAGINATION');
  }
- const workers=await list('/workers/workers');
- const databases=await list('/d1/database');
- // Do not emit IDs, existing names, token or provider bodies.
- const quota=await checkQuota({account,token,fetcher,now:clock()});
+ // Inventory and quota checks are independent reads. Gather all three
+ // outcomes once when a shape fails; stop immediately on transport/auth/rate
+ // failures. Never issue a creation request or treat incomplete proof as pass.
+ const failures=[];
+ async function attempt(kind,f){
+  try{return await f()}catch(e){
+   const msg=String(e?.message||'');
+   if(/ACCESS_DENIED|RATE_LIMIT|UNAVAILABLE|_HTTP|_CONFIG/.test(msg))throw e;
+   const code=/^(ISOLATED_PREFLIGHT_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(msg)?msg:'ISOLATED_PREFLIGHT_UNKNOWN';
+   diagnostic({kind,outcome:code});failures.push(code);return null;
+  }
+ }
+ const workers=await attempt('WORKERS',()=>list('/workers/workers','WORKERS'));
+ const databases=await attempt('D1',()=>list('/d1/database','D1'));
+ const quota=await attempt('QUOTA',()=>checkQuota({account,token,fetcher,now:clock()}));
+ if(quota)diagnostic({kind:'QUOTA',withinReserve:quota.withinReserve,rowsRead:quota.rowsRead,rowsWritten:quota.rowsWritten,day:quota.day});
+ if(failures.length)throw Error(failures[0]);
  const normalize=(items,k,regex)=>{
   if(items.some(x=>typeof x.name!=='string'||!x.name||!regex.test(x[k]||'')))stop('INVENTORY');
   const rows=items.map(x=>({id:x[k],name:x.name})).sort((a,b)=>a.id.localeCompare(b.id));
@@ -55,6 +78,6 @@ if(require.main===module){
  const env=process.env;
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.ZS_ISOLATED_ACCOUNT_ID!=='5817f07a73dbb56011012074ce1b11c5'){
   console.error('ISOLATED_PREFLIGHT_SCOPE');process.exitCode=1;
- }else observe({account:env.ZS_ISOLATED_ACCOUNT_ID,revision:env.GITHUB_SHA,token:env.ZS_ISOLATED_PROVISION_TOKEN}).then(x=>console.log('ISOLATED_PREFLIGHT_RESULT '+JSON.stringify(x))).catch(e=>{const msg=String(e?.message||'');console.error(/^(ISOLATED_PREFLIGHT_|SHARED_ISOLATED_PROVISION_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(msg)?msg:'ISOLATED_PREFLIGHT_UNKNOWN');process.exitCode=1});
+ }else observe({account:env.ZS_ISOLATED_ACCOUNT_ID,revision:env.GITHUB_SHA,token:env.ZS_ISOLATED_PROVISION_TOKEN,diagnostic:x=>console.log('ISOLATED_PREFLIGHT_DIAGNOSTIC '+JSON.stringify(x))}).then(x=>console.log('ISOLATED_PREFLIGHT_RESULT '+JSON.stringify(x))).catch(e=>{const msg=String(e?.message||'');console.error(/^(ISOLATED_PREFLIGHT_|SHARED_ISOLATED_PROVISION_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(msg)?msg:'ISOLATED_PREFLIGHT_UNKNOWN');process.exitCode=1});
 }
 module.exports={observe};
