@@ -3,12 +3,13 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
 (async()=>{
  const {renderSharedRolePage}=await import('../d1-staging/app-native/shared-role-screen-candidate.mjs');
  const nonce='fixtureNonce0123456789',html=renderSharedRolePage(nonce);
+ assert.match(html,/data-sky-theme="premium-sport"/);assert.match(html,/data-sky-icon="access"/);assert.match(html,/d1-sky-premium\.css/);assert.match(html,/d1-ui-interaction\.js/);assert.match(html,/🔄 更新/);assert.match(html,/✕ 閉じる/);assert.match(html,/stage-message-region/);
  assert.throws(()=>renderSharedRolePage('"><script>'),/invalid_nonce/);
  const script=html.match(/<script nonce="[^"]+">([\s\S]+)<\/script>/)[1];
  assert.doesNotMatch(script,/localStorage|sessionStorage|document\.cookie|console\./);
  const run=async(initial)=>{
   let role=initial.role,configured=initial.configured,fail=false,setupAvailable=initial.setupAvailable;const requests=[],els={},docHandlers={},windowHandlers={};
-  for(const m of html.matchAll(/id="([^"]+)"/g))els[m[1]]={value:'',hidden:true,disabled:false,textContent:'',className:'',events:{},addEventListener(name,fn){this.events[name]=fn}};
+  for(const m of html.matchAll(/id="([^"]+)"/g))els[m[1]]={value:'',hidden:true,disabled:false,textContent:'',className:'',dataset:{},events:{},addEventListener(name,fn){this.events[name]=fn}};
   const fixtureFetch=async(url,options)=>{
    assert.match(url,/^\/d1-app\/v1\/(auth\/session|shared-role\/[a-z-]+)$/);assert.equal(options.cache,'no-store');assert.equal(options.credentials,'same-origin');
    const body=options.body?JSON.parse(options.body):undefined;requests.push({url,body,method:options.method});
@@ -32,7 +33,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
   return {els,requests,click,target,fail:()=>{fail=true},doc,docHandlers,windowHandlers};
  };
  let f=await run({configured:true,setupAvailable:false,role:'member'});
- assert.equal(f.els.role.textContent,'メンバー');assert.equal(f.els.switcher.hidden,false);assert.equal(f.els.begin.disabled,true);assert.equal(f.els.pinManager.hidden,true);
+ assert.equal(f.els.role.textContent,'メンバー');assert.equal(f.els.message.className,'message neutral');assert.equal(f.els.switcher.hidden,false);assert.equal(f.els.begin.disabled,true);assert.equal(f.els.pinManager.hidden,true);
  await f.target('developer');assert.equal(f.els.challenge.hidden,false);assert.equal(f.els.summary.textContent,'メンバー → 開発者');
  f.els.secret.value='01020304';await f.click('confirm');assert.equal(f.els.secret.value,'');assert.equal(f.els.role.textContent,'開発者');assert.equal(f.els.pinManager.hidden,false);
  await f.click('showPin');assert.equal(f.els.currentPin.value,'01020304');f.doc.hidden=true;f.docHandlers.visibilitychange();assert.equal(f.els.currentPin.value,'');

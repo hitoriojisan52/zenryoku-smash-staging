@@ -12,6 +12,7 @@ import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
 import {reconcileEntryMenus,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
+import {sharedLegacyReadySql,sharedNoWitnessSql} from './effective-role.mjs';
 import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
 import {registerApprovedGroupEvent,GROUP_REGISTER_COMMAND} from './notification-group-binding.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
@@ -161,7 +162,17 @@ async function readBody(req){
  finally{reader.releaseLock();}
  const out=new Uint8Array(size);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.byteLength;}return out;
 }
+// Called only after the existing signature/destination and individual event guards.
+export async function sharedRoleCommandReply(env,e,now){
+ if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true'||!messagingReady(env)||env.APP_NATIVE_LIFF_ENABLED!=='true'||!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID||'')||!env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')||['APP_NATIVE_DEVELOPER_ENABLED','APP_NATIVE_DEVELOPER_PIN_ENABLED','APP_NATIVE_DEVELOPER_MASTER_ENABLED'].some(k=>env[k]==='true'))return null;
+ if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||''))||!(/^(?:権限切替|権限切替 (?:メンバー|当番担当|管理者|開発者))$/.test(e.message.text||'')))return null;
+ const db=env.APP_NATIVE_BFF_DB;
+ const prepared=await db.prepare('SELECT '+sharedLegacyReadySql+' AND '+sharedNoWitnessSql+' AS ok').first();if(prepared?.ok!==1)return {text:ERROR,changed:false};
+ const m=await db.prepare('SELECT active FROM members WHERE line_user_id=? AND active=1').bind(e.source.userId).first();if(m?.active!==1)return {text:DENIED,changed:false};
+ return {text:'🔐 権限切替\n以下のリンクから権限切替画面を開いてください。\nhttps://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=sharedRole',changed:false};
+}
 export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
+ if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')return response(503);
  if(!messagingReady(env))return response(404);
  const u=new URL(req.url);
  if(u.pathname!==LINE_WEBHOOK_PATH||u.search||req.method!=='POST'||req.headers.has('cookie')||req.headers.has('origin'))return response(404);

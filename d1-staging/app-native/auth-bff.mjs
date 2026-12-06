@@ -845,7 +845,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    if(!await sharedPrepared(c))deny(503,'unavailable');
    const s=await session(req,c,options.clock||(()=>new Date()),false);
    if(s.source!=='liff'||!s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1',s.memberBinding,s.sub))deny(403,'forbidden');
-   const n=random();return new Response(renderSharedRolePage(n),{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+n+"'; style-src 'nonce-"+n+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+   const n=random();return new Response(renderSharedRolePage(n),{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+n+"'; style-src 'nonce-"+n+"' 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   }catch(e){if(e?.status===401)return redirect('/d1-app/liff/?entry=sharedRole');const status=[403,404].includes(e?.status)?e.status:503;return json(status,{ok:false,error:status===403?'forbidden':status===404?'not_found':'unavailable'});}
  }
  if(url.pathname==='/d1-app/liff/'){

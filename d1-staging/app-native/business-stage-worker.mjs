@@ -20,6 +20,7 @@ const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{
  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 export async function handleBusinessStage(req,env,options={}){
  try{
+  if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')return reply(503,{ok:false,error:'unavailable'});
   const u=new URL(req.url);
   if(u.protocol!=='https:'||!u.hostname.startsWith(NAME+'.')||
      !u.hostname.endsWith('.workers.dev')||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
@@ -118,6 +119,7 @@ export const BUSINESS_STAGE_CRON='0 15 * * *';
 export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
 export const BUSINESS_STAGE_NOTIFICATION_CRON=NOTIFICATION_CRON;
 export async function handleBusinessStageScheduled(controller,env,options={}){
+ if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')throw Error('ZS_APP_STAGE_CRON_NO_GO');
  const {clock=()=>new Date(),fetchImpl=fetch}=options;
  if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
