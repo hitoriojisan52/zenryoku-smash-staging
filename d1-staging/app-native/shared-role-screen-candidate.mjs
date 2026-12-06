@@ -5,7 +5,7 @@ function client(){
  let csrf='',state=null,ticket=null,busy=false,unknown=false,reauth=false,expiresAt=0,expiryTimer,visibilityEpoch=0;
  const message=(kind,text,persistent=false)=>{const node=by('message');node.className='message '+kind+(kind==='success'||kind==='warning'?' stage-system-message stage-system-message--'+kind:'');node.dataset.skyTransient=String(!persistent&&(kind==='success'||kind==='warning'));node.textContent=text};
  const clear=()=>{ids.forEach(id=>by(id).value='');by('currentPin').hidden=true};
- const invalidate=()=>{clearTimeout(expiryTimer);expiryTimer=undefined;expiresAt=0;csrf='';state=null;ticket=null;unknown=true;reauth=true;by('target').value='';by('role').textContent='本人認証が必要';clear()};
+ const invalidate=()=>{visibilityEpoch++;clearTimeout(expiryTimer);expiryTimer=undefined;expiresAt=0;csrf='';state=null;ticket=null;unknown=true;reauth=true;by('target').value='';by('role').textContent='本人認証が必要';clear()};
  const authMessage=()=>message('error','本人認証の有効期限が切れたか、認証状態が変わりました。「本人認証を更新」から再認証してください。再送は行いません。',true);
  const expired=()=>expiresAt>0&&Date.now()>=expiresAt;
  const scheduleExpiry=()=>{clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{if(expired()){invalidate();paint();if(!busy)authMessage()}else if(expiresAt>0)scheduleExpiry()},Math.min(2147483647,Math.max(0,expiresAt-Date.now())))};
@@ -66,7 +66,7 @@ function client(){
  by('refresh').addEventListener('click',()=>run(refresh));by('target').addEventListener('change',paint);
  by('begin').addEventListener('click',()=>run(async()=>{
   const to=by('target').value;if(!state?.configured||!Object.hasOwn(names,to)||to===state.role)return;
-  const epoch=visibilityEpoch,v=await rpc('begin',{to});if(epoch!==visibilityEpoch||document.hidden){message('neutral','');return}if(v?.unchanged===true){await refresh();return}
+  const epoch=visibilityEpoch,v=await rpc('begin',{to});if(reauth||expired())throw Error('reauth_required');if(epoch!==visibilityEpoch||document.hidden){message('neutral','');return}if(v?.unchanged===true){await refresh();return}
   if(v?.request?.from!==state.role||v.request.to!==to||typeof v.tag!=='string'||!Number.isSafeInteger(v.request.expiresAt))throw Error('unavailable');
   ticket=v;by('summary').textContent=names[state.role]+' → '+names[to];message('neutral','3分以内にパスフレーズを入力してください。',true);
  }));
@@ -85,7 +85,7 @@ function client(){
  by('showPin').addEventListener('click',()=>run(async()=>{
   if(state?.role!=='developer')return;
   if(!by('currentPin').hidden){by('currentPin').value='';by('currentPin').hidden=true;message('neutral','');return}
-  const epoch=visibilityEpoch,v=await rpc('pin-status');if(!pinOk(v?.current))throw Error('unavailable');if(!document.hidden&&epoch===visibilityEpoch){by('currentPin').value=v.current;by('currentPin').hidden=false}message('neutral','');
+  const epoch=visibilityEpoch,v=await rpc('pin-status');if(reauth||expired())throw Error('reauth_required');if(!pinOk(v?.current))throw Error('unavailable');if(!document.hidden&&epoch===visibilityEpoch){by('currentPin').value=v.current;by('currentPin').hidden=false}message('neutral','');
  }));
  by('pinSave').addEventListener('click',()=>run(async()=>{
   if(state?.role!=='developer')return;const next=by('newPin').value,confirm=by('newConfirm').value,master=by('rotateMaster').value;

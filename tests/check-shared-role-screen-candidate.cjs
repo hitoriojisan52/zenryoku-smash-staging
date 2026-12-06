@@ -8,7 +8,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
  const script=html.match(/<script nonce="[^"]+">([\s\S]+)<\/script>/)[1];
  assert.doesNotMatch(script,/localStorage|sessionStorage|document\.cookie|console\./);
  const run=async(initial)=>{
-  let role=initial.role,configured=initial.configured,fail=false,readFail=false,setupAvailable=initial.setupAvailable,authFail=false,denied=false,afterConfirmAuthFail=false,expired=false;const requests=[],els={},docHandlers={},windowHandlers={};
+  let role=initial.role,configured=initial.configured,fail=false,readFail=false,setupAvailable=initial.setupAvailable,authFail=false,denied=false,afterConfirmAuthFail=false,expired=false;const requests=[],els={},docHandlers={},windowHandlers={};let offset=0,timer,releasePin,pinHold=false;
   for(const m of html.matchAll(/id="([^"]+)"/g))els[m[1]]={value:'',hidden:true,disabled:false,textContent:'',className:'',dataset:{},events:{},addEventListener(name,fn){this.events[name]=fn}};
   const fixtureFetch=async(url,options)=>{
    assert.match(url,/^\/d1-app\/v1\/(auth\/session|shared-role\/[a-z-]+)$/);assert.equal(options.cache,'no-store');assert.equal(options.credentials,'same-origin');
@@ -22,16 +22,16 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
    if(op==='begin')return answer({request:{from:role,to:body.to,expiresAt:Date.now()+180000},tag:'fixture-tag'});
    if(op==='confirm'){if(fail)return answer(null,'result_unknown');if(denied)return answer(null,'forbidden');role=body.request.to;if(afterConfirmAuthFail)authFail=true;return answer({changed:true,role})}
    if(op==='setup'){configured=true;setupAvailable=false;return answer({configured:true})}
-   if(op==='pin-status')return answer({current:'01020304',version:1});
+   if(op==='pin-status'){if(pinHold)await new Promise(resolve=>{releasePin=resolve});return answer({current:'01020304',version:1})}
    if(op==='pin-change')return answer({changed:true,version:2});
    throw Error('unexpected');
   };
   const doc={hidden:false,getElementById:id=>els[id],addEventListener:(name,fn)=>docHandlers[name]=fn};
-  vm.runInNewContext(script,{document:doc,window:{addEventListener:(name,fn)=>windowHandlers[name]=fn},fetch:fixtureFetch,AbortSignal,Date,setTimeout:()=>1,clearTimeout:()=>{}});
+  vm.runInNewContext(script,{document:doc,window:{addEventListener:(name,fn)=>windowHandlers[name]=fn},fetch:fixtureFetch,AbortSignal,Date:class extends Date{static now(){return Date.now()+offset}},setTimeout:fn=>{timer=fn;return 1},clearTimeout:()=>{timer=undefined}});
   const idle=()=>new Promise(resolve=>setImmediate(resolve));await idle();
   const click=async id=>{await els[id].events.click();await idle()};
   const target=async value=>{els.target.value=value;els.target.events.change();await click('begin')};
-  return {els,requests,click,target,fail:()=>{fail=true},readFail:()=>{readFail=true},authFail:()=>{authFail=true},restore:()=>{authFail=false;denied=false;expired=false},denied:()=>{denied=true},afterConfirmAuthFail:()=>{afterConfirmAuthFail=true},expire:()=>{expired=true},doc,docHandlers,windowHandlers};
+  return {els,requests,click,target,fail:()=>{fail=true},readFail:()=>{readFail=true},authFail:()=>{authFail=true},restore:()=>{authFail=false;denied=false;expired=false},denied:()=>{denied=true},afterConfirmAuthFail:()=>{afterConfirmAuthFail=true},expire:()=>{expired=true},expireLocally:()=>{offset+=3601000;const fn=timer;assert.equal(typeof fn,'function');fn()},holdPin:()=>{pinHold=true},releasePin:()=>{assert.equal(typeof releasePin,'function');releasePin()},idle,doc,docHandlers,windowHandlers};
  };
  let f=await run({configured:true,setupAvailable:false,role:'member'});
  assert.equal(f.els.role.textContent,'メンバー');assert.equal(f.els.message.className,'message neutral');assert.equal(f.els.switcher.hidden,false);assert.equal(f.els.begin.disabled,true);assert.equal(f.els.pinManager.hidden,true);
@@ -47,6 +47,8 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
  f=await run({configured:true,setupAvailable:false,role:'member'});await f.target('developer');f.els.secret.value='01020304';f.denied();await f.click('confirm');assert.equal(f.els.switcher.hidden,false);assert.match(f.els.message.textContent,/パスフレーズまたは利用権限/);assert.equal(f.els.reauth.className,'button');
  f=await run({configured:true,setupAvailable:false,role:'member'});await f.target('developer');f.els.secret.value='01020304';f.afterConfirmAuthFail();await f.click('confirm');assert.equal(f.els.switcher.hidden,true);assert.match(f.els.message.textContent,/権限切替は完了しましたが.*本人認証を更新.*再送/);assert.equal(f.requests.filter(x=>x.url.endsWith('/confirm')).length,1);
  f=await run({configured:true,setupAvailable:false,role:'member'});f.expire();await f.click('refresh');assert.equal(f.els.switcher.hidden,true);assert.equal(f.els.role.textContent,'本人認証が必要');
+ f=await run({configured:true,setupAvailable:false,role:'developer'});f.holdPin();const pending=f.click('showPin');await f.idle();f.expireLocally();assert.equal(f.els.pinManager.hidden,true);assert.equal(f.els.currentPin.value,'');f.releasePin();await pending;assert.equal(f.els.currentPin.value,'');assert.equal(f.els.currentPin.hidden,true);assert.match(f.els.message.textContent,/本人認証を更新/);
+ console.log('GEN204 expiry during delayed PIN response: no disclosure PASS');
  console.log('GEN204 reauth UI: 401, confirmed write + lost session, 403 credential/permission, expired session, recovery without replay PASS');
  console.log('GEN158 role screen offline DOM fixture: setup/4-role selection/fresh LIFF link/PIN display and clear/no secret URL/no retry on unknown PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
