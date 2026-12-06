@@ -87,6 +87,9 @@ jobs:
     # Main-only secret job is intentionally disabled pending deployment runner
     # review. Never dispatch an initialization-only operation by accident.
     if: false
+    permissions:
+      contents: read
+      actions: read
     environment: app-native-shared-role-isolated
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -103,6 +106,7 @@ jobs:
           path: ${{ runner.temp }}/zs-reviewed
       - name: Initialize only the newly created fixed-ID fictional D1
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
           ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
           ZS_ISOLATED_FREE_CONFIRMED: ${{ inputs.confirm_free_plan }}

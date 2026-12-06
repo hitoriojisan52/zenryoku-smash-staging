@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN202 / 非公開単回Workflow実行器の結線・再起動防止** — #517 承認7458316307。GEN201実行器/固定bundle SHA・同run artifact照合・D1単回fence/実行結果postimage結線、mock/実local成功。GEN202はGitHub workflow_dispatch全履歴が現在の1件のみ・owner/main/初回/同版を確認してからCloudflare処理を許可する候補を追加。実行job if:false維持、既存通常基準/本番保護不変。独立評価と実環境のREST/権限/Free制限は未確認。PR972/976 draft、固定候補不変。
+
 - **PROD-RESUME-20261202 GEN200 / 初回Workflow限定安全判定とREST候補** — #517 承認7458316307。固定隔離環境のGEN199確認済みエラー組のみ許容し欠測を0にしない。初回固定REST定義/instance/終端確認候補、異常系mock、通常基準維持。実行器への結線・独立評価・実配備は未完。initialize if:false、PR972固定候補維持。
 
 - **PROD-RESUME-20261202 GEN192 / 初回限定隔離検証** — #517 承認7456507011。実診断47642517676成功・D1/Worker余裕・DO全3 NO_DATA、未配備画面確認。初回だけの全件空namespace＋全3欠測、固定対象・40呼出以内・再使用禁止・配備前後照合を追加。欠測を0としない。通常安全基準維持。実行job無効、実初期化・配備なし。独立評価、実接続権限・REST契約・CIを残す。

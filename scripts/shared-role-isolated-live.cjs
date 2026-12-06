@@ -13,6 +13,7 @@ const {checkWorkerAnalytics}=require('./shared-worker-analytics.cjs');
 const account='5817f07a73dbb56011012074ce1b11c5',workerId='5d5a776ed15e45bdbff8d7c4ad6d5ca7',databaseId='d8155e91-46bc-4399-9a40-4a4b01065df8';
 const endpoint='https://api.cloudflare.com/client/v4/accounts/'+account;
 const stop=x=>{throw Error('ISOLATED_INIT_'+x)};
+const dispatchPermits=new WeakSet();
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const ident=x=>{if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(x))stop('IDENTIFIER');return '"'+x+'"'};
 const q=(sql,...params)=>({sql,params});
@@ -96,13 +97,14 @@ function verifyNamespace(rows){
  if(own.length!==1||own[0].class!==cls||own[0].use_sqlite!==true||!namespaceOk(own[0].id))stop('DO_NAMESPACE_RECONCILE');
  return own[0].id;
 }
-async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,runtime,workflowRaw,workflowDigest,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
+async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,runtime,workflowRaw,workflowDigest,dispatchPermit,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
  if(accountId!==account||freeConfirmed!==true||typeof proveCurrent!=='function'||!/^[a-f0-9]{40}$/.test(mainRevision||'')||!/^\S{20,500}$/.test(token||''))stop('SCOPE');
  // The CLI must not perform initialization/deployment alone. A trusted
  // reviewed same-run remote driver and a positive resource-budget proof
  // are required for real transport. Existing offline mocks may omit them.
  const workflowMode=workflowRaw!==undefined;
  if((!workflowMode||runtime)&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
+ if(fetcher===fetch&&(!dispatchPermit||!dispatchPermits.delete(dispatchPermit)))stop('DISPATCH_PROOF');
  if(workflowMode&&runtime)stop('RUNTIME_SCOPE');
  if(runtime&&(!exact(runtime,'getPlatformProxy,proveBudget')||typeof runtime.getPlatformProxy!=='function'||typeof runtime.proveBudget!=='function'))stop('RUNTIME_SCOPE');
  const budget=async phase=>{if(runtime&&await runtime.proveBudget({phase,account,workerId,databaseId,maxCalls:40})!==true)stop('RUNTIME_BUDGET');};
@@ -274,14 +276,35 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
 function assertExecution(e){
  if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!==REPO||e.GITHUB_REPOSITORY_ID!=='1459765623'||e.GITHUB_ACTOR_ID!=='357278270'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_RUN_ATTEMPT!=='1'||e.GITHUB_JOB!=='initialize'||e.GITHUB_WORKFLOW_REF!==REPO+'/'+WORKFLOW+'@refs/heads/main'||e.GITHUB_WORKFLOW_SHA!==e.GITHUB_SHA||e.ZS_ISOLATED_ACCOUNT_ID!==account||e.ZS_ISOLATED_FREE_CONFIRMED!=='true')stop('EXECUTION');
 }
+// A fresh workflow_dispatch is not the same as a rerun of one run.
+// Require the complete single-dispatch history before reading any Cloudflare
+// credentials or making any provider calls. A deleted/lagging GitHub history
+// is not independently provable; the fixed resource and D1 fences remain.
+async function verifySingleDispatch(e,fetcher=fetch){
+ assertExecution(e);
+ const runId=Number(e.GITHUB_RUN_ID),token=e.GITHUB_TOKEN;
+ if(!/^\d+$/.test(e.GITHUB_RUN_ID||'')||!Number.isSafeInteger(runId)||runId<=0||typeof token!=='string'||!/^\S{20,500}$/.test(token)||!hex64(e.ZS_ISOLATED_ARTIFACT_DIGEST)||!hex64(e.ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST))stop('DISPATCH_SCOPE');
+ const url='https://api.github.com/repos/'+REPO+'/actions/workflows/shared-role-isolated-initialize-deploy.yml/runs?event=workflow_dispatch&per_page=100';
+ let r,b;try{
+  r=await fetcher(url,{method:'GET',redirect:'error',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false||/rel="next"/.test(r.headers.get('link')||''))stop('DISPATCH_HISTORY');
+  b=await r.json();
+ }catch{stop('DISPATCH_HISTORY')}
+ if(b?.total_count!==1||!Array.isArray(b.workflow_runs)||b.workflow_runs.length!==1)stop('DISPATCH_HISTORY');
+ const x=b.workflow_runs[0];
+ if(x?.id!==runId||x.event!=='workflow_dispatch'||x.run_attempt!==1||x.status!=='in_progress'||x.head_branch!=='main'||x.head_sha!==e.GITHUB_SHA||x.path!==WORKFLOW||x.repository?.id!==1459765623||x.repository?.full_name!==REPO||x.head_repository?.id!==1459765623||x.actor?.id!==357278270||x.triggering_actor?.id!==357278270)stop('DISPATCH_IDENTITY');
+ const proof=Object.freeze({runId,revision:e.GITHUB_SHA});dispatchPermits.add(proof);
+ return proof;
+}
 if(require.main===module){
  (async()=>{
   const e=process.env;assertExecution(e);
+  const dispatchPermit=await verifySingleDispatch(e);
   const raw=fs.readFileSync(e.ZS_ISOLATED_ARTIFACT_PATH),artifact=JSON.parse(raw.toString('utf8'));
   const workflowRaw=fs.readFileSync(e.ZS_ISOLATED_WORKFLOW_ARTIFACT_PATH);
   const proveCurrent=async rev=>{try{return execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8',timeout:15000,maxBuffer:4096}).trim()===rev&&execFileSync('git',['ls-remote','origin','refs/heads/main'],{encoding:'utf8',timeout:15000,maxBuffer:4096}).trim()===rev+'\trefs/heads/main'}catch{return false}};
-  const result=await run({artifact,raw,artifactDigest:e.ZS_ISOLATED_ARTIFACT_DIGEST,mainRevision:e.GITHUB_SHA,token:e.ZS_ISOLATED_PROVISION_TOKEN,accountId:e.ZS_ISOLATED_ACCOUNT_ID,freeConfirmed:true,proveCurrent,workflowRaw,workflowDigest:e.ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST,emit:x=>console.log('ISOLATED_INIT_EVENT '+JSON.stringify(x))});
+  const result=await run({artifact,raw,artifactDigest:e.ZS_ISOLATED_ARTIFACT_DIGEST,mainRevision:e.GITHUB_SHA,token:e.ZS_ISOLATED_PROVISION_TOKEN,accountId:e.ZS_ISOLATED_ACCOUNT_ID,freeConfirmed:true,proveCurrent,workflowRaw,workflowDigest:e.ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST,dispatchPermit,emit:x=>console.log('ISOLATED_INIT_EVENT '+JSON.stringify(x))});
   console.log('ISOLATED_INIT_RESULT '+JSON.stringify(result));
  })().catch(e=>{const s=String(e?.message||'');console.error(/^(ISOLATED_INIT_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(s)?s:'ISOLATED_INIT_UNKNOWN_RECONCILE');process.exitCode=1});
 }
-module.exports={run,validateArtifact,validateWorkflowBundle,assertExecution,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};
+module.exports={run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};

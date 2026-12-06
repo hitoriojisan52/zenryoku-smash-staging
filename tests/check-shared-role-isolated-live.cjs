@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
-const {run,validateArtifact,validateWorkflowBundle,assertExecution,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
+const {run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
 const raw=fs.readFileSync(process.argv[2]),artifact=JSON.parse(raw),digest=crypto.createHash('sha256').update(raw).digest('hex');
 const workflowRaw=fs.readFileSync(process.argv[3]),workflowDigest=crypto.createHash('sha256').update(workflowRaw).digest('hex');
 const {NAME:workflowName,INSTANCE,REVISION,READ}=require('../scripts/shared-role-isolated-workflow-engine.cjs');
@@ -80,6 +80,16 @@ async function simulate(mode){
  try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
 }
 (async()=>{
+ const workflowPath='.github/workflows/shared-role-isolated-initialize-deploy.yml',repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,actorId=357278270;
+ const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_ACTOR_ID:String(actorId),GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'initialize',GITHUB_WORKFLOW_REF:repo+'/'+workflowPath+'@refs/heads/main',GITHUB_WORKFLOW_SHA:mainRevision,GITHUB_SHA:mainRevision,ZS_ISOLATED_ACCOUNT_ID:account,ZS_ISOLATED_FREE_CONFIRMED:'true',GITHUB_RUN_ID:'12345',GITHUB_TOKEN:token,ZS_ISOLATED_ARTIFACT_DIGEST:digest,ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST:workflowDigest};
+ const runRecord={id:12345,event:'workflow_dispatch',run_attempt:1,status:'in_progress',head_branch:'main',head_sha:mainRevision,path:workflowPath,repository:{id:repoId,full_name:repo},head_repository:{id:repoId},actor:{id:actorId},triggering_actor:{id:actorId}};
+ const fetchHistory=async(url,o)=>{assert.equal(url,'https://api.github.com/repos/'+repo+'/actions/workflows/shared-role-isolated-initialize-deploy.yml/runs?event=workflow_dispatch&per_page=100');assert.equal(o.method,'GET');assert.equal(o.headers.authorization,'Bearer '+token);return Response.json({total_count:1,workflow_runs:[runRecord]})};
+ assert.equal((await verifySingleDispatch(env,fetchHistory)).runId,12345);
+ for(const body of [{total_count:2,workflow_runs:[runRecord,{...runRecord,id:12344}]},{total_count:2,workflow_runs:[runRecord]},{total_count:0,workflow_runs:[]},{total_count:1,workflow_runs:[{...runRecord,id:12344}]},{total_count:1,workflow_runs:[{...runRecord,run_attempt:2}]},{total_count:1,workflow_runs:[{...runRecord,head_sha:'c'.repeat(40)}]},{total_count:1,workflow_runs:[{...runRecord,actor:{id:1}}]}])await assert.rejects(verifySingleDispatch(env,async()=>Response.json(body)),/DISPATCH/);
+ await assert.rejects(verifySingleDispatch(env,async()=>new Response(null,{status:403})),/DISPATCH/);
+ await assert.rejects(verifySingleDispatch({...env,GITHUB_RUN_ATTEMPT:'2'},fetchHistory),/EXECUTION/);
+ await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,workflowRaw,workflowDigest}),/DISPATCH_PROOF/);
+ console.log('GEN202 first-dispatch history fence PASS; no provider calls');
  await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true}),/RUNTIME_UNAVAILABLE/);
  for(const [mode,pattern,queries,deploys,opens] of [['runtimeBudgetDenied',/RUNTIME_BUDGET/,0,0,0],['runtimeExistingDO',/NOT_FIRST_USE/,1,0,0],['runtimePartialDO',/NOT_FIRST_USE/,1,0,0],['runtimeProbeLost',/ROLLBACK_PROBE_RECONCILE/,2,0,0],['runtimeProbeUnexpected',/ROLLBACK_PROBE_RECONCILE/,2,0,0],['runtimeProbePartial',/ROLLBACK_POSTIMAGE_RECONCILE/,3,0,0],['runtimeInvocationBudgetDenied',/RUNTIME_BUDGET/,5,1,0],['runtimeProxyFailure',/RUNTIME_RECONCILE/,5,1,1]]){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,queries);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys);assert.equal(x.proxyOpens,opens);
