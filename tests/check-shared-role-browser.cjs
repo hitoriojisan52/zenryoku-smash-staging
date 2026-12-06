@@ -8,7 +8,7 @@ const root=path.resolve(__dirname,'..'),sleep=ms=>new Promise(r=>setTimeout(r,ms
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root);
  const nonce='fixtureNonce0123456789',html=renderSharedRolePage(nonce),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-role-browser-'));
  const csp="default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"' 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
- let role='member',configured=true,setupAvailable=false,failConfirm=false,failRefresh=false,confirmCount=0,chrome,ws,requests=[];
+ let role='member',configured=true,setupAvailable=false,failConfirm=false,failRefresh=false,failAuth=false,confirmCount=0,chrome,ws,requests=[];
  const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://localhost');requests.push(u.pathname);
   res.setHeader('cache-control','no-store');res.setHeader('x-content-type-options','nosniff');
@@ -18,8 +18,9 @@ const root=path.resolve(__dirname,'..'),sleep=ms=>new Promise(r=>setTimeout(r,ms
   if(!u.pathname.startsWith('/d1-app/v1/')){res.statusCode=404;return res.end();}
   let raw='';for await(const chunk of req)raw+=chunk;
   const body=raw?JSON.parse(raw):{},op=name;
-  const answer=(data,error)=>{res.statusCode=error?503:200;res.setHeader('content-type','application/json');res.end(JSON.stringify(error?{ok:false,error}:{ok:true,data}));};
-  if(op==='session')return answer({authenticated:true,active:true,sharedRoleAvailable:true,csrfToken:'fictional-csrf'});
+  const answer=(data,error)=>{res.statusCode=error==='unauthorized'?401:error==='forbidden'?403:error?503:200;res.setHeader('content-type','application/json');res.end(JSON.stringify(error?{ok:false,error}:{ok:true,data}));};
+  if(op==='session')return failAuth?answer(null,'unauthorized'):answer({authenticated:true,active:true,sharedRoleAvailable:true,csrfToken:'fictional-csrf',expiresAt:Math.floor(Date.now()/1000)+3600});
+  if(failAuth){if(op==='confirm')confirmCount++;return answer(null,'unauthorized')}
   if(req.headers['x-csrf-token']!=='fictional-csrf')return answer(null,'forbidden');
   if(op==='status')return failRefresh?answer(null,'unavailable'):answer({role,configured,setupAvailable});
   if(op==='begin')return answer({request:{from:role,to:body.to,expiresAt:Date.now()+180000},tag:'fictional-ticket'});
@@ -67,6 +68,10 @@ const root=path.resolve(__dirname,'..'),sleep=ms=>new Promise(r=>setTimeout(r,ms
   await command('Page.navigate',{url});await until("document.getElementById('role')?.textContent==='開発者'");
   failConfirm=true;await choose('member');await confirm();await until("document.getElementById('message').textContent.includes('再送せず')");assert.equal(confirmCount,2);assert.equal(await evalPage("document.getElementById('switcher').hidden"),true);
   await evalPage("document.getElementById('refresh').click();true");await until("!document.getElementById('switcher').hidden");assert.equal(confirmCount,2);
+  failConfirm=false;await choose('member');failAuth=true;await confirm();await until("document.getElementById('role').textContent==='本人認証が必要'");assert.equal(confirmCount,3);assert.equal(await evalPage("document.getElementById('switcher').hidden&&document.getElementById('challenge').hidden&&document.getElementById('secret').value===''&&document.getElementById('reauth').classList.contains('primary')"),true);assert.equal(await evalPage("document.getElementById('reauth').getAttribute('href')"),'/d1-app/liff/?entry=sharedRole');
+  failAuth=false;await evalPage("document.getElementById('refresh').click();true");await until("!document.getElementById('switcher').hidden");assert.equal(confirmCount,3);
+  await choose('duty');await confirm();await until("document.getElementById('role').textContent==='当番担当'");await choose('admin');await confirm();await until("document.getElementById('role').textContent==='管理者'");await choose('member');await confirm();await until("document.getElementById('role').textContent==='メンバー'");assert.equal(confirmCount,6);
+  console.log('GEN204 actual Chromium: session denial / recovery without replay / duty-admin-member UI mock PASS');
   configured=false;setupAvailable=true;role='admin';await command('Page.navigate',{url});await until("!document.getElementById('setup')?.hidden");
   assert.equal(await evalPage("document.getElementById('switcher').hidden"),true);
   assert.ok(requests.includes('/d1-app/liff/d1-sky-premium.css'));assert.ok(requests.includes('/d1-app/liff/sky-premium-icons.webp'));assert.ok(requests.includes('/d1-app/liff/d1-ui-interaction.js'));assert.equal(exceptions.length,0);
