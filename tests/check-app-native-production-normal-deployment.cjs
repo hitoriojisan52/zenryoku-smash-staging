@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName}=require('../scripts/app-native-production-normal-package.cjs');
 const {verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
-const {createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
+const {createOrdinaryClosedUpdateSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex'),id=n=>String(n).repeat(8)+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -112,6 +112,27 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   assert.throws(()=>verifyOrdinaryPrior({versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,priorId:vId(18),priorRevision,now:start,...patch}));rejectedOrdinary++;
  }
  console.log('GEN13 ordinary closed update: all six secrets retained, exact readback and '+rejectedOrdinary+' rejections');
+ // GEN14: real shared sequence with fixture callbacks. Fail closed before
+ // transfer or PUT if prior history/settings changed, never retry a phase.
+ const beforeState={versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,bindings:priorFull,secrets:priorSecretList,lastAccessSchemaVerified:true};
+ const afterState={afterVersions:ordinary.afterVersions,afterDeployments:ordinary.afterDeployments,version:ordinaryVersion,bindings:ordinaryUpload.expected,secrets:priorSecretList,settings:{compatibility_date:'2026-11-24',bindings:ordinaryUpload.expected}};
+ for(const mode of ['ok','before-drift','after-drift','binding-drift','schema-drift','stale','asset-unknown','put-unknown','post-drift','settings-drift']){
+  const order=[];let reads=0,nowAt=start;
+  const sequence=createOrdinaryClosedUpdateSequence({input,pack,prior:priorProof,clock:()=>nowAt,
+   readPrior:async()=>{order.push('read');reads++;if(mode==='stale')nowAt=start+300001;
+    if(mode==='before-drift'||mode==='after-drift'&&reads===2)return {...beforeState,versions:vi([19,18,17,16])};
+    if(mode==='binding-drift'&&reads===2)return {...beforeState,bindings:priorFull.slice(1)};
+    if(mode==='schema-drift')return {...beforeState,lastAccessSchemaVerified:false};
+    return beforeState;},
+   transfer:async()=>{order.push('assets');if(mode==='asset-unknown')throw Error('fixture unknown');return token;},
+   put:async u=>{order.push('put');const meta=JSON.parse(await u.form.get('metadata').text());assert.equal(meta.bindings.filter(b=>b.type==='inherit').length,6);if(mode==='put-unknown')throw Error('fixture unknown');return start;},
+   readAfter:async()=>{order.push('verify');nowAt=now;if(mode==='post-drift')return {...afterState,version:{...ordinaryVersion,number:20}};if(mode==='settings-drift')return {...afterState,settings:{...afterState.settings,bindings:[]}};return afterState;}
+  });
+  if(mode==='ok'){const r=await sequence();assert.equal(r.newNumber,19);assert.equal(r.remoteAuthorized,false);assert.equal(r.releaseAllowed,false);assert.deepEqual(order,['read','assets','read','put','verify']);}
+  else {await assert.rejects(sequence);const expectedOrder=['before-drift','schema-drift','stale'].includes(mode)?['read']:mode==='asset-unknown'?['read','assets']:['after-drift','binding-drift'].includes(mode)?['read','assets','read']:mode==='put-unknown'?['read','assets','read','put']:['read','assets','read','put','verify'];assert.deepEqual(order,expectedOrder,mode);}
+  const count=order.length;await assert.rejects(sequence,/REPEAT_NO_RETRY/);assert.equal(order.length,count,mode);
+ }
+ console.log('GEN14 shared closed-update sequence 10/10 and non-resend PASS');
  const sent=[],reports=[],calls=[];
  const target={accountId:input.accountId},transferArgs={account:input.accountId,token:'x'.repeat(32),target,pack,assets,assertScope:async()=>true,reserve:n=>calls.push(n),report:(n,d)=>reports.push([n,d])};
  const envelope=(status,result)=>({ok:true,redirected:false,status,body:{success:true,errors:[],result}});

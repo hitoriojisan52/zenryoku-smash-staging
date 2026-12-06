@@ -173,15 +173,26 @@ function verifyOrdinaryPrior({versions,deployments,priorId,priorRevision,now}={}
 }
 // Reuse existing target binding plan; preserve all existing nonsecret values
 // except revision. Only the closed configuration is supported by this contract.
-function prepareOrdinaryClosedUpload({input,pack,prior,priorBindings,priorSecretList,assetJwt,lastAccessSchemaVerified}={}){
- verifyPack(pack);
+function verifyOrdinaryPriorUnchanged({prior,versions,deployments,now}={}){
  const p=ordinaryPriorProofs.get(prior);
- if(!p||!jwt(assetJwt)||lastAccessSchemaVerified!==true)fail('ORDINARY_UPLOAD_SCOPE');
+ if(!p||!Number.isFinite(now)||now<p.observedAt||now-p.observedAt>300000)fail('ORDINARY_PRIOR_STALE');
+ const observed=verifyOrdinaryPrior({versions,deployments,priorId:prior.priorId,priorRevision:prior.priorRevision,now});
+ if(observed.priorNumber!==prior.priorNumber||!eq(versions.result,p.versions.result)||!eq(deployments.result,p.deployments.result))fail('ORDINARY_PRIOR_CHANGED');
+ return true;
+}
+function ordinaryBindingPlan({input,prior,priorBindings,priorSecretList,lastAccessSchemaVerified}={}){
+ if(!ordinaryPriorProofs.has(prior)||lastAccessSchemaVerified!==true)fail('ORDINARY_UPLOAD_SCOPE');
  const plan=publicBindingPlan(input,{lastAccessSchemaVerified});
  const plain=plan.bindings,allSecrets=[...priorSecrets,receiptSecret].sort();
  const expected=sorted(plain.concat(allSecrets.map(name=>({name,type:'secret_text'}))));
  const expectedBefore=expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:prior.priorRevision}:b);
  verifyBindings({expected:expectedBefore},priorBindings,priorSecretList);
+ return {plain,allSecrets,expected};
+}
+function prepareOrdinaryClosedUpload({input,pack,prior,priorBindings,priorSecretList,assetJwt,lastAccessSchemaVerified}={}){
+ verifyPack(pack);
+ if(!jwt(assetJwt))fail('ORDINARY_UPLOAD_SCOPE');
+ const {plain,allSecrets,expected}=ordinaryBindingPlan({input,prior,priorBindings,priorSecretList,lastAccessSchemaVerified});
  const bindings=plain.concat(allSecrets.map(name=>({name,type:'inherit',old_name:name})));
  if(bindings.some(b=>b.type==='secret_text')||bindings.filter(b=>b.name===closedFlag&&b.type==='plain_text'&&b.text==='false').length!==1||new Set(bindings.map(b=>b.name)).size!==bindings.length)fail('ORDINARY_UPLOAD_SCOPE');
  const tag='zs-normal-closed-'+hash(pack.digest+'\n'+pack.pdf.digest).slice(0,40);
@@ -200,4 +211,4 @@ function verifyOrdinaryClosedReadback({upload,pack,version,id,bindings,secrets,a
  verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now},transition.newNumber);
  return transition;
 }
-module.exports={verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
