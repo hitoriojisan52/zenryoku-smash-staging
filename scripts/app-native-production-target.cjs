@@ -68,6 +68,7 @@ function prepareProductionSources(input,sources){
  worker=replaceExact(worker,"if(entryReleasePaused(env,options)){","{");
  worker=replaceExact(worker,"if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env,true);","env=entryReleaseEnvironment(env);");
  worker=replaceExact(worker,"export async function handleBusinessStage(","async function handleBusinessStage(");
+ worker=replaceExact(worker,"async function handleBusinessStage(req,env,options={}){","async function handleBusinessStage(req,env,options={}){\n if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')return reply(503,{ok:false,error:'unavailable'});");
  worker=replaceExact(worker,"export async function handleBusinessStageScheduled(","async function handleBusinessStageScheduled(");
  worker=replaceExact(worker,"if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);","env=entryReleaseEnvironment(env);");
  const start="export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){",end="\nexport async function handleAppNativeBff(";

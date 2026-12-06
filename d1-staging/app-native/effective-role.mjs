@@ -31,3 +31,16 @@ export const protectedRoleSqlForDb=db=>db?.sharedAuthorityEnabled===true?"(EXIST
 
 // SQL is constructed from a trusted server adapter only. No client mode input.
 export function developerSubjectSqlForDb(db,legacy){const p=sharedDeveloperSql(db);return p?"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND "+p+")":legacy;}
+
+// Server-only candidate runtime checks shared by the outer and LINE paths.
+// The actual deployment/retirement/quota gate is separate; no flags set here.
+export function sharedRuntimeBindingValid(env){
+ return env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true'&&env.APP_NATIVE_LIFF_ENABLED==='true'&&/^\d{5,20}$/.test(env.LINE_LOGIN_CHANNEL_ID||'')&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID||'')&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')&&['APP_NATIVE_DEVELOPER_ENABLED','APP_NATIVE_DEVELOPER_PIN_ENABLED','APP_NATIVE_DEVELOPER_MASTER_ENABLED'].every(k=>env[k]===undefined)&&/^[a-f0-9]{64}$/i.test(env.APP_NATIVE_AUTH_KEY_HEX||'')&&/^[a-f0-9]{64}$/.test(env.SHARED_ROLE_SERVICE_KEY||'')&&env.SHARED_ROLE_SERVICE_KEY!==env.APP_NATIVE_AUTH_KEY_HEX.toLowerCase()&&/^[a-z0-9][a-z0-9-]{2,63}$/.test(env.SHARED_CREDENTIAL_SCOPE||'')&&typeof env.SHARED_CREDENTIAL_OBJECT?.idFromName==='function'&&typeof env.SHARED_CREDENTIAL_OBJECT?.get==='function'&&typeof env.APP_NATIVE_BFF_DB?.prepare==='function'&&typeof env.APP_NATIVE_BFF_DB?.batch==='function';
+}
+export function sharedRuntimeDb(env){
+ const raw=env.APP_NATIVE_BFF_DB;
+ return env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'?{sharedAuthorityEnabled:true,prepare:sql=>raw.prepare(sql),batch:ss=>raw.batch(ss)}:raw;
+}
+export async function sharedRuntimeReady(env){
+ return sharedRuntimeBindingValid(env)&&(await env.APP_NATIVE_BFF_DB.prepare('SELECT '+sharedAuthorityReadySql+' AS ok').first())?.ok===1;
+}

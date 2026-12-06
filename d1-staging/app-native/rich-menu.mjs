@@ -1,4 +1,4 @@
-import {effectiveDutySql,effectiveDutySqlForDb} from './effective-role.mjs';
+import {effectiveDutySql,effectiveDutySqlForDb,sharedAuthorityReadySql} from './effective-role.mjs';
 import {mayDiscoverMySmash} from './my-smash-read.mjs';
 import {tabbedDefinitions,tabbedTiles,tabbedAliasMatches,tabKey,tabbedAllowed} from './rich-menu-tabs.mjs';
 export {tabbedDefinitions,tabbedTiles,tabbedAliasMatches,tabKey,tabAlias,tabbedImageKey} from './rich-menu-tabs.mjs';
@@ -120,6 +120,7 @@ export async function discoverMenus(token,fetcher=fetch,{exclusive=false,allowPa
 }
 export async function desiredMenu(db,sub,pinAuthorityEnabled=false){
  if(!subject(sub))fail();
+ if(db.sharedAuthorityEnabled===true&&(await db.prepare('SELECT '+sharedAuthorityReadySql+' AS ok').first())?.ok!==1)fail();
  const row=await db.prepare("SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+ (db.sharedAuthorityEnabled===true?effectiveDutySqlForDb(db):effectiveDutySql(pinAuthorityEnabled))+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?").bind(sub).first();
  const role=row?.role||'registration';
  if(role!=='admin'&&!Object.hasOwn(menuTiles,role))fail();
@@ -179,6 +180,7 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  }
  if(!menuId(wanted))fail();
  if(typeof entryMenuState==='function'&&(await entryMenuState()!==entryMode||await desiredMenu(db,sub,pinAuthorityEnabled)!==role))return 'changed_during_sync';
+ if(db.sharedAuthorityEnabled===true&&(await desiredMenu(db,sub,pinAuthorityEnabled)!==role||readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden))return 'changed_during_sync';
  if(current===wanted)return 'unchanged';
  if(catalogReady&&entryMode===null&&(await desiredMenu(db,sub,pinAuthorityEnabled)!==role||role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden))return 'changed_during_sync';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});
