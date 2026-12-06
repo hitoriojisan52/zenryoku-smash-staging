@@ -63,3 +63,54 @@ const db=fixture();try{
  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
  console.log('GEN152 offline legacy preparation: atomic projection/rollback, legacy rows unchanged, stale writes blocked, lock/pending/conflict refusal, no activation PASS');
 }finally{db.close()}
+
+(async()=>{
+ const db=fixture(),now=Math.floor(Date.now()/1000),scope='fictional-stage',key='c'.repeat(64),pepper='b'.repeat(64),pin='01020304',master='fictional-new-master';
+ const old=global.fetch;global.fetch=async()=>{throw Error('OFFLINE_NETWORK_FORBIDDEN')};
+ try{
+  const {createSharedRoleServiceCandidate}=await import('../d1-staging/app-native/shared-role-service-candidate.mjs'),{createCredential,verifyCredential}=await import('../d1-staging/app-native/shared-role-credential-candidate.mjs'),role=await import('../d1-staging/app-native/effective-role.mjs'),authority=await import('../d1-staging/app-native/developer-authority.mjs');
+  const legacyBefore=JSON.stringify(tables.map(n=>db.prepare('SELECT * FROM '+n+' ORDER BY rowid').all()));
+  const adapter={prepare(sql){const make=args=>({sql,args,bind:(...a)=>make(a),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({success:true,results:db.prepare(sql).all(...args)})});return make([])},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({sql,args})=>{const st=db.prepare(sql);return {success:true,results:st.columns().length?st.all(...args):(st.run(...args),[])}});db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
+  const sharedDb={...adapter,sharedAuthorityEnabled:true},seen=new Set();
+  const verifier={async derive(v){const {actor,nonce,expiresAt,...args}=v;if(seen.has(nonce))return {state:'duplicate'};seen.add(nonce);return {state:'derived',record:await createCredential({...args,scope,pepper})}},async verify(v){const {actor,nonce,expiresAt,...args}=v;if(seen.has(nonce))return {state:'duplicate'};seen.add(nonce);return await verifyCredential({...args,scope,pepper})?{state:'verified',version:v.version}:{state:'rejected'}}};
+  const aes=await crypto.subtle.importKey('raw',Buffer.from('de'.repeat(32),'hex'),'AES-GCM',false,['encrypt','decrypt']),enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+  const seal=async(v,aad)=>{const iv=crypto.getRandomValues(new Uint8Array(12));return {iv:Buffer.from(iv).toString('base64url'),ciphertext:Buffer.from(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(aad)},aes,enc.encode(v))).toString('base64url')}};
+  const unseal=async(iv,c,aad)=>dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(iv,'base64url'),additionalData:enc.encode(aad)},aes,Buffer.from(c,'base64url')));
+  const session=c=>{const s={source:'liff',memberBinding:'M-'+c,sub:'U'+c.repeat(32),sh:c.repeat(64),bh:('1'+c).repeat(32)},ch='2'+s.sh.slice(1),access='3'+s.sh.slice(1);db.prepare('INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)').run(s.bh,now+3600);db.prepare('INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at,claimed_at,completed_at) VALUES(?,?,?,?,?)').run(ch,s.bh,now+300,now-2,now-1);db.prepare('INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,?)').run(s.sh,ch,s.bh,access,'fictional-cipher','f'.repeat(64),now+3600,s.memberBinding);return s};
+  const owner=session('a'),duty=session('b'),reserve=session('c'),ordinary=session('d');
+  const svc=s=>createSharedRoleServiceCandidate({db:adapter,session:s,clock:Date.now,key,scope,verifier,seal,unseal,notificationEnabled:false});
+  const setup={pin,confirm:pin,master},deny=(p,code)=>assert.rejects(p,e=>e.code===code);
+  await deny(svc(owner).status(),'forbidden');prepare(db);
+  assert.deepEqual(await svc(owner).status(),{configured:false,role:'developer',setupAvailable:true});
+  await deny(svc(reserve).setup(setup),'forbidden');
+  assert.equal(await authority.developerAuthorized(sharedDb,owner.sub,owner.memberBinding),false);
+  assert.deepEqual(await svc(owner).setup(setup),{configured:true});
+  await deny(svc(owner).setup(setup),'forbidden');
+  const sqlBool=(predicate,s)=>db.prepare('SELECT '+predicate+' AS ok FROM members m WHERE m.member_id=?').get(s.memberBinding).ok===1;
+  const sw=async(s,to,secret=pin)=>svc(s).confirm({...await svc(s).begin({to}),secret});
+  assert.equal(await authority.developerAuthorized(sharedDb,owner.sub,owner.memberBinding),true);
+  assert.equal((await svc(duty).status()).role,'duty');
+  assert.equal(sqlBool(role.formalAdminSqlForDb(sharedDb),owner),true);
+  assert.equal(sqlBool(role.formalAdminSqlForDb(sharedDb),reserve),false);
+  assert.equal(sqlBool(role.managedUrOwnerSqlForDb(sharedDb),reserve),true);
+  assert.equal(sqlBool(role.protectedRoleSqlForDb(sharedDb),duty),true);
+  assert.deepEqual(await sw(owner,'member'),{changed:true,role:'member'});
+  assert.equal(await authority.developerAuthorized(sharedDb,owner.sub,owner.memberBinding),false);
+  assert.equal(sqlBool(role.formalAdminSqlForDb(sharedDb),owner),true);
+  await deny(sw(reserve,'member'),'last_admin');
+  assert.deepEqual(await sw(reserve,'member',master),{changed:true,role:'member'});
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM members WHERE active=1 AND is_admin=1').get().n,0);
+  assert.deepEqual(await sw(reserve,'admin',master),{changed:true,role:'admin'});
+  assert.deepEqual(await sw(owner,'developer'),{changed:true,role:'developer'});
+  assert.deepEqual(await sw(duty,'member'),{changed:true,role:'member'});
+  assert.deepEqual(await sw(ordinary,'developer'),{changed:true,role:'developer'});
+  assert.equal(sqlBool(role.formalAdminSqlForDb(sharedDb),ordinary),false);
+  assert.equal(sqlBool(role.managedUrOwnerSqlForDb(sharedDb),ordinary),false);
+  assert.equal(sqlBool(role.protectedRoleSqlForDb(sharedDb),duty),true);
+  assert.throws(()=>db.prepare("UPDATE members SET is_admin=1 WHERE member_id='M-b'").run(),/DEVELOPER_ROLE_PROTECTED/);
+  assert.equal(n(db,'app_shared_role_legacy_witness'),0);assert.equal(n(db,'app_shared_role_demotion_witness'),0);
+  assert.equal(JSON.stringify(tables.map(n=>db.prepare('SELECT * FROM '+n+' ORDER BY rowid').all())),legacyBefore);
+  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
+  console.log('GEN153 offline migrated shared service: retained legacy credentials, bootstrap-only setup, protected self-switch, final-admin master recovery, formal/managed separation, witness consumption PASS');
+ }finally{global.fetch=old;db.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

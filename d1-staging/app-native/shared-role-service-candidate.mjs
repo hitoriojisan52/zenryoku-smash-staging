@@ -3,6 +3,7 @@
 // fresh LIFF session, sessionBoundDb, origin/CSRF fence and private RPC stub.
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 import {sharedCredentialScheme} from './shared-role-credential-candidate.mjs';
+import {sharedLegacyReadySql,sharedNoWitnessSql} from './effective-role.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v),one=(db,s,...v)=>q(db,s,...v).first();
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SHARED_ROLE_GUARD','$.ok') END AS authorized",...v);
 const changed=db=>guard(db,'changes()=1');
@@ -15,11 +16,11 @@ const scopeOk=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{2,63}$/.test(v);
 const int=v=>Number.isSafeInteger(v)&&v>=0;
 const deny=(status,code)=>{throw Object.assign(Error(code),{status,code})};
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
-const legacyEmpty="NOT EXISTS(SELECT 1 FROM app_developer_accounts)";
+const legacyReady=sharedLegacyReadySql+' AND '+sharedNoWitnessSql;
 const recent="EXISTS(SELECT 1 FROM app_liff_sessions s JOIN app_liff_challenges h ON h.challenge_hash=s.challenge_hash AND h.browser_hash=s.browser_hash JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.member_binding=? AND s.revoked_at IS NULL AND s.expires_at>? AND b.revoked_at IS NULL AND b.expires_at>? AND h.completed_at BETWEEN ? AND ?)";
 const team="EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=m.member_id AND tm.active=1 AND t.active=1)";
 const roleSql="CASE WHEN m.is_admin=1 AND r.elevated=1 THEN 'developer' WHEN m.is_admin=1 THEN 'admin' WHEN COALESCE(r.duty_override,"+team+")=1 THEN 'duty' ELSE 'member' END";
-const memberSql="SELECT m.member_id,m.is_admin,COALESCE(r.role_version,0) AS version,COALESCE(r.formal_admin,m.is_admin) AS formal_admin,CASE WHEN r.member_id IS NULL THEN 0 ELSE 1 END AS state_exists,"+roleSql+" AS role FROM members m LEFT JOIN app_shared_role_state r ON r.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history h WHERE h.member_id=m.member_id)";
+const memberSql="SELECT m.member_id,m.is_admin,COALESCE(r.role_version,0) AS version,COALESCE(r.formal_admin,m.is_admin) AS formal_admin,CASE WHEN r.member_id IS NULL THEN 0 ELSE 1 END AS state_exists,EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) AS legacy_protected,"+roleSql+" AS role FROM members m LEFT JOIN app_shared_role_state r ON r.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history h WHERE h.member_id=m.member_id)";
 const enc=new TextEncoder();
 const toHex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const random=()=>toHex(crypto.getRandomValues(new Uint8Array(32)));
@@ -36,8 +37,8 @@ function parsed(c,scope){
  return {...c,pin,master};
 }
 const configFence=(db,c)=>guard(db,"EXISTS(SELECT 1 FROM app_shared_role_config WHERE singleton_key='shared-role' AND pin_version=? AND pin_record=? AND master_record=? AND pin_iv=? AND pin_ciphertext=?)",c.pin_version,c.pin_record,c.master_record,c.pin_iv,c.pin_ciphertext);
-const baseFence=(db,s,at)=>guard(db,ready+' AND '+legacyEmpty+' AND '+recent,...authArgs(s,at));
-const memberFence=(db,s,a)=>guard(db,"EXISTS(SELECT 1 FROM ("+memberSql+") WHERE version=? AND state_exists=? AND role=? AND is_admin=? AND formal_admin=?)",...boundArgs(s),a.version,a.state_exists,a.role,a.is_admin,a.formal_admin);
+const baseFence=(db,s,at)=>guard(db,ready+' AND '+legacyReady+' AND '+recent,...authArgs(s,at));
+const memberFence=(db,s,a)=>guard(db,"EXISTS(SELECT 1 FROM ("+memberSql+") WHERE version=? AND state_exists=? AND role=? AND is_admin=? AND formal_admin=? AND legacy_protected=?)",...boundArgs(s),a.version,a.state_exists,a.role,a.is_admin,a.formal_admin,a.legacy_protected);
 const bootstrapFence=(db,s)=>guard(db,"EXISTS(SELECT 1 FROM app_setup_state z JOIN members m ON m.member_id=z.bootstrap_admin_member_id WHERE z.singleton_key='app' AND m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1)",...boundArgs(s));
 const audit=(db,op,kind,s,at,response)=>q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",op,kind,s.memberBinding,new Date(at*1000).toISOString(),s.memberBinding,JSON.stringify({response}));
 const auditAbsent=(db,op)=>guard(db,'NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',op);
@@ -62,10 +63,12 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
  const context=async()=>{
   if(s?.source!=='liff'||!hex(s.sh,64)||!hex(s.bh,64)||typeof s.memberBinding!=='string'||!s.memberBinding||!/^U[0-9a-f]{32}$/i.test(s.sub||''))deny(403,'forbidden');
   const at=Math.floor(time()/1000);
-  if(!(await one(db,'SELECT '+ready+' AND '+legacyEmpty+' AND '+recent+' AS ok',...authArgs(s,at)))?.ok)deny(403,'forbidden');
+  if(!(await one(db,'SELECT '+ready+' AND '+legacyReady+' AND '+recent+' AS ok',...authArgs(s,at)))?.ok)deny(403,'forbidden');
   const a=await one(db,memberSql,...boundArgs(s));
-  if(!a||!int(a.version)||!roleOk(a.role)||![0,1].includes(a.is_admin)||![0,1].includes(a.formal_admin)||![0,1].includes(a.state_exists))deny(403,'forbidden');
-  return {at,a,c:parsed(await one(db,cfgSql),scope)};
+  if(!a||!int(a.version)||!roleOk(a.role)||![0,1].includes(a.is_admin)||![0,1].includes(a.formal_admin)||![0,1].includes(a.state_exists)||![0,1].includes(a.legacy_protected)||a.legacy_protected===1&&a.state_exists!==1)deny(403,'forbidden');
+  const c=parsed(await one(db,cfgSql),scope);
+  if(!c&&a.state_exists===1&&a.legacy_protected!==1)deny(403,'forbidden');
+  return {at,a,c};
  };
  const actor=()=>hash(key,'actor',[scope,s.memberBinding]);
  const rpc=async(method,{kind,secret,version,record,nonce=random(),expiresAt=time()+180000})=>{
@@ -80,17 +83,17 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
  async function status(){
   const {a,c}=await context();
   const b=await one(db,"SELECT EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND bootstrap_admin_member_id=?) AS ok",s.memberBinding);
-  return {configured:!!c,role:a.role,setupAvailable:!c&&a.role==='admin'&&b?.ok===1};
+  return {configured:!!c,role:a.role,setupAvailable:!c&&['admin','developer'].includes(a.role)&&b?.ok===1};
  }
  async function setup(body){
   if(!exact(body,['pin','confirm','master'])||!pinOk(body.pin)||body.pin!==body.confirm||!masterOk(body.master))deny(400,'invalid_input');
   const {a,c}=await context();
-  if(c||a.role!=='admin'||!(await one(db,"SELECT EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND bootstrap_admin_member_id=?) AS ok",s.memberBinding))?.ok)deny(403,'forbidden');
+  if(c||!['admin','developer'].includes(a.role)||!(await one(db,"SELECT EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND bootstrap_admin_member_id=?) AS ok",s.memberBinding))?.ok)deny(403,'forbidden');
   const pin=await rpc('derive',{kind:'pin',secret:body.pin,version:1});
   const master=await rpc('derive',{kind:'master',secret:body.master,version:1});
   const encrypted=await seal(body.pin,'shared-role:'+scope+':1');if(!sealedOk(encrypted))deny(503,'unavailable');
   const at=Math.floor(time()/1000),op='DS-SETUP-'+crypto.randomUUID();
-  await batch(db,[baseFence(db,s,at),memberFence(db,s,a),bootstrapFence(db,s),guard(db,'NOT EXISTS(SELECT 1 FROM app_shared_role_config)'),auditAbsent(db,op),
+  await batch(db,[baseFence(db,s,at),memberFence(db,s,a),bootstrapFence(db,s),guard(db,'NOT EXISTS(SELECT 1 FROM app_shared_role_config) AND NOT EXISTS(SELECT 1 FROM app_shared_role_state r WHERE NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=r.member_id))'),auditAbsent(db,op),
    q(db,"INSERT INTO app_shared_role_config(singleton_key,pin_version,pin_record,master_record,pin_iv,pin_ciphertext,created_at) VALUES('shared-role',1,?,?,?,?,?)",JSON.stringify(pin),JSON.stringify(master),encrypted.iv,encrypted.ciphertext,at),changed(db),audit(db,op,'developer.shared_setup',s,at,{configured:true,version:1}),changed(db)]);
   return {configured:true};
  }
@@ -124,13 +127,14 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   const changeAdmin=q(db,'UPDATE members SET is_admin=? WHERE member_id=? AND active=1 AND is_admin=?',admin,s.memberBinding,a.is_admin);
   // Clear a current elevated row before demotion; promote member before
   // recording an elevated row. Both changes and audit use the same batch.
+  if(a.legacy_protected===1)st.push(q(db,"INSERT INTO app_shared_role_legacy_witness(member_id,role_version,pin_version,nonce,session_hash,browser_hash,expires_at,target_role,proof_kind) VALUES(?,?,?,?,?,?,?,?,?)",s.memberBinding,a.version+1,c.pin_version,p.nonce,s.sh,s.bh,Math.ceil(p.expiresAt/1000),p.to,kind),changed(db));
   if(admin)st.push(changeAdmin,changed(db),changeState,changed(db));else {
    st.push(changeState,changed(db));
    if(demotion&&kind==='master')st.push(q(db,"INSERT INTO app_shared_role_demotion_witness(member_id,role_version,pin_version,nonce,session_hash,browser_hash,expires_at,target_role,proof_kind) VALUES(?,?,?,?,?,?,?,?,'master')",s.memberBinding,a.version+1,c.pin_version,p.nonce,s.sh,s.bh,Math.ceil(p.expiresAt/1000),p.to),changed(db));
    st.push(changeAdmin,changed(db));
   }
-  st.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_shared_role_demotion_witness)'));
-  st.push(memberFence(db,s,{version:a.version+1,state_exists:1,role:p.to,is_admin:admin,formal_admin:a.formal_admin}),audit(db,op,'developer.shared_role',s,at,{from:a.role,to:p.to,version:a.version+1}),changed(db));
+  st.push(guard(db,sharedNoWitnessSql));
+  st.push(memberFence(db,s,{version:a.version+1,state_exists:1,role:p.to,is_admin:admin,formal_admin:a.formal_admin,legacy_protected:a.legacy_protected}),audit(db,op,'developer.shared_role',s,at,{from:a.role,to:p.to,version:a.version+1}),changed(db));
   if(notificationEnabled&&a.is_admin===1&&!admin)st.push(...revokeAdminNotices(db,{actor:s.memberBinding,memberId:s.memberBinding,at:new Date(at*1000).toISOString(),roleOperationId:op,requestHash:await hash(key,'audit',op)}));
   await batch(db,st);return {changed:true,role:p.to};
  }

@@ -10,7 +10,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('OFFLINE_NETWORK_FORBIDDEN')};
  try{
   db.exec('PRAGMA foreign_keys=ON');for(const x of buildPlan().batch)db.prepare(x.sql).all(...x.params);
-  for(const f of ['shared-role-state-candidate.sql','shared-role-config-candidate.sql','shared-role-last-admin-candidate.sql'])db.exec(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native',f),'utf8'));
+  for(const f of ['shared-role-state-candidate.sql','shared-role-config-candidate.sql','shared-role-last-admin-candidate.sql','shared-role-legacy-retirement-candidate.sql'])db.exec(fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native',f),'utf8'));
   function member(c,admin=0,active=1){const id='M-'+c,sub='U'+c.repeat(32);db.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,?,?,?)').run(id,'架空',sub,active,admin,'カクウ');return {source:'liff',memberBinding:id,sub,sh:c.repeat(64),bh:('1'+c).repeat(32)}}
   const owner=member('a',1);
   const at=new Date(now*1000).toISOString();
@@ -41,14 +41,14 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   // unconfigured shared mode. Legacy mode remains unchanged.
   const dutyDb=new DatabaseSync(':memory:');
   try{
-   dutyDb.exec("CREATE TABLE members(member_id TEXT); INSERT INTO members VALUES('M-fixture'); CREATE TABLE team_memberships(member_id TEXT,team_id TEXT,active INTEGER); INSERT INTO team_memberships VALUES('M-fixture','T-fixture',1); CREATE TABLE duty_teams(team_id TEXT,active INTEGER); INSERT INTO duty_teams VALUES('T-fixture',1); CREATE TABLE app_shared_role_state(member_id TEXT,duty_override INTEGER); CREATE TABLE app_shared_role_config(singleton_key TEXT); CREATE TABLE app_developer_accounts(member_id TEXT); CREATE TABLE app_shared_role_demotion_witness(member_id TEXT);");
+   dutyDb.exec("CREATE TABLE members(member_id TEXT); INSERT INTO members VALUES('M-fixture'); CREATE TABLE team_memberships(member_id TEXT,team_id TEXT,active INTEGER); INSERT INTO team_memberships VALUES('M-fixture','T-fixture',1); CREATE TABLE duty_teams(team_id TEXT,active INTEGER); INSERT INTO duty_teams VALUES('T-fixture',1); CREATE TABLE app_shared_role_state(member_id TEXT,duty_override INTEGER,role_version INTEGER DEFAULT 1); CREATE TABLE app_shared_role_config(singleton_key TEXT); CREATE TABLE app_developer_accounts(member_id TEXT,role_version INTEGER DEFAULT 0); CREATE TABLE app_shared_role_demotion_witness(member_id TEXT); CREATE TABLE app_shared_role_legacy_witness(member_id TEXT); CREATE TABLE app_shared_role_legacy_retirement(singleton_key TEXT,account_count INTEGER);");
    const duty=mode=>dutyDb.prepare('SELECT '+role.effectiveDutySql(mode)+' AS ok FROM members m').get().ok;
    assert.equal(duty(false),1);assert.equal(duty('shared'),0);
    dutyDb.exec("INSERT INTO app_shared_role_config VALUES('shared-role')");
    assert.equal(duty('shared'),1);
-   dutyDb.exec("INSERT INTO app_shared_role_state VALUES('M-fixture',0)");
+   dutyDb.exec("INSERT INTO app_shared_role_state(member_id,duty_override) VALUES('M-fixture',0)");
    assert.equal(duty('shared'),0);
-   dutyDb.exec("UPDATE app_shared_role_state SET duty_override=1; INSERT INTO app_developer_accounts VALUES('M-fixture')");
+   dutyDb.exec("UPDATE app_shared_role_state SET duty_override=1; INSERT INTO app_developer_accounts(member_id) VALUES('M-fixture')");
    assert.equal(duty('shared'),0);assert.equal(duty(false),1);
    dutyDb.exec("DELETE FROM app_developer_accounts; INSERT INTO app_shared_role_demotion_witness VALUES('M-fixture')");
    assert.equal(duty('shared'),0);

@@ -22,7 +22,7 @@ WHEN OLD.active=1 AND OLD.is_admin=1
  AND (NEW.active<>1 OR NEW.is_admin<>1)
  AND NOT EXISTS(SELECT 1 FROM members WHERE member_id<>OLD.member_id AND active=1 AND is_admin=1)
  AND NOT (
-  (NOT EXISTS(SELECT 1 FROM app_shared_role_config) AND (NEW.active=1 AND NEW.is_admin=0 AND NEW.member_id=OLD.member_id AND NEW.line_user_id IS OLD.line_user_id
+  (NOT EXISTS(SELECT 1 FROM app_shared_role_config) AND NOT EXISTS(SELECT 1 FROM app_shared_role_legacy_retirement) AND (NEW.active=1 AND NEW.is_admin=0 AND NEW.member_id=OLD.member_id AND NEW.line_user_id IS OLD.line_user_id
   AND EXISTS(SELECT 1 FROM app_developer_pin_state p
    JOIN app_developer_master_credentials k ON k.member_id=p.member_id AND k.pin_version=p.pin_version
    JOIN app_developer_accounts d ON d.member_id=p.member_id
@@ -32,7 +32,7 @@ WHEN OLD.active=1 AND OLD.is_admin=1
     AND x.state='processing' AND x.expected_version=d.role_version
     AND x.from_role IN ('admin','developer') AND x.to_role IN ('member','duty') AND e.kind='verified')))
   OR (NEW.active=1 AND NEW.is_admin=0 AND NEW.member_id=OLD.member_id AND NEW.line_user_id IS OLD.line_user_id
-   AND NOT EXISTS(SELECT 1 FROM app_developer_accounts)
+   AND ((NOT EXISTS(SELECT 1 FROM app_developer_accounts) AND NOT EXISTS(SELECT 1 FROM app_shared_role_legacy_retirement)) OR EXISTS(SELECT 1 FROM app_shared_role_legacy_retirement z WHERE z.singleton_key='legacy-retirement' AND z.account_count=(SELECT COUNT(*) FROM app_developer_accounts) AND NOT EXISTS(SELECT 1 FROM app_developer_accounts d LEFT JOIN app_shared_role_state r USING(member_id) WHERE r.member_id IS NULL OR r.role_version<=d.role_version)))
    AND EXISTS(SELECT 1 FROM app_shared_role_demotion_witness x
     JOIN app_shared_role_state r ON r.member_id=x.member_id AND r.role_version=x.role_version
     JOIN app_shared_role_config c ON c.singleton_key='shared-role' AND c.pin_version=x.pin_version

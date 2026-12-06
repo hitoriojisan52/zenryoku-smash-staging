@@ -115,7 +115,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
   check("EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roleSql(db)+"=?) AND NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)",target,t.line_user_id,t.role,target);
   if(developerEnabled&&['role','withdraw'].includes(action)){
    if(db.sharedAuthorityEnabled===true){
-    const p=await q(db,'SELECT '+sharedAuthorityReadySql+' AS ready,EXISTS(SELECT 1 FROM app_shared_role_state WHERE member_id=? AND elevated=1) AS protected',target).first();
+    const p=await q(db,'SELECT '+sharedAuthorityReadySql+' AS ready,EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND '+protectedRoleSqlForDb(db)+') AS protected',target).first();
     if(p?.ready!==1||p.protected!==0)fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
     check(sharedAuthorityReadySql+' AND NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND '+protectedRoleSqlForDb(db)+')',target);
    }else{
@@ -149,7 +149,7 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    // A formal appointment clears an existing temporary override and advances
    // its version. Never create a temporary-role record for an ordinary member.
    if(db.sharedAuthorityEnabled===true){
-    check(sharedAuthorityReadySql+' AND NOT EXISTS(SELECT 1 FROM app_shared_role_state WHERE member_id=? AND elevated=1)',target);
+    check(sharedAuthorityReadySql+' AND NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND '+protectedRoleSqlForDb(db)+')',target);
     add('UPDATE app_shared_role_state SET formal_admin=?,duty_override=NULL,role_version=role_version+1 WHERE member_id=? AND elevated=0',b.role==='admin'?1:0,target);
    }
    add('UPDATE members SET is_admin=? WHERE member_id=? AND active=1',b.role==='admin'?1:0,target);one();
