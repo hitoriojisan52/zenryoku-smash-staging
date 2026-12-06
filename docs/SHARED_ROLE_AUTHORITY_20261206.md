@@ -187,3 +187,7 @@ GEN177全CI5/5、17:21自動予約は実行済だが開発不能・連鎖なし�
 
 ## GEN182 — 専用読取接続結果とmain追従
 ユーザーが専用Environment設定とmain制限を完了、PR973 main統合54e6ea96。実run47632999387 offline成功、read-only job146029646567 は ISOLATED_PREFLIGHT_RESPONSE で停止（認証・無料枠の完全確認未成立、具体形状未特定）。PR974のendpoint別固定診断・独立D1/quota読取の修正CI2/2成功、main635bf4150c73f4d846a90c9f6f64324f71170efdへ統合。mainからの4ファイル差分のみ取り込み、重複したpreflight/testはmain正本を使用し、専用CI維持。次はmainで新規dispatchを1回実行（既存run再実行禁止）、固定診断でAPI契約・quota確認。実資源未作成、既存環境/本番変更なし。PR972はdraft維持。
+
+
+## GEN184 — 隔離資源作成成功、固定IDの初期化候補
+作成証跡 #517 comment7455512445 / run47635757300 job146038463770、main8d9acd3fecfab6ddff8ac07c9cb340a196c57b50。新規Worker 5d5a776ed15e45bdbff8d7c4ad6d5ca7、D1 d8155e91-46bc-4399-9a40-4a4b01065df8。Free本人確認・D1 62/5、Worker推計10、非公開・ID独立GET成功。空schema未確認、再作成不可。初期化候補は作成済みの固定IDに限定し、空schema/metadata/非公開/最新main・fresh quotaを再確認。fixtureをREST文字列paramに変換（nullは固定INSERTのNULLリテラル）、メモリreplay、全schemaとfixture件数/保護条件を検証。単回batch、結果不明は再送禁止。実行CLI/workflowは未接続、本番/既存環境変更なし。mainのGEN183差分を追従。独立品質評価未実施。

@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {preflight,verifyCreated,budget}=require('../scripts/shared-role-isolated-provision.cjs');
-const {NAME,DBNAME}=require('../scripts/shared-role-isolated-fixture.cjs');
+const {NAME,DBNAME}=require('../scripts/shared-role-isolated-preflight.cjs');
 const now=Date.parse('2026-12-06T08:00:00Z'),account='a'.repeat(32),revision='b'.repeat(40);
 const quota={day:'2026-12-06',observedAt:new Date(now).toISOString(),rowsRead:1000,rowsWritten:200,withinReserve:true};
 const existingWorker='c'.repeat(32),existingDb='cccccccc-cccc-cccc-cccc-cccccccccccc';

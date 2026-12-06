@@ -1,0 +1,67 @@
+name: Shared role isolated - create empty resources
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/shared-role-isolated-create-empty.yml'
+      - 'scripts/shared-role-isolated-preflight.cjs'
+      - 'tests/check-shared-role-isolated-preflight.cjs'
+      - 'scripts/shared-role-isolated-provision.cjs'
+      - 'tests/check-shared-role-isolated-provision.cjs'
+      - 'scripts/shared-role-isolated-create-empty.cjs'
+      - 'tests/check-shared-role-isolated-create-empty.cjs'
+  workflow_dispatch:
+    inputs:
+      confirm_free_plan:
+        description: 'I verified the existing validation account is on Workers Free; do not upgrade or enable paid products.'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('shared-role-isolated-create-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
+  cancel-in-progress: false
+  queue: max
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tests/check-shared-role-isolated-preflight.cjs
+          node tests/check-shared-role-isolated-provision.cjs
+          node tests/check-shared-role-isolated-create-empty.cjs
+  create-empty:
+    needs: offline
+    if: >-
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      inputs.confirm_free_plan == true
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Create only two new private empty resources, once, with fresh preflight
+        env:
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_FREE_CONFIRMED: ${{ inputs.confirm_free_plan }}
+        run: node scripts/shared-role-isolated-create-empty.cjs

@@ -3,7 +3,7 @@
 // A future authorized runner must acquire the existing shared exclusion and
 // fresh quota, attest account/plan, and reconcile every ambiguous response.
 const crypto=require('node:crypto');
-const {NAME,DBNAME}=require('./shared-role-isolated-fixture.cjs');
+const {NAME,DBNAME}=require('./shared-role-isolated-preflight.cjs');
 const stop=x=>{throw Error('SHARED_ISOLATED_PROVISION_NO_GO_'+x)};
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
@@ -31,16 +31,28 @@ function preflight({account,revision,quota,now,workers,databases}={}){
  const expected={account,revision,day,observedAt:quota.observedAt,workerInventoryDigest:digest(w),databaseInventoryDigest:digest(d),workerIds:w.map(x=>x.id),databaseIds:d.map(x=>x.id)};
  return {expected,proofDigest:digest(expected),budget,worker:{method:'POST',url:base+account+'/workers/workers',body:{name:NAME,logpush:false,observability:{enabled:false,logs:{enabled:false,persist:false,invocation_logs:false},traces:{enabled:false,persist:false}},subdomain:{enabled:false,previews_enabled:false},tags:[...tags],tail_consumers:[]}},database:{method:'POST',url:base+account+'/d1/database',body:{name:DBNAME}},deploymentAllowed:false};
 }
-function verifyCreated(plan,worker,db){
+function verifyPlan(plan){
  const e=plan?.expected;
  if(plan?.deploymentAllowed!==false||!e||!hex(e.account)||!revisionOk(e.revision)||plan.proofDigest!==digest(e)||!Array.isArray(e.workerIds)||!Array.isArray(e.databaseIds))stop('PLAN');
+ return e;
+}
+function verifyWorker(plan,worker){
+ const e=verifyPlan(plan);
  if(!hex(worker?.id)||worker.name!==NAME||e.workerIds.includes(worker.id)||worker.deployed_on!==null||worker.logpush!==false||worker.observability?.enabled!==false||worker.observability?.logs?.enabled!==false||worker.observability?.traces?.enabled!==false||worker.subdomain?.enabled!==false||worker.subdomain?.previews_enabled!==false||!Array.isArray(worker.tail_consumers)||worker.tail_consumers.length||JSON.stringify(worker.tags)!==JSON.stringify(tags))stop('WORKER_SURFACE');
  const refs=worker.references;
  if(!refs||Object.keys(refs).sort().join(',')!=='dispatch_namespace_outbounds,domains,durable_objects,queues,workers'||Object.values(refs).some(x=>!Array.isArray(x)||x.length))stop('WORKER_REFERENCES');
+ return worker.id;
+}
+function verifyDatabase(plan,db){
+ const e=verifyPlan(plan);
  if(!uuid(db?.uuid)||db.name!==DBNAME||e.databaseIds.includes(db.uuid))stop('DB_ID');
+ return db.uuid;
+}
+function verifyCreated(plan,worker,db){
+ const e=verifyPlan(plan),workerId=verifyWorker(plan,worker),databaseId=verifyDatabase(plan,db);
  // Confirm exact empty schema via a subsequent read and reconcile creation
  // timestamps / account / immutable IDs from an actual independent GET.
  // Creation response alone does not prove isolation or permit initialization.
- return {workerId:worker.id,databaseId:db.uuid,revision:e.revision,createdSurfaceMatched:true,emptySchemaProven:false,deploymentAllowed:false};
+ return {workerId,databaseId,revision:e.revision,createdSurfaceMatched:true,emptySchemaProven:false,deploymentAllowed:false};
 }
-module.exports={preflight,verifyCreated,budget};
+module.exports={preflight,verifyCreated,verifyWorker,verifyDatabase,budget,NAME,DBNAME};
