@@ -65,7 +65,7 @@ async function simulate(mode){
   const p=url.slice(root.length);
   if(url==='https://api.cloudflare.com/client/v4/graphql'){
    const q=JSON.parse(o.body).query;
-   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
+   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'||mode==='runner-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
   }
   if(o.method==='GET'){
    if(url.includes('/zones?'))return response(page([]));
@@ -143,7 +143,8 @@ async function observeOrdinary(mode){
  const expected=rev=>publicBindingPlan({...input,revision:rev},{lastAccessSchemaVerified:true}).bindings.concat([...priorSecrets,'APP_NATIVE_RECEIPT_GAS_KEY'].map(name=>({name,type:'secret_text'})));
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
- let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0;
+ let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null;
+ const runnerMode=mode.startsWith('runner-');const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
  const auth=async()=>{authorizations++;return true};auth.assertLocal=()=>true;
  const fetcher=async(url,o)=>{
   calls++;
@@ -152,6 +153,23 @@ async function observeOrdinary(mode){
    const q=JSON.parse(o.body).query;
    assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
    return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
+  }
+  if(runnerMode&&url===root+sp+'/assets-upload-session'){
+   assert.equal(o.method,'POST');sessions++;assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
+   const hashes=Object.values(JSON.parse(o.body).manifest).slice(0,bucketPlan).map(x=>[x.hash]);
+   return response(envelope({jwt:'fixture.session.token',buckets:hashes}));
+  }
+  if(runnerMode&&url===root+'workers/assets/upload?base64=true'){
+   assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer fixture.session.token');bucketCalls++;
+   if(mode==='runner-asset-unknown')throw Error('connection lost');
+   return bucketCalls===bucketPlan?response(envelope({jwt:'fixture.complete.token'}),201):response(envelope(null),202);
+  }
+  if(runnerMode&&url===root+sp+'?bindings_inherit=strict'){
+   assert.equal(o.method,'PUT');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);puts++;
+   const meta=JSON.parse(await o.body.get('metadata').text());assert.equal(meta.bindings.filter(b=>b.type==='inherit').length,6);assert.equal(meta.assets.jwt,'fixture.complete.token');
+   ordinaryVersion={id:id(5),number:5,urls:[],created_on:date,main_module:pack.main,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:meta.annotations,modules:[{name:pack.main,content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')}],assets:{config:pdfConfig},bindings:expected(revision)};
+   post=true;if(mode==='runner-put-unknown')throw Error('connection lost');
+   return response(envelope({id:spec.worker,has_assets:true,cache_options:{enabled:false}}));
   }
   if(o.method==='POST'){
    assert.equal(url,root+'d1/database/'+databaseId+'/query');assert.deepEqual(JSON.parse(o.body),{batch:[schema.query]});assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);sql++;
@@ -162,7 +180,7 @@ async function observeOrdinary(mode){
   if(url.includes('/zones?')){assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_ZONE_READ_TOKEN);return response(page([]))}
   assert.ok(url.startsWith(root));assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
   const p=url.slice(root.length),bindings=expected(post?revision:priorRevision);
-  if(p==='workers/workers?page=1&per_page=100'){workerReads++;return response(page([w]))}
+  if(p==='workers/workers?page=1&per_page=100'){workerReads++;return response(page([mode==='open-surface'?{...w,logpush:true}:w]))}
   if(p==='d1/database?page=1&per_page=100')return response(page([{name:spec.database,uuid:mode==='bad-target'?id(9):databaseId}]));
   if(p===wp)return response(envelope(mode==='open-surface'?{...w,logpush:true}:w));
   if(p===sp+'/subdomain')return response(envelope(w.subdomain));
@@ -173,11 +191,24 @@ async function observeOrdinary(mode){
   if(p===wp+'/versions?page=1&per_page=100')return response(post?inv([5,4,3,2]):beforeV);
   if(p===sp+'/deployments?page=1&per_page=100')return response(mode==='missing-page'?envelope({deployments:old}):ds(post?next:old));
   if(p===sp+'/versions/'+(post?id(5):priorId)){versionReads++;return response(envelope({id:post?id(5):priorId,number:post?5:4,resources:{bindings}}))}
-  if(p===wp+'/versions/'+id(5)+'?include=modules'){versionReads++;return response(envelope({id:id(5),number:5,modules:[],...(mode==='alternative'?{}:{bindings})}))}
+  if(p===wp+'/versions/'+id(5)+'?include=modules'){versionReads++;if(runnerMode){const v=mode==='runner-post-drift'?{...ordinaryVersion,modules:[]}:ordinaryVersion;return response(envelope(v))}return response(envelope({id:id(5),number:5,modules:[],...(mode==='alternative'?{}:{bindings})}))}
   if(p===sp+'/settings')return response(envelope({compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false,bindings}));
   if(p===sp+'/secrets')return response(envelope(bindings.filter(b=>b.type==='secret_text')));
   throw Error('unexpected read');
  };
+ if(runnerMode){
+  const run=()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at});
+  if(['runner-ok','runner-five-buckets'].includes(mode)){
+   const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.equal(result.rowsRead,489);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);assert.equal(result.releaseAllowed,false);assert.equal(sessions,1);assert.equal(bucketCalls,bucketPlan);assert.equal(puts,1);assert.equal(sql,3);assert.ok(calls<=60);
+  }else{
+   await assert.rejects(run,mode==='runner-six-buckets'?/HTTP_BUDGET/:mode==='runner-no-data'?/NO_DATA/:mode==='runner-asset-unknown'?/ASSET_RESULT_UNKNOWN_NO_RETRY/:mode==='runner-put-unknown'?/UPLOAD_RESULT_UNKNOWN_NO_RETRY/:/VERSION_READBACK/);
+   assert.ok(calls<=60);assert.equal(sessions,mode==='runner-no-data'?0:1);assert.equal(puts,['runner-put-unknown','runner-post-drift'].includes(mode)?1:0);
+   if(mode==='runner-six-buckets'||mode==='runner-no-data')assert.equal(bucketCalls,0);
+   if(mode==='runner-asset-unknown')assert.equal(bucketCalls,1);
+   if(mode==='runner-put-unknown')assert.equal(sql,2);
+  }
+  return;
+ }
  const reader=mod.exports.createOrdinaryObservationReader({input,workerId,priorId,priorRevision,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at});
  if(['ok','alternative','stale'].includes(mode)){
   const proof=await reader.prepare();assert.equal(proof.priorNumber,4);const first=calls;
@@ -196,6 +227,8 @@ async function observeOrdinary(mode){
 (async()=>{
  for(const mode of ['ok','alternative','stale','no-data','bad-target','missing-page','bad-schema','open-surface','unknown-sql'])await observeOrdinary(mode);
  console.log('GEN17 fixed-target ordinary reader: 9/9, exact SELECT, no Workflow/DO queries, non-resend PASS');
+ for(const mode of ['runner-ok','runner-five-buckets','runner-six-buckets','runner-no-data','runner-asset-unknown','runner-put-unknown','runner-post-drift'])await observeOrdinary(mode);
+ console.log('GEN18 complete ordinary candidate: 7/7, unified 60-call budget, exact PUT/readback and non-resend PASS');
  for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate','three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'])await simulate(mode);
   const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=4,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const now=Date.parse('2026-12-05T18:45:00Z'),created='2026-12-05T18:44:00Z';
