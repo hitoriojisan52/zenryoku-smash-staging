@@ -1,0 +1,81 @@
+// Candidate only. Existing same-origin BFF; no browser storage or URL secrets.
+function client(){
+ const by=id=>document.getElementById(id),names={member:'メンバー',duty:'当番担当',admin:'管理者',developer:'開発者'};
+ const ids=['secret','pin','pinConfirm','master','masterConfirm','newPin','newConfirm','rotateMaster','currentPin'];
+ let csrf='',state=null,ticket=null,busy=false,unknown=false;
+ const message=(kind,text)=>{by('message').className='message '+kind;by('message').textContent=text};
+ const clear=()=>{ids.forEach(id=>by(id).value='');by('currentPin').hidden=true};
+ const paint=()=>{
+  by('setup').hidden=!state?.setupAvailable||unknown;by('switcher').hidden=!state?.configured||unknown;
+  by('pinManager').hidden=!state?.configured||state.role!=='developer'||unknown;by('challenge').hidden=!ticket||unknown;
+  by('close').href=state?.configured?'/d1-app/liff/?entry=management':'/d1-app/';
+  for(const id of ['refresh','begin','confirm','cancel','setupSave','showPin','pinSave'])by(id).disabled=busy;
+  by('begin').disabled=busy||!!ticket||!Object.hasOwn(names,by('target').value)||by('target').value===state?.role;
+  by('target').disabled=busy||!!ticket;
+ };
+ const api=async(path,body)=>{
+  let r,j;try{r=await fetch('/d1-app/v1/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'x-zs-request':'1',...(body===undefined?{}:{'content-type':'application/json','x-csrf-token':csrf})},signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});j=await r.json()}catch{throw Error('result_unknown')}
+  if(!r.ok||j?.ok!==true)throw Error(typeof j?.error==='string'?j.error:'result_unknown');return j.data;
+ };
+ const rpc=(name,body={})=>api('shared-role/'+name,body);
+ const pinOk=v=>/^[0-9]{8}$/.test(v),masterOk=v=>/^[A-Za-z0-9_-]{12,128}$/.test(v);
+ const refresh=async()=>{
+  state=null;ticket=null;clear();unknown=false;by('target').value='';by('role').textContent='確認中';paint();
+  const a=await api('auth/session');if(a?.authenticated!==true||a.active!==true||a.sharedRoleAvailable!==true||typeof a.csrfToken!=='string'||!a.csrfToken)throw Error('forbidden');csrf=a.csrfToken;
+  const v=await rpc('status');if(typeof v?.configured!=='boolean'||typeof v.setupAvailable!=='boolean'||!Object.hasOwn(names,v.role))throw Error('unavailable');
+  state=v;by('role').textContent=names[v.role];message(v.configured?'success':'warning',v.configured?'変更する権限を選択してください。':v.setupAvailable?'初回設定を行ってください。':'初期管理者の設定完了後に利用できます。');
+ };
+ const run=async(fn,writing=false)=>{
+  if(busy)return;busy=true;paint();
+  try{await fn()}catch(e){
+   ticket=null;clear();const code=e?.message;
+   if(code==='result_unknown'||code==='unavailable'){unknown=true;message('error',writing?'結果を確認できません。再送せず、状態確認で現在の設定・権限を確認してください。':'状態を確認できません。本人認証を更新するか状態確認を行ってください。')}
+   else if(code==='last_admin')message('warning','最後の管理者の自己降格にはマスターパスフレーズが必要です。');
+   else if(code==='pin_locked')message('warning','認証試行が制限されています。時間をおいてからご確認ください。');
+   else if(code==='conflict'){unknown=true;message('warning','有効期限または権限が変わりました。状態確認からやり直してください。')}
+   else if(code==='forbidden'||code==='unauthorized')message('warning','本人認証またはパスフレーズを確認できません。必要に応じて本人認証を更新してください。');
+   else message('error','入力内容または利用権限を確認してください。');
+  }finally{busy=false;paint()}
+ };
+ by('refresh').addEventListener('click',()=>run(refresh));by('target').addEventListener('change',paint);
+ by('begin').addEventListener('click',()=>run(async()=>{
+  const to=by('target').value;if(!state?.configured||!Object.hasOwn(names,to)||to===state.role)return;
+  const v=await rpc('begin',{to});if(v?.unchanged===true){await refresh();return}
+  if(v?.request?.from!==state.role||v.request.to!==to||typeof v.tag!=='string'||!Number.isSafeInteger(v.request.expiresAt))throw Error('unavailable');
+  ticket=v;by('summary').textContent=names[state.role]+' → '+names[to];message('info','3分以内にパスフレーズを入力してください。');
+ }));
+ by('cancel').addEventListener('click',()=>{if(!busy){ticket=null;clear();paint();message('info','権限切替を取り消しました。')}});
+ by('confirm').addEventListener('click',()=>run(async()=>{
+  const secret=by('secret').value;if(!ticket)return;if(!pinOk(secret)&&!masterOk(secret)){message('warning','入力形式を確認してください。');return}
+  const t=ticket;ticket=null;clear();if(Date.now()>=t.request.expiresAt)throw Error('conflict');
+  const v=await rpc('confirm',{...t,secret});if(v?.changed!==true||v.role!==t.request.to)throw Error('result_unknown');
+  await refresh();message('success',names[v.role]+'に権限を変更しました。閉じて画面を開き直してください。');
+ },true));
+ by('setupSave').addEventListener('click',()=>run(async()=>{
+  if(!state?.setupAvailable)return;const pin=by('pin').value,confirm=by('pinConfirm').value,master=by('master').value;
+  if(!pinOk(pin)||pin!==confirm||!masterOk(master)||master!==by('masterConfirm').value){message('warning','パスフレーズと確認入力を確認してください。');return}
+  clear();if((await rpc('setup',{pin,confirm,master}))?.configured!==true)throw Error('result_unknown');await refresh();message('success','共通パスフレーズを設定しました。');
+ },true));
+ by('showPin').addEventListener('click',()=>run(async()=>{
+  if(state?.role!=='developer')return;
+  if(!by('currentPin').hidden){by('currentPin').value='';by('currentPin').hidden=true;return}
+  const v=await rpc('pin-status');if(!pinOk(v?.current))throw Error('unavailable');if(!document.hidden){by('currentPin').value=v.current;by('currentPin').hidden=false}
+ }));
+ by('pinSave').addEventListener('click',()=>run(async()=>{
+  if(state?.role!=='developer')return;const next=by('newPin').value,confirm=by('newConfirm').value,master=by('rotateMaster').value;
+  if(!pinOk(next)||next!==confirm||!masterOk(master)){message('warning','新しい通常パスフレーズとマスターを確認してください。');return}
+  clear();if((await rpc('pin-change',{next,confirm,master}))?.changed!==true)throw Error('result_unknown');await refresh();message('success','通常パスフレーズを変更しました。');
+ },true));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){ticket=null;clear();paint()}});
+ window.addEventListener('pagehide',()=>{ticket=null;csrf='';clear()});
+ run(refresh);
+}
+export function renderSharedRolePage(nonce){
+ if(typeof nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw Error('invalid_nonce');
+ const input=(id,label,number=false)=>'<label for="'+id+'">'+label+'</label><input id="'+id+'" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" '+(number?'inputmode="numeric" maxlength="8"':'maxlength="128"')+'>';
+ const button=(id,label,primary=false)=>'<button id="'+id+'" type="button"'+(primary?' class="primary"':'')+'>'+label+'</button>';
+ const row=body=>'<div class="row">'+body+'</div>';
+ const css='*{box-sizing:border-box}body{margin:0;background:#f3f8ff;color:#182e45;font:16px system-ui,sans-serif}main{max-width:720px;margin:auto;padding:12px}header{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 12px;border:1px solid #c3d9ee;background:linear-gradient(120deg,#e4f2ff,#f7fbff);border-radius:12px}h1{font-size:19px;margin:0}h2{font-size:17px;margin:0 0 8px}section{margin:10px 0;padding:12px;border:1px solid #d1deeb;border-radius:10px;background:white}p{margin:8px 0;line-height:1.5}label{display:block;margin:8px 0 3px;font-weight:600}input,select{display:block;width:100%;border:1px solid #a9bdd2;border-radius:6px;padding:10px;font:inherit;background:white;color:inherit;min-height:44px}button,a.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 13px;border:1px solid #b5c9dd;border-radius:7px;background:#eef6ff;color:#164b80;font:inherit;text-decoration:none;cursor:pointer}button.primary{background:#1767c4;border-color:#1767c4;color:white}button:disabled{opacity:.45;cursor:default}.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px}.message{margin:10px 0;padding:10px;border-radius:7px;background:#e9f3ff;border:1px solid #b7d4f2;color:#154d83}.message.success{background:#e9f8ed;border-color:#b0ddba;color:#166534}.message.warning{background:#fff5d7;border-color:#ecd18b;color:#775300}.message.error{background:#feecec;border-color:#edb2b2;color:#a12121}[hidden]{display:none!important}small{font-size:13px;color:#536b84}';
+ const html='<header><h1>🔐 権限切替</h1><a id="close" class="button" href="/d1-app/">閉じる</a></header><div id="message" class="message" role="status" aria-live="polite">本人認証を確認しています…</div><section><h2>現在の権限：<span id="role">確認中</span></h2><small>パスフレーズはLINEトークに送らず、この画面で入力してください。</small>'+row('<a class="button" href="/d1-app/liff/?entry=sharedRole">本人認証を更新</a>'+button('refresh','状態確認'))+'</section><section id="switcher" hidden><h2>切替先</h2><label for="target">変更する権限</label><select id="target"><option value="">選択してください</option><option value="member">メンバー</option><option value="duty">当番担当</option><option value="admin">管理者</option><option value="developer">開発者</option></select>'+row(button('begin','権限切替',true))+'<div id="challenge" hidden><p id="summary"></p>'+input('secret','通常またはマスターパスフレーズ')+row(button('cancel','キャンセル')+button('confirm','確定',true))+'</div></section><section id="setup" hidden><h2>共通パスフレーズ 初回設定</h2><small>初期管理者本人のみ設定できます。マスターは後から表示・変更できません。安全に保管してください。</small>'+input('pin','通常（数字8桁）',true)+input('pinConfirm','通常（確認）',true)+input('master','マスター（英数字・_・-、12〜128文字）')+input('masterConfirm','マスター（確認）')+row(button('setupSave','確定',true))+'</section><section id="pinManager" hidden><h2>通常パスフレーズ設定</h2>'+button('showPin','現在の通常パスフレーズ 表示／非表示')+'<input id="currentPin" aria-label="現在の通常パスフレーズ" type="text" readonly autocomplete="off" hidden>'+input('newPin','新しい通常（数字8桁）',true)+input('newConfirm','新しい通常（確認）',true)+input('rotateMaster','マスターパスフレーズ')+row(button('pinSave','更新',true))+'</section>';
+ return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全力☆スマッシュ 権限切替</title><style nonce="'+nonce+'">'+css+'</style></head><body><main>'+html+'</main><script nonce="'+nonce+'">('+client.toString()+')();</script></body></html>';
+}

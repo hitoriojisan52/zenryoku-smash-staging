@@ -89,3 +89,6 @@ GEN154初回CIで旧PINモードの直接参照がraw D1 adapterへ変わり当�
 GEN154再検証で旧本番生成器の厳密source anchorがconfig拡張を拒否した。生成器の完全一致anchorを新しいconfig構造へ更新し、既存本番生成物にはAPP_NATIVE_SHARED_ROLE_ENABLED=trueを必ず拒否する追加guardを挿入、初期設定生成物も同じ。既存本番の限定承認/初期設定/配備guardを維持。新方式の本番有効化は別途承認済み移行packageのみ。
 
 GEN154再補正：本番初期設定のOIDC生成器も通常routerの厳密guardを置換しているため、追加shared dispatchを含む完全一致anchorへ更新。owner専用初期設定生成物から共有dispatchを除去し、既存productionSessionAdmissionを維持。初期設定専用予算/認証/本番拒否は変更しない。
+
+## GEN155 — 共通権限切替・初回設定・PIN管理の画面候補
+GEN154全CI5/5成功。既存LIFF exchangeを再利用し、固定entry=sharedRoleから本人認証済み専用ページへ遷移する候補。shared flag/準備整合/LIFF session/有効本人のみHTML許可、query禁止・CSP/no-store。現権限、空欄初期選択、4権限切替開始/確認、初回設定、通常PIN表示/変更(master必須)を一画面にまとめ、共通色/上部メッセージ/右上閉じるを踏襲する候補。秘密/署名要求はURLやstorage/logに保持せず、送信前/非表示時クリア、結果不明は再送せず読み取りによる状態確認へ。HTTP/DOM模擬回帰を追加、実ブラウザ/独立UX評価は未実施。外側Worker allowlist/LINE返信・rich menu・既存開発者メニューからの導線・実配備は未結合。新方式は未公開、本番/旧運用保護維持。

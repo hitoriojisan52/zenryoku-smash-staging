@@ -114,6 +114,13 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const {handleAppNativeWorker}=await load('auth-bff.mjs');
   await error(handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/live.html',{headers:httpHeaders}),unconfigured,{clock:()=>new Date(ms)}),503,'unavailable');
   assert.deepEqual(db.prepare('SELECT * FROM app_shared_role_config').get(),rawCfg);
+  const page=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html',{headers:httpHeaders}),activeEnv,{clock:()=>new Date(ms)});
+  assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/form-action 'none'/);assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/id="target"/);
+  const preparedPage=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html',{headers:httpHeaders}),unconfigured,{clock:()=>new Date(ms)});assert.equal(preparedPage.status,200);
+  const off=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html',{headers:httpHeaders}),{...activeEnv,APP_NATIVE_SHARED_ROLE_ENABLED:'false'},{clock:()=>new Date(ms)});assert.equal(off.status,404);
+  const unauthenticatedPage=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html'),activeEnv,{clock:()=>new Date(ms)});assert.equal(unauthenticatedPage.status,303);assert.equal(unauthenticatedPage.headers.get('location'),'/d1-app/liff/?entry=sharedRole');
+  const invalidQuery=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html?secret=fictional',{headers:httpHeaders}),activeEnv,{clock:()=>new Date(ms)});assert.equal(invalidQuery.status,404);
+
 
   ms+=301000;await error(http('status'),403,'forbidden');ms=now*1000;
   const httpDuty=await good(http('begin',{to:'duty'}));
