@@ -167,3 +167,7 @@ GEN172 CI4/5、専用47623710552 job146000296931でP39_UNSAFE_INITIAL_ADMIN。�
 
 ## GEN174 — 隔離専用private BFF・架空本人認証候補
 GEN173 全CI5/5再取得。承認7453754223。専用.invalid origin、固定revision、独立gate/auth/audit/service/pepperの完全binding allowlist、専用DB markerと固定架空2名・旧marker不存在を毎回検査するprivate handlerを追加。通常BFFのLIFF challenge/exchange/session/共有権限6 APIを再利用、LINEの3本人証明endpointのみ固定架空2名に対するメモリ内stub、それ以外拒否、実fetch/通常route/通知/cronを接続しない。専用CIで実BFFと架空SQLite/DO mockのchallenge交換、別本人/CSRF/不正gate・誤binding/旧marker拒否、setup/切替/再送拒否を検証予定。実DO export/ローカルworkerd統合・private bundle/実配備器/無料枠・対象・排他/独立評価は残る。実Cloudflare資源・既存環境・本番・LINE・Secrets未変更、in-place No-Go維持。UI実機確認は未可。
+
+
+## GEN175 — 隔離専用bundleと実SQLite DO/local D1ランタイム統合候補
+GEN174全CI5/5再取得（47624596989/993/985/992/978）。承認7453754223。既存固定Wranglerで隔離private BFFと実SharedCredentialObjectCandidateを単一bundleにdry-run。workers.dev/preview無効、dummy D1、専用SQLite DO migration tag、secret値を含まない設定。Miniflare（既存固定Wrangler依存）のlocal workerd/D1/SQLite DOへ実bundleとGEN173の空DB fixtureを接続する回帰を追加。localhost限定・global outbound拒否、空DB/不正gate/LINE/領収書経路拒否、実BFFの模擬本人認証→setup→自己切替→別人/再送拒否→5回誤認証lock→ランタイム再起動後もlockと権限維持、残高/拒否監査/外部通信0を検証予定。CI未確定。参考 https://github.com/cloudflare/workers-sdk/blob/main/packages/miniflare/README.md 。実CF・実DO namespace/D1/Worker作成、配備、独立評価、実機は未実施。既存環境/本番/LINE/Secrets/in-place No-Go維持。次：CI結果、必要修正、独立評価と隔離実行器・共有quota/排他/対象確認、既存承認内の実配備。予約連鎖ルール維持。
