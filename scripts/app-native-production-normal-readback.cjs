@@ -183,8 +183,12 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
 async function main(){
  const env=process.env,{execFileSync}=require('node:child_process');
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
- const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain=createMainProof(execFileSync),authorize=await authorization({env,event,proveMain});
- const result=await run({env,authorize,proveMain,report:(n,d)=>console.log('PRODUCTION_NORMAL_READBACK_PHASE '+n+' '+JSON.stringify(d))});
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain=createMainProof(execFileSync);
+ const mode=event?.inputs?.ordinary_readback;
+ if(mode!==undefined&&mode!=='true'&&mode!=='false')fail('MODE');
+ const ordinary=mode==='true',candidate=require('./app-native-production-normal-execution.cjs');
+ const authorize=await (ordinary?candidate.ordinaryReadbackAuthorization:authorization)({env,event,proveMain});
+ const result=await (ordinary?candidate.runAuthorizedOrdinaryReadback:run)({env,authorize,proveMain,fetcher:fetch,report:(n,d)=>console.log('PRODUCTION_NORMAL_READBACK_PHASE '+n+' '+JSON.stringify(d))});
  console.log('PRODUCTION_NORMAL_READBACK_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_READBACK_NO_GO_UNKNOWN');process.exitCode=1});

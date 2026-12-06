@@ -187,10 +187,11 @@ async function observeOrdinary(mode){
  const expected=rev=>publicBindingPlan({...input,revision:rev},{lastAccessSchemaVerified:true}).bindings.concat([...priorSecrets,'APP_NATIVE_RECEIPT_GAS_KEY'].map(name=>({name,type:'secret_text'})));
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
- let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null;
+ let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null,witness=null,denyWrite=false;
  const authorizedMode=mode.startsWith('authorized-');
- const runnerMode=mode.startsWith('runner-')||authorizedMode;const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
- const auth=async()=>{authorizations++;return true};auth.assertLocal=()=>true;
+ const recoveryMode=mode.startsWith('recovery-');
+ const runnerMode=mode.startsWith('runner-')||authorizedMode||recoveryMode;const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
+ const auth=async()=>{authorizations++;if(denyWrite)throw Error('fixture original write permit expired');return true};auth.assertLocal=()=>true;
  const fetcher=async(url,o)=>{
   calls++;
   if(url==='https://api.cloudflare.com/client/v4/graphql'){
@@ -199,6 +200,7 @@ async function observeOrdinary(mode){
    assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
    return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'||mode==='runner-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
   }
+  if(recoveryMode&&denyWrite&&o.method!=='GET'&&url!=='https://api.cloudflare.com/client/v4/graphql'&&url!==root+'d1/database/'+databaseId+'/query')throw Error('recovery attempted mutation');
   if(runnerMode&&url===root+sp+'/assets-upload-session'){
    assert.equal(o.method,'POST');sessions++;assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
    const hashes=Object.values(JSON.parse(o.body).manifest).slice(0,bucketPlan).map(x=>[x.hash]);
@@ -213,7 +215,8 @@ async function observeOrdinary(mode){
    assert.equal(o.method,'PUT');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);puts++;
    const meta=JSON.parse(await o.body.get('metadata').text());assert.equal(meta.bindings.filter(b=>b.type==='inherit').length,6);assert.equal(meta.assets.jwt,'fixture.complete.token');
    ordinaryVersion={id:id(5),number:5,urls:[],created_on:date,main_module:pack.main,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:meta.annotations,modules:[{name:pack.main,content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')}],assets:{config:pdfConfig},bindings:expected(revision)};
-   post=true;if(mode==='runner-put-unknown')throw Error('connection lost');
+   post=mode!=='recovery-prior';if(recoveryMode){denyWrite=true;if(mode!=='recovery-expired')throw Error('connection lost');}
+   if(mode==='runner-put-unknown')throw Error('connection lost');
    return response(envelope({id:spec.worker,has_assets:true,cache_options:{enabled:false}}));
   }
   if(o.method==='POST'){
@@ -241,6 +244,35 @@ async function observeOrdinary(mode){
   if(p===sp+'/secrets')return response(envelope(bindings.filter(b=>b.type==='secret_text')));
   throw Error('unexpected read');
  };
+ if(recoveryMode){
+  await assert.rejects(()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at,report:(n,x)=>{if(n==='ORDINARY_CLOSED_UPLOAD_INTENT')witness=x}}));
+  assert.ok(witness);assert.equal(puts,1);assert.equal(sql,2);
+  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,rbId=442284342,runNumber=99,runId=90000901,permitId=90000902,sourceId=90000903,sourcePermit=90000904,approvalId=90000905,rb='.github/workflows/app-native-production-normal-readback.yml',wf='.github/workflows/app-native-production-normal-closed.yml';
+  // Later reconciliation uses a different current revision and fresh permit.
+  at=now+7200000;const rev='e'.repeat(40);
+  const authEnv={...env,GITHUB_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+rb+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
+  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:rev,permit_record:String(permitId),ordinary_readback:'true'},ref:'main'};
+  const sourceScope={revision,workflowId,runNumber:50,targetHash,priorVersionHash:witness.priorVersionHash,priorDeploymentHash:witness.priorDeploymentHash,priorRevision};
+  const sourceP={kind:'zs-prod-ordinary-closed-permit-v1',approvalRecord:approvalId,...sourceScope,validUntil:new Date(now+600000).toISOString()},sourceA={kind:'zs-prod-ordinary-closed-approval-v1',...sourceScope};
+  const p={kind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:sourceId,sourcePermitId:sourcePermit,witness,validUntil:new Date(at+600000).toISOString()};
+  if(mode==='recovery-wrong-witness')p.witness={...witness,priorVersionHash:'f'.repeat(64)};
+  const comment=(id,body,time)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:new Date(time).toISOString(),updated_at:new Date(time).toISOString()});
+  const record=(id,workflow_id,number,head_sha,path,time)=>({id,workflow_id,run_number:number,run_attempt:1,head_sha,head_branch:'main',event:'workflow_dispatch',path,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:new Date(time).toISOString()});
+  const current=record(runId,rbId,runNumber,rev,rb,at-10000),original={...record(sourceId,workflowId,50,revision,wf,now-10000),status:'completed',conclusion:'failure',updated_at:new Date(now+10000).toISOString()};
+  const responses=new Map([['/issues/comments/'+permitId,comment(permitId,p,at-20000)],['/issues/comments/'+sourcePermit,comment(sourcePermit,sourceP,now-120000)],['/issues/comments/'+approvalId,comment(approvalId,sourceA,now-180000)],['/actions/runs/'+runId,current],['/actions/runs/'+sourceId,original]]);
+  if(mode==='recovery-wrong-source')original.conclusion='success';
+  const gf=async(url,o)=>{assert.equal(o.method,'GET');const x=responses.get(url.split(repo)[1]);return new Response(JSON.stringify(x??{}),{status:x?200:404})};
+  const proveMain=async x=>x===rev,authorization=await mod.exports.ordinaryReadbackAuthorization({env:authEnv,event,proveMain,fetcher:gf,clock:()=>at});
+  const end=calls;
+  if(['recovery-wrong-witness','recovery-wrong-source'].includes(mode)){await assert.rejects(authorization);assert.equal(calls,end);return}
+  assert.equal(await authorization(),true);
+  // Metadata fixture follows the current source; actual deployed revision
+  // remains the source run's, and is verified from the original witness.
+  const read=mod.exports.createOrdinaryObservationReader({input:{...input,revision:rev},workerId,priorRevision,priorVersionHash:witness.priorVersionHash,priorDeploymentHash:witness.priorDeploymentHash,recoveryWitness:witness,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:authorization,fetcher,clock:()=>at});
+  const result=await read.recover();assert.equal(result.state,post?'updated-state-observed':'prior-state-observed-no-retry');assert.equal(result.sourceRevision,revision);assert.equal(result.retryAllowed,false);assert.equal(result.deploymentAllowed,false);assert.equal(puts,1);assert.equal(sql,3);
+  await assert.rejects(read.recover,/ORDINARY_READER_REPEAT/);assert.equal(puts,1);
+  return;
+ }
  if(authorizedMode){
   const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture('runner');
   const run=()=>mod.exports.runAuthorizedOrdinaryCandidate({env:authEnv,authorize:verified,proveMain,fetcher,githubFetcher,clock:()=>at});
@@ -301,6 +333,8 @@ async function observeOrdinary(mode){
  assert.match(y,/permissions:\s+contents: read\s+actions: read\s+issues: read/);
  assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,1);
  console.log('GEN20 explicit mode and unchanged shared production workflow fences PASS');
+ for(const mode of ['recovery-unknown','recovery-expired','recovery-prior','recovery-wrong-witness','recovery-wrong-source'])await observeOrdinary(mode);
+ console.log('GEN22 separate recovery authorization and read-only transport: 5/5 PASS');
  for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate','three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'])await simulate(mode);
   const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=4,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const now=Date.parse('2026-12-05T18:45:00Z'),created='2026-12-05T18:44:00Z';

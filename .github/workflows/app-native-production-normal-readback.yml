@@ -14,6 +14,11 @@ on:
       permit_record:
         required: true
         type: string
+      ordinary_readback:
+        description: 'Separately approved read-only reconciliation of a terminal ordinary update.'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
