@@ -1,0 +1,54 @@
+'use strict';
+const assert=require('node:assert/strict'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
+const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated-fixture.cjs');
+(async()=>{
+ const {createIsolatedHandler,isolatedProvider,origin,scope}=await import('../d1-staging/app-native/shared-role-isolated-worker.mjs');
+ const {createCredential,verifyCredential}=await import('../d1-staging/app-native/shared-role-credential-candidate.mjs');
+ const revision='a'.repeat(40),p=await buildIsolatedFixture(path.resolve(__dirname,'..'),{revision}),db=new DatabaseSync(':memory:');
+ db.exec('PRAGMA foreign_keys=ON');localBatch(db,p.batch);
+ const prior=global.fetch;global.fetch=async()=>{throw Error('TEST_NETWORK_FORBIDDEN')};
+ let reads=0,rpc=0;
+ const adapter={prepare(sql){const make=args=>({sql,args,bind:(...a)=>make(a),first:async()=>{reads++;return db.prepare(sql).get(...args)??null},all:async()=>({success:true,results:db.prepare(sql).all(...args)}),run:async()=>({success:true,meta:{changes:Number(db.prepare(sql).run(...args).changes)}})});return make([])},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({sql,args})=>{const st=db.prepare(sql);return st.columns().length?{success:true,results:st.all(...args)}:{success:true,results:[],meta:{changes:Number(st.run(...args).changes)}}});db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
+ const pepper='e'.repeat(64),verifier={async derive(v){rpc++;const {actor,nonce,expiresAt,...args}=v;return {state:'derived',record:await createCredential({...args,scope,pepper})}},async verify(v){rpc++;const {actor,nonce,expiresAt,...args}=v;return await verifyCredential({...args,scope,pepper})?{state:'verified',version:v.version}:{state:'rejected'}}};
+ const env={ISOLATED_DB:adapter,ISOLATED_REVISION:revision,ISOLATED_GATE_KEY:'1'.repeat(64),ISOLATED_AUTH_KEY:'2'.repeat(64),ISOLATED_AUDIT_KEY:'3'.repeat(64),SHARED_ROLE_SERVICE_KEY:'4'.repeat(64),SHARED_CREDENTIAL_PEPPER:pepper,SHARED_CREDENTIAL_SCOPE:scope,SHARED_CREDENTIAL_OBJECT:{idFromName(n){assert.equal(n,'shared-credential-v1:'+scope);return n},get(n){assert.equal(n,'shared-credential-v1:'+scope);return verifier}}};
+ const worker=createIsolatedHandler(revision),base={'authorization':'Bearer '+env.ISOLATED_GATE_KEY,'origin':origin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'};
+ const call=(route,body={},headers={},e=env,method='POST')=>worker.fetch(new Request(origin+'/d1-app/v1/'+route,{method,headers:{...base,...headers},...(method==='POST'?{body:JSON.stringify(body)}:{})}),e);
+ const status=async(p,n)=>{const r=await p;assert.equal(r.status,n);return r};
+ const json=async(p,n=200)=>{const r=await status(p,n);return r.json()};
+ const cookie=(r,name)=>r.headers.getSetCookie().map(x=>x.split(';')[0]).find(x=>x.startsWith(name+'='));
+ try{
+  await status(call('auth/liff/challenge',{}, {authorization:'Bearer wrong'}),404);
+  await status(call('auth/liff/challenge',{}, {},{...env,APP_NATIVE_BFF_DB:adapter}),404);
+  await status(call('auth/liff/challenge',{}, {},{...env,ISOLATED_AUTH_KEY:env.ISOLATED_GATE_KEY}),404);
+  await status(call('auth/liff/challenge',{}, {},{...env,ISOLATED_REVISION:'b'.repeat(40)}),404);
+  await status(call('auth/start'),404);await status(call('line/webhook'),404);
+  await status(call('receipt/upload'),404);assert.equal(reads,0);assert.equal(rpc,0);
+  assert.equal((await isolatedProvider('https://api.line.me/v2/bot/message/push',{method:'POST',redirect:'manual'})).status,401);
+  assert.equal((await isolatedProvider('https://example.com',{method:'GET',redirect:'manual'})).status,401);
+  db.exec('CREATE TABLE zs_app_business_stage_guard(x)');
+  await status(call('auth/liff/challenge'),503);db.exec('DROP TABLE zs_app_business_stage_guard');
+  async function login(role,n,accessRole=role){
+   const r=await status(call('auth/liff/challenge'),200),b=cookie(r,'__Host-zs_app_browser'),challenge=(await r.json()).data.challenge;
+   assert.ok(b);const s=await status(call('auth/liff/exchange',{challenge,idToken:'iso.'+role+'.'+n.repeat(32),accessToken:'iso-'+accessRole+'-'+n.repeat(32)},{cookie:b}),role===accessRole?200:401);
+   if(role!==accessRole)return;
+   const pair=b+'; '+cookie(s,'__Host-zs_app_session'),j=await json(call('auth/session',{}, {cookie:pair},env,'GET'));
+   assert.equal(j.data.authenticated,true);assert.equal(j.data.active,true);
+   return {cookie:pair,'x-csrf-token':j.data.csrfToken};
+  }
+  await login('owner','a','member');
+  const owner=await login('owner','b'),member=await login('member','c');
+  assert.equal((await json(call('shared-role/status',{},owner))).data.setupAvailable,true);
+  assert.equal((await json(call('shared-role/status',{},member))).data.setupAvailable,false);
+  await status(call('shared-role/setup',{pin:'01020304',confirm:'01020304',master:'fictional-master-only'},member),403);
+  await status(call('shared-role/setup',{pin:'01020304',confirm:'01020304',master:'fictional-master-only'},{...owner,'x-csrf-token':'bad'}),403);
+  assert.equal((await json(call('shared-role/setup',{pin:'01020304',confirm:'01020304',master:'fictional-master-only'},owner))).data.configured,true);
+  const begin=(await json(call('shared-role/begin',{to:'developer'},member))).data;
+  await status(call('shared-role/confirm',{...begin,secret:'01020304'},owner),409);
+  assert.equal((await json(call('shared-role/confirm',{...begin,secret:'01020304'},member))).data.role,'developer');
+  await status(call('shared-role/confirm',{...begin,secret:'01020304'},member),409);
+  assert.equal((await json(call('shared-role/status',{},member))).data.role,'developer');
+  assert.equal(worker.scheduled(),undefined);
+  assert.equal(db.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,0);
+  console.log('GEN174 private isolated BFF: gate/marker/foreign binding refusal, real LIFF challenge+exchange via fake provider, CSRF and shared setup/switch/replay PASS (mock DO)');
+ }finally{global.fetch=prior;db.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

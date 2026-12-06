@@ -163,3 +163,7 @@ GEN169全CI5/5成功（47622212412/439/466/409/426）、main a6306b0c78af7a5d0ba
 
 ## GEN173 — 隔離初期化順序の修正
 GEN172 CI4/5、専用47623710552 job146000296931でP39_UNSAFE_INITIAL_ADMIN。一般会員が初期管理者確定より先に登録されていた。既存triggerを変更せず、初期管理者1名→admin_ready/監査→0円残高/ready/監査→一般会員の順序へ修正。空DB replayも静的既定値のみをtrigger作成前に挿入し、架空業務行は全trigger有効後に同じseed操作を実行する。一般会員の先行挿入時の全batch rollback、初期残高/監査の変更拒否を回帰追加。実環境未変更、CI未確定。隔離Worker/DO・模擬認証/外部遮断は次工程。承認7453754223および単発予約連鎖を維持。
+
+
+## GEN174 — 隔離専用private BFF・架空本人認証候補
+GEN173 全CI5/5再取得。承認7453754223。専用.invalid origin、固定revision、独立gate/auth/audit/service/pepperの完全binding allowlist、専用DB markerと固定架空2名・旧marker不存在を毎回検査するprivate handlerを追加。通常BFFのLIFF challenge/exchange/session/共有権限6 APIを再利用、LINEの3本人証明endpointのみ固定架空2名に対するメモリ内stub、それ以外拒否、実fetch/通常route/通知/cronを接続しない。専用CIで実BFFと架空SQLite/DO mockのchallenge交換、別本人/CSRF/不正gate・誤binding/旧marker拒否、setup/切替/再送拒否を検証予定。実DO export/ローカルworkerd統合・private bundle/実配備器/無料枠・対象・排他/独立評価は残る。実Cloudflare資源・既存環境・本番・LINE・Secrets未変更、in-place No-Go維持。UI実機確認は未可。
