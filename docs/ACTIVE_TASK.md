@@ -1,5 +1,17 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN213 / 初回限定Workflowサービス障害対応（#517 / #981）** — ユーザー追加承認 #517 comment7461350109。固定隔離資源1回、HTTP200完全SERVICE_UNAVAILABLEの明確な応答のみ、既存Billing403・D1/Worker70%・DO初回・固定100steps/40call・最新main/排他/非再送を維持。通常診断は実行許可なし。最新mainの診断分類をPR976実行器へ結線し、擬似証明注入を廃止。Node自己回帰51/51、既存readiness/permit/REST回帰PASS、固定候補b32284049b6507fe6909f29d224b99ca45aed1c6不変。独立評価最大中・未実施、CI/実配備別判定、initialize if:false。Drive実ソース保全、次は対象SHAのCIと独立評価、初回有効化の条件照合。恒久推定方式は別、通知停止維持。本番/実データ/権限/費用変更なし。
+
+- **PROD-RESUME-20261202 / GEN202独立レビュー後続** — #517、PR976 GEN202 abd1ee383f0f18e3015ac6f1a75c6a941cb7eff9、PR972固定 b32284049b6507fe6909f29d224b99ca45aed1c6。独立品質・UX評価で、初回例外の認証失敗混同とWorkflow定義読戻しの公式応答差を指摘。初回例外を原因確認まで停止し、診断は401/403・不正/部分応答を区別。固定Workflowの完全なinstance一覧で未起動を確認。GEN202の成果物を照合しローカルmock回帰成功。実行job if:false、専用の読取診断で原因特定が必要。隔離シナリオと当番担当・管理者・LINE実機の受入を区別する。
+
+- **PROD-RESUME-20261202 GEN202 / 非公開単回Workflow実行器の結線・再起動防止** — #517 承認7458316307。GEN201実行器/固定bundle SHA・同run artifact照合・D1単回fence/実行結果postimage結線、mock/実local成功。GEN202はGitHub workflow_dispatch全履歴が現在の1件のみ・owner/main/初回/同版を確認してからCloudflare処理を許可する候補を追加。実行job if:false維持、既存通常基準/本番保護不変。独立評価と実環境のREST/権限/Free制限は未確認。PR972/976 draft、固定候補不変。
+
+- **PROD-RESUME-20261202 GEN200 / 初回Workflow限定安全判定とREST候補** — #517 承認7458316307。固定隔離環境のGEN199確認済みエラー組のみ許容し欠測を0にしない。初回固定REST定義/instance/終端確認候補、異常系mock、通常基準維持。実行器への結線・独立評価・実配備は未完。initialize if:false、PR972固定候補維持。
+
+- **PROD-RESUME-20261202 GEN192 / 初回限定隔離検証** — #517 承認7456507011。実診断47642517676成功・D1/Worker余裕・DO全3 NO_DATA、未配備画面確認。初回だけの全件空namespace＋全3欠測、固定対象・40呼出以内・再使用禁止・配備前後照合を追加。欠測を0としない。通常安全基準維持。実行job無効、実初期化・配備なし。独立評価、実接続権限・REST契約・CIを残す。
+
+- **PROD-RESUME-20261202 GEN185 / 隔離実行器候補** — #517 作成成功7455512445、PR972 GEN184 b32284049b6507fe6909f29d224b99ca45aed1c6全CI5/5。未統合アプリのmainへの先行統合を避け、固定SHAの架空fixture・Worker bundleをsecret-free jobで生成、同run artifact hashとメモリ再現、main側固定ID実行器を分離。初期化専用live jobはif:falseで未有効化、DO初回deploy=true・固定ID/厳密版/active100%/SQLite namespace照合の実行器候補を追加。Worker/D1 fresh quota、独立random秘密（永続化なし）、外部通信なし。版一覧・DO一覧のページ完全性、DO ID突合を追加し、private実呼出し手段と独立品質評価未成立のためjobはif:false維持。実秘密は後続実呼出しでgateのみ安全に引き継ぐ方式を別途検討し、pepper回転禁止。実初期化・配備未実施、本番/既存環境不変。
+
 - **PROD-RESUME-20261202 GEN203 / 独立評価後の読取専用診断** — #517 独立品質・UX評価7458701094、PR976修正版43384e7579b5cee415b736c22b7fff98fb2c4e66はdraft・実行job if:false維持。PR979は診断のみ分離し401/403・不正/部分応答・固定原因分類・公式Settings.enabledを判別、必要時1追加読取。欠測を0にせずapprovedCauseVerified=false、実配備不可。CI成功後mainからownerの新規読取dispatch1回、観測後に例外適合を再判定。通常基準・本番保護・権限・固定候補は不変。実機受入は別途。
 
 - **PROD-RESUME-20261202 GEN198 / Workflow単回検証の実行条件確認** — #517 承認7457038499、PR976 GEN197 72931687995815bf1857a7060d69bfa6ed3c4e7f、実ローカルWorkflows 34呼出/36ステップ/17集計/外部0・公開fetch閉鎖。既存の読取診断に完全なWorkflow/DO一覧、step-start推計、既存tokenの公式billable/usage読取を追加。欠測・拒否・不完全・storage未証明で停止、測定値ゼロ推定や新規権限なし。main owner初回dispatch/共有排他、GET・固定GraphQLのみ。本体/配備/実資源変更なし。残: 実枠観測、固定REST起動・結果照合結合、独立評価、単回実配備。

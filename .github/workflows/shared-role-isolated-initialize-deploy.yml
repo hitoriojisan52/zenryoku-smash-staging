@@ -1,0 +1,123 @@
+name: Shared role isolated - initialize and prepare deployment
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/shared-role-isolated-initialize-deploy.yml'
+      - 'scripts/shared-role-isolated-artifact.cjs'
+      - 'scripts/shared-role-isolated-live.cjs'
+      - 'scripts/shared-role-isolated-private-transport.cjs'
+      - 'scripts/shared-role-isolated-fixed-scenario.cjs'
+      - 'scripts/shared-role-isolated-scenario-core.cjs'
+      - 'scripts/shared-role-isolated-workflow-engine.cjs'
+      - 'scripts/shared-role-isolated-workflow-entry.mjs'
+      - 'scripts/shared-role-isolated-workflow-package.cjs'
+      - 'scripts/shared-role-isolated-workflow-first-use.cjs'
+      - 'scripts/shared-role-isolated-workflow-readiness.cjs'
+      - 'tests/check-shared-role-isolated-service-unavailable.cjs'
+      - 'tests/check-shared-role-isolated-workflow-runtime.cjs'
+      - 'tests/check-shared-role-isolated-workflow.cjs'
+      - 'scripts/shared-role-isolated-first-use.cjs'
+      - 'scripts/shared-role-isolated-runtime-audit.cjs'
+      - 'tests/check-shared-role-isolated-live.cjs'
+  workflow_dispatch:
+    inputs:
+      confirm_free_plan:
+        description: 'The existing validation account is still on Workers Free; no upgrades.'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('shared-role-isolated-init-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
+  cancel-in-progress: false
+  queue: max
+jobs:
+  artifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      workflow_digest: ${{ steps.workflow_digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'b32284049b6507fe6909f29d224b99ca45aed1c6'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify approved first-use service unavailability (read-only provider mock)
+        run: node tests/check-shared-role-isolated-service-unavailable.cjs
+      - name: Pinned local build toolchain (no Cloudflare credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-isolated-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Build exact fictional fixture and Worker bundle
+        id: build
+        run: node scripts/shared-role-isolated-artifact.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-isolated-build" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated.json"
+      - name: Verify first-use DO exception without remote access
+        run: node scripts/shared-role-isolated-first-use.cjs
+      - name: Verify private service binding transport without remote access
+        run: node scripts/shared-role-isolated-private-transport.cjs
+      - name: Verify fixed scenario against local workerd, D1 and SQLite DO
+        run: node scripts/shared-role-isolated-fixed-scenario.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime"
+      - name: Verify single-use Workflow engine against exact local Worker
+        run: node tests/check-shared-role-isolated-workflow.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime"
+      - name: Build exact Workflow wrapper without credentials
+        run: node scripts/shared-role-isolated-workflow-package.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
+      - name: Record exact Workflow artifact digest
+        id: workflow_digest
+        run: echo "digest=$(sha256sum "$RUNNER_TEMP/isolated-workflow.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Verify exact artifacts and fixed-ID runner mock transport
+        run: node tests/check-shared-role-isolated-live.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/isolated-workflow.json"
+      - name: Verify approved first-use permit and fixed REST contract (mock only)
+        run: node scripts/shared-role-isolated-workflow-first-use.cjs
+      - name: Verify actual local Workflow runtime, D1 and SQLite DO
+        run: node tests/check-shared-role-isolated-workflow-runtime.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
+      - uses: actions/upload-artifact@v4
+        # PR tests use the same local artifacts; only the disabled live job needs transfer.
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: isolated-reviewed-artifact
+          path: |
+            ${{ runner.temp }}/isolated.json
+            ${{ runner.temp }}/isolated-workflow.json
+          retention-days: 1
+          if-no-files-found: error
+  initialize:
+    needs: artifact
+    # Main-only secret job is intentionally disabled pending deployment runner
+    # review. Never dispatch an initialization-only operation by accident.
+    if: false
+    permissions:
+      contents: read
+      actions: read
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-reviewed-artifact
+          path: ${{ runner.temp }}/zs-reviewed
+      - name: Initialize only the newly created fixed-ID fictional D1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_FREE_CONFIRMED: ${{ inputs.confirm_free_plan }}
+          ZS_ISOLATED_ARTIFACT_PATH: ${{ runner.temp }}/zs-reviewed/isolated.json
+          ZS_ISOLATED_ARTIFACT_DIGEST: ${{ needs.artifact.outputs.digest }}
+          ZS_ISOLATED_WORKFLOW_ARTIFACT_PATH: ${{ runner.temp }}/zs-reviewed/isolated-workflow.json
+          ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST: ${{ needs.artifact.outputs.workflow_digest }}
+        run: node scripts/shared-role-isolated-live.cjs
