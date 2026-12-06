@@ -48,6 +48,15 @@ function validateArtifact(a,expectedFileDigest,raw){
  if(!exact(b,'source,digest,revision')||b.revision!==CANDIDATE||typeof b.source!=='string'||!b.source.includes(CANDIDATE)||!b.source.includes(cls)||!b.source.includes(MARK)||sha(b.source)!==b.digest||require('node:zlib').gzipSync(b.source).length>=3*1024*1024)stop('BUNDLE');
  return a;
 }
+// Only the reproducible GEN197/200 Workflow bundle is eligible for live use.
+const ORIGINAL_DIGEST='ae06caffbc10bde893e5a8873f23d10022c16569f4a1ac18d6cfb284d4b9eb00';
+const WORKFLOW_DIGEST='b5885913c9f8bbdfc12bc11eeb6e6f4735d6b689f451fd86c9f358b370320d60';
+function validateWorkflowBundle(raw,digest,original){
+ if(!Buffer.isBuffer(raw)||raw.length>6*1024*1024||!hex64(digest)||sha(raw)!==digest||original?.digest!==ORIGINAL_DIGEST)stop('WORKFLOW_ARTIFACT');
+ let b;try{b=JSON.parse(raw.toString('utf8'))}catch{stop('WORKFLOW_ARTIFACT')}
+ if(!exact(b,'revision,originalDigest,source,digest')||b.revision!==CANDIDATE||b.originalDigest!==original.digest||b.digest!==WORKFLOW_DIGEST||typeof b.source!=='string'||sha(b.source)!==b.digest||!b.source.includes(CANDIDATE)||!b.source.includes('SharedRoleIsolatedWorkflow')||!b.source.includes(cls)||require('node:zlib').gzipSync(b.source).length>=3*1024*1024)stop('WORKFLOW_ARTIFACT');
+ return {source:b.source,digest:b.digest,revision:b.revision};
+}
 function verifyTarget(w,d,deployed=false){
  if(w?.id!==workerId||w.name!==NAME||(deployed?!Number.isFinite(Date.parse(w.deployed_on)):w.deployed_on!==null)||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206']))stop('WORKER_TARGET');
  const refs=w.references;if(!refs||Object.keys(refs).sort().join(',')!=='dispatch_namespace_outbounds,domains,durable_objects,queues,workers'||Object.values(refs).some(x=>!Array.isArray(x)||x.length))stop('WORKER_REFERENCES');
@@ -87,17 +96,21 @@ function verifyNamespace(rows){
  if(own.length!==1||own[0].class!==cls||own[0].use_sqlite!==true||!namespaceOk(own[0].id))stop('DO_NAMESPACE_RECONCILE');
  return own[0].id;
 }
-async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,runtime,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
+async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,runtime,workflowRaw,workflowDigest,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
  if(accountId!==account||freeConfirmed!==true||typeof proveCurrent!=='function'||!/^[a-f0-9]{40}$/.test(mainRevision||'')||!/^\S{20,500}$/.test(token||''))stop('SCOPE');
  // The CLI must not perform initialization/deployment alone. A trusted
  // reviewed same-run remote driver and a positive resource-budget proof
  // are required for real transport. Existing offline mocks may omit them.
- if(!runtime&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
+ const workflowMode=workflowRaw!==undefined;
+ if((!workflowMode||runtime)&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
+ if(workflowMode&&runtime)stop('RUNTIME_SCOPE');
  if(runtime&&(!exact(runtime,'getPlatformProxy,proveBudget')||typeof runtime.getPlatformProxy!=='function'||typeof runtime.proveBudget!=='function'))stop('RUNTIME_SCOPE');
  const budget=async phase=>{if(runtime&&await runtime.proveBudget({phase,account,workerId,databaseId,maxCalls:40})!==true)stop('RUNTIME_BUDGET');};
  const {observe:observeDo,createFence}=require('./shared-role-isolated-first-use.cjs');
- const firstUse=runtime?createFence({clock}):null;
- const {fixture:p,bundle}=validateArtifact(artifact,artifactDigest,raw),revision=CANDIDATE;
+ const firstUse=runtime||workflowMode?createFence({clock}):null;
+ const {fixture:p,bundle:originalBundle}=validateArtifact(artifact,artifactDigest,raw),revision=CANDIDATE;
+ const bundle=workflowMode?validateWorkflowBundle(workflowRaw,workflowDigest,originalBundle):originalBundle;
+ let baseline,permit;
  const current=async()=>{if(await proveCurrent(mainRevision)!==true)stop('MAIN_CHANGED')};
  const request=async(method,url,body,kind)=>{
   let r,b;try{r=await fetcher(url,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});if(r?.ok!==true||r.redirected!==false)stop('HTTP');b=await r.json()}catch{stop(kind+'_RECONCILE')}
@@ -121,18 +134,27 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   return r;
  };
  await current();await budget('before-mutation');
+ if(workflowMode){
+  const {audit}=require('./shared-role-isolated-runtime-audit.cjs');
+  const {observeWorkflow}=require('./shared-role-isolated-workflow-readiness.cjs');
+  const {createPermit}=require('./shared-role-isolated-workflow-first-use.cjs');
+  const options={account,token,fetcher,clock};
+  baseline=await audit(options);const observation=await observeWorkflow(options);
+  permit=createPermit({clock})({account,freeConfirmed,baseline,workflow:observation});
+  emit({kind:'WORKFLOW_FIRST_USE_PROOF',...permit});await current();
+ }
  const w=await request('GET',workerUrl,null,'WORKER'),d=await request('GET',dbUrl,null,'D1');verifyTarget(w,d);
  const versions=await request('GET',versionUrl+'?page=1&per_page=100',null,'WORKER');
  if(!Array.isArray(versions)||versions.length!==0)stop('VERSION_EXISTS_RECONCILE');
- const quota=await checkQuota({account,token,fetcher,now:clock()});
+ const quota=workflowMode?baseline.d1:await checkQuota({account,token,fetcher,now:clock()});
  if(!quota.withinReserve||quota.rowsRead+50000>=3500000||quota.rowsWritten+2000>=70000)stop('QUOTA_RESERVE');
- const wq=await checkWorkerAnalytics({account,token,fetcher,now:clock()});
+ const wq=workflowMode?baseline.worker:await checkWorkerAnalytics({account,token,fetcher,now:clock()});
  if(wq.state!=='MEASURED_ESTIMATE'||!Number.isSafeInteger(wq.requests)||wq.requests<0||wq.requests+100>=70000)stop('WORKER_QUOTA');
  const fresh=()=>{const now=clock(),at=Date.parse(quota.observedAt),wt=Date.parse(wq.periodEnd);if(!Number.isFinite(at)||!Number.isFinite(wt)||now<at||now<wt||now-at>300000||now-wt>300000||new Date(now).toISOString().slice(0,10)!==quota.day||new Date(wt).toISOString().slice(0,10)!==quota.day)stop('STALE_QUOTA')};
  const empty=await queries({sql:inventorySql,params:[]},'EMPTY',1);
  if(empty[0].results.length||usedWrite!==0)stop('NOT_EMPTY_RECONCILE');
  await current();
- if(firstUse){const observation=await observe();const rows=await namespacesNow();const permit=firstUse.begin(observation,rows);emit({kind:'FIRST_USE_PROOF',...permit});}
+ if(firstUse){const observation=workflowMode?{account,day:baseline.day,observedAt:baseline.observedAt,states:{invocations:baseline.doInvocations.state,periodic:baseline.doPeriodic.state,storage:baseline.doStorage.state}}:await observe();const rows=await namespacesNow();const proof=firstUse.begin(observation,rows);emit({kind:'FIRST_USE_PROOF',...proof});}
  await current();fresh();
  if(firstUse){
   // REST batch rollback is not independently established by the Worker binding
@@ -195,7 +217,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  // The only secret transferred to the fixed scenario is the newly
  // generated fixture gate. The other four secrets stay inside this run.
  const deployedProof={...result,...proof,namespaceId,privateSurfaceVerified:true,activeVersionVerified:true,sqliteNamespaceVerified:true,deployed:true,runtimeInvocationVerified:false,deploymentAllowed:false};
- if(!runtime)return deployedProof; // offline transport regression only
+ if(!runtime&&!workflowMode)return deployedProof; // offline transport regression only
  await budget('before-invocation');fresh();
  firstUse.beforeInvocation(await namespacesNow(),namespaceId);
  const {runFixedAndVerify,runtimePostimageSql}=require('./shared-role-isolated-fixed-scenario.cjs');
@@ -213,6 +235,30 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   if(usedWrite!==before||rows[0].results.length!==1)stop('RUNTIME_POSTIMAGE_RECONCILE');
   return rows[0].results[0];
  };
+ if(workflowMode){
+  const {createDriver}=require('./shared-role-isolated-workflow-first-use.cjs');
+  const {DDL,ARM,READ,INSTANCE,REVISION,WINDOW_MS}=require('./shared-role-isolated-workflow-engine.cjs');
+  const {verifyRuntimePostimage}=require('./shared-role-isolated-scenario-core.cjs');
+  const matches=(row,deadline,state,step)=>row&&exact(row,'instance_id,revision,deadline_ms,next_step,state')&&row.instance_id===INSTANCE&&row.revision===REVISION&&row.deadline_ms===deadline&&row.state===state&&row.next_step===step;
+  const readFence=async()=>{const before=usedWrite,r=await queries(q(READ),'WORKFLOW_FENCE_READ',1);if(usedWrite!==before||r[0].results.length!==1)stop('WORKFLOW_FENCE_READ');return r[0].results[0]};
+  const arm=async({instanceId,revision:rev,deadline})=>{
+   await current();fresh();
+   if(instanceId!==INSTANCE||rev!==REVISION||!Number.isSafeInteger(deadline)||deadline<=clock()||deadline-clock()>WINDOW_MS)stop('WORKFLOW_ARM_SCOPE');
+   await queries({batch:[q(DDL),q(ARM,INSTANCE,REVISION,String(deadline))]},'WORKFLOW_ARM',2);
+   if(!matches(await readFence(),deadline,'armed',0))stop('WORKFLOW_ARM_READBACK');
+   return true;
+  };
+  const readFinal=async({instanceId,revision:rev,deadline})=>{
+   if(instanceId!==INSTANCE||rev!==REVISION||!matches(await readFence(),deadline,'completed',35))stop('WORKFLOW_FENCE_POSTIMAGE');
+   return verifyRuntimePostimage(await readPostimage(runtimePostimageSql));
+  };
+  const driver=createDriver({request:(method,url,body)=>request(method,url,body,'WORKFLOW'),proveTarget,arm,readPostimage:readFinal,clock});
+  emit({kind:'WORKFLOW_INTENT',revision,version:id,maxCalls:40,maxSteps:100});
+  let validated;try{validated=await driver(permit)}catch{stop('WORKFLOW_RECONCILE')}
+  const usage=firstUse.finish(validated,await observe());await current();fresh();
+  emit({kind:'WORKFLOW_VERIFIED',calls:validated.calls,steps:validated.steps,checks:validated.checks,postimageVerified:true,...usage});
+  return {...deployedProof,runtimeInvocationVerified:true,runtimePostimageVerified:true,runtimeCalls:validated.calls,workflowSteps:validated.steps,workflowInstance:validated.instanceId,rowsRead:usedRead,rowsWritten:usedWrite,...usage,additionalUseAllowed:false};
+ }
  emit({kind:'RUNTIME_INTENT',revision,version:id,maxCalls:40});
  let validated;
  try{
@@ -232,9 +278,10 @@ if(require.main===module){
  (async()=>{
   const e=process.env;assertExecution(e);
   const raw=fs.readFileSync(e.ZS_ISOLATED_ARTIFACT_PATH),artifact=JSON.parse(raw.toString('utf8'));
+  const workflowRaw=fs.readFileSync(e.ZS_ISOLATED_WORKFLOW_ARTIFACT_PATH);
   const proveCurrent=async rev=>{try{return execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8',timeout:15000,maxBuffer:4096}).trim()===rev&&execFileSync('git',['ls-remote','origin','refs/heads/main'],{encoding:'utf8',timeout:15000,maxBuffer:4096}).trim()===rev+'\trefs/heads/main'}catch{return false}};
-  const result=await run({artifact,raw,artifactDigest:e.ZS_ISOLATED_ARTIFACT_DIGEST,mainRevision:e.GITHUB_SHA,token:e.ZS_ISOLATED_PROVISION_TOKEN,accountId:e.ZS_ISOLATED_ACCOUNT_ID,freeConfirmed:true,proveCurrent,emit:x=>console.log('ISOLATED_INIT_EVENT '+JSON.stringify(x))});
+  const result=await run({artifact,raw,artifactDigest:e.ZS_ISOLATED_ARTIFACT_DIGEST,mainRevision:e.GITHUB_SHA,token:e.ZS_ISOLATED_PROVISION_TOKEN,accountId:e.ZS_ISOLATED_ACCOUNT_ID,freeConfirmed:true,proveCurrent,workflowRaw,workflowDigest:e.ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST,emit:x=>console.log('ISOLATED_INIT_EVENT '+JSON.stringify(x))});
   console.log('ISOLATED_INIT_RESULT '+JSON.stringify(result));
  })().catch(e=>{const s=String(e?.message||'');console.error(/^(ISOLATED_INIT_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(s)?s:'ISOLATED_INIT_UNKNOWN_RECONCILE');process.exitCode=1});
 }
-module.exports={run,validateArtifact,assertExecution,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};
+module.exports={run,validateArtifact,validateWorkflowBundle,assertExecution,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};

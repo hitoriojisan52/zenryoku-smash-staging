@@ -6,6 +6,7 @@ const ACCOUNT='5817f07a73dbb56011012074ce1b11c5',APPROVAL='7458316307';
 const WORKER='zenryoku-smash-shared-role-isolated',CLASS='SharedRoleIsolatedWorkflow';
 const BASE='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/workflows',PATH=BASE+'/'+NAME;
 const MAX_STEPS=100,MAX_CALLS=40;
+const issued=new WeakSet();
 const stop=x=>{throw Error('ISOLATED_WORKFLOW_FIRST_USE_'+x)};
 const uint=x=>Number.isSafeInteger(x)&&x>=0;
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
@@ -25,7 +26,7 @@ function createPermit({clock=Date.now}={}){
   if([b.doInvocations,b.doPeriodic,b.doStorage].some(x=>x?.state!=='NO_DATA'))stop('DO');
   if(w.workflows?.state!=='COMPLETE'||w.workflows.count!==0||w.workflows.fixedNameAbsent!==true||w.workflows.isolatedWorkerAbsent!==true||w.namespaces?.state!=='COMPLETE'||w.namespaces.count!==0)stop('INVENTORY');
   if(w.steps?.state!=='GRAPHQL_ERROR'||w.billing?.state!=='ACCESS_DENIED'||w.billing.currentStorageProven!==false)stop('METRIC_STATE');
-  return Object.freeze({approval:APPROVAL,mode:'WORKFLOW_FIRST_USE_ONLY',day,observedAt:w.observedAt,usageZeroProven:false,storageHeadroomProven:false,maxSteps:MAX_STEPS,maxCalls:MAX_CALLS,additionalUseAllowed:false});
+  const permit=Object.freeze({approval:APPROVAL,mode:'WORKFLOW_FIRST_USE_ONLY',day,observedAt:w.observedAt,usageZeroProven:false,storageHeadroomProven:false,maxSteps:MAX_STEPS,maxCalls:MAX_CALLS,additionalUseAllowed:false});issued.add(permit);return permit;
  };
 }
 function verifyOutput(raw){
@@ -40,6 +41,7 @@ function createDriver({request,proveTarget,arm,readPostimage,clock=Date.now,wait
  let used=false;
  return async permit=>{
   if(used)stop('REUSE');used=true;
+  if(!permit||!issued.delete(permit))stop('PERMIT_OR_REUSE');
   if(![request,proveTarget,arm,readPostimage,clock,wait].every(x=>typeof x==='function')||permit?.approval!==APPROVAL||permit.mode!=='WORKFLOW_FIRST_USE_ONLY'||permit.maxSteps!==MAX_STEPS||permit.maxCalls!==MAX_CALLS||permit.usageZeroProven!==false||permit.additionalUseAllowed!==false)stop('PERMIT');
   const start=clock(),observed=Date.parse(permit.observedAt);
   const fresh=()=>{const t=clock();if(!uint(t)||!uint(start)||!Number.isFinite(observed)||observed>start||t<start||t-start>=WINDOW_MS||t-observed>300000||new Date(t).toISOString().slice(0,10)!==permit.day)stop('DEADLINE')};
@@ -95,8 +97,9 @@ if(require.main===module){(async()=>{
    return {versionId:mode==='wrongVersion'?id:v,trigger:{source:'api'},status:mode==='failed'?'errored':mode==='timeout'||polls===1?'running':'complete',step_count:mode==='tooMany'?101:36,params:{revision:REVISION},output:JSON.stringify(mode==='badOutput'?{...output,calls:35}:output)};
   };
   const run=createDriver({request,proveTarget:async()=>true,arm:async x=>{armed++;a.deepEqual(x,{instanceId:INSTANCE,revision:REVISION,deadline:t+120000});return mode!=='armFail'},readPostimage:async()=>mode!=='postimageFail',clock:()=>now,wait:async ms=>{now+=ms}});
-  if(mode==='ok'){const r=await run(permit);a.equal(r.calls,34);a.equal(r.steps,36);a.equal(r.additionalUseAllowed,false);a.equal(polls,2)}else await a.rejects(run(permit),/FIRST_USE/);
-  await a.rejects(run(permit),/REUSE/);a.ok(puts<=1&&posts<=1&&polls<=12);
+  const single=make()(fixture());
+  if(mode==='ok'){const r=await run(single);a.equal(r.calls,34);a.equal(r.steps,36);a.equal(r.additionalUseAllowed,false);a.equal(polls,2)}else await a.rejects(run(single),/FIRST_USE/);
+  await a.rejects(run(single),/REUSE/);a.ok(puts<=1&&posts<=1&&polls<=12);
   if(['existing','lostPut','badDef','scheduled','armFail'].includes(mode))a.equal(posts,0);
  }
  console.log('GEN200 Workflow first-use permit and REST contract PASS: 20 rejected evidence cases, 13 failed REST scenarios, no remote calls');

@@ -1,17 +1,27 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
-const {run,validateArtifact,assertExecution,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
+const {run,validateArtifact,validateWorkflowBundle,assertExecution,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
 const raw=fs.readFileSync(process.argv[2]),artifact=JSON.parse(raw),digest=crypto.createHash('sha256').update(raw).digest('hex');
+const workflowRaw=fs.readFileSync(process.argv[3]),workflowDigest=crypto.createHash('sha256').update(workflowRaw).digest('hex');
+const {NAME:workflowName,INSTANCE,REVISION,READ}=require('../scripts/shared-role-isolated-workflow-engine.cjs');
+const {runtimePostimageSql,expectedRuntimePostimage}=require('../scripts/shared-role-isolated-scenario-core.cjs');
+const wfUrl='https://api.cloudflare.com/client/v4/accounts/'+account+'/workflows',wfPath=wfUrl+'/'+workflowName;
+const wfId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',wfVersion='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const wfDef={id:wfId,version_id:wfVersion,name:workflowName,class_name:'SharedRoleIsolatedWorkflow',script_name:'zenryoku-smash-shared-role-isolated',is_deleted:0};
 const token='a'.repeat(40),mainRevision='b'.repeat(40),now=Date.parse('2026-12-06T10:00:00Z'),base='https://api.cloudflare.com/client/v4/accounts/'+account;
 const worker={id:workerId,name:'zenryoku-smash-shared-role-isolated',deployed_on:null,logpush:false,observability:{enabled:false,logs:{enabled:false},traces:{enabled:false}},subdomain:{enabled:false,previews_enabled:false},tail_consumers:[],tags:['zs-shared-role-isolated-20261206'],references:{dispatch_namespace_outbounds:[],domains:[],durable_objects:[],queues:[],workers:[]}};
 const database={uuid:databaseId,name:'zenryoku-smash-shared-role-isolated-d1'};
 assert.equal(artifact.revision,CANDIDATE);
 assert.doesNotThrow(()=>validateArtifact(artifact,digest,raw));
 assert.throws(()=>validateArtifact(artifact,'0'.repeat(64),raw),/ARTIFACT/);
+assert.doesNotThrow(()=>validateWorkflowBundle(workflowRaw,workflowDigest,artifact.bundle));
+assert.throws(()=>validateWorkflowBundle(workflowRaw,'0'.repeat(64),artifact.bundle),/WORKFLOW_ARTIFACT/);
+assert.throws(()=>validateWorkflowBundle(workflowRaw,workflowDigest,{digest:'0'.repeat(64)}),/WORKFLOW_ARTIFACT/);
 assert.throws(()=>assertExecution({}),/EXECUTION/);
 async function simulate(mode){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');if(mode==='nonempty')db.exec('CREATE TABLE unrelated(x)');
- const calls=[];let deployed=false,versionBody,proxyOpens=0;
+ const calls=[];let deployed=false,versionBody,proxyOpens=0,workflowStarted=false;
+ const workflowMode=mode.startsWith('workflow');
  const runtime=mode.startsWith('runtime')?{getPlatformProxy:async()=>{proxyOpens++;throw Error('mock unavailable')},proveBudget:async({phase,maxCalls})=>{assert.equal(maxCalls,40);return mode!=='runtimeBudgetDenied'&&!(mode==='runtimeInvocationBudgetDenied'&&phase==='before-invocation')}}:undefined;
  const fetcher=async(url,o)=>{
   calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
@@ -20,7 +30,8 @@ async function simulate(mode){
   const versions=base+'/workers/workers/'+workerId+'/versions',version='cccccccc-cccc-cccc-cccc-cccccccccccc';
   if(url===versions+'?page=1&per_page=100')return res(mode==='versionExists'?[{id:version}]:[],null);
   if(url===versions+'?deploy=true'){
-   assert.equal(o.method,'POST');versionBody=JSON.parse(o.body);assert.equal(versionBody.bindings.length,9);assert.equal(versionBody.bindings.find(x=>x.name==='ISOLATED_DB').database_id,databaseId);assert.deepEqual(versionBody.migrations,{new_tag:'isolated-shared-role-sqlite-v1',new_sqlite_classes:['SharedCredentialObjectCandidate']});
+   assert.equal(o.method,'POST');versionBody=JSON.parse(o.body);
+   if(workflowMode)assert.equal(crypto.createHash('sha256').update(Buffer.from(versionBody.modules[0].content_base64,'base64')).digest('hex'),JSON.parse(workflowRaw).digest);assert.equal(versionBody.bindings.length,9);assert.equal(versionBody.bindings.find(x=>x.name==='ISOLATED_DB').database_id,databaseId);assert.deepEqual(versionBody.migrations,{new_tag:'isolated-shared-role-sqlite-v1',new_sqlite_classes:['SharedCredentialObjectCandidate']});
    const values=versionBody.bindings.filter(x=>x.type==='secret_text').map(x=>x.text);assert.equal(new Set(values).size,5);assert.ok(values.every(x=>/^[a-f0-9]{64}$/.test(x)&&x!==token));
    deployed=true;if(mode==='lostDeploy')throw Error('lost version ACK');return res({id:version},null);
   }
@@ -31,8 +42,23 @@ async function simulate(mode){
   if(url===base+'/workers/scripts/zenryoku-smash-shared-role-isolated/deployments')return res({deployments:[{versions:[{version_id:version,percentage:mode==='badActive'?50:100}]}]},null);
   if(url===base+'/workers/durable_objects/namespaces?page=1&per_page=100')return res(deployed||mode==='runtimeExistingDO'?[{id:'d'.repeat(32),script:'zenryoku-smash-shared-role-isolated',class:'SharedCredentialObjectCandidate',use_sqlite:mode!=='badDO'}]:[],null);
   if(url===base+'/d1/database/'+databaseId)return res(database);
+  if(workflowMode){
+   if(url===wfUrl+'?page=1&per_page=100')return res(mode==='workflowExists'?[wfDef]:[]);
+   if(url.includes('/billable/usage?'))return new Response(null,{status:403});
+   if(url===wfPath&&o.method==='PUT'){if(mode==='workflowLostPut')throw Error('lost PUT');return res(wfDef)}
+   if(url===wfPath&&o.method==='GET')return res({...wfDef,schedules:[],instances:Object.fromEntries(['complete','errored','paused','queued','rollingBack','running','terminated','waiting','waitingForPause'].map(k=>[k,0]))});
+   if(url===wfPath+'/instances'){
+    assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),{instance_id:INSTANCE,params:JSON.stringify({revision:REVISION})});
+    const row=db.prepare(READ).get();assert.equal(row.state,'armed');assert.equal(row.next_step,0);
+    if(mode==='workflowLostStart')throw Error('lost start');
+    db.prepare("UPDATE zs_isolated_workflow_fence SET state='completed',next_step=35 WHERE slot=1").run();
+    workflowStarted=true;return res({id:INSTANCE,workflow_id:wfId,version_id:wfVersion,trigger_source:'api',status:'queued'});
+   }
+   if(url===wfPath+'/instances/'+INSTANCE)return res({versionId:wfVersion,trigger:{source:'api'},status:'complete',step_count:36,params:{revision:REVISION},output:JSON.stringify({calls:34,checks:11,counters:{200:23,403:7,404:1,409:2,429:1},postimageVerified:true,oneShotConsumed:true,additionalUseAllowed:false})});
+  }
   if(url.endsWith('/graphql')){
    const query=JSON.parse(o.body).query;
+   if(query.includes('workflowsAdaptiveGroups'))return mode==='workflowMetricDenied'?new Response(null,{status:403}):Response.json({errors:[{message:'hidden'}]});
    for(const dataset of ['durableObjectsInvocationsAdaptiveGroups','durableObjectsPeriodicGroups','durableObjectsSqlStorageGroups'])if(query.includes(dataset))return Response.json({data:{viewer:{accounts:[{[dataset]:mode==='runtimePartialDO'&&dataset==='durableObjectsInvocationsAdaptiveGroups'?[{sum:{requests:1}}]:[]}]}}});
    if(query.includes('workersInvocationsAdaptive'))return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:mode==='workerNoData'?[]:[{sum:{requests:10}}]}]}}});
    return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:mode==='noData'?[]:[{dimensions:{date:'2026-12-06'},sum:{rowsRead:62,rowsWritten:5}}]}]}}});
@@ -45,12 +71,13 @@ async function simulate(mode){
    assert.match(error?.message||'',/CHECK constraint failed: zs_isolated_rollback_guard/);
    return Response.json({success:false,errors:[{code:7500,message:'CHECK constraint failed: zs_isolated_rollback_guard: SQLITE_CONSTRAINT'}]},{status:400});
   }
+  if(workflowMode&&batch.length===1&&batch[0].sql===runtimePostimageSql){assert.equal(workflowStarted,true);return res([{success:true,results:[mode==='workflowPostimageBad'?{...expectedRuntimePostimage,owner:0}:expectedRuntimePostimage],meta:{rows_read:1,rows_written:0}}])}
   db.exec('BEGIN');try{for(const x of batch)result.push({success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}});db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
   if(batch.length===artifact.fixture.statements&&mode==='lost')throw Error('lost ACK');
   if(batch.length===2&&mode==='badPost')result[1].results[0].opening=0;
   return res(result);
  };
- try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
+ try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
 }
 (async()=>{
  await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true}),/RUNTIME_UNAVAILABLE/);
@@ -61,5 +88,10 @@ async function simulate(mode){
  for(const [mode,pattern,n] of [['public',/WORKER_TARGET/,0],['noData',/NO_DATA/,0],['nonempty',/NOT_EMPTY/,1],['lost',/RECONCILE/,2],['badPost',/POSTIMAGE/,3],['versionExists',/VERSION_EXISTS/,0],['incompleteList',/PAGINATION/,0],['workerNoData',/WORKER_QUOTA/,0],['lostDeploy',/RECONCILE/,3],['publicVersion',/VERSION_READBACK/,3],['badActive',/ACTIVE_VERSION/,3],['badDO',/DO_NAMESPACE/,3]]){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,n);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,['lostDeploy','publicVersion','badActive','badDO'].includes(mode)?1:0);
  }
+ const wf=await simulate('workflowOk');assert.ifError(wf.error);assert.equal(wf.result.runtimeInvocationVerified,true);assert.equal(wf.result.runtimeCalls,34);assert.equal(wf.result.workflowSteps,36);assert.equal(wf.result.additionalUseAllowed,false);
+ for(const [mode,puts,starts,deploys] of [['workflowMetricDenied',0,0,0],['workflowExists',0,0,0],['workflowLostPut',1,0,1],['workflowLostStart',1,1,1],['workflowPostimageBad',1,1,1]]){
+  const x=await simulate(mode);assert.ok(x.error,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath&&c[1]==='PUT').length,puts,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath+'/instances'&&c[1]==='POST').length,starts,mode);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys,mode);
+ }
+ console.log('GEN201 fixed Workflow live-runner wiring and artifact verification PASS; simulated provider only');
  console.log('GEN185 pinned candidate artifact + fixed ID initialization and deployment + strict metadata readback + no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

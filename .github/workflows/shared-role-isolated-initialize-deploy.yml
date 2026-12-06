@@ -37,6 +37,7 @@ jobs:
     timeout-minutes: 12
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      workflow_digest: ${{ steps.workflow_digest.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,8 +55,6 @@ jobs:
       - name: Build exact fictional fixture and Worker bundle
         id: build
         run: node scripts/shared-role-isolated-artifact.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-isolated-build" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated.json"
-      - name: Verify exact artifact and mock transport
-        run: node tests/check-shared-role-isolated-live.cjs "$RUNNER_TEMP/isolated.json"
       - name: Verify first-use DO exception without remote access
         run: node scripts/shared-role-isolated-first-use.cjs
       - name: Verify private service binding transport without remote access
@@ -66,6 +65,11 @@ jobs:
         run: node tests/check-shared-role-isolated-workflow.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime"
       - name: Build exact Workflow wrapper without credentials
         run: node scripts/shared-role-isolated-workflow-package.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
+      - name: Record exact Workflow artifact digest
+        id: workflow_digest
+        run: echo "digest=$(sha256sum "$RUNNER_TEMP/isolated-workflow.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Verify exact artifacts and fixed-ID runner mock transport
+        run: node tests/check-shared-role-isolated-live.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/isolated-workflow.json"
       - name: Verify approved first-use permit and fixed REST contract (mock only)
         run: node scripts/shared-role-isolated-workflow-first-use.cjs
       - name: Verify actual local Workflow runtime, D1 and SQLite DO
@@ -73,7 +77,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: isolated-reviewed-artifact
-          path: ${{ runner.temp }}/isolated.json
+          path: |
+            ${{ runner.temp }}/isolated.json
+            ${{ runner.temp }}/isolated-workflow.json
           retention-days: 1
           if-no-files-found: error
   initialize:
@@ -102,4 +108,6 @@ jobs:
           ZS_ISOLATED_FREE_CONFIRMED: ${{ inputs.confirm_free_plan }}
           ZS_ISOLATED_ARTIFACT_PATH: ${{ runner.temp }}/zs-reviewed/isolated.json
           ZS_ISOLATED_ARTIFACT_DIGEST: ${{ needs.artifact.outputs.digest }}
+          ZS_ISOLATED_WORKFLOW_ARTIFACT_PATH: ${{ runner.temp }}/zs-reviewed/isolated-workflow.json
+          ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST: ${{ needs.artifact.outputs.workflow_digest }}
         run: node scripts/shared-role-isolated-live.cjs
