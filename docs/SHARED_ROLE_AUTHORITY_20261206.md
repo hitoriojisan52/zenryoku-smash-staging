@@ -44,3 +44,6 @@ https://developers.cloudflare.com/workers/platform/limits/
 ## GEN143 — 内部SQLite Durable Object候補・分散試行制限
 - 既存の600,000回KDFを変更せず、環境単位で1つの非公開RPC objectに分離する候補。SQLiteの原子的な試行予約、個人5失敗/15分、全体30試行/15分ローリング（暫定値、DoS/負荷評価後確定）、3分の有効期限、単回nonce。処理前に試行を消費し、結果不明/異常終了でも試行回数を復元しない。通常入力の誤りを含めて制限、正常時個人失敗を解除。共通秘密・生LINE IDをobjectのstorage/logに記録しない。公開fetchは常に404。BFFの本人/会員/セッション/CSRF/初期設定認可・D1版/権限preimage照合は別途必須。認証結果単独での権限変更は禁止。
 - 架空データと固定版ローカルWorkerdのUnix socket、外部通信なし、SQLite localDiskで同時要求/重複/個人・全体制限/再起動後の制限維持を試験。実Cloudflare namespace/secret/Worker/D1等は未作成・未変更。内部bindingの公開・ルート接続なし。FreeのCPU・共有quota実測・DoS評価・認証設定/原子切替/既存全導線統合・独立評価は未完。既存Version5・旧安全停止の保護は不変。
+
+## GEN144 — 初回設定・本人切替・通常PIN管理の一体候補
+- 実DBとHTTP未接続のサービス候補。初期管理者のfresh LIFFだけで共通認証情報を初回設定、旧アカウント存在時は新方式を拒否。共通認証情報はsingletonに分離、固定masterの変更/削除禁止、通常PINの版/暗号化格納。既存BFFのorigin/CSRF/本人sessionBoundDb・AES-GCM実結線は別途必須。内部認証RPCとD1権限更新を分離し、短期要求を本人/セッション/旧権限/版に署名で結合。正しい共通認証で事前開発者登録なしの4権限自己切替、監査/通知解除を同一batch、失効/競合/再送/結果不明は拒否。旧管理者0名例外を自動拡張せず、最後の管理者降格禁止。通常PIN変更時master再証明は強い候補であり、実採用は仕様評価後。架空DB・架空セッション/暗号化adapterのみ。実API/全権限参照/旧モード移行/ブラウザ/実Free/独立評価/配備未完。

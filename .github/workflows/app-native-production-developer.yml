@@ -10,6 +10,9 @@ on:
       - 'tests/check-shared-role-credential-workerd.cjs'
       - 'd1-staging/app-native/shared-role-credential-object-candidate.mjs'
       - 'tests/check-shared-role-credential-object.cjs'
+      - 'd1-staging/app-native/shared-role-config-candidate.sql'
+      - 'd1-staging/app-native/shared-role-service-candidate.mjs'
+      - 'tests/check-shared-role-service-candidate.cjs'
       - 'scripts/app-native-production-developer.cjs'
       - 'scripts/app-native-production-developer-package.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
@@ -33,6 +36,7 @@ jobs:
       - name: Isolated owner enrollment and existing production protections
         run: |
           node tests/check-shared-role-state-candidate.cjs
+          node tests/check-shared-role-service-candidate.cjs
           node tests/check-shared-role-credential-candidate.cjs
           node tests/check-app-native-production-developer.cjs
           node tests/check-app-native-production-normal.cjs
