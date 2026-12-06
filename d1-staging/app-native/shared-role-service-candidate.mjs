@@ -127,10 +127,10 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   const changeAdmin=q(db,'UPDATE members SET is_admin=? WHERE member_id=? AND active=1 AND is_admin=?',admin,s.memberBinding,a.is_admin);
   // Clear a current elevated row before demotion; promote member before
   // recording an elevated row. Both changes and audit use the same batch.
-  if(a.legacy_protected===1)st.push(q(db,"INSERT INTO app_shared_role_legacy_witness(member_id,role_version,pin_version,nonce,session_hash,browser_hash,expires_at,target_role,proof_kind) VALUES(?,?,?,?,?,?,?,?,?)",s.memberBinding,a.version+1,c.pin_version,p.nonce,s.sh,s.bh,Math.ceil(p.expiresAt/1000),p.to,kind),changed(db));
+  if(a.legacy_protected===1)st.push(q(db,"INSERT INTO app_shared_role_legacy_witness(member_id,role_version,pin_version,nonce,session_hash,browser_hash,expires_at,target_role,proof_kind) VALUES(?,?,?,?,?,?,?,?,?)",s.memberBinding,a.version+1,c.pin_version,p.nonce,s.sh,s.bh,Math.floor(p.expiresAt/1000),p.to,kind),changed(db));
   if(admin)st.push(changeAdmin,changed(db),changeState,changed(db));else {
    st.push(changeState,changed(db));
-   if(demotion&&kind==='master')st.push(q(db,"INSERT INTO app_shared_role_demotion_witness(member_id,role_version,pin_version,nonce,session_hash,browser_hash,expires_at,target_role,proof_kind) VALUES(?,?,?,?,?,?,?,?,'master')",s.memberBinding,a.version+1,c.pin_version,p.nonce,s.sh,s.bh,Math.ceil(p.expiresAt/1000),p.to),changed(db));
+   if(demotion&&kind==='master')st.push(q(db,"INSERT INTO app_shared_role_demotion_witness(member_id,role_version,pin_version,nonce,session_hash,browser_hash,expires_at,target_role,proof_kind) VALUES(?,?,?,?,?,?,?,?,'master')",s.memberBinding,a.version+1,c.pin_version,p.nonce,s.sh,s.bh,Math.floor(p.expiresAt/1000),p.to),changed(db));
    st.push(changeAdmin,changed(db));
   }
   st.push(guard(db,sharedNoWitnessSql));
