@@ -645,12 +645,23 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
   return await execute();
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
+// Existing shared production workflow/job remains the only candidate entry.
+// No credential is added and no new permit is issued here. Ordinary mode is
+// explicit, never inferred from an error, old permit, or prior run.
+function ordinaryMode(event){
+ const v=event?.inputs?.ordinary_closed_update;
+ if(v===undefined||v==='false')return false;
+ if(v==='true')return true;
+ fail('ORDINARY_MODE');
+}
 async function main(){
  const env=process.env,{execFileSync}=require('node:child_process');
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
- const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain=createMainProof(execFileSync),authorize=await authorization({env,event,proveMain});
- const result=await run({env,authorize,proveMain,report:(n,d)=>console.log('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' '+JSON.stringify(d))});
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
+ const report=(n,d)=>console.log('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' '+JSON.stringify(d));
+ const authorize=await (ordinary?ordinaryAuthorization:authorization)({env,event,proveMain});
+ const result=ordinary?await runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher:fetch,report}):await run({env,authorize,proveMain,report});
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};

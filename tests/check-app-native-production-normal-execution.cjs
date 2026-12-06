@@ -286,6 +286,21 @@ async function observeOrdinary(mode){
  for(const mode of ['ok','edited','prior-drift','number','wrong-target','revision','expiry','extra','old-permit','approval-edited','approval-missing','replay','other-run','other-workflow','other-actor','run-before-permit','wrong-repo','old-main','no-mode','changed-after-proof','local-stale','main-changed'])await ordinaryAuthFixture(mode);
  for(const mode of ['authorized-ok','authorized-repeat','authorized-prior-drift','authorized-metadata-drift'])await observeOrdinary(mode);
  console.log('GEN19 ordinary per-run approval/metadata: 26/26, immutable run scope, prior pins, shared 60-call budget and no replay PASS');
+ // GEN20: explicit mode only, same existing credentialed job and fence.
+ const {ordinaryMode}=mod.exports;
+ assert.equal(ordinaryMode({inputs:{ordinary_closed_update:'true'}}),true);
+ assert.equal(ordinaryMode({inputs:{ordinary_closed_update:'false'}}),false);
+ assert.equal(ordinaryMode({inputs:{}}),false);
+ for(const v of [true,false,'TRUE','1','',null,{},1])assert.throws(()=>ordinaryMode({inputs:{ordinary_closed_update:v}}),/ORDINARY_MODE/);
+ const y=fs.readFileSync(path.join(__dirname,'../.github/workflows/app-native-production-normal-closed.yml'),'utf8');
+ assert.match(y,/ordinary_closed_update:[\s\S]*?type: boolean\s+default: false/);
+ assert.match(y,/concurrency:\s+group: app-native-business-production\s+cancel-in-progress: false/);
+ assert.match(y,/deploy_closed:\s+needs: offline/);
+ assert.ok(y.includes("github.ref == 'refs/heads/main'")&&y.includes("github.run_attempt == '1'")&&y.includes("github.event.sender.id == 357278270")&&y.includes("inputs.expected_sha == github.sha"));
+ assert.match(y,/environment: app-native-business-production/);
+ assert.match(y,/permissions:\s+contents: read\s+actions: read\s+issues: read/);
+ assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,1);
+ console.log('GEN20 explicit mode and unchanged shared production workflow fences PASS');
  for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate','three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'])await simulate(mode);
   const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=4,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const now=Date.parse('2026-12-05T18:45:00Z'),created='2026-12-05T18:44:00Z';

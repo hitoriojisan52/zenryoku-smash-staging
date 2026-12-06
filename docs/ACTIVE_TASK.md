@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN20（#981/#517）** — #988 GEN19 CI2/2 success、26/26追加ケース。通常候補を既存normal-closed Workflowの明示boolean入力（既定false）と同一deploy_closed job/Environment/共有排他/owner/main/attempt1/権限に接続するPR候補。旧run4/旧permitは既存検査を維持、通常は独立した未編集approval+permit/固定runNumber/target/prior pin必須。PR draft・未統合、owner許可未発行・本番実行なし。追加mode/Workflow gateテスト、CI待ち。実測不能時の理論上界はGEN2-4既存方式維持、全account消費・並行/通常・固定reserve・原子的消費の証拠不足のため既存欠測停止を維持。通常閉鎖更新の既存実測経路は特殊Workflow/DO観測非依存。独立評価最大中、実環境未確認。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN19（#981/#517）** — #988 GEN18 CI2/2成功。既存workflow ID442113753の単調固有runNumber/attempt1/実run/owner/main/固定対象、別個の未編集owner approval+permit（期限1h・prior版/配備hash+revision一致、旧permit拒否）を通常候補に追加。全実行履歴の再取得/削除依存なし。既存private metadata供給・bundleを結線、実5CFメタデータ呼出を60上限に合算しDB一覧を再利用。通常CLIは未有効化・承認発行なし、実環境無操作。追加26ケース、CI待ち。理論上界の完全アカウント証明・共有排他実行との結線・公開更新/独立評価は未完。過去消費済み隔離再送禁止。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN18（#981/#517）** — GEN17 #988 CI2/2、実Node 9/9 provider模擬・旧回帰/workerd成功。既存資産転送/REST bracket/単回閉鎖PUT/GEN16前後照合を実HTTP形readerと結合、全analytics/GET/SQL/asset/PUT/前後照合で同一60-call上限。公式List Workers同型のpost-SQL完全Worker一覧を再利用し3重複GET削減。全post予算を先に確保、server bucket数が不足枠なら転送・PUT前停止。7全経路mock追加、CI待ち。通常CLI未接続、承認・共有排他・永続単回消費・理論上界証拠未完成。実Cloudflare操作なし。配備履歴result_info省略は引続き停止、証明なしに緩和しない。
