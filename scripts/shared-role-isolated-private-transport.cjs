@@ -30,7 +30,7 @@ async function bounded(work,ms,onLate){
   finally{clearTimeout(timer);}
 }
 async function captureResponse(res){
-  if(!res||!Number.isInteger(res.status)||res.status<200||res.status>=500||res.status>=300&&res.status<400||!(res.headers instanceof Headers))fail('RECONCILE');
+  if(!res||!Number.isInteger(res.status)||res.status<200||res.status>=500||res.status>=300&&res.status<400||typeof res.headers?.get!=='function'||typeof res.headers?.[Symbol.iterator]!=='function'||typeof res.headers?.getSetCookie!=='function')fail('RECONCILE');
   let headerBytes=0;
   for(const [k,v] of res.headers){headerBytes+=Buffer.byteLength(k)+Buffer.byteLength(v);if(headerBytes>MAX_HEADERS_BYTES)fail('RESPONSE_HEADERS');}
   const declared=res.headers.get('content-length');
@@ -40,7 +40,7 @@ async function captureResponse(res){
     const reader=res.body.getReader();
     try{
       for(;;){const {value,done}=await reader.read();if(done)break;
-        if(!(value instanceof Uint8Array)||!Number.isSafeInteger(bytes+value.byteLength)||bytes+value.byteLength>MAX_RESPONSE_BYTES)fail('RESPONSE_SIZE');
+        if(!ArrayBuffer.isView(value)||Object.prototype.toString.call(value)!=='[object Uint8Array]'||!Number.isSafeInteger(bytes+value.byteLength)||bytes+value.byteLength>MAX_RESPONSE_BYTES)fail('RESPONSE_SIZE');
         bytes+=value.byteLength;chunks.push(Buffer.from(value));
       }
     }catch(e){void reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
