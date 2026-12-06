@@ -5,7 +5,16 @@ on:
     paths:
       - '.github/workflows/shared-role-isolated-workflow-readiness.yml'
       - 'scripts/shared-role-isolated-workflow-readiness.cjs'
+      - 'scripts/shared-role-isolated-reconcile-readonly.cjs'
+      - 'scripts/shared-role-isolated-safe-error.cjs'
+      - 'tests/check-shared-role-isolated-reconcile-readonly.cjs'
   workflow_dispatch:
+    inputs:
+      reconcile_failed_first_use:
+        description: 'Read-only reconciliation of failed initial dispatch; no initialization or retry.'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -24,6 +33,7 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/shared-role-isolated-workflow-readiness.cjs --offline-test
+      - run: node tests/check-shared-role-isolated-reconcile-readonly.cjs
   audit:
     needs: offline
     if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.actor_id == '357278270' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1
@@ -43,6 +53,7 @@ jobs:
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Read fixed target, namespaces, Workflow inventory and usage
         env:
+          ZS_ISOLATED_RECONCILE: ${{ inputs.reconcile_failed_first_use }}
           ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
           ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
         run: node scripts/shared-role-isolated-workflow-readiness.cjs
