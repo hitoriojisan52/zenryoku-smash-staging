@@ -116,3 +116,6 @@ GEN160初回CI：専用package検証成功（47614015909 job145969912402、7,651
 
 ## GEN161 — 確定拒否の監査・秘密非記録
 GEN160修正版CI全5/5成功（47614186457/469/461/536/526）。DOで試行予約した確定認証拒否と、通常PINを正しく認証しても最後の管理者保護で拒否した自己切替のみ、既存operation_auditに不変のdeveloper.shared_deniedを記録。本人fresh session/現権限・認証版の同一batch fence、HMAC receipt ID、固定action/旧新役割/版/理由のみ。秘密・署名nonce・LINE ID・ハッシュ原文は記録しない。未認証・不正入力/署名・再送/期限切れ・個人/全体ロック・通信不明では追加監査書込なし、DO予約上限内の最大1拒否行/試行。最後の管理者拒否は認証後に判定し、正しい通常PINのみlast_admin、誤認証はforbidden。監査書込失敗は業務変更なしのunavailable、再送なし。実環境の追加書込消費量・独立評価未測定。Cloudflare公式2026-09-04更新でFree含む非圧縮64MiB、圧縮制限廃止（https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/）。DO既定CPU30秒（https://developers.cloudflare.com/durable-objects/platform/limits/）。既存実bundleサイズは仕様内、実環境CPU/利用量とは別。実配備/実DB/本番未変更。
+
+## GEN162 — 検証環境専用schema照合候補・継続予約方針
+GEN161全CI5/5成功（47614795090/136/086/097/094）。既存stage schemaTextと確定追加schema、符号付き会計、領収書管理/復旧/任意添付、会計復旧、最終アクセス、大会entry current（存在/不在）を既存オフライン移行planで再現し、取得したschema-only inventoryの完全一致を必須とする検証専用plan候補。観測DDLを実行しない、本番marker・未知差分・重複・再実行拒否、架空保護行を確認。実stage観測・本番/実DB更新・独立評価未実施。ユーザー追加指示2026-12-06：1時間周期の自律予約は明示指示がない限り使用せず、必要な待機後のみ時刻指定単発予約。手動継続時は既存関連予約を停止/実行中確認して重複起動を防止。安全停止や共有利用枠回避目的の再起動禁止。既存周期予約停止済み。次はCI確認、実対象schema read-only観測と旧Worker停止/排他/Free証跡、既存承認範囲の安全な実配備器接続。未配備。

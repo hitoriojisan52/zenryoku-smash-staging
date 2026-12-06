@@ -44,6 +44,57 @@ function migrationPlan(db,root){
   return {beforeDigest:sha(JSON.stringify(before)),afterDigest:sha(JSON.stringify(after)),batch,digest:sha(JSON.stringify(batch)),addedTables:[...addedTables],removedTriggers:[...removedTriggers],deploymentAllowed:false};
  }finally{db.exec('ROLLBACK TO shared_role_offline_plan; RELEASE shared_role_offline_plan')}
 }
+// Reconstruct the current fully upgraded *validation* schema from reviewed
+// sources, not live SQL definitions. The ordinary production plan is not a
+// valid substitute: marker, receipt overlays, entry and last-access differ.
+// Read-only inventory from the actual target is compared exactly, never
+// executed. An unsupported actual schema must stop, not be guessed/rewritten.
+async function stageReference(root,{entry=true}={}){
+ if(typeof entry!=='boolean'||path.resolve(root)!==path.resolve(__dirname,'..'))stop('REFERENCE_SCOPE');
+ const {DatabaseSync}=require('node:sqlite'),stage=require('./app-native-business-stage.cjs');
+ const {productionAdditionalSchemas}=require('./app-native-production-target.cjs');
+ const receipt=require('./receipt-management-deployment.cjs'),finance=require('./finance-recovery-deployment.cjs'),optional=require('./optional-receipt-deployment.cjs'),lastAccess=require('./member-last-access-deployment.cjs'),signed=require('./native-signed-collection.cjs'),entryDeploy=require('./tournament-entry-deployment-witness.cjs');
+ const db=new DatabaseSync(':memory:');
+ const run=batch=>{db.exec('BEGIN');try{for(const b of batch)db.prepare(b.sql).all(...b.params);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}};
+ const read=f=>fs.readFileSync(path.join(root,f),'utf8');
+ try{
+  db.exec('PRAGMA foreign_keys=ON');db.exec(stage.schemaText());
+  for(const f of productionAdditionalSchemas)db.exec(read(f));
+  run(signed.plan(db.prepare(signed.schemaSql).all(),db.prepare(signed.triggerSql).all(),db.prepare(signed.snapshotSql).get().payload));
+  const receiptRows=()=>db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'tr_native_receipt_%'").all();
+  run(receipt.recoveryActivationPlan(receiptRows(),{ready:true,protocol:2}));
+  const close={ready:true,protocol:1,permanentFence:true};
+  run(receipt.closeActivationPlan(receiptRows(),close));
+  run(finance.financeActivationPlan(db.prepare(finance.namespaceSql).all()));
+  run(await optional.optionalActivationPlan({receipt:receiptRows(),optional:db.prepare(optional.optionalInventorySql).all(),finance:db.prepare(finance.namespaceSql).all(),probeV2:{ready:true,protocol:2},probeClose:close,flagOn:true}));
+  run(lastAccess.activationPlan(db.prepare(lastAccess.namespaceSql).all()));
+  if(entry){db.exec(read('d1-staging/app-native/tournament-entry-schema-candidate.sql'));db.exec('BEGIN');try{db.exec(entryDeploy.migrationSql());db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}
+  const expected=stage.expectedSchema(...Array(15).fill(true),entry,'current');
+  const actual=snapshot(db);
+  const tables=actual.filter(x=>x.type==='table').map(x=>x.name);
+  if(JSON.stringify(tables.slice().sort())!==JSON.stringify(expected.tables.concat(lastAccess.table).sort())||!tables.includes('zs_app_business_stage_guard')||tables.includes('zs_app_production_guard'))stop('REFERENCE_TABLES');
+  const extra=receipt.receiptSchemaState(receiptRows()).extraNames.concat(finance.financeSchemaState(db.prepare(finance.namespaceSql).all()).extraNames,optional.optionalOverlayState(true,db.prepare(optional.optionalInventorySql).all()).extraNames);
+  if(JSON.stringify(actual.filter(x=>x.type==='trigger').map(x=>x.name).sort())!==JSON.stringify(expected.triggers.concat(extra).sort())||db.prepare('PRAGMA foreign_key_check').all().length)stop('REFERENCE_TRIGGERS');
+  return db;
+ }catch(e){db.close();throw e}
+}
+function inventoryDigest(rows){
+ if(!Array.isArray(rows)||!rows.length||rows.length>600||rows.some(x=>!x||!['table','trigger','index'].includes(x.type)||typeof x.name!=='string'||typeof x.tbl_name!=='string'||typeof x.sql!=='string'||Object.keys(x).length!==4)||new Set(rows.map(key)).size!==rows.length)stop('INVENTORY_SHAPE');
+ const sorted=rows.map(({type,name,tbl_name,sql})=>({type,name,tbl_name,sql})).sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
+ return sha(JSON.stringify(sorted));
+}
+async function stageMigrationPlan(root,observed){
+ // observed is schema-only metadata, not a trusted DDL source.
+ const digest=inventoryDigest(observed),entry=observed.some(x=>x.type==='table'&&x.name.startsWith('app_entry_'));
+ const db=await stageReference(root,{entry});
+ try{
+  const expected=snapshot(db);
+  if(digest!==inventoryDigest(expected))stop('STAGE_PREIMAGE');
+  const plan=migrationPlan(db,root);
+  if(plan.beforeDigest!==digest)stop('STAGE_DIGEST');
+  return {...plan,stageOnly:true,entry};
+ }finally{db.close()}
+}
 function materializeStageBundle({root,dir,runtimeDir,revision}){
  if(![root,dir,runtimeDir].every(p=>typeof p==='string'&&path.isAbsolute(p))||!/^[a-f0-9]{40}$/.test(revision))stop('BUILD_CONFIG');
  const base=path.join(root,'d1-staging/app-native'),entry=path.join(dir,'entry.mjs'),out=path.join(dir,'out'),conf=path.join(dir,'wrangler.json');
@@ -61,4 +112,4 @@ function materializeStageBundle({root,dir,runtimeDir,revision}){
  if(!bytes||bytes>64*1024*1024||!source.includes(cls)||!source.includes('ZS_APP_STAGE_SHARED_ROLE_REVISION'))stop('BUNDLE');
  return {source,bytes,gzipBytes,digest:sha(source),revision,config,requiredSecrets,oldFlags,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={migrationPlan,materializeStageBundle,addedTables,removedTriggers,requiredSecrets,oldFlags};
+module.exports={migrationPlan,stageReference,stageMigrationPlan,inventoryDigest,inventorySql,materializeStageBundle,addedTables,removedTriggers,requiredSecrets,oldFlags};
