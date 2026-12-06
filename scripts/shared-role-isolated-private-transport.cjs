@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const TARGET = 'zenryoku-smash-shared-role-isolated';
+const ACCOUNT = '5817f07a73dbb56011012074ce1b11c5';
 const ORIGIN = 'https://shared-role-isolated.invalid';
 const BINDING = 'ISOLATED_TARGET';
 const MAX_CALLS = 40;
@@ -17,7 +18,7 @@ const ROUTES = new Map([
 ]);
 const fail = code => { throw Error('ISOLATED_PRIVATE_' + code); };
 function config() {
-  return {name:'zs-shared-role-local-proxy',compatibility_date:'2026-11-24',
+  return {name:'zs-shared-role-local-proxy',account_id:ACCOUNT,compatibility_date:'2026-11-24',
     workers_dev:false,preview_urls:false,
     services:[{binding:BINDING,service:TARGET,remote:true}]};
 }
@@ -41,7 +42,7 @@ async function withPrivateTransport({getPlatformProxy,gate,proveTarget,scenario}
       if(method==='GET'&&body!==undefined) fail('METHOD');
       const h=new Headers(headers);
       if([...h.keys()].some(k=>!['cookie','x-csrf-token'].includes(k))) fail('HEADER_SCOPE');
-      h.set('authorization','Bearer '+(wrongGate?'0'.repeat(64):gate));
+      h.set('authorization','Bearer '+(wrongGate?(gate[0]==='0'?'1':'0')+gate.slice(1):gate));
       h.set('origin',ORIGIN);h.set('sec-fetch-site','same-origin');h.set('x-zs-request','1');
       let encoded;
       if(method==='POST'){
@@ -53,7 +54,7 @@ async function withPrivateTransport({getPlatformProxy,gate,proveTarget,scenario}
       let timer;
       try {
         const res=await Promise.race([target.fetch(ORIGIN+'/d1-app/v1/'+route,{method,headers:h,redirect:'manual',...(method==='POST'?{body:encoded}:{})}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('deadline')),15000);})]);
-        if(!res||!Number.isInteger(res.status)||res.status>=500||res.status>=300&&res.status<400){stopped=true;fail('RECONCILE');}
+        if(!res||!Number.isInteger(res.status)||res.status<200||res.status>=500||res.status>=300&&res.status<400){stopped=true;fail('RECONCILE');}
         return res;
       } catch { stopped=true;failed=true;fail('RECONCILE'); } finally { clearTimeout(timer);busy=false; }
     };
@@ -78,11 +79,11 @@ if(require.main===module){(async()=>{
   const getPlatformProxy=async options=>{
     opened++;assert.equal(options.persist,false);assert.equal(options.remoteBindings,true);
     const c=JSON.parse(fs.readFileSync(options.configPath,'utf8'));
-    assert.deepEqual(c,config());assert.equal(JSON.stringify(c).includes(gate),false);
+    assert.deepEqual(c,config());assert.equal(c.account_id,ACCOUNT);assert.equal(JSON.stringify(c).includes(gate),false);
     return {env:{[BINDING]:{fetch:async(url,o)=>{
       calls++;assert.ok(url.startsWith(ORIGIN+'/d1-app/v1/'));
       assert.equal(o.redirect,'manual');assert.equal(o.headers.get('origin'),ORIGIN);
-      if(o.headers.get('authorization')==='Bearer '+'0'.repeat(64))return {status:404};
+      if(o.headers.get('authorization')==='Bearer '+'0'+gate.slice(1))return {status:404};
       assert.equal(o.headers.get('authorization'),'Bearer '+gate);
       if(url.endsWith('/auth/logout'))throw Error('lost response');
       return {status:200};
