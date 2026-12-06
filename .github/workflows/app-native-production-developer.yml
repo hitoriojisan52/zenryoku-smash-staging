@@ -11,6 +11,7 @@ on:
       - 'd1-staging/app-native/shared-role-credential-object-candidate.mjs'
       - 'tests/check-shared-role-credential-object.cjs'
       - 'd1-staging/app-native/shared-role-config-candidate.sql'
+      - 'd1-staging/app-native/shared-role-last-admin-candidate.sql'
       - 'd1-staging/app-native/shared-role-service-candidate.mjs'
       - 'tests/check-shared-role-service-candidate.cjs'
       - 'scripts/app-native-production-developer.cjs'

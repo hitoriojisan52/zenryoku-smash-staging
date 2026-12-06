@@ -110,20 +110,26 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   const {a,c}=await context();
   if(!c||p.actor!==await actor()||p.session!==await hash(key,'session',[s.sh,s.bh])||a.role!==p.from||a.version!==p.version||a.state_exists!==p.exists||c.pin_version!==p.pinVersion)deny(409,'conflict');
   const admin=['admin','developer'].includes(p.to)?1:0,dev=p.to==='developer'?1:0,duty=admin?null:p.to==='duty'?1:0;
-  // Conservative candidate: do not extend the legacy zero-admin exception.
-  if(a.is_admin===1&&!admin&&!(await one(db,"SELECT EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?) AS ok",s.memberBinding))?.ok)deny(403,'last_admin');
+  const kind=pinOk(body.secret)?'pin':'master';
+  const demotion=a.is_admin===1&&!admin;
+  if(demotion&&kind!=='master'&&!(await one(db,"SELECT EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?) AS ok",s.memberBinding))?.ok)deny(403,'last_admin');
   const op='DS-ROLE-'+p.nonce;
   if(await one(db,'SELECT operation_id FROM operation_audit WHERE operation_id=?',op))deny(409,'conflict');
-  const kind=pinOk(body.secret)?'pin':'master';
   await rpc('verify',{kind,secret:body.secret,version:kind==='pin'?c.pin_version:1,record:kind==='pin'?c.pin:c.master,nonce:p.nonce,expiresAt:p.expiresAt});
   const ms=time(),at=Math.floor(ms/1000);if(ms>=p.expiresAt)deny(409,'conflict');
   const st=[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),auditAbsent(db,op)];
-  if(a.is_admin===1&&!admin)st.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?)",s.memberBinding));
+  st.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_shared_role_demotion_witness)'));
+  if(demotion&&kind!=='master')st.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE active=1 AND is_admin=1 AND member_id<>?)",s.memberBinding));
   const changeState=a.state_exists?q(db,'UPDATE app_shared_role_state SET role_version=role_version+1,elevated=?,duty_override=? WHERE member_id=? AND role_version=?',dev,duty,s.memberBinding,a.version):q(db,'INSERT INTO app_shared_role_state(member_id,role_version,elevated,duty_override,formal_admin) VALUES(?,1,?,?,?)',s.memberBinding,dev,duty,a.formal_admin);
   const changeAdmin=q(db,'UPDATE members SET is_admin=? WHERE member_id=? AND active=1 AND is_admin=?',admin,s.memberBinding,a.is_admin);
   // Clear a current elevated row before demotion; promote member before
   // recording an elevated row. Both changes and audit use the same batch.
-  if(admin)st.push(changeAdmin,changed(db),changeState,changed(db));else st.push(changeState,changed(db),changeAdmin,changed(db));
+  if(admin)st.push(changeAdmin,changed(db),changeState,changed(db));else {
+   st.push(changeState,changed(db));
+   if(demotion&&kind==='master')st.push(q(db,"INSERT INTO app_shared_role_demotion_witness(member_id,role_version,pin_version,nonce,session_hash,browser_hash,expires_at,target_role,proof_kind) VALUES(?,?,?,?,?,?,?,?,'master')",s.memberBinding,a.version+1,c.pin_version,p.nonce,s.sh,s.bh,Math.ceil(p.expiresAt/1000),p.to),changed(db));
+   st.push(changeAdmin,changed(db));
+  }
+  st.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_shared_role_demotion_witness)'));
   st.push(memberFence(db,s,{version:a.version+1,state_exists:1,role:p.to,is_admin:admin,formal_admin:a.formal_admin}),audit(db,op,'developer.shared_role',s,at,{from:a.role,to:p.to,version:a.version+1}),changed(db));
   if(notificationEnabled&&a.is_admin===1&&!admin)st.push(...revokeAdminNotices(db,{actor:s.memberBinding,memberId:s.memberBinding,at:new Date(at*1000).toISOString(),roleOperationId:op,requestHash:await hash(key,'audit',op)}));
   await batch(db,st);return {changed:true,role:p.to};
@@ -136,8 +142,7 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   if(after.a.role!=='developer'||after.a.version!==a.version||after.c?.pin_record!==c.pin_record||after.c?.pin_ciphertext!==c.pin_ciphertext)deny(409,'conflict');
   return {current:value,version:c.pin_version};
  }
- // Candidate of the stronger rotation option. Not selected for release until
- // the shared-credential management decision has been evaluated/approved.
+ // GEN145 approved: current developer and master reauthentication required.
  async function rotatePin(body){
   if(!exact(body,['next','confirm','master'])||!pinOk(body.next)||body.next!==body.confirm||!masterOk(body.master))deny(400,'invalid_input');
   const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
