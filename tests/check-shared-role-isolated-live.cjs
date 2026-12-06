@@ -14,7 +14,7 @@ async function simulate(mode){
  const calls=[];let deployed=false,versionBody;
  const fetcher=async(url,o)=>{
   calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
-  const res=(result,errors=[])=>Response.json({success:true,errors,result});
+  const res=(result,errors=[])=>Response.json({success:true,errors,result,...(url.endsWith('?page=1&per_page=100')?{result_info:{page:1,per_page:100,count:result.length,total_count:mode==='incompleteList'?result.length+1:result.length}}:{})});
   if(url===base+'/workers/workers/'+workerId)return res(mode==='public'?{...worker,subdomain:{enabled:true,previews_enabled:false}}:deployed?{...worker,deployed_on:new Date(now).toISOString()}:worker,null);
   const versions=base+'/workers/workers/'+workerId+'/versions',version='cccccccc-cccc-cccc-cccc-cccccccccccc';
   if(url===versions+'?page=1&per_page=100')return res(mode==='versionExists'?[{id:version}]:[],null);
@@ -45,7 +45,7 @@ async function simulate(mode){
 }
 (async()=>{
  const ok=await simulate('ok');assert.ifError(ok.error);assert.equal(ok.result.initialized,true);assert.equal(ok.result.deploymentAllowed,false);assert.equal(ok.result.deployed,true);assert.equal(ok.result.activeVersionVerified,true);assert.equal(ok.result.sqliteNamespaceVerified,true);assert.equal(ok.result.runtimeInvocationVerified,false);
- for(const [mode,pattern,n] of [['public',/WORKER_TARGET/,0],['noData',/NO_DATA/,0],['nonempty',/NOT_EMPTY/,1],['lost',/RECONCILE/,2],['badPost',/POSTIMAGE/,3],['versionExists',/VERSION_EXISTS/,0],['workerNoData',/WORKER_QUOTA/,0],['lostDeploy',/RECONCILE/,3],['publicVersion',/VERSION_READBACK/,3],['badActive',/ACTIVE_VERSION/,3],['badDO',/DO_NAMESPACE/,3]]){
+ for(const [mode,pattern,n] of [['public',/WORKER_TARGET/,0],['noData',/NO_DATA/,0],['nonempty',/NOT_EMPTY/,1],['lost',/RECONCILE/,2],['badPost',/POSTIMAGE/,3],['versionExists',/VERSION_EXISTS/,0],['incompleteList',/PAGINATION/,0],['workerNoData',/WORKER_QUOTA/,0],['lostDeploy',/RECONCILE/,3],['publicVersion',/VERSION_READBACK/,3],['badActive',/ACTIVE_VERSION/,3],['badDO',/DO_NAMESPACE/,3]]){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,n);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,['lostDeploy','publicVersion','badActive','badDO'].includes(mode)?1:0);
  }
  console.log('GEN185 pinned candidate artifact + fixed ID initialization and deployment + strict metadata readback + no retry PASS');

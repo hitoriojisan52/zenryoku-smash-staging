@@ -94,6 +94,10 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  const request=async(method,url,body,kind)=>{
   let r,b;try{r=await fetcher(url,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});if(r?.ok!==true||r.redirected!==false)stop('HTTP');b=await r.json()}catch{stop(kind+'_RECONCILE')}
   if(b?.success!==true||(b.errors!==undefined&&!(kind==='WORKER'&&b.errors===null)&&(!Array.isArray(b.errors)||b.errors.length)))stop(kind+'_RECONCILE');
+  if(url.endsWith('?page=1&per_page=100')){
+   const i=b.result_info;
+   if(!Array.isArray(b.result)||!i||i.page!==1||i.per_page!==100||i.count!==b.result.length||i.total_count!==b.result.length||b.result.length>100)stop(kind+'_PAGINATION_RECONCILE');
+  }
   return b.result;
  };
  const sqlUrl=endpoint+'/d1/database/'+databaseId+'/query';
@@ -142,14 +146,16 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  emit({kind:'DEPLOY_INTENT',revision,bundleDigest:bundle.digest,workerId,databaseId});
  // Official Workers ID endpoint with deploy=true applies the new SQLite
  // migration and first 100% version in one call; no staged inherit/retry.
- const ack=await request('POST',versionUrl+'?deploy=true',body,'WORKER');
- if(!uuid(ack?.id))stop('DEPLOY_ACK_RECONCILE');
- const id=ack.id;emit({kind:'VERSION_ACK',version:id});
+ const versionAck=await request('POST',versionUrl+'?deploy=true',body,'WORKER');
+ if(!uuid(versionAck?.id))stop('DEPLOY_ACK_RECONCILE');
+ const id=versionAck.id;emit({kind:'VERSION_ACK',version:id});
  const v=await request('GET',versionUrl+'/'+id+'?include=modules',null,'WORKER');
  const proof=verifyVersion(v,id,bundle);
  const active=await request('GET',deploymentUrl,null,'WORKER');verifyDeployment(active,id);
  const namespaces=await request('GET',endpoint+'/workers/durable_objects/namespaces?page=1&per_page=100',null,'WORKER');
  const namespaceId=verifyNamespace(namespaces);
+ const nsBinding=v.bindings.find(x=>x.name==='SHARED_CREDENTIAL_OBJECT');
+ if(nsBinding.namespace_id!=null&&nsBinding.namespace_id!==namespaceId)stop('DO_ID_RECONCILE');
  const after=await request('GET',workerUrl,null,'WORKER');verifyTarget(after,d,true);
  await current();
  return {...result,...proof,namespaceId,privateSurfaceVerified:true,activeVersionVerified:true,sqliteNamespaceVerified:true,deployed:true,runtimeInvocationVerified:false,deploymentAllowed:false};
