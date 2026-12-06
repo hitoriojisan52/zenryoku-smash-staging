@@ -29,10 +29,11 @@ async function simulate(mode){
    return res({...versionBody,bindings,id:version,number:1,urls:mode==='publicVersion'?['unexpected']:[],migration_tag:'isolated-shared-role-sqlite-v1'},null);
   }
   if(url===base+'/workers/scripts/zenryoku-smash-shared-role-isolated/deployments')return res({deployments:[{versions:[{version_id:version,percentage:mode==='badActive'?50:100}]}]},null);
-  if(url===base+'/workers/durable_objects/namespaces?page=1&per_page=100')return res([{id:'d'.repeat(32),script:'zenryoku-smash-shared-role-isolated',class:'SharedCredentialObjectCandidate',use_sqlite:mode!=='badDO'}],null);
+  if(url===base+'/workers/durable_objects/namespaces?page=1&per_page=100')return res(deployed||mode==='runtimeExistingDO'?[{id:'d'.repeat(32),script:'zenryoku-smash-shared-role-isolated',class:'SharedCredentialObjectCandidate',use_sqlite:mode!=='badDO'}]:[],null);
   if(url===base+'/d1/database/'+databaseId)return res(database);
   if(url.endsWith('/graphql')){
    const query=JSON.parse(o.body).query;
+   for(const dataset of ['durableObjectsInvocationsAdaptiveGroups','durableObjectsPeriodicGroups','durableObjectsSqlStorageGroups'])if(query.includes(dataset))return Response.json({data:{viewer:{accounts:[{[dataset]:mode==='runtimePartialDO'&&dataset==='durableObjectsInvocationsAdaptiveGroups'?[{sum:{requests:1}}]:[]}]}}});
    if(query.includes('workersInvocationsAdaptive'))return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:mode==='workerNoData'?[]:[{sum:{requests:10}}]}]}}});
    return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:mode==='noData'?[]:[{dimensions:{date:'2026-12-06'},sum:{rowsRead:62,rowsWritten:5}}]}]}}});
   }
@@ -46,7 +47,7 @@ async function simulate(mode){
 }
 (async()=>{
  await assert.rejects(run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true}),/RUNTIME_UNAVAILABLE/);
- for(const [mode,pattern,queries,deploys,opens] of [['runtimeBudgetDenied',/RUNTIME_BUDGET/,0,0,0],['runtimeInvocationBudgetDenied',/RUNTIME_BUDGET/,3,1,0],['runtimeProxyFailure',/RUNTIME_RECONCILE/,3,1,1]]){
+ for(const [mode,pattern,queries,deploys,opens] of [['runtimeBudgetDenied',/RUNTIME_BUDGET/,0,0,0],['runtimeExistingDO',/NOT_FIRST_USE/,1,0,0],['runtimePartialDO',/NOT_FIRST_USE/,1,0,0],['runtimeInvocationBudgetDenied',/RUNTIME_BUDGET/,3,1,0],['runtimeProxyFailure',/RUNTIME_RECONCILE/,3,1,1]]){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,queries);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys);assert.equal(x.proxyOpens,opens);
  }
  const ok=await simulate('ok');assert.ifError(ok.error);assert.equal(ok.result.initialized,true);assert.equal(ok.result.deploymentAllowed,false);assert.equal(ok.result.deployed,true);assert.equal(ok.result.activeVersionVerified,true);assert.equal(ok.result.sqliteNamespaceVerified,true);assert.equal(ok.result.runtimeInvocationVerified,false);
