@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN24（#981/#517）** — GEN229通常run5 D1 NO_DATAでSQL/asset/PUT前停止・消費済み再送禁止。通常catalogをraw rowid順512件上限・満杯拒否・旧可視catalog完全一致（初回DDL不変）に変更する候補。実SQLite bytecode/カタログ試験追加。既存shared quota advisoryへ3指標の同account・前回上界+後続最大/unknown+並行+今回予約+通常+余裕+固定reserve、厳密70%未満を追加。日跨ぎ基準持越、実測経路/認証/制限拒否不変。証拠入力はfixture・実際の権威ある台帳/全account消費証明は未成立、remoteAuthorized:false。Cloudflare実課金行の絶対上界は未実証。実配備・承認発行なし、CI待ち。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN22（#981/#517）** — GEN21 witness/100件境界から既存readback Workflowの明示ordinary_readback(既定false)・同じ共有queue/Environmentへ別個の未編集owner読取permitを結線。終端source run/旧permit/旧approval/intent時刻・hash pinsを照合、原本ログから唯一witnessを転記照合する責任は統括。原本ログ自動検証は未実施。旧permit期限切れ・main更新後も新読取認証、固定GET/計測/catalog SELECTのみ・mutation拒否、旧/新状態と再照合、retryAllowed=false。5回帰追加、実読取wrapper全経路/別認証の更新流用拒否/再claim拒否/既存readback Workflow fence検査へ補強。CI待ち。未統合・実行許可未発行・実環境未操作。理論上界/実応答完全性は別残課題。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN21（#981/#517）** — #988 GEN20 Codex review6213896554 P2×2、実行認証/排他/既存保護合格、live NO-GO。更新前の99上限は維持、事後専用観測で100完全履歴を許容、事前proofを発行しない。単回PUT直前に対象/版/配備/全履歴/秘密値除外binding/コード/資産/schema/時刻のhash witnessを記録、独立readback用のpresent-state検証（旧状態/新状態、再送不可）実装。別承認読取transport結線は次、実配備・許可発行なし。追加境界/復旧回帰CI待ち。
