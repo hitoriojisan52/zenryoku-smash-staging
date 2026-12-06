@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN22（#981/#517）** — GEN21 witness/100件境界から既存readback Workflowの明示ordinary_readback(既定false)・同じ共有queue/Environmentへ別個の未編集owner読取permitを結線。終端source run/旧permit/旧approval/intent時刻・hash pinsを照合、原本ログから唯一witnessを転記照合する責任は統括。原本ログ自動検証は未実施。旧permit期限切れ・main更新後も新読取認証、固定GET/計測/catalog SELECTのみ・mutation拒否、旧/新状態と再照合、retryAllowed=false。5回帰追加、CI待ち。未統合・実行許可未発行・実環境未操作。理論上界/実応答完全性は別残課題。
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN22（#981/#517）** — GEN21 witness/100件境界から既存readback Workflowの明示ordinary_readback(既定false)・同じ共有queue/Environmentへ別個の未編集owner読取permitを結線。終端source run/旧permit/旧approval/intent時刻・hash pinsを照合、原本ログから唯一witnessを転記照合する責任は統括。原本ログ自動検証は未実施。旧permit期限切れ・main更新後も新読取認証、固定GET/計測/catalog SELECTのみ・mutation拒否、旧/新状態と再照合、retryAllowed=false。5回帰追加、実読取wrapper全経路/別認証の更新流用拒否/再claim拒否/既存readback Workflow fence検査へ補強。CI待ち。未統合・実行許可未発行・実環境未操作。理論上界/実応答完全性は別残課題。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN21（#981/#517）** — #988 GEN20 Codex review6213896554 P2×2、実行認証/排他/既存保護合格、live NO-GO。更新前の99上限は維持、事後専用観測で100完全履歴を許容、事前proofを発行しない。単回PUT直前に対象/版/配備/全履歴/秘密値除外binding/コード/資産/schema/時刻のhash witnessを記録、独立readback用のpresent-state検証（旧状態/新状態、再送不可）実装。別承認読取transport結線は次、実配備・許可発行なし。追加境界/復旧回帰CI待ち。
 

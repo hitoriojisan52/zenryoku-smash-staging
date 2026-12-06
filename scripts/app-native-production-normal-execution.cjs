@@ -448,7 +448,7 @@ function createOrdinaryObservationReader(options){return createOrdinaryContext(o
 // shared exclusion. Explicit transport required, so importing this module
 // cannot accidentally start a live deployment.
 async function runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock=Date.now,report=()=>{}}={}){
- if(typeof fetcher!=='function')fail('ORDINARY_RUNNER_NOT_ACTIVE');
+ if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize))fail('ORDINARY_RUNNER_NOT_ACTIVE');
  prepareAssets(pack,assets);
  const ctx=createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,token,zoneToken,analytics,authorize,fetcher,clock,report}),reader=ctx.reader;
  const prior=await reader.prepare(),account=input.accountId,root='https://api.cloudflare.com/client/v4/accounts/'+account+'/',sp='workers/scripts/'+spec.worker;
