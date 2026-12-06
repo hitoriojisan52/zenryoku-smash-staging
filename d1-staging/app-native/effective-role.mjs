@@ -21,3 +21,6 @@ export const legacyManagedUrOwnerSql="(m.is_admin=1 OR EXISTS(SELECT 1 FROM app_
 export const formalAdminSqlForDb=db=>db?.sharedAuthorityEnabled===true?"("+sharedAuthorityReadySql+" AND COALESCE((SELECT r.formal_admin FROM app_shared_role_state r WHERE r.member_id=m.member_id),m.is_admin)=1)":legacyFormalAdminSql;
 export const managedUrOwnerSqlForDb=db=>db?.sharedAuthorityEnabled===true?formalAdminSqlForDb(db):legacyManagedUrOwnerSql;
 export const protectedRoleSqlForDb=db=>db?.sharedAuthorityEnabled===true?"EXISTS(SELECT 1 FROM app_shared_role_state r WHERE r.member_id=m.member_id AND r.elevated=1)":"EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id)";
+
+// SQL is constructed from a trusted server adapter only. No client mode input.
+export function developerSubjectSqlForDb(db,legacy){const p=sharedDeveloperSql(db);return p?"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND "+p+")":legacy;}

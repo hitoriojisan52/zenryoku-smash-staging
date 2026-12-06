@@ -1,4 +1,4 @@
-import {autoFirstCardReward,autoMemberCards,autoMemberPendingSql} from './my-smash-member-init.mjs';
+import {autoFirstCardReward,autoMemberCards,autoMemberPendingSqlForDb} from './my-smash-member-init.mjs';
 /** Candidate developer-only settings, immutable receipts and manual grants.
  * No deployment/activation by import. Actual session fence is supplied by BFF.
  */
@@ -9,6 +9,7 @@ import {mySmashPoolQuery,mySmashPoolReady,mySmashAdminCount,mySmashFormalCount,m
 import {nrCatalogVersionSql} from './my-smash-nr-catalog-state.mjs';
 import {NR_CATALOG,planNrCatalogV2} from './my-smash-nr-catalog-v2.mjs';
 import {buildNrCatalogRefreshStatements} from './my-smash-nr-catalog-refresh-candidate.mjs';
+import {developerSubjectSqlForDb,sharedDeveloperSql,formalAdminSqlForDb} from './effective-role.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=(code,detail)=>{throw Object.assign(Error(code),{code,...(detail?{detail}:{})});};
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_ADMIN_GUARD','$.ok') END AS authorized",...v);
@@ -17,12 +18,13 @@ const idOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
 const exact=(b,keys)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
 const authority="EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL)";
-function auth(db,s,strict=false){if(s?.source!=='liff'||!idOk(s.memberBinding)||typeof s.sub!=='string'||!/^U[0-9a-f]{32}$/i.test(s.sub))fail('forbidden');return strict?guard(db,authority,s.memberBinding,s.sub):q(db,'SELECT '+authority+' AS authorized',s.memberBinding,s.sub);}
+function auth(db,s,strict=false){if(s?.source!=='liff'||!idOk(s.memberBinding)||typeof s.sub!=='string'||!/^U[0-9a-f]{32}$/i.test(s.sub))fail('forbidden');const rule=developerSubjectSqlForDb(db,authority);return strict?guard(db,rule,s.memberBinding,s.sub):q(db,'SELECT '+rule+' AS authorized',s.memberBinding,s.sub);}
 async function batch(db,ss){const rs=await db.batch(ss);if(!Array.isArray(rs)||rs.length!==ss.length||rs.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');return rs.map(x=>x.results);}
 async function assertAuth(db,s){const [r]=await batch(db,[auth(db,s)]);if(r[0]?.authorized!==1)fail('forbidden');}
 const config="SELECT a.version,p.scope,p.version AS publicationVersion,t.state AS program,e.activated_at,d.state AS drawState,d.version AS drawVersion,d.reason,"+mySmashAdminCount+" AS admins,"+mySmashFormalCount+" AS formalAdmins,("+mySmashPoolReady+") AS poolReady,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_admin_control a JOIN app_smash_publication p USING(singleton_key) JOIN app_smash_ticket_program t USING(singleton_key) JOIN app_smash_program_epoch e USING(singleton_key) JOIN app_smash_draw_control d USING(singleton_key) WHERE a.singleton_key='smash'";
 const configForDb=db=>{const r=mySmashRoleQueries(db);return config.replace(mySmashPoolReady,r.ready).replace(mySmashFormalCount,r.formalCount);};
 const memberQuery="SELECT m.member_id,m.display_name,m.name_kana,m.is_admin,CASE WHEN d.member_id IS NOT NULL THEN 1 ELSE 0 END AS developer,CASE WHEN f.member_id IS NOT NULL THEN 1 ELSE 0 END AS formal,CASE WHEN a.member_id IS NOT NULL THEN 1 ELSE 0 END AS limited,p.consent,p.owner_enabled,p.developer_stopped,p.version AS profile_version,CASE WHEN p.consent='accepted' THEN p.display_name ELSE NULL END AS card_name,CASE WHEN p.consent='accepted' THEN p.sample_id ELSE NULL END AS sample_id,COALESCE((SELECT SUM(j.delta) FROM app_smash_ticket_journal j WHERE j.member_id=m.member_id),0) AS balance FROM members m LEFT JOIN app_developer_accounts d ON d.member_id=m.member_id LEFT JOIN app_smash_formal_developer_admin f ON f.member_id=m.member_id LEFT JOIN app_smash_publication_members a ON a.member_id=m.member_id LEFT JOIN app_smash_profiles p ON p.member_id=m.member_id WHERE m.active=1 ORDER BY m.name_kana,m.member_id LIMIT 1001";
+const memberQueryForDb=db=>db.sharedAuthorityEnabled===true?memberQuery.replace('CASE WHEN d.member_id IS NOT NULL THEN 1 ELSE 0 END','CASE WHEN '+sharedDeveloperSql(db)+' THEN 1 ELSE 0 END').replace('CASE WHEN f.member_id IS NOT NULL THEN 1 ELSE 0 END','CASE WHEN '+formalAdminSqlForDb(db)+' THEN 1 ELSE 0 END'):memberQuery;
 const profileEligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
 const receipt=(db,op)=>q(db,"SELECT * FROM app_smash_admin_operations WHERE operation_id=?",op);
 function project(rows,actor,hash=null){if(!rows.length)return null;const row=rows[0];if(row.actor_member_id!==actor)fail('forbidden');if(hash!==null&&row.request_hash!==hash)fail('conflict');try{return JSON.parse(row.response_json);}catch{fail('unavailable');}}
@@ -59,9 +61,9 @@ async function readNrRefreshStatus(db,s,assets,current){
 }
 // Share fixed SELECT statements with the aggregate-only stage diagnosis.
 export function mySmashAdminReadStatements(db,{mySmashImageEnabled=false,mySmashManagedEnabled=false,mySmashSamplesEnabled=false,mySmashAutoInitEnabled=false,now=new Date()}={}){
- const statements=[q(db,configForDb(db)),q(db,mySmashImageEnabled?memberQuery.replace('p.version AS profile_version,',"p.version AS profile_version,CASE WHEN p.consent='accepted' AND EXISTS(SELECT 1 FROM app_smash_profile_images im WHERE im.member_id=m.member_id) THEN 1 ELSE 0 END AS has_image,"):memberQuery),q(db,"SELECT rarity,COUNT(*) AS n FROM (" +mySmashRoleQueries(db).poolQuery+") GROUP BY rarity"),q(db,"SELECT c.card_id,f.display_name,f.art_key,"+mySmashLrWeight+" AS weight FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity='LR' AND c.enabled=1 ORDER BY c.card_id"),q(db,"SELECT c.card_id,c.rarity,f.display_name,f.art_key FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R','LR') AND c.enabled=1 ORDER BY c.rarity,c.card_id LIMIT 181"),...(mySmashSamplesEnabled?[q(db,sampleCatalogSql)]:[])];
+ const statements=[q(db,configForDb(db)),q(db,mySmashImageEnabled?memberQueryForDb(db).replace('p.version AS profile_version,',"p.version AS profile_version,CASE WHEN p.consent='accepted' AND EXISTS(SELECT 1 FROM app_smash_profile_images im WHERE im.member_id=m.member_id) THEN 1 ELSE 0 END AS has_image,"):memberQueryForDb(db)),q(db,"SELECT rarity,COUNT(*) AS n FROM (" +mySmashRoleQueries(db).poolQuery+") GROUP BY rarity"),q(db,"SELECT c.card_id,f.display_name,f.art_key,"+mySmashLrWeight+" AS weight FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity='LR' AND c.enabled=1 ORDER BY c.card_id"),q(db,"SELECT c.card_id,c.rarity,f.display_name,f.art_key FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R','LR') AND c.enabled=1 ORDER BY c.rarity,c.card_id LIMIT 181"),...(mySmashSamplesEnabled?[q(db,sampleCatalogSql)]:[])];
  if(mySmashManagedEnabled)statements.push(q(db,"SELECT c.card_id,a.display_name,a.art_key,c.rarity,c.owner_member_id,c.enabled,CASE WHEN c.rarity='UR' AND "+managedUrReceipt+" THEN 1 ELSE 0 END AS configured FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id)"));
- if(mySmashAutoInitEnabled&&mySmashManagedEnabled)statements.push(q(db,autoMemberPendingSql,now.toISOString()));
+ if(mySmashAutoInitEnabled&&mySmashManagedEnabled)statements.push(q(db,autoMemberPendingSqlForDb(db),now.toISOString()));
  return statements;
 }
 export async function readMySmashAdmin({db,session:s,body:b,mySmashImageEnabled=false,mySmashManagedEnabled=false,mySmashSamplesEnabled=false,mySmashNrRefreshAssets=null,mySmashAutoInitEnabled=false,now=new Date()}){
@@ -179,13 +181,13 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
   ss.push(guard(db,"(SELECT state FROM app_smash_ticket_program WHERE singleton_key='smash')='inactive' AND (SELECT COUNT(*) FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.enabled=1 AND c.rarity='N')=(CASE "+nrCatalogVersionSql+" WHEN 1 THEN 24 WHEN 2 THEN 50 ELSE -1 END) AND (SELECT COUNT(*) FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.enabled=1 AND c.rarity='R')=(CASE "+nrCatalogVersionSql+" WHEN 1 THEN 12 WHEN 2 THEN 30 ELSE -1 END) AND (SELECT COUNT(*) FROM app_smash_cards c JOIN app_smash_card_content f USING(card_id) WHERE c.enabled=1 AND c.rarity='LR')>=1"),q(db,"UPDATE app_smash_program_epoch SET activated_at=? WHERE singleton_key='smash' AND activated_at IS NULL",at),changed(db),q(db,"UPDATE app_smash_ticket_program SET state='active' WHERE singleton_key='smash' AND state='inactive'"),changed(db),q(db,"UPDATE app_smash_draw_control SET state='paused',reason='manual',version=version+1 WHERE singleton_key='smash' AND version=?",old.drawVersion),changed(db));
   if(mySmashAutoInitEnabled)ss.push(...autoFirstCardReward(db,{at,requestHash:hash}));
  }else if(action==='initializeMembers'){
-  const [,todo]=await batch(db,[auth(db,s,true),q(db,autoMemberPendingSql,at)]);
+  const [,todo]=await batch(db,[auth(db,s,true),q(db,autoMemberPendingSqlForDb(db),at)]);
   if(todo.length>1000)fail('unavailable');const selected=todo.filter(x=>canonical.memberIds.includes(x.member_id));
   if(selected.length!==canonical.memberIds.length)fail('conflict','SMASH_STATE_CHANGED');
   // All existing member IDs/roles are rechecked in the write batch. New UR
   // receipts increment the same control version, so account for each exactly.
   for(const x of selected){
-   ss.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=?)",x.member_id,x.is_admin));
+   ss.push(guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND "+(db.sharedAuthorityEnabled===true?'CASE WHEN '+formalAdminSqlForDb(db)+' THEN 1 ELSE 0 END':'m.is_admin')+"=?)",x.member_id,x.is_admin));
    if(x.ur===1)extraVersions++;
    ss.push(...await autoMemberCards(db,{memberId:x.member_id,actor,at,auditHmacKey,admin:x.is_admin===1,samples:mySmashSamplesEnabled}));
   }
@@ -201,6 +203,7 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
   if(old.program!=='active'||!old.activated_at||old.activated_at>at)fail('forbidden');
   ss.push(guard(db,profileEligible+" AND EXISTS(SELECT 1 FROM app_smash_ticket_program WHERE singleton_key='smash' AND state='active')",b.memberId),q(db,"INSERT INTO app_smash_ticket_journal VALUES(?,?,'manual',?,?,?)",'SMASH-ADMIN-'+op,b.memberId,op,b.amount,at),changed(db));detail={memberId:b.memberId,amount:b.amount,reason:canonical.reason};
  }else if(action==='formal'){
+  if(db.sharedAuthorityEnabled===true)fail('forbidden'); // formal appointments use member management in this candidate
   ss.push(guard(db,"EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m USING(member_id) WHERE d.member_id=? AND m.active=1)",b.memberId),b.enabled?q(db,"INSERT INTO app_smash_formal_developer_admin VALUES(?) ON CONFLICT(member_id) DO NOTHING",b.memberId):q(db,"DELETE FROM app_smash_formal_developer_admin WHERE member_id=?",b.memberId),pauseMySmashIfPoolInvalid(db));detail={memberId:b.memberId,enabled:b.enabled};
  }else if(action==='stop'){
   const [,p,h]=await batch(db,[auth(db,s,true),q(db,"SELECT p.* FROM app_smash_profiles p JOIN members m USING(member_id) WHERE p.member_id=? AND m.active=1",b.memberId),q(db,"SELECT revision,at_raw FROM app_smash_eligibility_events WHERE member_id=? ORDER BY revision DESC LIMIT 1",b.memberId)]);
@@ -213,7 +216,7 @@ export async function changeMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
   if(mySmashManagedEnabled&&!b.enabled)ss.push(...autoFirstCardReward(db,{memberId:b.memberId,at,requestHash:hash}));
   ss.push(pauseMySmashIfPoolInvalid(db));detail={memberId:b.memberId,enabled:b.enabled,previous:current.developer_stopped===1,...(mySmashManagedEnabled?{ownerEnabled:!b.enabled,previousOwnerEnabled:wasOn}:{})};
  }else if(action==='urEnabled'){
-  const where="c.rarity='UR' AND c.owner_member_id=? AND "+managedUrReceipt+" AND EXISTS(SELECT 1 FROM app_smash_managed_card_content a WHERE a.card_id=c.card_id) AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=c.owner_member_id AND m.active=1 AND m.is_admin=1)";
+  const where="c.rarity='UR' AND c.owner_member_id=? AND "+managedUrReceipt+" AND EXISTS(SELECT 1 FROM app_smash_managed_card_content a WHERE a.card_id=c.card_id) AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=c.owner_member_id AND m.active=1 AND "+(db.sharedAuthorityEnabled===true?formalAdminSqlForDb(db):'m.is_admin=1')+")";
   const [,rows]=await batch(db,[auth(db,s,true),q(db,'SELECT c.card_id,c.enabled FROM app_smash_cards c WHERE '+where,b.memberId)]);
   const prior=rows[0];if(rows.length!==1||prior.enabled===+b.enabled)fail('conflict');
   ss.push(q(db,'UPDATE app_smash_cards AS c SET enabled=? WHERE c.card_id=? AND c.enabled=? AND '+where,+b.enabled,prior.card_id,prior.enabled,b.memberId),changed(db),pauseMySmashIfPoolInvalid(db));

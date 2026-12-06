@@ -113,6 +113,19 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await appointment(other,'member','admin','FICTIONAL-APPOINT-1');assert.equal(formal(other.memberBinding),1);assert.deepEqual(urPool(),['UR-M-a','UR-M-b','UR-M-e']);
   await appointment(other,'admin','duty','FICTIONAL-APPOINT-2');assert.equal(formal(other.memberBinding),0);assert.equal(hasDuty(other),true);assert.deepEqual(urPool(),['UR-M-a','UR-M-e']);
   assert.equal((await svc(third).confirm(await start(third,'developer',master))).role,'developer');assert.equal(formalCount(),2);assert.deepEqual(urPool(),['UR-M-a','UR-M-e']);
+  // Verify actual admin read path and managed-card access, not just the SQL fragments.
+  const smashAdmin=await load('my-smash-admin.mjs'),managed=await load('my-smash-managed-card.mjs'),init=await load('my-smash-member-init.mjs');
+  const adminView=await smashAdmin.readMySmashAdmin({db:sharedDb,session:third,body:{},mySmashManagedEnabled:true});
+  assert.equal(adminView.members.find(x=>x.memberId===third.memberBinding).developer,true);
+  assert.equal(adminView.members.find(x=>x.memberId===third.memberBinding).formal,false);
+  assert.equal(adminView.members.find(x=>x.memberId===owner.memberBinding).formal,true);
+  await assert.rejects(()=>smashAdmin.readMySmashAdmin({db:sharedDb,session:other,body:{}}));
+  const pending=db.prepare(init.autoMemberPendingSqlForDb(sharedDb)).all(new Date(ms).toISOString());
+  assert.equal(pending.find(x=>x.member_id===third.memberBinding).ur,0);
+  assert.equal(pending.find(x=>x.member_id===owner.memberBinding).ur,1);
+  const cards=await managed.readManagedCard({db:sharedDb,session:third,body:{mode:'all'},auditHmacKey:key});assert.ok(Array.isArray(cards.cards));
+  await assert.rejects(()=>managed.readManagedCard({db:sharedDb,session:third,body:{mode:'ur'},auditHmacKey:key}),e=>e.code==='forbidden');
+  await assert.rejects(()=>managed.readManagedCard({db:sharedDb,session:other,body:{mode:'all'},auditHmacKey:key}));
   const history=await auditApi.readAuditHistory({db:sharedDb,verifiedLineSubject:third.sub,body:{memberId:owner.memberBinding,period:'all',group:'developer',before:null},developerEnabled:true,now:new Date(ms)});
   assert.ok(history.data.entries.some(x=>x.label==='共通パスフレーズ初回設定'));assert.ok(history.data.entries.some(x=>x.label==='自身の権限切替'&&x.details.some(v=>v.includes(' → '))));
   assert.ok(!JSON.stringify(history).includes(master));

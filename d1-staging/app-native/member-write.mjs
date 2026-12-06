@@ -1,6 +1,6 @@
 import {autoMemberCards} from './my-smash-member-init.mjs';
 import {pauseMySmashIfPoolInvalid} from './my-smash-store.mjs';
-import {effectiveDutySqlForDb,sharedAuthorityReadySql,protectedRoleSqlForDb} from './effective-role.mjs';
+import {effectiveDutySqlForDb,sharedAuthorityReadySql,protectedRoleSqlForDb,developerSubjectSqlForDb} from './effective-role.mjs';
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 /** Dedicated app-native membership lifecycle. Default-off until schema/activation approval.
  * All writes use the server-verified subject and the session-fenced D1 batch.
@@ -206,7 +206,7 @@ export async function manualRegisterMember({db,session:s,body:b,auditHmacKey,now
  if(await q(db,'SELECT request_id FROM registration_requests WHERE line_user_id=? LIMIT 1',sub).first())fail('conflict','MANUAL_REQUEST_EXISTS');
  const mid='M-'+crypto.randomUUID(),response={operationId:op,action:manualOperation,memberId:mid,status:'approved',role:'member'};
  await batch(db,[
-  guard(db,ready+" AND EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1) AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",actor,s.sub,sub,sub,op),
+  guard(db,ready+" AND "+developerSubjectSqlForDb(db,"EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d ON d.member_id=m.member_id WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1)")+" AND NOT EXISTS(SELECT 1 FROM members WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM registration_requests WHERE line_user_id=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",actor,s.sub,sub,sub,op),
   q(db,'INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)',mid,name,sub,kana),changed(db),
   ...(mySmashAutoInitEnabled?await autoMemberCards(db,{memberId:mid,actor,at,auditHmacKey,samples:mySmashSamplesEnabled}):[]),
   q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',op,manualOperation,actor,at,mid,JSON.stringify({requestHash:hash,response})),changed(db)
