@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN216 / 初回失敗の読取照合（#517/#981）** — main 1866ed1a1b3159f938e9d3450c69bb5f6fd63b73、run47680486976 failure、初期化前イベント0、原因コードがCLIで隠蔽。初回の再送・履歴削除は禁止。既存readinessの任意reconcile inputで同一固定対象・最新main・既存共有排他・D1/Worker予算下、Workflow/DO全空、Worker版一覧・D1 schema COUNT SELECTのみ照合。Billing追加なし、厳密SERVICE_UNAVAILABLE一致は診断booleanのみ、許可発行なし。CLI固定内部コードの可視化。実環境照合未実施、初回再実行の追加許可なし。独立評価最大中、通常保護維持。
+
 - **PROD-RESUME-20261202 GEN214 / 初回限定実行器（#517 / #981）** — #976 GEN213独立評価A1/B1（中相当）を受け、汎用内部エラー/500/未知混在を拒否、初回不成立時Billing GETなし、通常診断維持。修正版46c0f0a4e8e6ecb1b6b4a60c80a4870c4f4e227cのNode/V8 62/62、CI3/3、固定bundle/local 34calls/36steps、結合回帰成功。独立評価済みの指摘に対する限定修正・自己回帰であり新規独立評価ではない。既存承認7461350109/7458316307/7456507011を厳格適用。初回owner/main/attempt1/Free明示・artifact成功・既存Environment/共有排他・実行器の全履歴単回/対象/最新main/実応答/予算ゲートを保持する有効化候補。実配備・実機未実施。追加承認不要、実行可能段階でownerによる新規dispatch1回のみ。旧固定候補とGEN207受入は別。恒久推定別、通知停止維持、本番/実データ/権限/費用変更なし。
 
 - **PROD-RESUME-20261202 GEN213 / 初回限定Workflowサービス障害対応（#517 / #981）** — ユーザー追加承認 #517 comment7461350109。固定隔離資源1回、HTTP200完全SERVICE_UNAVAILABLEの明確な応答のみ、既存Billing403・D1/Worker70%・DO初回・固定100steps/40call・最新main/排他/非再送を維持。通常診断は実行許可なし。最新mainの診断分類をPR976実行器へ結線し、擬似証明注入を廃止。Node自己回帰51/51、既存readiness/permit/REST回帰PASS、固定候補b32284049b6507fe6909f29d224b99ca45aed1c6不変。独立評価最大中・未実施、CI/実配備別判定、initialize if:false。Drive実ソース保全、次は対象SHAのCIと独立評価、初回有効化の条件照合。恒久推定方式は別、通知停止維持。本番/実データ/権限/費用変更なし。

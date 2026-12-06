@@ -76,8 +76,8 @@ function parseBilling(b,day){
  }
  return {state:'METERED_RECORDS',metrics,currentStorageProven:false};
 }
-async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,firstUseServiceUnavailable=false}={}){
- if(account!==ACCOUNT||typeof token!=='string'||!/^\S{20,500}$/.test(token))stop('CONFIG');
+async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,firstUseServiceUnavailable=false,reconcileOnly=false}={}){
+ if(account!==ACCOUNT||typeof token!=='string'||!/^\S{20,500}$/.test(token)||reconcileOnly===true&&firstUseServiceUnavailable===true)stop('CONFIG');
  const now=clock();if(!uint(now)||now>8640000000000000)stop('CLOCK');
  const end=new Date(now).toISOString(),day=end.slice(0,10),start=day+'T00:00:00.000Z';
  const request=async(path,query)=>{
@@ -106,6 +106,11 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,first
  if(blocked(namespaces))return {day,observedAt:end,workflows,namespaces,readOnly:true,deploymentAllowed:false};
  const a=await request('/graphql',{query:STEP_QUERY,variables:{accountTag:account,start,end}});
  const steps=a.state==='OK'?{...parseSteps(a.body),httpStatus:a.httpStatus}:a;
+ if(reconcileOnly===true){
+  // Diagnostic evidence only, not a permit. No additional Billing request.
+  const serviceUnavailableMatches=steps.state==='GRAPHQL_ERROR'&&steps.causes?.length===1&&steps.causes[0]==='SERVICE_UNAVAILABLE'&&approvedServiceUnavailable(a.body,a.httpStatus);
+  return {day,observedAt:end,workflows,namespaces,steps,serviceUnavailableMatches,readOnly:true,deploymentAllowed:false};
+ }
  if(blocked(steps)||steps.state==='PARTIAL_RESPONSE')return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  const firstUseApproved=firstUseServiceUnavailable===true&&workflows.state==='COMPLETE'&&workflows.count===0&&workflows.fixedNameAbsent===true&&workflows.isolatedWorkerAbsent===true&&namespaces.state==='COMPLETE'&&namespaces.count===0&&steps.state==='GRAPHQL_ERROR'&&steps.causes?.length===1&&steps.causes[0]==='SERVICE_UNAVAILABLE'&&approvedServiceUnavailable(a.body,a.httpStatus);
  if(firstUseApproved){steps.approvedCauseVerified=true;steps.firstUseApproval='7461350109'}
@@ -196,7 +201,13 @@ if(require.main===module){
    const e=process.env;assertExecution(e);
    const options={account:e.ZS_ISOLATED_ACCOUNT_ID,token:e.ZS_ISOLATED_PROVISION_TOKEN};
    const baseline=await audit(options);console.log('ISOLATED_RUNTIME_AUDIT_RESULT '+JSON.stringify(baseline));
-   const x=await observeWorkflow(options);console.log('ISOLATED_WORKFLOW_READINESS_RESULT '+JSON.stringify(x));
+   const reconcile=e.ZS_ISOLATED_RECONCILE==='true';
+   const x=await observeWorkflow({...options,reconcileOnly:reconcile});console.log('ISOLATED_WORKFLOW_READINESS_RESULT '+JSON.stringify(x));
+   if(reconcile){
+    const {reconcileUnusedTarget}=require('./shared-role-isolated-reconcile-readonly.cjs');
+    const y=await reconcileUnusedTarget({...options,baseline,workflow:x});
+    console.log('ISOLATED_RECONCILE_RESULT '+JSON.stringify(y));
+   }
   })().catch(e=>{const s=String(e?.message||'');console.error(/^ISOLATED_(?:WORKFLOW_READINESS|RUNTIME_AUDIT)_[A-Z0-9_]+$/.test(s)?s:'ISOLATED_WORKFLOW_READINESS_UNKNOWN');process.exitCode=1});
  }
 }

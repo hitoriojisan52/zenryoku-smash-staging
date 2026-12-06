@@ -305,6 +305,6 @@ if(require.main===module){
   const proveCurrent=async rev=>{try{return execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8',timeout:15000,maxBuffer:4096}).trim()===rev&&execFileSync('git',['ls-remote','origin','refs/heads/main'],{encoding:'utf8',timeout:15000,maxBuffer:4096}).trim()===rev+'\trefs/heads/main'}catch{return false}};
   const result=await run({artifact,raw,artifactDigest:e.ZS_ISOLATED_ARTIFACT_DIGEST,mainRevision:e.GITHUB_SHA,token:e.ZS_ISOLATED_PROVISION_TOKEN,accountId:e.ZS_ISOLATED_ACCOUNT_ID,freeConfirmed:true,proveCurrent,workflowRaw,workflowDigest:e.ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST,dispatchPermit,emit:x=>console.log('ISOLATED_INIT_EVENT '+JSON.stringify(x))});
   console.log('ISOLATED_INIT_RESULT '+JSON.stringify(result));
- })().catch(e=>{const s=String(e?.message||'');console.error(/^(ISOLATED_INIT_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(s)?s:'ISOLATED_INIT_UNKNOWN_RECONCILE');process.exitCode=1});
+ })().catch(e=>{console.error(require('./shared-role-isolated-safe-error.cjs').safeInitError(e));process.exitCode=1});
 }
 module.exports={run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};
