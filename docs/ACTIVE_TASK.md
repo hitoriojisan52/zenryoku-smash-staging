@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN185 / 隔離実行器候補** — #517 作成成功7455512445、PR972 GEN184 b32284049b6507fe6909f29d224b99ca45aed1c6全CI5/5。未統合アプリのmainへの先行統合を避け、固定SHAの架空fixture・Worker bundleをsecret-free jobで生成、同run artifact hashとメモリ再現、main側固定ID実行器を分離。初期化専用live jobはif:falseで未有効化、DO配備と厳密版照合を追加してから一括起動。実初期化・配備未実施、本番/既存環境不変。
+
 - **PROD-RESUME-20261202 GEN183 / 隔離空資源の作成実行器** — #517 承認7453754223。実接続run47634225409、Worker HTTP200/success true/errors null/9件、D1 HTTP200/4件、D1 quota 2026-12-06 18:39 JST 62読取/5書込/70%内。Worker正常nullだけ適合、9/4再現回帰。初回offline CIでD1診断コードの数字を固定コード正規表現が拒否したため、数字許容に修正。別専用workflowはowner/main/初回dispatch/Free確認チェック/共有排他/最新main/新鮮D1・Worker観測/100 Worker・10 D1上限/名前不存在を必須、固定名の非公開空Workerと空D1だけ一度作成・各不変ID独立GET、結果不明・既存名で停止し非再送、削除/初期化SQL/配備/課金/本番/既存資源変更なし。ユーザーはFree確認後の新規workflow起動のみ。実作成後のempty schema・初期化/DO/配備・独立評価は別判定。PR972 draft維持、main追従必要。
 
 - **PROD-RESUME-20261202 GEN182 / 隔離接続復旧** — #517。PR973統合54e6ea96、ユーザーmain限定/bypass無効完了報告。run47632999387 offline成功、read-only job146029646567 `ISOLATED_PREFLIGHT_RESPONSE` 停止。API応答の具体原因未特定、トークン再発行不要。endpoint別固定型/件数/数値エラーコードの診断、成功かつ完全paginationの場合のみ空errors省略を許容、独立D1/quota観測、auth/429/transport即停止を追加。書込/作成なし。実観測未完、PR972本体draft、main追従必要。本番/既存資源保護維持。

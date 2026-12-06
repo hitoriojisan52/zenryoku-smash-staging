@@ -1,0 +1,80 @@
+name: Shared role isolated - initialize and prepare deployment
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/shared-role-isolated-initialize-deploy.yml'
+      - 'scripts/shared-role-isolated-artifact.cjs'
+      - 'scripts/shared-role-isolated-live.cjs'
+      - 'tests/check-shared-role-isolated-live.cjs'
+  workflow_dispatch:
+    inputs:
+      confirm_free_plan:
+        description: 'The existing validation account is still on Workers Free; no upgrades.'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('shared-role-isolated-init-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
+  cancel-in-progress: false
+  queue: max
+jobs:
+  artifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'b32284049b6507fe6909f29d224b99ca45aed1c6'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pinned local build toolchain (no Cloudflare credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-isolated-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Build exact fictional fixture and Worker bundle
+        id: build
+        run: node scripts/shared-role-isolated-artifact.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-isolated-build" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated.json"
+      - name: Verify exact artifact and mock transport
+        run: node tests/check-shared-role-isolated-live.cjs "$RUNNER_TEMP/isolated.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-reviewed-artifact
+          path: ${{ runner.temp }}/isolated.json
+          retention-days: 1
+          if-no-files-found: error
+  initialize:
+    needs: artifact
+    # Main-only secret job is intentionally disabled pending deployment runner
+    # review. Never dispatch an initialization-only operation by accident.
+    if: false
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-reviewed-artifact
+          path: ${{ runner.temp }}/zs-reviewed
+      - name: Initialize only the newly created fixed-ID fictional D1
+        env:
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_FREE_CONFIRMED: ${{ inputs.confirm_free_plan }}
+          ZS_ISOLATED_ARTIFACT_PATH: ${{ runner.temp }}/zs-reviewed/isolated.json
+          ZS_ISOLATED_ARTIFACT_DIGEST: ${{ needs.artifact.outputs.digest }}
+        run: node scripts/shared-role-isolated-live.cjs
