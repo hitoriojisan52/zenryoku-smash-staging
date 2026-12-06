@@ -1,9 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
-const {createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
+const {verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {createOrdinaryClosedUpdateSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
+const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex'),id=n=>String(n).repeat(8)+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const assets=Object.fromEntries(Array.from({length:100},(_,i)=>['receipt-pdf-6.5.438/web/cmaps/fixture-'+i+'.bcmap',{type:'application/octet-stream',base64:Buffer.from('fixture-'+i).toString('base64')}]));
@@ -54,6 +55,138 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>verifyInventoryTransition({...transition,afterVersions:inv([5,4,3])}),/INVENTORY/);
  assert.throws(()=>verifyInventoryTransition({...transition,afterDeployments:deps([next[0],old[1]])}),/DEPLOYMENTS/);
  assert.throws(()=>verifyInventoryTransition({...transition,afterDeployments:deps([{...next[0],versions:[{version_id:id(5),percentage:99}]},...old])}));
+ // #981: repeatable closed update, without treating initial #4/#5 as universal.
+ const ordinaryDeps=d=>({...deps(d),result_info:{page:1,count:d.length,total_count:d.length,total_pages:1,per_page:100}});
+ const vId=n=>n.toString(16).padStart(8,'0')+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+ const vi=ns=>({success:true,result:ns.map(number=>({id:vId(number),number,urls:[]})),result_info:{page:1,count:ns.length,total_count:ns.length,total_pages:1}});
+ const di=(n,at,seq=n)=>({id:vId(1000+seq),strategy:'percentage',versions:[{version_id:vId(n),percentage:100}],created_on:new Date(at).toISOString()});
+ const before=[di(18,now-10000),di(17,now-20000)],after=[di(19,now),...before];
+ const ordinary={beforeVersions:vi([18,17,16]),beforeDeployments:ordinaryDeps(before),afterVersions:vi([19,18,17,16]),afterDeployments:ordinaryDeps(after),priorId:vId(18),newId:vId(19),notBefore:start,now};
+ assert.deepEqual(verifyOrdinaryInventoryTransition(ordinary),{priorNumber:18,newNumber:19,versionCount:4,deploymentCount:3,remoteAuthorized:false});
+ assert.deepEqual(verifyOrdinaryInventoryTransition({...ordinary,beforeVersions:vi([18]),beforeDeployments:ordinaryDeps([before[0]]),afterVersions:vi([19,18]),afterDeployments:ordinaryDeps(after.slice(0,2))}),{priorNumber:18,newNumber:19,versionCount:2,deploymentCount:2,remoteAuthorized:false});
+ const rejected=[
+  {priorId:vId(17)}, {newId:vId(18)}, {newId:vId(20)}, {now:start-1},
+  {notBefore:now+1}, {afterVersions:vi([20,18,17,16])}, {afterVersions:vi([19,18,17])},
+  {afterVersions:vi([19,18,17,17])},{afterVersions:{...vi([19,18,17,16]),result_info:{page:1,count:4,total_count:5,total_pages:2}}},
+  {beforeVersions:{...ordinary.beforeVersions,errors:[{}]}},
+  {afterVersions:{...ordinary.afterVersions,result:ordinary.afterVersions.result.map((v,i)=>i===0?{...v,urls:['public']}:v)}},
+  {beforeDeployments:ordinaryDeps([before[1],before[0]])},
+  {beforeDeployments:ordinaryDeps([before[0],di(15,now-20000)])},
+  {afterDeployments:ordinaryDeps([after[0],before[1],before[0]])},
+  {afterDeployments:ordinaryDeps([after[0],before[0]])},
+  {afterDeployments:ordinaryDeps([{...after[0],versions:[{version_id:vId(19),percentage:99}]},...before])},
+  {afterDeployments:ordinaryDeps([{...after[0],id:before[0].id},...before])},
+  {afterDeployments:ordinaryDeps([di(19,now+1),...before])},
+  {afterDeployments:ordinaryDeps([di(19,start-1),...before])},
+  {afterDeployments:ordinaryDeps([after[0],{...before[0],created_on:new Date(now-9000).toISOString()},before[1]])},
+  {beforeVersions:vi(Array.from({length:100},(_,i)=>i+1))},
+  {afterDeployments:{...ordinaryDeps(after),errors:[{}]}},
+  {beforeDeployments:ordinaryDeps([])}, {beforeVersions:vi([])}
+ ];
+ for(const patch of rejected)assert.throws(()=>verifyOrdinaryInventoryTransition({...ordinary,...patch}));
+ console.log('GEN12 repeatable inventory: 2 accepted, '+rejected.length+' rejected');
+ // GEN13: closed ordinary update retains all six secrets and all existing
+ // nonsecret values except the source revision, then proves exact new version.
+ const priorRevision='c'.repeat(40);
+ const priorProof=verifyOrdinaryPrior({versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,priorId:vId(18),priorRevision,now:start});
+ const priorFull=upload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:priorRevision}:b);
+ const priorSecretList=priorFull.filter(b=>b.type==='secret_text');
+ const ordinaryArgs={input,pack,prior:priorProof,priorBindings:priorFull,priorSecretList,assetJwt:token,lastAccessSchemaVerified:true};
+ const ordinaryUpload=prepareOrdinaryClosedUpload(ordinaryArgs);
+ const ordinaryMeta=JSON.parse(await ordinaryUpload.form.get('metadata').text());
+ assert.equal(ordinaryMeta.bindings.filter(b=>b.type==='inherit').length,6);
+ assert.equal(ordinaryMeta.bindings.filter(b=>b.type==='secret_text').length,0);
+ assert.ok(ordinaryMeta.bindings.filter(b=>b.type==='inherit').every(b=>b.name===b.old_name&&!Object.hasOwn(b,'text')));
+ assert.equal(ordinaryMeta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION').text,input.revision);
+ assert.equal(ordinaryUpload.deploymentAllowed,false);
+ const ordinaryVersion={...version,id:vId(19),number:19,annotations:{'workers/tag':ordinaryUpload.tag}};
+ const readback={upload:ordinaryUpload,pack,version:ordinaryVersion,id:vId(19),bindings:ordinaryUpload.expected,secrets:priorSecretList,afterVersions:ordinary.afterVersions,afterDeployments:ordinary.afterDeployments,notBefore:start,now};
+ assert.equal(verifyOrdinaryClosedReadback(readback).newNumber,19);
+ assert.throws(()=>verifyNewVersion({...readback,version:ordinaryVersion}),/VERSION_READBACK/);
+ let rejectedOrdinary=0;
+ for(const patch of [{prior:{...priorProof}},{priorBindings:priorFull.slice(1)},{priorSecretList:priorSecretList.slice(1)},{lastAccessSchemaVerified:false},{priorBindings:priorFull.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{priorBindings:priorFull.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:input.revision}:b)}]){
+  assert.throws(()=>prepareOrdinaryClosedUpload({...ordinaryArgs,...patch}));rejectedOrdinary++;
+ }
+ for(const patch of [{upload:{...ordinaryUpload}},{version:{...ordinaryVersion,number:20}},{version:{...ordinaryVersion,urls:['public']}},{version:{...ordinaryVersion,modules:[]}},{secrets:priorSecretList.slice(1)},{notBefore:start-1},{afterDeployments:ordinaryDeps([after[0],before[1],before[0]])},{afterVersions:vi([19,18,17])}]){
+  assert.throws(()=>verifyOrdinaryClosedReadback({...readback,...patch}));rejectedOrdinary++;
+ }
+ for(const patch of [{priorId:vId(17)},{priorRevision:'wrong'},{now:now-20000},{deployments:ordinaryDeps([before[1],before[0]])},{versions:vi([])}]){
+  assert.throws(()=>verifyOrdinaryPrior({versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,priorId:vId(18),priorRevision,now:start,...patch}));rejectedOrdinary++;
+ }
+ console.log('GEN13 ordinary closed update: all six secrets retained, exact readback and '+rejectedOrdinary+' rejections');
+ // Match the actual GEN136 response contract: exact main plus exact
+ // provider static headers. An absent header proof or any extra code fails.
+ const headerModule={name:'_headers',content_type:'text/plain',content_base64:Buffer.from(pdfConfig._headers,'utf8').toString('base64')};
+ const { _headers:unusedHeader, ...providerConfig }=pdfConfig;
+ const providerVersion={...ordinaryVersion,modules:[...ordinaryVersion.modules,headerModule],assets:{config:providerConfig}};
+ assert.equal(verifyOrdinaryClosedReadback({...readback,version:providerVersion}).newNumber,19);
+ assert.equal(verifyOrdinaryClosedReadback({...readback,version:{...providerVersion,modules:[headerModule,{...ordinaryVersion.modules[0],content_type:'text/javascript'}]}}).newNumber,19);
+ for(const v of [
+  {...providerVersion,modules:ordinaryVersion.modules},
+  {...providerVersion,modules:[...ordinaryVersion.modules,{...headerModule,content_base64:'YQ=='}]},
+  {...providerVersion,modules:[...ordinaryVersion.modules,{...headerModule,name:'unexpected'}]},
+  {...providerVersion,modules:[...providerVersion.modules,{...headerModule,name:'other.mjs'}]},
+  {...providerVersion,modules:[...ordinaryVersion.modules,{...headerModule,content_type:'application/javascript+module'}]},
+  {...providerVersion,assets:{config:{...providerConfig,_headers:'different'}}},
+  {...providerVersion,modules:[{...ordinaryVersion.modules[0],content_base64:'YQ=='},headerModule]}
+ ])assert.throws(()=>verifyOrdinaryClosedReadback({...readback,version:v}),/VERSION_READBACK/);
+ console.log('GEN15 provider static headers: 2 accepted, 7 rejected');
+ // GEN14: real shared sequence with fixture callbacks. Fail closed before
+ // transfer or PUT if prior history/settings changed, never retry a phase.
+ const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;
+ const schema={success:true,errors:[],result:[{success:true,results:schemaRows,meta:{rows_read:163,rows_written:0}}]};
+ const closedSurface={accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database},worker:{id:workerId,name:spec.worker,deployed_on:created,subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:false,previews_enabled:false},domains:[],schedules:[],zones:[],pages:[],scripts:[{id:spec.worker,routes:[]}],schema};
+ const safeSettings={compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false};
+ const beforeState={...closedSurface,settings:{...safeSettings,bindings:priorFull},versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,bindings:priorFull,secrets:priorSecretList,lastAccessSchemaVerified:true};
+ const afterState={...closedSurface,afterVersions:ordinary.afterVersions,afterDeployments:ordinary.afterDeployments,version:ordinaryVersion,bindings:ordinaryUpload.expected,secrets:priorSecretList,settings:{...safeSettings,bindings:ordinaryUpload.expected}};
+ for(const mode of ['ok','before-drift','after-drift','binding-drift','schema-drift','stale','asset-unknown','put-unknown','post-drift','settings-drift']){
+  const order=[];let reads=0,nowAt=start;
+  const sequence=createOrdinaryClosedUpdateSequence({input,workerId,pack,prior:priorProof,clock:()=>nowAt,
+   readPrior:async()=>{order.push('read');reads++;if(mode==='stale')nowAt=start+300001;
+    if(mode==='before-drift'||mode==='after-drift'&&reads===2)return {...beforeState,versions:vi([19,18,17,16])};
+    if(mode==='binding-drift'&&reads===2)return {...beforeState,bindings:priorFull.slice(1)};
+    if(mode==='schema-drift')return {...beforeState,schema:{...schema,result:[]}};
+    return beforeState;},
+   transfer:async()=>{order.push('assets');if(mode==='asset-unknown')throw Error('fixture unknown');return token;},
+   put:async u=>{order.push('put');const meta=JSON.parse(await u.form.get('metadata').text());assert.equal(meta.bindings.filter(b=>b.type==='inherit').length,6);if(mode==='put-unknown')throw Error('fixture unknown');return start;},
+   readAfter:async()=>{order.push('verify');nowAt=now;if(mode==='post-drift')return {...afterState,version:{...ordinaryVersion,number:20}};if(mode==='settings-drift')return {...afterState,settings:{...afterState.settings,bindings:[]}};return afterState;}
+  });
+  if(mode==='ok'){const r=await sequence();assert.equal(r.newNumber,19);assert.equal(r.remoteAuthorized,false);assert.equal(r.releaseAllowed,false);assert.deepEqual(order,['read','assets','read','put','verify']);}
+  else {await assert.rejects(sequence);const expectedOrder=['before-drift','schema-drift','stale'].includes(mode)?['read']:mode==='asset-unknown'?['read','assets']:['after-drift','binding-drift'].includes(mode)?['read','assets','read']:mode==='put-unknown'?['read','assets','read','put']:['read','assets','read','put','verify'];assert.deepEqual(order,expectedOrder,mode);}
+  const count=order.length;await assert.rejects(sequence,/REPEAT_NO_RETRY/);assert.equal(order.length,count,mode);
+ }
+ console.log('GEN14 shared closed-update sequence 10/10 and non-resend PASS');
+ // GEN16: explicit complete history, exact closed surface and catalog proof.
+ for(const patch of [
+  {beforeDeployments:deps(before)}, {afterDeployments:deps(after)},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{page:1,count:2,total_count:3,total_pages:2}}},
+  {afterVersions:{...ordinary.afterVersions,result_info:{total_count:4}}},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{...ordinary.beforeDeployments.result_info,per_page:1}}}
+ ])assert.throws(()=>verifyOrdinaryInventoryTransition({...ordinary,...patch}),/ORDINARY_INVENTORY_INCOMPLETE/);
+ let reviewCases=5;
+ for(const [stage,patch] of [
+  ['before',{worker:{...closedSurface.worker,logpush:true}}],
+  ['before',{settings:{...beforeState.settings,observability:{enabled:true}}}],
+  ['before',{accountId:'e'.repeat(32)}],
+  ['before',{database:{...closedSurface.database,uuid:vId(999)}}],
+  ['before',{domains:[{}]}],['before',{pages:[{}]}],['before',{zones:[{}]}],
+  ['before',{schema:{...schema,result:[{...schema.result[0],results:schemaRows.slice(1)}]}}],
+  ['before',{schema:{...schema,result:[{...schema.result[0],meta:{rows_read:1,rows_written:1}}]}}],
+  ['before',{settings:{...beforeState.settings,bindings:[]}}],
+  ['preput',{worker:{...closedSurface.worker,subdomain:{enabled:false,previews_enabled:true}}}],
+  ['preput',{settings:{...beforeState.settings,compatibility_flags:['nodejs_compat']}}],
+  ['preput',{settings:{...beforeState.settings,cache_options:{enabled:true}}}],
+  ['after',{worker:{...closedSurface.worker,observability:{enabled:true}}}],
+  ['after',{schedules:[{}]}],
+  ['after',{schema:{...schema,result:[{...schema.result[0],results:schemaRows.slice(1)}]}}]
+ ]){
+  let reads=0,assetsSent=0,puts=0,at=start;
+  const sequence=createOrdinaryClosedUpdateSequence({input,workerId,pack,prior:priorProof,clock:()=>at,
+   readPrior:async()=>({...beforeState,...(++reads===(stage==='preput'?2:1)&&stage!=='after'?patch:{})}),
+   transfer:async()=>{assetsSent++;return token},put:async()=>{puts++;return start},readAfter:async()=>{at=now;return {...afterState,...(stage==='after'?patch:{})}}});
+  await assert.rejects(sequence);assert.equal(assetsSent,stage==='before'?0:1);assert.equal(puts,stage==='after'?1:0);reviewCases++;
+ }
+ console.log('GEN16 independent review: '+reviewCases+'/'+reviewCases+' incomplete history/surface/schema rejections');
  const sent=[],reports=[],calls=[];
  const target={accountId:input.accountId},transferArgs={account:input.accountId,token:'x'.repeat(32),target,pack,assets,assertScope:async()=>true,reserve:n=>calls.push(n),report:(n,d)=>reports.push([n,d])};
  const envelope=(status,result)=>({ok:true,redirected:false,status,body:{success:true,errors:[],result}});
