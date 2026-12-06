@@ -99,10 +99,21 @@ function verifyBindings(upload,actual,secrets){
 }
 // A successful PUT by itself is not completion. Require exact module bytes,
 // the new immutable #5, closed asset routing, and all retained binding names.
-function verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now}={},expectedNumber){
+// GEN136 observed the provider's exact PDF static _headers module beside
+// the main code. Reuse the pinned asset config; never accept an unknown extra
+// module or conflicting header text. Historical #5 rules remain unchanged.
+function ordinaryModulesMatch(m,cfg,pack){
+ if(!Array.isArray(m)||![1,2].includes(m.length)||typeof pack.pdf.config._headers!=='string'||pack.pdf.config._headers!==pdfConfig._headers)return false;
+ const main=m.filter(x=>x?.name===pack.main),extra=m.filter(x=>x?.name!==pack.main);
+ if(main.length!==1||!['application/javascript+module','text/javascript+module','application/javascript','text/javascript'].includes(typeof main[0].content_type==='string'?main[0].content_type.split(';')[0].trim().toLowerCase():'')||main[0].content_base64!==Buffer.from(pack.modules[pack.main]).toString('base64'))return false;
+ if(Object.hasOwn(cfg??{},'_headers')&&cfg._headers!==pdfConfig._headers)return false;
+ if(extra.length===0)return cfg?._headers===pdfConfig._headers;
+ return extra.length===1&&extra[0]?.name==='_headers'&&extra[0].content_type==='text/plain'&&extra[0].content_base64===Buffer.from(pdfConfig._headers,'utf8').toString('base64');
+}
+function verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now}={},expectedNumber,ordinary=false){
  verifyPack(pack);
  const v=version,m=v?.modules,at=Date.parse(v?.created_on),cfg=v?.assets?.config;
- if(!uuid(id)||id===upload?.priorVersionId||v?.id!==id||v.number!==expectedNumber||!Array.isArray(v.urls)||v.urls.length!==0||!Number.isFinite(notBefore)||!Number.isFinite(now)||!Number.isFinite(at)||at<notBefore||at>now||v.main_module!==pack.main||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==upload.tag||!Array.isArray(m)||m.length!==1||m[0].name!==pack.main||m[0].content_type!=='application/javascript+module'||m[0].content_base64!==Buffer.from(pack.modules[pack.main]).toString('base64')||!cfg||!(cfg.run_worker_first===true||eq(cfg.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('VERSION_READBACK');
+ if(!uuid(id)||id===upload?.priorVersionId||v?.id!==id||v.number!==expectedNumber||!Array.isArray(v.urls)||v.urls.length!==0||!Number.isFinite(notBefore)||!Number.isFinite(now)||!Number.isFinite(at)||at<notBefore||at>now||v.main_module!==pack.main||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==upload.tag||(ordinary?!ordinaryModulesMatch(m,cfg,pack):(!Array.isArray(m)||m.length!==1||m[0].name!==pack.main||m[0].content_type!=='application/javascript+module'||m[0].content_base64!==Buffer.from(pack.modules[pack.main]).toString('base64')))||!cfg||!(cfg.run_worker_first===true||eq(cfg.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('VERSION_READBACK');
  if(upload.packageDigest!==pack.digest||upload.assetDigest!==pack.pdf.digest)fail('PACKAGE_DRIFT');
  verifyBindings(upload,bindings,secrets);return true;
 }
@@ -208,7 +219,7 @@ function verifyOrdinaryClosedReadback({upload,pack,version,id,bindings,secrets,a
  if(!p||!Number.isFinite(notBefore)||notBefore<p.observedAt||!Number.isFinite(now)||now<notBefore)fail('ORDINARY_READBACK_SCOPE');
  const transition=verifyOrdinaryInventoryTransition({beforeVersions:p.versions,beforeDeployments:p.deployments,afterVersions,afterDeployments,priorId:prior.priorId,newId:id,notBefore,now});
  if(transition.priorNumber!==prior.priorNumber)fail('ORDINARY_READBACK_SCOPE');
- verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now},transition.newNumber);
+ verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now},transition.newNumber,true);
  return transition;
 }
 module.exports={verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

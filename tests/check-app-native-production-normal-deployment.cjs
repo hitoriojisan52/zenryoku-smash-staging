@@ -112,6 +112,23 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   assert.throws(()=>verifyOrdinaryPrior({versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,priorId:vId(18),priorRevision,now:start,...patch}));rejectedOrdinary++;
  }
  console.log('GEN13 ordinary closed update: all six secrets retained, exact readback and '+rejectedOrdinary+' rejections');
+ // Match the actual GEN136 response contract: exact main plus exact
+ // provider static headers. An absent header proof or any extra code fails.
+ const headerModule={name:'_headers',content_type:'text/plain',content_base64:Buffer.from(pdfConfig._headers,'utf8').toString('base64')};
+ const { _headers:unusedHeader, ...providerConfig }=pdfConfig;
+ const providerVersion={...ordinaryVersion,modules:[...ordinaryVersion.modules,headerModule],assets:{config:providerConfig}};
+ assert.equal(verifyOrdinaryClosedReadback({...readback,version:providerVersion}).newNumber,19);
+ assert.equal(verifyOrdinaryClosedReadback({...readback,version:{...providerVersion,modules:[headerModule,{...ordinaryVersion.modules[0],content_type:'text/javascript'}]}}).newNumber,19);
+ for(const v of [
+  {...providerVersion,modules:ordinaryVersion.modules},
+  {...providerVersion,modules:[...ordinaryVersion.modules,{...headerModule,content_base64:'YQ=='}]},
+  {...providerVersion,modules:[...ordinaryVersion.modules,{...headerModule,name:'unexpected'}]},
+  {...providerVersion,modules:[...providerVersion.modules,{...headerModule,name:'other.mjs'}]},
+  {...providerVersion,modules:[...ordinaryVersion.modules,{...headerModule,content_type:'application/javascript+module'}]},
+  {...providerVersion,assets:{config:{...providerConfig,_headers:'different'}}},
+  {...providerVersion,modules:[{...ordinaryVersion.modules[0],content_base64:'YQ=='},headerModule]}
+ ])assert.throws(()=>verifyOrdinaryClosedReadback({...readback,version:v}),/VERSION_READBACK/);
+ console.log('GEN15 provider static headers: 2 accepted, 7 rejected');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const beforeState={versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,bindings:priorFull,secrets:priorSecretList,lastAccessSchemaVerified:true};
