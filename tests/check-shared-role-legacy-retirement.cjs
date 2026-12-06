@@ -13,7 +13,7 @@ function fixture(){
  db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('ADMIN-TEST','setup.admin','M-a',?,'app','{}')").run(at);
  db.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN-TEST','2026-12-05','初期残高',0,0,0,'opening','confirmed',1,'M-a')").run();
  db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at=? WHERE singleton_key='app'").run(at);
- db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OPEN-OP','setup.opening','M-a',?,'app','{}')").run(at);
+ db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OPEN-OP','setup.opening','M-a',?,'OPEN-TEST','{}')").run(at);
  member('b',0);member('c',1);member('d',0);member('e',0);
  const account=db.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,?,?)');
  account.run('M-a','a'.repeat(64),1,3);account.run('M-b','b'.repeat(64),0,2);account.run('M-c',null,0,0);
