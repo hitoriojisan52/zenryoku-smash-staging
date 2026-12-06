@@ -28,7 +28,9 @@ function migrationPlan(db,root){
   const removed=before.filter(x=>!next.has(key(x))),added=after.filter(x=>!prior.has(key(x)));
   if(JSON.stringify(removed.map(x=>x.name).sort())!==JSON.stringify([...removedTriggers].sort())||removed.some(x=>x.type!=='trigger')||JSON.stringify(added.filter(x=>x.type==='table').map(x=>x.name).sort())!==JSON.stringify(addedTables)||added.some(x=>!['table','trigger','index'].includes(x.type)||!/^tr_shared_|^app_shared_role_/.test(x.name)))stop('DDL_SCOPE');
   if(before.some(x=>next.has(key(x))&&JSON.stringify(x)!==JSON.stringify(next.get(key(x)))))stop('OLD_SCHEMA_CHANGED');
-  const sql=[...added.filter(x=>x.type==='table'),...added.filter(x=>x.type==='index'),...added.filter(x=>x.type==='trigger')].map(x=>({sql:x.sql,params:[]}));
+  // Preserve creation order, including the relative order of new triggers.
+  const ordered=db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid").all().filter(x=>!prior.has(key(x))&&next.has(key(x)));
+  const sql=ordered.map(x=>({sql:x.sql,params:[]}));
   sql.push(...removed.map(x=>({sql:'DROP TRIGGER '+ident(x.name),params:[]})));
   // Projection and its guard are in the same eventual D1 batch as DDL. No
   // marker for the no-legacy-account case, no credential copy or deletion.

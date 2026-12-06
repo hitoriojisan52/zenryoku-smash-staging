@@ -111,3 +111,5 @@ GEN158全CI5/5・実Chromium 320/400/720/920幅・Sky素材/操作回帰成功�
 
 ## GEN160 — 実配備と分離した移行・Worker package候補
 GEN159全CI5/5成功。既存検証Worker生成素材と最適化WebP、実Wrangler固定版を再利用し、SQLite DO export・private binding・new_sqlite_classes migration、対象revision一致/旧3flagなし/共有flag trueの起動fenceを追加するオフラインpackage。秘密は名前のみ、実DB ID/Tokenなし。D1はSQLiteから厳密なDDL定義を取得し、全schema preimage/postimage、5新表・旧2guard置換、旧登録の原子的投影、準備済bootstrap admin、旧行保存、再実行/中途失敗rollbackのbatch候補を架空DBで検証。現行通常配備器/実DB/実LINE/本番は変更しない。実対象schema・排他・旧Worker全経路停止と進行中処理drain・DO/Free実測・実移行器/安全なforward recovery・独立評価は未完。旧Workerに戻すだけではD1/DO状態は戻らないためmarker後は旧版復帰禁止。候補bundleと架空DB結果は配備許可ではない。
+
+GEN160初回CI：専用package検証成功（47614015909 job145969912402、7,651,964 bytes/gzip4,028,001 bytes、実Wrangler dry-run・架空migration rollback/replay/旧行一致）。全体CI47614015889は共有画面のChromium CDP起動待ちで停止（以前のGEN158/159で画面成功済み）。実ブラウザ起動を新profile・CDP確認・診断・30秒×最大2起動に修正、画面操作の再試行やassert緩和なし。migrationの新trigger作成順も元SQLite順に保持。実Cloudflareのサイズ/CPU/利用枠・公開条件は未証明。

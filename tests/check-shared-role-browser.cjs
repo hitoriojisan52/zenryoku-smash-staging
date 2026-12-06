@@ -32,8 +32,21 @@ const root=path.resolve(__dirname,'..'),sleep=ms=>new Promise(r=>setTimeout(r,ms
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port+'/d1-app/liff/shared-role.html';
   const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);assert.ok(bin,'Chromium unavailable');
-  chrome=cp.spawn(bin,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:['ignore','ignore','ignore']});
-  let port;for(let i=0;i<150&&!port;i++){try{port=Number(fs.readFileSync(path.join(dir,'DevToolsActivePort'),'utf8').split('\n')[0]);}catch{}if(!port)await sleep(100);}assert.ok(port);
+  // Local test process only: retry one failed startup with a fresh profile,
+  // never retry application actions or hide a failed behavioral assertion.
+  let port,stderr='';
+  for(let attempt=0;attempt<2&&!port;attempt++){
+   const profile=path.join(dir,'profile-'+attempt);fs.mkdirSync(profile);
+   const stderrFile=path.join(dir,'chrome-'+attempt+'.log'),fd=fs.openSync(stderrFile,'w');
+   try{chrome=cp.spawn(bin,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore',fd]});}finally{fs.closeSync(fd)}
+   let spawnError=false;chrome.once('error',()=>{spawnError=true;});
+   const started=Date.now();while(Date.now()-started<30000&&!spawnError&&chrome.exitCode===null&&chrome.signalCode===null){
+    try{const n=Number(fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);if(Number.isSafeInteger(n)&&n>0&&n<=65535){const r=await fetch('http://127.0.0.1:'+n+'/json/list',{signal:AbortSignal.timeout(1500)});if(r.ok&&Array.isArray(await r.json())){port=n;break;}}}catch{}
+    await sleep(100);
+   }
+   if(!port){if(chrome.exitCode===null&&chrome.signalCode===null)chrome.kill('SIGKILL');await sleep(200);stderr=fs.readFileSync(stderrFile,'utf8').slice(-2000);console.log('Local Chromium startup failed, attempt '+(attempt+1));}
+  }
+  assert.ok(port,'Local Chromium CDP startup failed: '+stderr);
   const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();ws=new WebSocket(targets.find(x=>x.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
   let seq=0;const pending=new Map(),exceptions=[];ws.onmessage=e=>{const x=JSON.parse(e.data);if(pending.has(x.id)){pending.get(x.id)(x);pending.delete(x.id)}else if(x.method==='Runtime.exceptionThrown')exceptions.push(x.params.exceptionDetails.text)};
   const command=async(method,params={})=>{const id=++seq,r=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method,params}))});if(r.error||r.result?.exceptionDetails)throw Error(r.error?.message||r.result.exceptionDetails.text);return r.result};
