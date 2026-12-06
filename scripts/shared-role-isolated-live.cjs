@@ -95,6 +95,8 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  if(!runtime&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
  if(runtime&&(!exact(runtime,'getPlatformProxy,proveBudget')||typeof runtime.getPlatformProxy!=='function'||typeof runtime.proveBudget!=='function'))stop('RUNTIME_SCOPE');
  const budget=async phase=>{if(runtime&&await runtime.proveBudget({phase,account,workerId,databaseId,maxCalls:40})!==true)stop('RUNTIME_BUDGET');};
+ const {observe:observeDo,createFence}=require('./shared-role-isolated-first-use.cjs');
+ const firstUse=runtime?createFence({clock}):null;
  const {fixture:p,bundle}=validateArtifact(artifact,artifactDigest,raw),revision=CANDIDATE;
  const current=async()=>{if(await proveCurrent(mainRevision)!==true)stop('MAIN_CHANGED')};
  const request=async(method,url,body,kind)=>{
@@ -106,6 +108,9 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   }
   return b.result;
  };
+ const nsUrl=endpoint+'/workers/durable_objects/namespaces?page=1&per_page=100';
+ const namespacesNow=()=>request('GET',nsUrl,null,'WORKER');
+ const observe=()=>observeDo({account,token,fetcher,clock});
  const sqlUrl=endpoint+'/d1/database/'+databaseId+'/query';
  let usedRead=0,usedWrite=0;
  const queries=async(body,kind,expected)=>{
@@ -127,7 +132,8 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  const empty=await queries({sql:inventorySql,params:[]},'EMPTY',1);
  if(empty[0].results.length||usedWrite!==0)stop('NOT_EMPTY_RECONCILE');
  await current();
- fresh();
+ if(firstUse){const observation=await observe();const rows=await namespacesNow();const permit=firstUse.begin(observation,rows);emit({kind:'FIRST_USE_PROOF',...permit});}
+ await current();fresh();
  emit({kind:'INITIALIZE_INTENT',revision,bodyDigest:p.bodyDigest,inventoryDigest:p.inventoryDigest,statements:p.statements});
  // Exactly one mutation. The first and last SQL guards run inside the
  // batch. Any lost/partial acknowledgment stops; do not repeat this call.
@@ -148,6 +154,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  // logged, persisted to artifact, or reused from the provisioning token.
  const secrets=Object.fromEntries(secretNames.map(k=>[k,crypto.randomBytes(32).toString('hex')]));
  const body=makeVersion(bundle,secrets);
+ if(firstUse)firstUse.beforeDeploy(await namespacesNow());
  await current();fresh();
  emit({kind:'DEPLOY_INTENT',revision,bundleDigest:bundle.digest,workerId,databaseId});
  // Official Workers ID endpoint with deploy=true applies the new SQLite
@@ -158,7 +165,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  const v=await request('GET',versionUrl+'/'+id+'?include=modules',null,'WORKER');
  const proof=verifyVersion(v,id,bundle);
  const active=await request('GET',deploymentUrl,null,'WORKER');verifyDeployment(active,id);
- const namespaces=await request('GET',endpoint+'/workers/durable_objects/namespaces?page=1&per_page=100',null,'WORKER');
+ const namespaces=await namespacesNow();
  const namespaceId=verifyNamespace(namespaces);
  const nsBinding=v.bindings.find(x=>x.name==='SHARED_CREDENTIAL_OBJECT');
  if(nsBinding.namespace_id!=null&&nsBinding.namespace_id!==namespaceId)stop('DO_ID_RECONCILE');
@@ -169,6 +176,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  const deployedProof={...result,...proof,namespaceId,privateSurfaceVerified:true,activeVersionVerified:true,sqliteNamespaceVerified:true,deployed:true,runtimeInvocationVerified:false,deploymentAllowed:false};
  if(!runtime)return deployedProof; // offline transport regression only
  await budget('before-invocation');fresh();
+ firstUse.beforeInvocation(await namespacesNow(),namespaceId);
  const {runFixedAndVerify,runtimePostimageSql}=require('./shared-role-isolated-fixed-scenario.cjs');
  const proveTarget=async()=>{
   await current();fresh();
@@ -190,8 +198,11 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   validated=await runFixedAndVerify({getPlatformProxy:runtime.getPlatformProxy,gate:secrets.ISOLATED_GATE_KEY,proveTarget,readPostimage});
  }catch{stop('RUNTIME_RECONCILE');}
  await current();fresh();
- emit({kind:'RUNTIME_VERIFIED',calls:validated.calls,checks:validated.checks.length,postimageVerified:true});
- return {...deployedProof,runtimeInvocationVerified:true,runtimePostimageVerified:true,runtimeCalls:validated.calls,rowsRead:usedRead,rowsWritten:usedWrite};
+ // Never treat an empty post-run analytics result as zero or allow a second use.
+ const usage=firstUse.finish(validated,await observe());
+ await current();fresh();
+ emit({kind:'RUNTIME_VERIFIED',calls:validated.calls,checks:validated.checks.length,postimageVerified:true,...usage});
+ return {...deployedProof,runtimeInvocationVerified:true,runtimePostimageVerified:true,runtimeCalls:validated.calls,rowsRead:usedRead,rowsWritten:usedWrite,...usage};
 }
 function assertExecution(e){
  if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!==REPO||e.GITHUB_REPOSITORY_ID!=='1459765623'||e.GITHUB_ACTOR_ID!=='357278270'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_RUN_ATTEMPT!=='1'||e.GITHUB_JOB!=='initialize'||e.GITHUB_WORKFLOW_REF!==REPO+'/'+WORKFLOW+'@refs/heads/main'||e.GITHUB_WORKFLOW_SHA!==e.GITHUB_SHA||e.ZS_ISOLATED_ACCOUNT_ID!==account||e.ZS_ISOLATED_FREE_CONFIRMED!=='true')stop('EXECUTION');
