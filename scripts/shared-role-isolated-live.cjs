@@ -285,10 +285,39 @@ function assertExecution(e){
 // Require the complete single-dispatch history before reading any Cloudflare
 // credentials or making any provider calls. A deleted/lagging GitHub history
 // is not independently provable; the fixed resource and D1 fences remain.
+// Fixed issue record independent of deletable Actions history. The operator
+// reserves a unique workflow run number before dispatch, then binds its actual
+// run ID once. Neither a pending record nor a missing history is permission.
+const RECOVERY_RECORD=7463024740;
+function recoveryRecordBody(state,revision,number,runId){
+ return 'ZS_ISOLATED_RECOVERY_V1\napproval='+RECOVERY_APPROVAL+'\nstate='+state+'\nrevision='+revision+'\nrunNumber='+number+(state==='BOUND'?'\nrunId='+runId:'');
+}
+async function verifyRecoveryRecord(e,fetcher=fetch,{wait}={}){
+ const number=Number(e.GITHUB_RUN_NUMBER),runId=Number(e.GITHUB_RUN_ID),revision=e.GITHUB_SHA;
+ const canonical=(s,n)=>typeof s==='string'&&/^[1-9][0-9]*$/.test(s)&&Number.isSafeInteger(n)&&n>0&&String(n)===s;
+ if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!==REPO||e.GITHUB_REPOSITORY_ID!=='1459765623'||e.GITHUB_ACTOR_ID!=='357278270'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_RUN_ATTEMPT!=='1'||!['artifact','initialize'].includes(e.GITHUB_JOB)||e.GITHUB_WORKFLOW_REF!==REPO+'/'+WORKFLOW+'@refs/heads/main'||e.GITHUB_WORKFLOW_SHA!==revision||typeof revision!=='string'||!(/^[a-f0-9]{40}$/.test(revision))||!canonical(e.GITHUB_RUN_NUMBER,number)||!canonical(e.GITHUB_RUN_ID,runId)||runId===FAILED_RUN)stop('RECOVERY_RECORD_SCOPE');
+ if(wait!==undefined&&(e.GITHUB_JOB!=='artifact'||typeof wait!=='function'))stop('RECOVERY_RECORD_SCOPE');
+ const root='https://api.github.com/repos/'+REPO+'/issues/';
+ for(let i=0;i<3;i++){
+  let r,b;try{
+   // Public repository. Send neither a GitHub token nor a provider token.
+   r=await fetcher(root+'comments/'+RECOVERY_RECORD,{method:'GET',redirect:'error',cache:'no-store',headers:{accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
+   if(r?.ok!==true||r.redirected!==false)stop('RECOVERY_RECORD_READ');
+   b=await r.json();
+  }catch{stop('RECOVERY_RECORD_READ')}
+  if(b?.id!==RECOVERY_RECORD||b.user?.id!==357278270||b.issue_url!==root+'517'||typeof b.body!=='string')stop('RECOVERY_RECORD_IDENTITY');
+  if(b.body===recoveryRecordBody('BOUND',revision,number,runId))return true;
+  // Wait only for exact reserved run in the credential-free artifact job.
+  if(wait&&i<2&&b.body===recoveryRecordBody('RESERVED',revision,number)){await wait();continue}
+  stop('RECOVERY_RECORD_MISMATCH');
+ }
+ stop('RECOVERY_RECORD_MISMATCH');
+}
 async function verifySingleDispatch(e,fetcher=fetch){
  assertExecution(e);
  const runId=Number(e.GITHUB_RUN_ID),token=e.GITHUB_TOKEN;
  if(!/^\d+$/.test(e.GITHUB_RUN_ID||'')||!Number.isSafeInteger(runId)||runId<=0||typeof token!=='string'||!/^\S{20,500}$/.test(token)||!hex64(e.ZS_ISOLATED_ARTIFACT_DIGEST)||!hex64(e.ZS_ISOLATED_WORKFLOW_ARTIFACT_DIGEST))stop('DISPATCH_SCOPE');
+ await verifyRecoveryRecord(e,fetcher);
  const url='https://api.github.com/repos/'+REPO+'/actions/workflows/shared-role-isolated-initialize-deploy.yml/runs?event=workflow_dispatch&per_page=100';
  let r,b;try{
   r=await fetcher(url,{method:'GET',redirect:'error',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});
@@ -301,8 +330,8 @@ async function verifySingleDispatch(e,fetcher=fetch){
  if(!prior||prior.event!=='workflow_dispatch'||prior.run_attempt!==1||prior.status!=='completed'||prior.conclusion!=='failure'||prior.head_branch!=='main'||prior.head_sha!==FAILED_REVISION||prior.path!==WORKFLOW||prior.repository?.id!==1459765623||prior.repository?.full_name!==REPO||prior.head_repository?.id!==1459765623||prior.actor?.id!==357278270||prior.triggering_actor?.id!==357278270)stop('DISPATCH_HISTORY');
  // Prior no-mutation-intent log and unused-target observation are pinned in #517 GEN217.
  // Fresh version/empty schema/namespace checks below still precede every mutation.
- if(x?.id!==runId||x.event!=='workflow_dispatch'||x.run_attempt!==1||x.status!=='in_progress'||x.head_branch!=='main'||x.head_sha!==e.GITHUB_SHA||x.path!==WORKFLOW||x.repository?.id!==1459765623||x.repository?.full_name!==REPO||x.head_repository?.id!==1459765623||x.actor?.id!==357278270||x.triggering_actor?.id!==357278270)stop('DISPATCH_IDENTITY');
- const proof=Object.freeze({runId,revision:e.GITHUB_SHA,recoveryApproval:RECOVERY_APPROVAL,priorRun:FAILED_RUN});dispatchPermits.add(proof);
+ if(x?.id!==runId||x.run_number!==Number(e.GITHUB_RUN_NUMBER)||x.event!=='workflow_dispatch'||x.run_attempt!==1||x.status!=='in_progress'||x.head_branch!=='main'||x.head_sha!==e.GITHUB_SHA||x.path!==WORKFLOW||x.repository?.id!==1459765623||x.repository?.full_name!==REPO||x.head_repository?.id!==1459765623||x.actor?.id!==357278270||x.triggering_actor?.id!==357278270)stop('DISPATCH_IDENTITY');
+ const proof=Object.freeze({runId,revision:e.GITHUB_SHA,recoveryApproval:RECOVERY_APPROVAL,priorRun:FAILED_RUN,runNumber:Number(e.GITHUB_RUN_NUMBER),recoveryRecord:RECOVERY_RECORD});dispatchPermits.add(proof);
  return proof;
 }
 if(require.main===module){
@@ -316,4 +345,4 @@ if(require.main===module){
   console.log('ISOLATED_INIT_RESULT '+JSON.stringify(result));
  })().catch(e=>{console.error(require('./shared-role-isolated-safe-error.cjs').safeInitError(e));process.exitCode=1});
 }
-module.exports={run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};
+module.exports={run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyRecoveryRecord,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};

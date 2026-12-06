@@ -78,6 +78,9 @@ jobs:
         run: node scripts/shared-role-isolated-workflow-first-use.cjs
       - name: Verify actual local Workflow runtime, D1 and SQLite DO
         run: node tests/check-shared-role-isolated-workflow-runtime.cjs "$RUNNER_TEMP/isolated.json" "$RUNNER_TEMP/zs-isolated-runtime" "$RUNNER_TEMP/isolated-workflow.json"
+      - name: Confirm fixed recovery record before credentialed job
+        if: github.event_name == 'workflow_dispatch' && github.actor_id == '357278270' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.confirm_free_plan == true
+        run: node -e "require('./scripts/shared-role-isolated-live.cjs').verifyRecoveryRecord(process.env,fetch,{wait:()=>new Promise(resolve=>setTimeout(resolve,60000))}).catch(e=>{console.error(require('./scripts/shared-role-isolated-safe-error.cjs').safeInitError(e));process.exitCode=1})"
       - uses: actions/upload-artifact@v4
         # PR tests use the same local artifacts; only the disabled live job needs transfer.
         if: github.event_name == 'workflow_dispatch'
@@ -93,7 +96,7 @@ jobs:
     # GEN214: user-approved one-shot isolated verification only (not production).
     # The runner independently verifies first dispatch, exact main, fixed resources,
     # fresh budgets and the approved error before any Cloudflare mutation.
-    if: false # GEN218 recovery candidate: disabled pending independent review
+    if: false # GEN219 recovery candidate: disabled pending regression/activation review
     permissions:
       contents: read
       actions: read
