@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN203 / 独立評価後の読取専用診断** — #517 独立品質・UX評価7458701094、PR976修正版43384e7579b5cee415b736c22b7fff98fb2c4e66はdraft・実行job if:false維持。PR979は診断のみ分離し401/403・不正/部分応答・固定原因分類・公式Settings.enabledを判別、必要時1追加読取。欠測を0にせずapprovedCauseVerified=false、実配備不可。CI成功後mainからownerの新規読取dispatch1回、観測後に例外適合を再判定。通常基準・本番保護・権限・固定候補は不変。実機受入は別途。
+
 - **PROD-RESUME-20261202 GEN198 / Workflow単回検証の実行条件確認** — #517 承認7457038499、PR976 GEN197 72931687995815bf1857a7060d69bfa6ed3c4e7f、実ローカルWorkflows 34呼出/36ステップ/17集計/外部0・公開fetch閉鎖。既存の読取診断に完全なWorkflow/DO一覧、step-start推計、既存tokenの公式billable/usage読取を追加。欠測・拒否・不完全・storage未証明で停止、測定値ゼロ推定や新規権限なし。main owner初回dispatch/共有排他、GET・固定GraphQLのみ。本体/配備/実資源変更なし。残: 実枠観測、固定REST起動・結果照合結合、独立評価、単回実配備。
 
 - **PROD-RESUME-20261202 GEN189 / 隔離実行条件の読取専用診断** — #517、PR972/976 draft維持。GEN188の固定候補・実行器を維持し、作成済み固定IDのみ未配備/非公開を確認する読取専用workflowを分離。既存D1/Workerアカウント集計＋DO invocation/periodic/SQL storage観測、欠測・異常・70%余裕の区別。推計であり課金実測、全storage、Free/権限/実配備許可とはみなさない。owner/main/初回dispatch、既存Environment・共有排他、PRはoffline。GETと固定GraphQL queryのみ。本番・既存環境・実資源変更なし。CIと独立保全を確認し、読取専用PRのみ統合後に手動単発観測を案内。既存空資源の再作成禁止。
