@@ -99,13 +99,14 @@ function verifyBindings(upload,actual,secrets){
 }
 // A successful PUT by itself is not completion. Require exact module bytes,
 // the new immutable #5, closed asset routing, and all retained binding names.
-function verifyNewVersion({upload,pack,version,id,bindings,secrets,notBefore,now}={}){
+function verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now}={},expectedNumber){
  verifyPack(pack);
  const v=version,m=v?.modules,at=Date.parse(v?.created_on),cfg=v?.assets?.config;
- if(!uuid(id)||id===upload?.priorVersionId||v?.id!==id||v.number!==5||!Array.isArray(v.urls)||v.urls.length!==0||!Number.isFinite(notBefore)||!Number.isFinite(now)||!Number.isFinite(at)||at<notBefore||at>now||v.main_module!==pack.main||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==upload.tag||!Array.isArray(m)||m.length!==1||m[0].name!==pack.main||m[0].content_type!=='application/javascript+module'||m[0].content_base64!==Buffer.from(pack.modules[pack.main]).toString('base64')||!cfg||!(cfg.run_worker_first===true||eq(cfg.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('VERSION_READBACK');
+ if(!uuid(id)||id===upload?.priorVersionId||v?.id!==id||v.number!==expectedNumber||!Array.isArray(v.urls)||v.urls.length!==0||!Number.isFinite(notBefore)||!Number.isFinite(now)||!Number.isFinite(at)||at<notBefore||at>now||v.main_module!==pack.main||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==upload.tag||!Array.isArray(m)||m.length!==1||m[0].name!==pack.main||m[0].content_type!=='application/javascript+module'||m[0].content_base64!==Buffer.from(pack.modules[pack.main]).toString('base64')||!cfg||!(cfg.run_worker_first===true||eq(cfg.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('VERSION_READBACK');
  if(upload.packageDigest!==pack.digest||upload.assetDigest!==pack.pdf.digest)fail('PACKAGE_DRIFT');
  verifyBindings(upload,bindings,secrets);return true;
 }
+function verifyNewVersion(args){return verifyVersionAtNumber(args,5)}
 function inventory(v,n){
  const a=v?.result,i=v?.result_info;
  if(v?.success!==true||!Array.isArray(a)||a.length!==n||!plainObject(i)||a.some(x=>!uuid(x?.id)||!Number.isSafeInteger(x.number)||x.urls!==undefined&&(!Array.isArray(x.urls)||x.urls.length!==0))||new Set(a.map(x=>x.id)).size!==n||new Set(a.map(x=>x.number)).size!==n||!(i.total_count===n||i.page===1&&i.count===n&&i.total_pages===1)||Object.hasOwn(i,'total_count')&&i.total_count!==n||Object.hasOwn(i,'page')&&i.page!==1||Object.hasOwn(i,'count')&&i.count!==n||Object.hasOwn(i,'total_pages')&&i.total_pages!==1)fail('INVENTORY');
@@ -124,4 +125,79 @@ function verifyInventoryTransition({beforeVersions,beforeDeployments,afterVersio
  if(!Number.isFinite(notBefore)||!Number.isFinite(now)||at<notBefore||at>now||before.some((v,i)=>!eq(v,after[i+1]))||after[0].id===before[0].id||at<Date.parse(before[0].created_on))fail('DEPLOYMENT_HISTORY');
  return true;
 }
-module.exports={prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// Reusable ordinary closed-update inventory contract. No mutation authority.
+// The caller must separately prove current main, exact account/target, shared
+// exclusion, approval, quota and code/bindings/surface readback.
+// Keep the historical first construction verifyInventoryTransition unchanged.
+function verifyOrdinaryInventoryTransition({beforeVersions,beforeDeployments,afterVersions,afterDeployments,priorId,newId,notBefore,now}={}){
+ const n=beforeVersions?.result?.length,d=beforeDeployments?.result?.deployments?.length;
+ // A partial page or retention rollover is not evidence of an exact transition.
+ if(!Number.isSafeInteger(n)||n<1||n>=100||!Number.isSafeInteger(d)||d<1||d>=100||
+    !uuid(priorId)||!uuid(newId)||priorId===newId||!Number.isFinite(notBefore)||!Number.isFinite(now)||notBefore>now)fail('ORDINARY_SCOPE');
+ for(const b of [beforeVersions,afterVersions,beforeDeployments,afterDeployments]){
+  if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('ORDINARY_RESPONSE');
+ }
+ const old=inventory(beforeVersions,n),next=inventory(afterVersions,n+1);
+ if(old.some(v=>v.number<1)||next.some(v=>v.number<1))fail('ORDINARY_VERSION_HISTORY');
+ const latest=old.reduce((a,b)=>a.number>b.number?a:b);
+ const fresh=next.find(v=>v.id===newId);
+ if(latest.id!==priorId||!Number.isSafeInteger(latest.number+1)||fresh?.number!==latest.number+1||
+    old.some(v=>v.id===newId)||old.some(v=>next.find(x=>x.number===v.number)?.id!==v.id))fail('ORDINARY_VERSION_HISTORY');
+ const ids=beforeDeployments.result.deployments.map(v=>v?.versions?.[0]?.version_id);
+ if(ids[0]!==priorId||ids.some(id=>!uuid(id)||!old.some(v=>v.id===id)))fail('ORDINARY_ACTIVE_VERSION');
+ const before=deployList(beforeDeployments,ids),after=deployList(afterDeployments,[newId,...ids]);
+ const at=Date.parse(after[0].created_on);
+ if(at<notBefore||at>now||before.some((v,i)=>!eq(v,after[i+1]))||
+    before.some((v,i)=>i>0&&Date.parse(v.created_on)>Date.parse(before[i-1].created_on))||
+    after[0].id===before[0].id||at<Date.parse(before[0].created_on))fail('ORDINARY_DEPLOYMENT_HISTORY');
+ return Object.freeze({priorNumber:latest.number,newNumber:fresh.number,versionCount:n+1,deploymentCount:d+1,remoteAuthorized:false});
+}
+// Ordinary closed code-only updates retain every existing secret, including
+// the receipt key. No secret derivation, readback of values, or secret rotation.
+const ordinaryPriorProofs=new WeakMap();
+const ordinaryUploads=new WeakMap();
+function verifyOrdinaryPrior({versions,deployments,priorId,priorRevision,now}={}){
+ const n=versions?.result?.length,d=deployments?.result?.deployments?.length;
+ if(!Number.isSafeInteger(n)||n<1||n>=100||!Number.isSafeInteger(d)||d<1||d>=100||!uuid(priorId)||typeof priorRevision!=='string'||!/^[a-f0-9]{40}$/.test(priorRevision)||!Number.isFinite(now))fail('ORDINARY_SCOPE');
+ for(const b of [versions,deployments])if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('ORDINARY_RESPONSE');
+ const v=inventory(versions,n);
+ if(v.some(x=>x.number<1))fail('ORDINARY_VERSION_HISTORY');
+ const latest=v.reduce((a,b)=>a.number>b.number?a:b);
+ const ids=deployments.result.deployments.map(x=>x?.versions?.[0]?.version_id);
+ if(latest.id!==priorId||!Number.isSafeInteger(latest.number+1)||ids[0]!==priorId||ids.some(id=>!uuid(id)||!v.some(x=>x.id===id)))fail('ORDINARY_ACTIVE_VERSION');
+ const ds=deployList(deployments,ids);
+ if(ds.some((x,i)=>Date.parse(x.created_on)>now||i>0&&Date.parse(x.created_on)>Date.parse(ds[i-1].created_on)))fail('ORDINARY_DEPLOYMENT_HISTORY');
+ const proof=Object.freeze({priorId,priorNumber:latest.number,priorRevision,remoteAuthorized:false});
+ ordinaryPriorProofs.set(proof,{versions:JSON.parse(JSON.stringify(versions)),deployments:JSON.parse(JSON.stringify(deployments)),observedAt:now});
+ return proof;
+}
+// Reuse existing target binding plan; preserve all existing nonsecret values
+// except revision. Only the closed configuration is supported by this contract.
+function prepareOrdinaryClosedUpload({input,seed,lineSecret,pack,prior,priorBindings,priorSecretList,assetJwt,lastAccessSchemaVerified}={}){
+ verifyPack(pack);
+ const p=ordinaryPriorProofs.get(prior);
+ if(!p||!jwt(assetJwt)||lastAccessSchemaVerified!==true)fail('ORDINARY_UPLOAD_SCOPE');
+ const plan=bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified});
+ const plain=plan.bindings.filter(b=>b.type!=='secret_text'),allSecrets=[...priorSecrets,receiptSecret].sort();
+ const expected=sorted(plain.concat(allSecrets.map(name=>({name,type:'secret_text'}))));
+ const expectedBefore=expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:prior.priorRevision}:b);
+ verifyBindings({expected:expectedBefore},priorBindings,priorSecretList);
+ const bindings=plain.concat(allSecrets.map(name=>({name,type:'inherit',old_name:name})));
+ if(bindings.some(b=>b.type==='secret_text')||bindings.filter(b=>b.name===closedFlag&&b.type==='plain_text'&&b.text==='false').length!==1||new Set(bindings.map(b=>b.name)).size!==bindings.length)fail('ORDINARY_UPLOAD_SCOPE');
+ const tag='zs-normal-closed-'+hash(pack.digest+'\n'+pack.pdf.digest).slice(0,40);
+ const metadata={main_module:pack.main,compatibility_date:'2026-11-24',compatibility_flags:[],observability:{enabled:false},logpush:false,cache_options:{enabled:false},bindings,assets:{jwt:assetJwt,config:pdfConfig},annotations:{'workers/tag':tag}};
+ const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
+ form.append(pack.main,new Blob([pack.modules[pack.main]],{type:'application/javascript+module'}),pack.main);
+ const upload=Object.freeze({path:'workers/scripts/'+spec.worker+'?bindings_inherit=strict',form,expected:Object.freeze(expected.map(b=>Object.freeze(b))),tag,priorVersionId:prior.priorId,packageDigest:pack.digest,assetDigest:pack.pdf.digest,publicationAllowed:false,deploymentAllowed:false});
+ ordinaryUploads.set(upload,prior);
+ return upload;
+}
+function verifyOrdinaryClosedReadback({upload,pack,version,id,bindings,secrets,afterVersions,afterDeployments,notBefore,now}={}){
+ const prior=ordinaryUploads.get(upload),p=ordinaryPriorProofs.get(prior);
+ if(!p||!Number.isFinite(notBefore)||notBefore<p.observedAt||!Number.isFinite(now)||now<notBefore)fail('ORDINARY_READBACK_SCOPE');
+ const transition=verifyOrdinaryInventoryTransition({beforeVersions:p.versions,beforeDeployments:p.deployments,afterVersions,afterDeployments,priorId:prior.priorId,newId:id,notBefore,now});
+ if(transition.priorNumber!==prior.priorNumber)fail('ORDINARY_READBACK_SCOPE');
+ verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now},transition.newNumber);
+ return transition;
+}
+module.exports={verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

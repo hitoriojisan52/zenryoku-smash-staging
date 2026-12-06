@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
 const {createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -54,6 +54,64 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>verifyInventoryTransition({...transition,afterVersions:inv([5,4,3])}),/INVENTORY/);
  assert.throws(()=>verifyInventoryTransition({...transition,afterDeployments:deps([next[0],old[1]])}),/DEPLOYMENTS/);
  assert.throws(()=>verifyInventoryTransition({...transition,afterDeployments:deps([{...next[0],versions:[{version_id:id(5),percentage:99}]},...old])}));
+ // #981: repeatable closed update, without treating initial #4/#5 as universal.
+ const vId=n=>n.toString(16).padStart(8,'0')+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+ const vi=ns=>({success:true,result:ns.map(number=>({id:vId(number),number,urls:[]})),result_info:{page:1,count:ns.length,total_count:ns.length,total_pages:1}});
+ const di=(n,at,seq=n)=>({id:vId(1000+seq),strategy:'percentage',versions:[{version_id:vId(n),percentage:100}],created_on:new Date(at).toISOString()});
+ const before=[di(18,now-10000),di(17,now-20000)],after=[di(19,now),...before];
+ const ordinary={beforeVersions:vi([18,17,16]),beforeDeployments:deps(before),afterVersions:vi([19,18,17,16]),afterDeployments:deps(after),priorId:vId(18),newId:vId(19),notBefore:start,now};
+ assert.deepEqual(verifyOrdinaryInventoryTransition(ordinary),{priorNumber:18,newNumber:19,versionCount:4,deploymentCount:3,remoteAuthorized:false});
+ assert.deepEqual(verifyOrdinaryInventoryTransition({...ordinary,beforeVersions:vi([18]),beforeDeployments:deps([before[0]]),afterVersions:vi([19,18]),afterDeployments:deps(after.slice(0,2))}),{priorNumber:18,newNumber:19,versionCount:2,deploymentCount:2,remoteAuthorized:false});
+ const rejected=[
+  {priorId:vId(17)}, {newId:vId(18)}, {newId:vId(20)}, {now:start-1},
+  {notBefore:now+1}, {afterVersions:vi([20,18,17,16])}, {afterVersions:vi([19,18,17])},
+  {afterVersions:vi([19,18,17,17])},{afterVersions:{...vi([19,18,17,16]),result_info:{page:1,count:4,total_count:5,total_pages:2}}},
+  {beforeVersions:{...ordinary.beforeVersions,errors:[{}]}},
+  {afterVersions:{...ordinary.afterVersions,result:ordinary.afterVersions.result.map((v,i)=>i===0?{...v,urls:['public']}:v)}},
+  {beforeDeployments:deps([before[1],before[0]])},
+  {beforeDeployments:deps([before[0],di(15,now-20000)])},
+  {afterDeployments:deps([after[0],before[1],before[0]])},
+  {afterDeployments:deps([after[0],before[0]])},
+  {afterDeployments:deps([{...after[0],versions:[{version_id:vId(19),percentage:99}]},...before])},
+  {afterDeployments:deps([{...after[0],id:before[0].id},...before])},
+  {afterDeployments:deps([di(19,now+1),...before])},
+  {afterDeployments:deps([di(19,start-1),...before])},
+  {afterDeployments:deps([after[0],{...before[0],created_on:new Date(now-9000).toISOString()},before[1]])},
+  {beforeVersions:vi(Array.from({length:100},(_,i)=>i+1))},
+  {afterDeployments:{...deps(after),errors:[{}]}},
+  {beforeDeployments:deps([])}, {beforeVersions:vi([])}
+ ];
+ for(const patch of rejected)assert.throws(()=>verifyOrdinaryInventoryTransition({...ordinary,...patch}));
+ console.log('GEN12 repeatable inventory: 2 accepted, '+rejected.length+' rejected');
+ // GEN13: closed ordinary update retains all six secrets and all existing
+ // nonsecret values except the source revision, then proves exact new version.
+ const priorRevision='c'.repeat(40);
+ const priorProof=verifyOrdinaryPrior({versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,priorId:vId(18),priorRevision,now:start});
+ const priorFull=upload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:priorRevision}:b);
+ const priorSecretList=priorFull.filter(b=>b.type==='secret_text');
+ const ordinaryArgs={input,seed,lineSecret,pack,prior:priorProof,priorBindings:priorFull,priorSecretList,assetJwt:token,lastAccessSchemaVerified:true};
+ const ordinaryUpload=prepareOrdinaryClosedUpload(ordinaryArgs);
+ const ordinaryMeta=JSON.parse(await ordinaryUpload.form.get('metadata').text());
+ assert.equal(ordinaryMeta.bindings.filter(b=>b.type==='inherit').length,6);
+ assert.equal(ordinaryMeta.bindings.filter(b=>b.type==='secret_text').length,0);
+ assert.ok(ordinaryMeta.bindings.filter(b=>b.type==='inherit').every(b=>b.name===b.old_name&&!Object.hasOwn(b,'text')));
+ assert.equal(ordinaryMeta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION').text,input.revision);
+ assert.equal(ordinaryUpload.deploymentAllowed,false);
+ const ordinaryVersion={...version,id:vId(19),number:19,annotations:{'workers/tag':ordinaryUpload.tag}};
+ const readback={upload:ordinaryUpload,pack,version:ordinaryVersion,id:vId(19),bindings:ordinaryUpload.expected,secrets:priorSecretList,afterVersions:ordinary.afterVersions,afterDeployments:ordinary.afterDeployments,notBefore:start,now};
+ assert.equal(verifyOrdinaryClosedReadback(readback).newNumber,19);
+ assert.throws(()=>verifyNewVersion({...readback,version:ordinaryVersion}),/VERSION_READBACK/);
+ let rejectedOrdinary=0;
+ for(const patch of [{prior:{...priorProof}},{priorBindings:priorFull.slice(1)},{priorSecretList:priorSecretList.slice(1)},{lastAccessSchemaVerified:false},{priorBindings:priorFull.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{priorBindings:priorFull.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:input.revision}:b)}]){
+  assert.throws(()=>prepareOrdinaryClosedUpload({...ordinaryArgs,...patch}));rejectedOrdinary++;
+ }
+ for(const patch of [{upload:{...ordinaryUpload}},{version:{...ordinaryVersion,number:20}},{version:{...ordinaryVersion,urls:['public']}},{version:{...ordinaryVersion,modules:[]}},{secrets:priorSecretList.slice(1)},{notBefore:start-1},{afterDeployments:deps([after[0],before[1],before[0]])},{afterVersions:vi([19,18,17])}]){
+  assert.throws(()=>verifyOrdinaryClosedReadback({...readback,...patch}));rejectedOrdinary++;
+ }
+ for(const patch of [{priorId:vId(17)},{priorRevision:'wrong'},{now:now-20000},{deployments:deps([before[1],before[0]])},{versions:vi([])}]){
+  assert.throws(()=>verifyOrdinaryPrior({versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,priorId:vId(18),priorRevision,now:start,...patch}));rejectedOrdinary++;
+ }
+ console.log('GEN13 ordinary closed update: all six secrets retained, exact readback and '+rejectedOrdinary+' rejections');
  const sent=[],reports=[],calls=[];
  const target={accountId:input.accountId},transferArgs={account:input.accountId,token:'x'.repeat(32),target,pack,assets,assertScope:async()=>true,reserve:n=>calls.push(n),report:(n,d)=>reports.push([n,d])};
  const envelope=(status,result)=>({ok:true,redirected:false,status,body:{success:true,errors:[],result}});
