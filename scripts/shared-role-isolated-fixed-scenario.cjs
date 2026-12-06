@@ -14,6 +14,10 @@ async function fixedScenario(call){
   counters[expected]=(counters[expected]||0)+1;
   if(!read){await r.body?.cancel();return null;}
   const j=await r.json();
+  // Exchange returns {ok:true} and cookies, not a data object. Other
+  // successful routes must still have the expected data envelope.
+  check(j?.ok===true,'RESPONSE_OK');
+  if(route==='auth/liff/exchange'){check(!Object.hasOwn(j,'data'),'EXCHANGE_ENVELOPE');return {r};}
   check(j?.data&&typeof j.data==='object'&&!Array.isArray(j.data),'RESPONSE');
   return {r,data:j.data};
  }
