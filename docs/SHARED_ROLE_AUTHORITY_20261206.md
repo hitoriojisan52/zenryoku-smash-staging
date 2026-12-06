@@ -183,3 +183,7 @@ GEN176 全CI5/5成功、専用47625999072。既存承認7453754223維持。公�
 
 ## GEN179 — 実配備権限・読取接続
 GEN177全CI5/5、17:21自動予約は実行済だが開発不能・連鎖なし。ユーザーは移行優先、必要権限の作業指示を希望。新規作成専用の短期account token（Workers Scripts Write/Workers Admin相当、D1 Write、Account Analytics Read。必要ならBilling Read）を既存tokenと分離し、対象accountのみ。チャットやrepoに値を記録しない。専用GitHub Environment/secret候補 ZS_ISOLATED_PROVISION_TOKEN、account var ZS_ISOLATED_ACCOUNT_ID。既存トークン変更なし。読取接続スクリプトは実GET inventoryの厳密page、既存quota GraphQL、衝突、NO_DATA拒否、固定診断のみ。成功しても作成権限・Free plan・共有排他・配備許可を証明しない。専用CIへ接続。実行経路未確立、既存main deploy triggerや旧安全停止を迂回しない。次は隔離専用の認証済み実行経路を確立し、読取検証・独立QA、正式な作成/初期化/配備・private invocationを接続。実資源未作成、本番変更なし。
+
+
+## GEN182 — 専用読取接続結果とmain追従
+ユーザーが専用Environment設定とmain制限を完了、PR973 main統合54e6ea96。実run47632999387 offline成功、read-only job146029646567 は ISOLATED_PREFLIGHT_RESPONSE で停止（認証・無料枠の完全確認未成立、具体形状未特定）。PR974のendpoint別固定診断・独立D1/quota読取の修正CI2/2成功、main635bf4150c73f4d846a90c9f6f64324f71170efdへ統合。mainからの4ファイル差分のみ取り込み、重複したpreflight/testはmain正本を使用し、専用CI維持。次はmainで新規dispatchを1回実行（既存run再実行禁止）、固定診断でAPI契約・quota確認。実資源未作成、既存環境/本番変更なし。PR972はdraft維持。

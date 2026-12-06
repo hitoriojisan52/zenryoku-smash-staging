@@ -16,7 +16,9 @@ const make=(mode,calls)=>async(url,opts)=>{
  if(mode==='denied')return response({},403);
  const isWorker=url.includes('/workers/workers?');
  const rows=isWorker?[{id:'d'.repeat(32),name:mode==='collision'?'zenryoku-smash-shared-role-isolated':'old'}]:[{uuid:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'other'}];
- return response({success:true,errors:[],result:rows,result_info:{page:1,per_page:100,count:1,total_count:mode==='badPage'?2:1}});
+ if(mode==='shape'&&isWorker)return response({success:true,errors:[],result:{unexpected:'DO_NOT_LOG_FIXTURE'},result_info:{}});
+ if(mode==='error'&&isWorker)return response({success:true,errors:[{code:1001,message:'DO_NOT_LOG_FIXTURE'}],result:rows,result_info:{page:1,per_page:100,count:1,total_count:1}});
+ return response({success:true,...(mode==='omittedErrors'?{}:{errors:[]}),result:rows,result_info:{page:1,per_page:100,count:1,total_count:mode==='badPage'?2:1}});
 };
 (async()=>{
  for(const [mode,pattern] of [['denied',/ACCESS_DENIED/],['badPage',/PAGINATION/],['noData',/NO_DATA/],['collision',/ALREADY_EXISTS/]]){
@@ -26,5 +28,12 @@ const make=(mode,calls)=>async(url,opts)=>{
  const calls=[],x=await observe({account,revision,token,clock:()=>now,fetcher:make('ok',calls)});
  assert.equal(calls.length,3);assert.equal(x.readOnly,true);assert.equal(x.freePlanProven,false);assert.equal(x.creationPermissionProven,false);assert.equal(x.deploymentAllowed,false);
  assert.ok(!JSON.stringify(x).includes(token));assert.ok(!JSON.stringify(x).includes(account));assert.equal(x.workerCount,1);
- console.log('GEN179 read-only transport, strict pagination, quota NO_DATA, collision, no write or secret output PASS');
+ for(const [mode,pattern] of [['shape',/WORKERS_RESULT/],['error',/WORKERS_ERRORS/]]){
+  const calls=[],diagnostics=[];
+  await assert.rejects(()=>observe({account,revision,token,clock:()=>now,fetcher:make(mode,calls),diagnostic:x=>diagnostics.push(x)}),pattern);
+  assert.equal(calls.length,3);assert.ok(diagnostics.some(x=>x.kind==='D1'&&x.resultType==='array'));assert.ok(diagnostics.some(x=>x.kind==='QUOTA'&&x.withinReserve===true));
+  const safe=JSON.stringify(diagnostics);for(const secret of [token,account,'DO_NOT_LOG_FIXTURE','other'])assert.ok(!safe.includes(secret));
+ }
+ const ok=await observe({account,revision,token,clock:()=>now,fetcher:make('omittedErrors',[])});assert.equal(ok.deploymentAllowed,false);
+ console.log('GEN182 fixed-field endpoint diagnosis, independent reads, explicit success/complete page, quota fail closed PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,5 +1,11 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **PROD-RESUME-20261202 GEN182 / 隔離接続復旧** — #517。PR973統合54e6ea96、ユーザーmain限定/bypass無効完了報告。run47632999387 offline成功、read-only job146029646567 `ISOLATED_PREFLIGHT_RESPONSE` 停止。API応答の具体原因未特定、トークン再発行不要。endpoint別固定型/件数/数値エラーコードの診断、成功かつ完全paginationの場合のみ空errors省略を許容、独立D1/quota観測、auth/429/transport即停止を追加。書込/作成なし。実観測未完、PR972本体draft、GEN182でmain追従候補保存。本番/既存資源保護維持。
+
+- **PROD-RESUME-20261202 GEN180 / 隔離検証・読取接続** — #517 承認7453754223、PR972 GEN179 925c794d3566ae7bb79992a32309f11808cab5b7 全CI5/5。ユーザー専用Environment/secret/var登録画像確認（値・完全変数名・有効性は未確認）。短期検証account専用token、main限定ブランチ保護を案内。独立した読取専用workflow候補（main dispatch初回のみ、既存stage排他、PRは秘密なし、対象account固定、GET inventory/GraphQL quotaのみ）。実資源作成・本番変更なし。main統合/実行/Free plan/権限・独立評価・配備は別判定。PR972本体を先に統合しない。
+
+- **PROD-RESUME-20261202 GEN138** — #517。GEN136非公開通常版5コード/headers完成7443951137、限定初期開発者登録承認7443992603/7320670924。GEN137 PR969/main b8f3ba30…・専用登録/架空CI5/5・Drive保全、統合後ブラウザ既存警告fixture失敗2回（7444193407）。GEN138はcloseイベント完了を待つfixture修正と限定版単一bundle/strict inherit既存6secret/keep_assets worker-first/版のみPOST・厳密readback/閉鎖状態のみ元版復元contractをoffline検証。live実行器・通常quota/NO_DATA/排他/単回permit・独立評価/配備/本人実機/再閉鎖未完。既存5/旧3版・60表/初期登録保護、初期化/一般公開/通常業務/旧LINE/外部送信/Cron/実残高/secret削除禁止。
+
 - **PROD-RESUME-20261202 GEN165 / 共通パスフレーズ権限切替** — #517 承認7444837096・追加7450423567。旧限定登録PR971保留・旧安全停止、Version5/初期登録/60表保護。draft PR972、GEN141–144架空DB/KDF/DO/4権限/正式資格分離、GEN145 master限定の最後の管理者本人自己降格/復帰・PIN変更のoffline候補。詳細 [SHARED_ROLE_AUTHORITY_20261206.md](SHARED_ROLE_AUTHORITY_20261206.md)。GEN149認可fail-closed・GEN150隔離BFF候補・GEN151監査回帰全CI5/5、GEN152旧登録保全/原子的投影/旧書込停止、GEN153保全済旧登録と共通本人切替のoffline候補。GEN154通常BFF trusted mode全CI5/5、GEN155専用UI/fresh LIFF固定entry全CI5/5、GEN156共通Sky/LINE返信全CI5/5、GEN157外Worker/署名済LINE/rich menu全CI5/5、GEN158設定入口/閉じる/実Chromium全CI5/5、GEN159定期処理/通知共有認可全CI5/5、GEN160厳密DDL batch・SQLite DO export/実Wrangler stage package全CI5/5、GEN161確定拒否監査全CI5/5、GEN162検証専用schema照合全CI5/5、GEN163既存stage read-only観測全CI5/5、GEN164単回REST移行要求/結果不明照合全CI5/5、GEN165旧binding保全・厳密版inherit/DO/asset metadata候補・inspect接続。実観測/旧Worker drain・実移行器接続/Free実証/独立評価/配備未完。旧47 GAS_ONLY/本番/LINE切替/実データ保護維持。
 
 ## 作業再開・索引の利用
