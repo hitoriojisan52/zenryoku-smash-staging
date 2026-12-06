@@ -3,7 +3,7 @@ import {readSystemStatus} from './developer-system-status.mjs';
 import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
 import {lastAccessEnabled,queueLastAccess} from './member-last-access.mjs';
 import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,notificationFollowSendEnabled,notificationGroupTarget,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySqlForDb,sharedAuthorityReadySql,sharedLegacyReadySql,sharedNoWitnessSql} from './effective-role.mjs';
 import {createSharedRoleServiceCandidate} from './shared-role-service-candidate.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
 import {readLedger,changeLedger,lookupLedger,ledgerErrorDetails} from './ledger.mjs';
@@ -92,6 +92,12 @@ function getCookie(req,name){
  if(!TOKEN.test(value))deny(401,'unauthorized');
  return value;
 }
+// This mode is strictly server-configured. No route/query/body can choose it.
+function sharedCredentialBinding(env,keyHex){
+ const scope=env.SHARED_CREDENTIAL_SCOPE,serviceKey=env.SHARED_ROLE_SERVICE_KEY,ns=env.SHARED_CREDENTIAL_OBJECT;
+ if(!/^[a-z0-9][a-z0-9-]{2,63}$/.test(scope||'')||!/^[a-f0-9]{64}$/.test(serviceKey||'')||serviceKey===keyHex.toLowerCase()||typeof ns?.idFromName!=='function'||typeof ns?.get!=='function')deny(503,'unavailable');
+ return {scope,serviceKey,ns};
+}
 function config(env,request){
  if(env?.APP_NATIVE_BFF_ENABLED!=='true'||
     env.ZS_APP_NATIVE_SYNTHETIC_ONLY==='true'||
@@ -111,7 +117,13 @@ function config(env,request){
   deny(403,'forbidden_origin');
  if(env.APP_NATIVE_LONG_SESSION_ENABLED==='true'&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'))deny(503,'unavailable');
  if(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true'))deny(503,'unavailable');
- return {developerEnabled:developerEnabled(env),pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
+ const shared=env.APP_NATIVE_SHARED_ROLE_ENABLED==='true';
+ if(shared){
+  if(env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||typeof env.APP_NATIVE_LIFF_ID!=='string'||!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)||!env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')||['APP_NATIVE_DEVELOPER_ENABLED','APP_NATIVE_DEVELOPER_PIN_ENABLED','APP_NATIVE_DEVELOPER_MASTER_ENABLED'].some(k=>env[k]==='true'))deny(503,'unavailable');
+  sharedCredentialBinding(env,env.APP_NATIVE_AUTH_KEY_HEX);
+ }
+ const raw=env.APP_NATIVE_BFF_DB,db=shared?{sharedAuthorityEnabled:true,prepare:sql=>raw.prepare(sql),batch:statements=>raw.batch(statements)}:raw;
+ return {sharedAuthorityEnabled:shared,developerEnabled:shared||developerEnabled(env),pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
   receiptEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_ENABLED==='true',
@@ -133,6 +145,10 @@ async function decrypt(c,iv,ciphertext,aad){
 }
 const stmt=(c,q,...v)=>c.db.prepare(q).bind(...v);
 const one=async(c,q,...v)=>stmt(c,q,...v).first();
+const sharedReady=async c=>!c.sharedAuthorityEnabled||(await one(c,'SELECT '+sharedAuthorityReadySql+' AS ok'))?.ok===1;
+const sharedPrepared=async c=>!c.sharedAuthorityEnabled||(await one(c,'SELECT '+sharedLegacyReadySql+' AND '+sharedNoWitnessSql+' AS ok'))?.ok===1;
+async function requireSharedReady(c){if(!await sharedReady(c))deny(503,'unavailable');}
+const oldDeveloperAuthPaths=new Set(['developer/enroll','developer/pin-change','developer/passphrase-status','developer/passphrase-change'].map(x=>P+x));
 const run=async(c,q,...v)=>stmt(c,q,...v).run();
 const changes=r=>r?.success===true&&r.meta?.changes===1;
 async function batch(c,statements){
@@ -324,9 +340,10 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
 // deliberately evaluated only on a failed guard; SQLite aborts that batch.
 // No extra persisted gate row or audit event is created.
 const LIVE_SESSION_FENCE="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_auth_sessions s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.expires_at>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL) THEN 1 ELSE json_extract('SESSION_REVOKED','$.ok') END AS authorized";
-function sessionBoundDb(c,s,clock,allowApprovedStatus=false,developerOnly=false){
+function sessionBoundDb(c,s,clock,allowApprovedStatus=false,developerOnly=false,sharedControl=false){
  return {
   pinAuthorityEnabled:c.pinAuthorityEnabled===true,
+  sharedAuthorityEnabled:c.sharedAuthorityEnabled===true,
   prepare:sql=>c.db.prepare(sql),
   async batch(statements){
    const now=time(clock);
@@ -335,6 +352,7 @@ function sessionBoundDb(c,s,clock,allowApprovedStatus=false,developerOnly=false)
    const fence=[c.longSessionEnabled?stmt(c,sql.replace('s.expires_at>? AND ',''),s.sh,s.bh,now):stmt(c,sql,s.sh,s.bh,now,now)];
    if(c.longSessionEnabled)fence.push(longSessionFence(c,s,now));
    if(c.membersEnabled)fence.push(stmt(c,"SELECT CASE WHEN EXISTS(SELECT 1 FROM "+table+" WHERE session_hash=? AND member_binding=? AND member_binding<>'!legacy') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')=? OR (?=1 AND ?='')) THEN 1 ELSE json_extract('MEMBER_BINDING_CHANGED','$.ok') END AS authorized",s.sh,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding));
+   if(c.sharedAuthorityEnabled&&!sharedControl)fence.push(stmt(c,"SELECT CASE WHEN ("+sharedAuthorityReadySql+") THEN 1 ELSE json_extract('SHARED_ROLE_NOT_READY','$.ok') END AS authorized"));
    if(developerOnly)fence.push(developerFence(c.db,s.sub,s.memberBinding));
    const res=await c.db.batch([...fence,...statements]);
    if(!Array.isArray(res)||res.length!==statements.length+fence.length||
@@ -428,9 +446,8 @@ export async function provisionApprovedStage(req,env,{clock=()=>new Date()}={}){
  }catch(e){return json([403,404,409].includes(e?.status)?e.status:503,{ok:false,error:[403,404,409].includes(e?.status)?e.code:'result_unknown'});}
 }
 
-// GEN150: offline HTTP connection candidate. It is deliberately NOT dispatched
-// by handleAppNativeBff/handleAppNativeWorker. Do not register these paths until
-// old authority entry points, shared mode projection and migration are ready.
+// GEN154: candidate dispatch is gated by the server-only shared flag. No
+// deployment config enables it yet; LINE/UI and runtime retirement remain gated.
 const sharedRoleActions=new Map([
  [P+'shared-role/status',['status',false]],
  [P+'shared-role/setup',['setup',true]],
@@ -444,10 +461,7 @@ export async function handleSharedRoleBffCandidate(req,env,{clock=()=>new Date()
   if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
   const c=config(env,req),action=sharedRoleActions.get(c.url.pathname);
   if(!action)deny(404,'not_found');
-  // Candidate is isolated from all legacy developer entry points. The live
-  // feature-flag split (developer features vs old enrollment) remains a
-  // separate integration task; never weaken this guard to activate partially.
-  if(!c.membersEnabled||!c.liffId||env.APP_NATIVE_DEVELOPER_ENABLED==='true'||env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true'||env.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true')deny(503,'unavailable');
+  if(!c.sharedAuthorityEnabled||!c.membersEnabled||!c.liffId)deny(503,'unavailable');
   if(req.method!=='POST')deny(405,'method_not_allowed');
   requireApi(req,c,true);
   if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))deny(503,'unavailable');
@@ -455,12 +469,11 @@ export async function handleSharedRoleBffCandidate(req,env,{clock=()=>new Date()
   if(s.source!=='liff'||!s.memberBinding)deny(403,'forbidden');
   const body=await readBody(req,2048),[method,writing]=action;
   if(['status','readPin'].includes(method)&&Object.keys(body).length)deny(400,'invalid_input');
-  const scope=env.SHARED_CREDENTIAL_SCOPE,serviceKey=env.SHARED_ROLE_SERVICE_KEY,ns=env.SHARED_CREDENTIAL_OBJECT;
-  if(!/^[a-z0-9][a-z0-9-]{2,63}$/.test(scope||'')||!/^[a-f0-9]{64}$/.test(serviceKey||'')||serviceKey===c.keyHex.toLowerCase()||typeof ns?.idFromName!=='function'||typeof ns?.get!=='function')deny(503,'unavailable');
+  const {scope,serviceKey,ns}=sharedCredentialBinding(env,c.keyHex);
   // Fixed environment-specific private binding. No object name, identity or
   // authority is taken from the request. No public HTTP verifier route.
   const verifier=ns.get(ns.idFromName('shared-credential-v1:'+scope));
-  const service=createSharedRoleServiceCandidate({db:sessionBoundDb(c,s,clock),session:s,clock:()=>clock().getTime(),key:serviceKey,scope,verifier,seal:(value,aad)=>encrypt(c,value,aad),unseal:(iv,value,aad)=>decrypt(c,iv,value,aad),notificationEnabled:notificationEnabled(env)});
+  const service=createSharedRoleServiceCandidate({db:sessionBoundDb(c,s,clock,false,false,true),session:s,clock:()=>clock().getTime(),key:serviceKey,scope,verifier,seal:(value,aad)=>encrypt(c,value,aad),unseal:(iv,value,aad)=>decrypt(c,iv,value,aad),notificationEnabled:notificationEnabled(env)});
   const data=await service[method](body);
   try{
    const after=await session(req,c,clock,true);
@@ -483,6 +496,11 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // lookup errors still fail closed through the existing outer catch.
   if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))
    deny(503,'unavailable');
+  if(c.sharedAuthorityEnabled){
+   if(oldDeveloperAuthPaths.has(path))deny(404,'not_found');
+   if(sharedRoleActions.has(path))return await handleSharedRoleBffCandidate(req,env,{clock});
+   if(![P+'auth/start',CB,P+'auth/liff/challenge',P+'auth/liff/exchange',P+'auth/session',P+'auth/logout'].includes(path))await requireSharedReady(c);
+  }
   if(path===P+'auth/start')return await start(req,c,clock);
   if(path===CB)return await callback(req,c,clock,fetchImpl);
   if([P+'auth/liff/challenge',P+'auth/liff/exchange'].includes(path)){
@@ -520,13 +538,21 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(path===P+'auth/session'&&req.method==='GET'){
    requireApi(req,c);
    const s=await session(req,c,clock,false,c.membersEnabled);
-   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySql(c.pinAuthorityEnabled===true)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
+   if(c.sharedAuthorityEnabled&&!await sharedReady(c)){
+    if(!await sharedPrepared(c))deny(503,'unavailable');
+    const pending=await one(c,'SELECT member_id,active FROM members WHERE line_user_id=?',s.sub);
+    const active=pending?.active===1&&pending.member_id===s.memberBinding;
+    // Only enough metadata to authenticate the initial shared-role setup.
+    // Never publish legacy admin/duty/developer or business capabilities.
+    return json(200,{ok:true,data:{authenticated:true,active,admin:false,csrfToken:s.csrf,expiresAt:s.expiresAt,sharedRoleAvailable:active&&s.source==='liff',sharedRoleConfigured:false}});
+   }
+   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySqlForDb(c.db)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
    const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
    const capabilities=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1?await developerCapabilities(c.db,s.sub,s.memberBinding):null;
    const developerAvailable=capabilities?.authorized===true;
    const developerEnrollmentAvailable=s.source==='liff'&&capabilities?.enrollmentPending===true;
    if(req.headers.get('x-zs-foreground')==='1'&&bound&&m?.active===1&&s.memberBinding===m.member_id)queueLastAccess(env,{db:sessionBoundDb(c,s,clock),subject:s.sub,memberBinding:s.memberBinding,now:clock(),waitUntil});
-   return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable,developerPinAvailable:developerPinEnabled(env)&&!!developerAvailable,developerMasterAvailable:developerMasterEnabled(env)&&!!developerAvailable}:{}),...(notificationEnabled(env)?{notificationAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),...(entryEnabled(env,c)?{tournamentEntryAvailable:bound&&m?.active===1}:{}),...(tournamentEnabled(env,c)?{tournamentAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),authenticated:true,active:bound&&m?.active===1,...(lastAccessEnabled(env)&&bound&&m?.active===1?{lastAccessAvailable:true}:{}),admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
+   return json(200,{ok:true,data:{...(c.sharedAuthorityEnabled?{sharedRoleAvailable:s.source==='liff'&&bound&&m?.active===1,sharedRoleConfigured:true}:{}),...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable,developerPinAvailable:developerPinEnabled(env)&&!!developerAvailable,developerMasterAvailable:developerMasterEnabled(env)&&!!developerAvailable}:{}),...(notificationEnabled(env)?{notificationAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),...(entryEnabled(env,c)?{tournamentEntryAvailable:bound&&m?.active===1}:{}),...(tournamentEnabled(env,c)?{tournamentAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),authenticated:true,active:bound&&m?.active===1,...(lastAccessEnabled(env)&&bound&&m?.active===1?{lastAccessAvailable:true}:{}),admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
     ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled,...(c.receiptEnabled&&receiptRecoveryStage(env,c)?{receiptPreflightAvailable:true}:{}),...(receiptOptionalStage(env,c)?{receiptOptionalAvailable:true}:{}),...(c.receiptEnabled&&m.is_admin===1&&env.APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED==='true'?{receiptManagementAvailable:true}:{}),...(m.is_admin===1&&receiptLegacyCloseStage(env,c)&&(!c.developerEnabled||developerAvailable)?{receiptLegacyCloseAvailable:true}:{}) ,...(m.is_admin===1&&financeRecoveryStage(env,c)&&(!c.developerEnabled||developerAvailable)?{financeRecoveryAvailable:true}:{})}:{}),
     ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
     ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
@@ -709,7 +735,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(financeRecoveryPaths.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');
   // Authenticate and check the current role before accepting a large receipt.
   if(receiptRoutes.has(path)){
-   const roleSql=path===P+'receipt/review-close'?'m.is_admin=1':"(m.is_admin=1 OR "+effectiveDutySql(c.pinAuthorityEnabled===true)+")";
+   const roleSql=path===P+'receipt/review-close'?'m.is_admin=1':"(m.is_admin=1 OR "+effectiveDutySqlForDb(c.db)+")";
    const m=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND "+roleSql,s.sub);
    if(!m||m.member_id!==s.memberBinding)deny(403,'forbidden');
   }
@@ -785,6 +811,11 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
  */
 export async function handleAppNativeWorker(req,env,options={}){
  const url=new URL(req.url);
+ // Direct HTML and asset paths must not bypass the shared readiness gate.
+ // Authentication and the future dedicated setup page use the isolated API.
+ if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true'&&url.pathname.startsWith('/d1-app/')&&!url.pathname.startsWith(P)&&!['/d1-app/','/d1-app/liff/'].includes(url.pathname)){
+  try{await requireSharedReady(config(env,req));}catch{return json(503,{ok:false,error:'unavailable'});}
+ }
  if(url.pathname===CB){
   const result=await handleAppNativeBff(req,env,options);
   if(result.status===303)return result;
@@ -830,7 +861,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const m=await one(c,'SELECT active,is_admin FROM members WHERE line_user_id=?',s.sub);
    if(noticeAccess&&(!c.membersEnabled||m?.active!==1||m.is_admin!==1))deny(403,'forbidden');
    if(m?.active!==1||(!c.participationEnabled&&m?.is_admin!==1)){if(c.membersEnabled&&liffPage)return redirect('/d1-app/liff/registration.html');deny(403,'forbidden');}
-   if(screen){const role=await one(c,'SELECT m.member_id,m.active,m.is_admin,CASE WHEN '+effectiveDutySql(c.pinAuthorityEnabled===true)+' THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?',s.sub);if(!c.participationEnabled||role?.active!==1||role.member_id!==s.memberBinding||!(role.is_admin===1||role.duty===1)||['tournament','adminManagement'].includes(screen)&&role.is_admin!==1||screen==='tournament'&&!tournamentEnabled(env,c)||['cash','ledger','reimbursement'].includes(screen)&&!c.collectionEnabled||['ledger','reimbursement'].includes(screen)&&!c.ledgerEnabled)deny(403,'forbidden');}
+   if(screen){const role=await one(c,'SELECT m.member_id,m.active,m.is_admin,CASE WHEN '+effectiveDutySqlForDb(c.db)+' THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?',s.sub);if(!c.participationEnabled||role?.active!==1||role.member_id!==s.memberBinding||!(role.is_admin===1||role.duty===1)||['tournament','adminManagement'].includes(screen)&&role.is_admin!==1||screen==='tournament'&&!tournamentEnabled(env,c)||['cash','ledger','reimbursement'].includes(screen)&&!c.collectionEnabled||['ledger','reimbursement'].includes(screen)&&!c.ledgerEnabled)deny(403,'forbidden');}
    const shareLiff=liffPage&&s.source==='liff'&&m?.is_admin===1&&c.liffId;
    let html=liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"').replace('<body','<body data-liff-id="'+(shareLiff?c.liffId:'')+'"'):options.legacyAssets['live.html'];
    if(liffPage&&m.is_admin===1&&entryEnabled(env,c))html=entryManagementHtml(html);
@@ -938,7 +969,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const s=await session(req,c,options.clock||(()=>new Date()),false);
    if(s.source!=='liff')deny(401,'unauthorized');
    const m=await one(c,'SELECT active FROM members WHERE line_user_id=?',s.sub);if(m?.active!==1)deny(403,'forbidden');
-   if(!viewOnly){const manager=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySql(c.pinAuthorityEnabled===true)+")",s.sub);if(!manager||manager.member_id!==s.memberBinding)return redirect('/d1-app/liff/match-view.html');}
+   if(!viewOnly){const manager=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySqlForDb(c.db)+")",s.sub);if(!manager||manager.member_id!==s.memberBinding)return redirect('/d1-app/liff/match-view.html');}
    return new Response(options.legacyAssets[asset],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch(e){if(e?.status===401)return redirect(viewOnly?'/d1-app/liff/?entry=match':url.search==='?from=line'?'/d1-app/liff/?entry=matchManage':'/d1-app/liff/?entry=matchManageMenu');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }

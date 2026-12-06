@@ -230,7 +230,7 @@ async function recoverPin(db,key,a,sub,p,e,now,code,nextPin){
 }
 
 export async function handleDeveloperCommand(env,e,now){
- if(!developerEnabled(env))return null;
+ if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true'||!developerEnabled(env))return null;
  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!subOk(e.source.userId)||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||'')))return null;
  const text=e.message.text,confirm=/^権限切替確認 ([a-f0-9-]{36})$/.exec(text||''),start=/^([A-Za-z0-9_-]{24,128}) (一般|当番担当|管理者|開発者)$/.exec(text||'');
  const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),masterMode=developerMasterEnabled(env),digits=(pinFormat(text)||(masterMode&&masterFormat(text)))?text:null,pinEnabled=developerPinEnabled(env),recovery=/^パスフレーズ復旧 ([a-f0-9]{32}) ([0-9]{8})$/.exec(text||'');

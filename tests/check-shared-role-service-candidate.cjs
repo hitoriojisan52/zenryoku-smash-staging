@@ -95,14 +95,34 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await error(http('setup',setup),403,'forbidden');
   await error(http('pin-status'),403,'forbidden');
   assert.equal(rpcCalls,beforeHttpRpc);
-  assert.notEqual((await handleAppNativeBff(makeRequest('status'),httpEnv,{clock:()=>new Date(ms)})).status,200);
+  assert.deepEqual(await good(handleAppNativeBff(makeRequest('status'),httpEnv,{clock:()=>new Date(ms)})),{configured:true,role:'member',setupAvailable:false});
   assert.deepEqual(await good(http('status')),{configured:true,role:'member',setupAvailable:false});
+  const ordinaryReq=(route,method='GET',body)=>new Request(httpOrigin+'/d1-app/v1/'+route,{method,headers:httpHeaders,...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const ordinary=(route,env=httpEnv,method='GET',body)=>handleAppNativeBff(ordinaryReq(route,method,body),env,{clock:()=>new Date(ms)});
+  const activeEnv={...httpEnv,APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true'};
+  let normal=await good(ordinary('auth/session',activeEnv));assert.equal(normal.role,'member');assert.equal(normal.sharedRoleAvailable,true);assert.equal(normal.sharedRoleConfigured,true);assert.equal(normal.developerAvailable,false);assert.equal(normal.collectionAvailable,undefined);
+  for(const oldPath of ['developer/enroll','developer/pin-change','developer/passphrase-status','developer/passphrase-change'])await error(ordinary(oldPath,httpEnv,'POST',{}),404,'not_found');
+  await error(ordinary('auth/session',{...httpEnv,APP_NATIVE_DEVELOPER_ENABLED:'true'}),503,'unavailable');
+  await error(ordinary('auth/session',{...httpEnv,SHARED_CREDENTIAL_OBJECT:undefined}),503,'unavailable');
+  const rawCfg=db.prepare('SELECT * FROM app_shared_role_config').get();
+  // Simulate an unconfigured environment without altering actual config data
+  // or dropping immutable guards. Intercept only readiness lookup.
+  const unconfiguredAdapter={...dbAdapter,prepare(sql){if(sql.startsWith('SELECT EXISTS(SELECT 1 FROM app_shared_role_config')&&sql.endsWith(' AS ok'))return {bind:()=>({first:async()=>({ok:0})})};return dbAdapter.prepare(sql)}};
+  const unconfigured={...activeEnv,APP_NATIVE_BFF_DB:unconfiguredAdapter};
+  const pending=await good(ordinary('auth/session',unconfigured));assert.equal(pending.sharedRoleConfigured,false);assert.equal(pending.sharedRoleAvailable,true);assert.equal(pending.admin,false);assert.equal(pending.role,undefined);assert.equal(pending.developerAvailable,undefined);assert.equal(pending.collectionAvailable,undefined);
+  await error(ordinary('member/manage/list',unconfigured,'POST',{}),503,'unavailable');
+  const {handleAppNativeWorker}=await load('auth-bff.mjs');
+  await error(handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/live.html',{headers:httpHeaders}),unconfigured,{clock:()=>new Date(ms)}),503,'unavailable');
+  assert.deepEqual(db.prepare('SELECT * FROM app_shared_role_config').get(),rawCfg);
+
   ms+=301000;await error(http('status'),403,'forbidden');ms=now*1000;
   const httpDuty=await good(http('begin',{to:'duty'}));
   assert.deepEqual(await good(http('confirm',{...httpDuty,secret:pin})),{changed:true,role:'duty'});
+  normal=await good(ordinary('auth/session',activeEnv));assert.equal(normal.role,'duty');assert.equal(normal.collectionAvailable,true);assert.equal(normal.developerAvailable,false);
   await error(http('confirm',{...httpDuty,secret:pin}),409,'conflict');
   assert.deepEqual(await good(http('confirm',{...await good(http('begin',{to:'member'})),secret:pin})),{changed:true,role:'member'});
   assert.equal(await hasDeveloper(other),false);assert.equal(hasDuty(other),false);
+  normal=await good(ordinary('auth/session',activeEnv));assert.equal(normal.role,'member');assert.equal(normal.collectionAvailable,undefined);
   // Exercise a post-verification revoked session. No role change may commit.
   const httpRevoked=await good(http('begin',{to:'developer'}));
   afterVerify=()=>db.prepare('UPDATE app_liff_sessions SET revoked_at=? WHERE session_hash=?').run(now,httpSh);

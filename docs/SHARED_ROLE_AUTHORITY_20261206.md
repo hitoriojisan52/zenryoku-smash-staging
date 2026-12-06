@@ -80,3 +80,6 @@ GEN151最終CI5/5成功。旧登録・切替要求・PIN状態・試行イベン
 GEN152全CI5/5成功。marker/旧登録数/全旧登録の進んだ共有権限版が一致する時だけ新方式の準備を認め、残留証跡・混在を拒否。旧登録済みの初期管理者本人が現在developerでもfresh LIFFによる共通初回設定を候補上許可し、他者は禁止。旧会員の本人切替は新しい取引内短期証跡を旧role guardに結び、同一batchで消費・監査・失敗rollback。旧処理中requestによる例外はmarker後永久閉鎖、旧会員identity/退会/他者権限変更の保護を維持。旧MySmash正式指定は固定し、旧managed UR資格を失わせない候補（新規一時昇格には付与しない）。実アプリ通常routerは未公開、旧Workerの読取認可・LINE旧秘密入力経路の失効は未完成、全導線へのtrusted mode伝播・旧管理カード変更の全回帰・実環境の排他/CPU/quota/独立評価・配備を終えるまで実適用不可。既存旧方式DB/本番/秘密/LINEは未変更。
 
 GEN153検証補正：実時刻のミリ秒端数を含む短期要求の秒単位証跡期限に切り上げを使用すると、既存unixepoch()+180の上限を最大1秒越える。両証跡の期限を切り捨てに修正（期限を延長しない）、架空試験で端数999msを強制し回帰する。固定の安全条件は不変。
+
+## GEN154 — 通常BFFのtrusted shared mode結線候補
+GEN153最終5/5 CI成功。既存APP_NATIVE_SHARED_ROLE_ENABLEDがtrueのときだけ、通常BFFとsessionBoundDbの信頼済みアダプタへ共有認可を伝播。開発者業務機能フラグは旧登録/旧PIN/旧masterとは分離し、混在や不正なprivate DO binding/LIFF設定は拒否。共有6 APIを通常routerから呼出可能にし、旧4認証APIは404、旧LINE切替関数はshared flag時拒否。初期設定未完は既存本人認証・共有制御・logout・必要最小限のsession表示以外の業務APIと直接HTMLを503で拒否、通常業務batchにready fence、設定batchは既存厳格fresh session/CSRF/credential/ready guard維持。既存role文字列はUI互換のためadmin表示（developerAvailable別）、sharedRoleAvailable/Configuredを追加。旧フラグの環境・本番・Secrets/LINE設定は未変更。実際のLINE webhook/rich menuの共有モード伝播、退役済みWorkerアクセス証明、初期設定UI/長期セッション再認証、全導線・独立評価・実CPU/Free/検証配備は未完。未設定を模擬したHTTP拒否テストは架空SQLiteのreadiness fault injectionであり実配備ではない。

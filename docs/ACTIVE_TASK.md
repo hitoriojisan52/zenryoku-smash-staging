@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **PROD-RESUME-20261202 GEN153 / 共通パスフレーズ権限切替** — #517 承認7444837096・追加7450423567。旧限定登録PR971保留・旧安全停止、Version5/初期登録/60表保護。draft PR972、GEN141–144架空DB/KDF/DO/4権限/正式資格分離、GEN145 master限定の最後の管理者本人自己降格/復帰・PIN変更のoffline候補。詳細 [SHARED_ROLE_AUTHORITY_20261206.md](SHARED_ROLE_AUTHORITY_20261206.md)。GEN149認可fail-closed・GEN150隔離BFF候補・GEN151監査回帰全CI5/5、GEN152旧登録保全/原子的投影/旧書込停止、GEN153保全済旧登録と共通本人切替のoffline候補。実BFF/全導線結線・旧モード移行有効化・Free実証/独立評価/配備未完。旧47 GAS_ONLY/本番/LINE切替/実データ保護維持。
+- **PROD-RESUME-20261202 GEN154 / 共通パスフレーズ権限切替** — #517 承認7444837096・追加7450423567。旧限定登録PR971保留・旧安全停止、Version5/初期登録/60表保護。draft PR972、GEN141–144架空DB/KDF/DO/4権限/正式資格分離、GEN145 master限定の最後の管理者本人自己降格/復帰・PIN変更のoffline候補。詳細 [SHARED_ROLE_AUTHORITY_20261206.md](SHARED_ROLE_AUTHORITY_20261206.md)。GEN149認可fail-closed・GEN150隔離BFF候補・GEN151監査回帰全CI5/5、GEN152旧登録保全/原子的投影/旧書込停止、GEN153保全済旧登録と共通本人切替のoffline候補。GEN154通常BFF trusted mode・共有API dispatch・未設定業務拒否候補。LINE/rich menu・UI/再認証・旧Worker停止・Free実証/独立評価/配備未完。旧47 GAS_ONLY/本番/LINE切替/実データ保護維持。
 
 ## 作業再開・索引の利用
 GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
