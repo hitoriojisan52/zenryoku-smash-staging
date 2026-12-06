@@ -100,3 +100,6 @@ GEN155全CI5/5成功。ユーザー追加確定7451769571：公式LINEに「権�
 GEN156全CI5/5成功。検証候補の外Workerは既存origin/marker/ready世代/会員/LINE・専用DO設定・旧3flagなし・保全準備を必須にし、専用HTMLと6APIをallowlist。署名・宛先・個人イベントを検証後だけ固定LIFF返信を実行し、未設定時は通常のLINE業務/グループ/メニュー操作を止める。旧トーク認証無効。共有DBモードをLINEとメニュー同期へ伝播し、同期前にreadiness/権限を再確認、切替確定後本人session再確認済み時だけ既存queueを利用。未設定LIFFは共有画面へ。旧本番生成器は外Worker・Webhook・BFF共有flag拒否、cronは引き続き停止。架空署名Webhook・固定リンク・重複/秘密/署名異常回帰を追加。現実のLINE・DO・D1・配備変更なし。残：全業務/通知/cronの共有認可監査、既存menu内導線、初回setupの閉じる/更新UX・実ブラウザ、独立評価、Free/安全ゲート・検証配備。
 
 GEN157初回CI：署名Webhook回帰成功、既存本番normal生成器のsetupOnly→devEnabled間の切除にshared宣言が含まれhealthが503。宣言を保持されるdevEnabled以降に移動し既存本番guardは維持。外側Workerのhealth/LINE署名返信/旧API拒否の架空検査も追加。最終CIで確認する。
+
+## GEN158 — 専用画面の閉じる・開発者設定導線・実ブラウザ回帰候補
+GEN157全CI5/5成功。開発者メニューの従来パスフレーズ入口に対応する共有設定入口を共有modeかつ現開発者のみ表示。登録済み全員の正式起動は既存承認のLINE「権限切替」を維持。初回設定前は大会等の別entryを先に処理せず共有画面へ。閉じるは秘密入力画面から分離したSDK shellでLINEトークへ戻す候補（外部ブラウザは閉じる案内）。非表示中の非同期応答から署名要求/PINが復活しないようvisibility世代を検証、bfcache復帰時再照会。大会entry adapterのshared属性維持。既存Sky素材・権限・旧API保護を維持。実機/実配備未実施。定期処理・通知・実環境移行packageは後続。

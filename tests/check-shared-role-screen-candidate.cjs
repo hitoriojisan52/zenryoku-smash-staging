@@ -1,10 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),vm=require('node:vm');
 (async()=>{
- const {renderSharedRolePage}=await import('../d1-staging/app-native/shared-role-screen-candidate.mjs');
+ const {renderSharedRolePage,renderSharedRoleClosePage}=await import('../d1-staging/app-native/shared-role-screen-candidate.mjs');
  const nonce='fixtureNonce0123456789',html=renderSharedRolePage(nonce);
  assert.match(html,/data-sky-theme="premium-sport"/);assert.match(html,/data-sky-icon="access"/);assert.match(html,/d1-sky-premium\.css/);assert.match(html,/d1-ui-interaction\.js/);assert.match(html,/🔄 更新/);assert.match(html,/✕ 閉じる/);assert.match(html,/stage-message-region/);
- assert.throws(()=>renderSharedRolePage('"><script>'),/invalid_nonce/);
+ assert.match(html,/entry=sharedRoleClose/);assert.doesNotMatch(html,/static\.line-scdn\.net/);const closePage=renderSharedRoleClosePage(nonce,'1234567890-FixtureId',false);assert.match(closePage,/liff\.closeWindow/);assert.doesNotMatch(closePage,/shared-role\/|パスフレーズ|entry=management/);assert.throws(()=>renderSharedRolePage('"><script>'),/invalid_nonce/);
  const script=html.match(/<script nonce="[^"]+">([\s\S]+)<\/script>/)[1];
  assert.doesNotMatch(script,/localStorage|sessionStorage|document\.cookie|console\./);
  const run=async(initial)=>{
@@ -42,5 +42,5 @@ const assert=require('node:assert/strict'),vm=require('node:vm');
  const before=f.requests.filter(x=>x.url.endsWith('/confirm')).length;await f.click('refresh');assert.equal(f.requests.filter(x=>x.url.endsWith('/confirm')).length,before);
  f=await run({configured:true,setupAvailable:false,role:'member'});await f.target('developer');f.els.secret.value='01020304';f.readFail();await f.click('confirm');assert.match(f.els.message.textContent,/権限切替は完了しましたが/);assert.equal(f.els.switcher.hidden,true);assert.equal(f.requests.filter(x=>x.url.endsWith('/confirm')).length,1);
  f=await run({configured:false,setupAvailable:true,role:'admin'});assert.equal(f.els.setup.hidden,false);assert.equal(f.els.switcher.hidden,true);f.els.pin.value='01020304';f.els.pinConfirm.value='01020304';f.els.master.value='fictional-master';f.els.masterConfirm.value='wrong';await f.click('setupSave');assert.equal(f.requests.filter(x=>x.url.endsWith('/setup')).length,0);f.els.masterConfirm.value='fictional-master';await f.click('setupSave');assert.equal(f.els.setup.hidden,true);assert.equal(f.els.master.value,'');
- console.log('GEN155 role screen offline DOM fixture: setup/4-role selection/fresh LIFF link/PIN display and clear/no secret URL/no retry on unknown PASS');
+ console.log('GEN158 role screen offline DOM fixture: setup/4-role selection/fresh LIFF link/PIN display and clear/no secret URL/no retry on unknown PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

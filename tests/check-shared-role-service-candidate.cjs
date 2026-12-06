@@ -119,6 +119,8 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const preparedPage=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html',{headers:httpHeaders}),unconfigured,{clock:()=>new Date(ms)});assert.equal(preparedPage.status,200);
   const off=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html',{headers:httpHeaders}),{...activeEnv,APP_NATIVE_SHARED_ROLE_ENABLED:'false'},{clock:()=>new Date(ms)});assert.equal(off.status,404);
   const unauthenticatedPage=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html'),activeEnv,{clock:()=>new Date(ms)});assert.equal(unauthenticatedPage.status,303);assert.equal(unauthenticatedPage.headers.get('location'),'/d1-app/liff/?entry=sharedRole');
+  const closePage=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/?entry=sharedRoleClose'),{...unconfigured,ZS_APP_STAGE_SCHEDULE_UI:'true'},{clock:()=>new Date(ms)});assert.equal(closePage.status,200);assert.match(await closePage.text(),/liff\.closeWindow/);
+  const setupLaunch=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/?entry=tournamentEntry'),{...unconfigured,ZS_APP_STAGE_SCHEDULE_UI:'true'},{clock:()=>new Date(ms)});assert.equal(setupLaunch.status,200);assert.match(await setupLaunch.text(),/if\(true\)\{location\.replace\("\/d1-app\/liff\/shared-role\.html"\)/);
   const invalidQuery=await handleAppNativeWorker(new Request(httpOrigin+'/d1-app/liff/shared-role.html?secret=fictional',{headers:httpHeaders}),activeEnv,{clock:()=>new Date(ms)});assert.equal(invalidQuery.status,404);
 
 
