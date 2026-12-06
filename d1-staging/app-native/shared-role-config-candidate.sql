@@ -14,8 +14,11 @@ BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_CONFIG_IMMUTABLE'); END;
 CREATE TRIGGER tr_shared_role_config_no_delete BEFORE DELETE ON app_shared_role_config
 BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_CONFIG_IMMUTABLE'); END;
 CREATE TRIGGER tr_shared_role_audit_update BEFORE UPDATE ON operation_audit
-WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change','developer.shared_denied')
+WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change','developer.shared_denied','developer.shared_pin_prepare','developer.shared_pin_claim','developer.shared_pin_cancel')
 BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_AUDIT_IMMUTABLE'); END;
 CREATE TRIGGER tr_shared_role_audit_delete BEFORE DELETE ON operation_audit
-WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change','developer.shared_denied')
+WHEN OLD.operation IN ('developer.shared_setup','developer.shared_role','developer.shared_pin_change','developer.shared_denied','developer.shared_pin_prepare','developer.shared_pin_claim','developer.shared_pin_cancel')
 BEGIN SELECT RAISE(ABORT,'SHARED_ROLE_AUDIT_IMMUTABLE'); END;
+
+-- Lookup by verified actor; the rowid tie-break is supplied by SQLite's index.
+CREATE INDEX app_shared_role_pin_prepare_idx ON operation_audit(actor_member_id,operation);

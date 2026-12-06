@@ -22,7 +22,7 @@ const root=path.resolve(__dirname,'..'),sleep=ms=>new Promise(r=>setTimeout(r,ms
   if(op==='session')return failAuth?answer(null,'unauthorized'):answer({authenticated:true,active:true,sharedRoleAvailable:true,csrfToken:'fictional-csrf',expiresAt:Math.floor(Date.now()/1000)+3600});
   if(failAuth){if(op==='confirm')confirmCount++;return answer(null,'unauthorized')}
   if(req.headers['x-csrf-token']!=='fictional-csrf')return answer(null,'forbidden');
-  if(op==='status')return failRefresh?answer(null,'unavailable'):answer({role,configured,setupAvailable,proofExpiresAt:Math.floor(Date.now()/1000)+300});
+  if(op==='status')return failRefresh?answer(null,'unavailable'):answer({role,configured,setupAvailable,proofExpiresAt:Math.floor(Date.now()/1000)+300,pinChangeState:'idle'});
   if(op==='begin')return answer({request:{from:role,to:body.to,expiresAt:Date.now()+180000},tag:'fictional-ticket'});
   if(op==='confirm'){confirmCount++;if(failConfirm)return answer(null,'result_unknown');role=body.request.to;return answer({changed:true,role});}
   if(op==='pin-status')return answer({current:'01020304',version:1});

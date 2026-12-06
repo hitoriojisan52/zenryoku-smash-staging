@@ -98,25 +98,49 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
   deny(403,reason==='last_admin'?'last_admin':'credential_mismatch');
  }
  const pinOp=operationId=>hash(key,'pin-operation',[scope,s.memberBinding,operationId]).then(x=>'DS-PIN-'+x);
+ const prepId=op=>'DS-PREP-'+op.slice(7),claimId=op=>'DS-CLAIM-'+op.slice(7);
+ const validOp=op=>typeof op==='string'&&/^DS-PIN-[a-f0-9]{64}$/.test(op);
+ const latestSql="SELECT operation_id,result_json FROM operation_audit WHERE actor_member_id=? AND operation='developer.shared_pin_prepare' ORDER BY rowid DESC LIMIT 1";
+ const latestFence=(p)=>guard(db,p?"COALESCE(("+latestSql.replace('operation_id,result_json','operation_id')+"),'')=?":"NOT EXISTS("+latestSql+")",...p?[s.memberBinding,p.prep]:[s.memberBinding]);
+ const readLatest=async(c)=>{
+  const p=await one(db,latestSql,s.memberBinding);if(!p)return null;
+  let r;try{r=JSON.parse(p.result_json).response}catch{deny(503,'unavailable')}
+  if(!exact(r,['operation','version'])||!validOp(r.operation)||p.operation_id!==prepId(r.operation)||!int(r.version)||r.version<1||!c||r.version>c.pin_version)deny(503,'unavailable');
+  const t=await one(db,"SELECT operation,result_json FROM operation_audit WHERE operation_id=? AND actor_member_id=? AND target_id=?",r.operation,s.memberBinding,s.memberBinding);
+  let state='pending',version=r.version;
+  if(t){
+   let v;try{v=JSON.parse(t.result_json).response}catch{deny(503,'unavailable')}
+   if(t.operation==='developer.shared_pin_change'&&exact(v,['changed','version'])&&v.changed===true&&v.version===r.version+1&&v.version<=c.pin_version){state='committed';version=v.version}
+   else if(t.operation==='developer.shared_pin_cancel'&&exact(v,['changed','version'])&&v.changed===false&&v.version===r.version){state='cancelled'}
+   else deny(503,'unavailable');
+  }
+  return {prep:p.operation_id,op:r.operation,state,version,baseVersion:r.version};
+ };
+ const pendingView=p=>p?{pinChangeState:p.state,...(p.state==='pending'?{pinRecoveryId:p.op}:{}),...(p.state==='committed'?{pinChangeVersion:p.version}:{})}:{pinChangeState:'idle'};
  async function status(body={}){
-  if(!exact(body,[])&&(!exact(body,['pinOperationId'])||!operationIdOk(body.pinOperationId)))deny(400,'invalid_input');
+  if(!exact(body,[]))deny(400,'invalid_input');
   const {a,c,proofExpiresAt}=await context();
   const b=await one(db,"SELECT EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND bootstrap_admin_member_id=?) AS ok",s.memberBinding);
-  const result={configured:!!c,role:a.role,setupAvailable:!c&&['admin','developer'].includes(a.role)&&b?.ok===1,proofExpiresAt};
-  if(body.pinOperationId){
-   result.pinChangeState='unknown';
-   // A version change alone is not evidence of this operation. Only its
-   // exact actor-scoped, atomically committed audit receipt can resolve it.
-   if(a.role==='developer'&&c){
-    const op=await pinOp(body.pinOperationId);
-    const row=await one(db,"SELECT result_json FROM operation_audit WHERE operation_id=? AND operation='developer.shared_pin_change' AND actor_member_id=? AND target_id=?",op,s.memberBinding,s.memberBinding);
-    if(row){let response;try{response=JSON.parse(row.result_json).response}catch{deny(503,'unavailable')}
-     if(!exact(response,['changed','version'])||response.changed!==true||!int(response.version)||response.version<2||response.version>c.pin_version)deny(503,'unavailable');
-     result.pinChangeState='committed';result.pinChangeVersion=response.version;
-    }
-   }
-  }
-  return result;
+  return {configured:!!c,role:a.role,setupAvailable:!c&&['admin','developer'].includes(a.role)&&b?.ok===1,proofExpiresAt,...pendingView(await readLatest(c))};
+ }
+ async function preparePin(){
+  const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
+  const p=await readLatest(c);if(p?.state==='pending')deny(409,'conflict');
+  const operationId=crypto.randomUUID(),op=await pinOp(operationId),at=Math.floor(time()/1000);
+  await batch(db,[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),latestFence(p),...(p?[guard(db,'EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)',p.op)]:[]),auditAbsent(db,prepId(op)),auditAbsent(db,op),audit(db,prepId(op),'developer.shared_pin_prepare',s,at,{operation:op,version:c.pin_version}),changed(db)]);
+  return {prepared:true,operationId};
+ }
+ async function cancelPin(op){
+  if(!validOp(op))deny(400,'invalid_input');
+  const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
+  const p=await readLatest(c);if(!p||p.op!==op)deny(409,'conflict');
+  if(p.state!=='pending')return pendingView(p);
+  const at=Math.floor(time()/1000);
+  // A commit and a cancellation use the same terminal primary key and
+  // both are fenced inside the atomic D1 batch. A delayed commit cannot
+  // apply after the cancellation wins. A missing audit alone is never success.
+  await batch(db,[baseFence(db,s,at),memberFence(db,s,a),latestFence(p),auditAbsent(db,op),audit(db,op,'developer.shared_pin_cancel',s,at,{changed:false,version:p.baseVersion}),changed(db)]);
+  return {pinChangeState:'cancelled'};
  }
  async function setup(body){
   if(!exact(body,['pin','confirm','master'])||!pinOk(body.pin)||body.pin!==body.confirm||!masterOk(body.master))deny(400,'invalid_input');
@@ -182,17 +206,34 @@ export function createSharedRoleServiceCandidate({db,session:s,clock=Date.now,ke
  }
  // GEN145 approved: current developer and master reauthentication required.
  async function rotatePin(body){
-  if((!exact(body,['next','confirm','master'])&&!exact(body,['next','confirm','master','operationId']))||!pinOk(body.next)||body.next!==body.confirm||!masterOk(body.master)||Object.hasOwn(body,'operationId')&&!operationIdOk(body.operationId))deny(400,'invalid_input');
+  if(exact(body,['prepare'])&&body.prepare===true)return preparePin();
+  if(exact(body,['reconcile']))return cancelPin(body.reconcile);
+  if(!exact(body,['next','confirm','master','operationId'])||!pinOk(body.next)||body.next!==body.confirm||!masterOk(body.master)||!operationIdOk(body.operationId))deny(400,'invalid_input');
   const {a,c}=await context();if(!c||a.role!=='developer')deny(403,'forbidden');
-  const op=body.operationId?await pinOp(body.operationId):'DS-PIN-'+crypto.randomUUID();
-  if(await one(db,'SELECT operation_id FROM operation_audit WHERE operation_id=?',op))deny(409,'conflict');
-  const nonce=random();
-  if(!await rpc('verify',{kind:'master',secret:body.master,version:1,record:c.master,nonce}))await rejected(a,c,nonce,'pin_change',null,'credential');
-  const v=c.pin_version+1,pin=await rpc('derive',{kind:'pin',secret:body.next,version:v});
-  const encrypted=await seal(body.next,'shared-role:'+scope+':'+v);if(!sealedOk(encrypted))deny(503,'unavailable');
-  const at=Math.floor(time()/1000);
-  await batch(db,[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),auditAbsent(db,op),q(db,"UPDATE app_shared_role_config SET pin_version=?,pin_record=?,pin_iv=?,pin_ciphertext=? WHERE singleton_key='shared-role' AND pin_version=?",v,JSON.stringify(pin),encrypted.iv,encrypted.ciphertext,c.pin_version),changed(db),audit(db,op,'developer.shared_pin_change',s,at,{changed:true,version:v}),changed(db)]);
-  return {changed:true,version:v};
+  const op=await pinOp(body.operationId),p=await readLatest(c);
+  if(!p||p.op!==op||p.state!=='pending'||p.baseVersion!==c.pin_version)deny(409,'conflict');
+  // Reserve exactly one execution before any verifier call. The claim
+  // is durable and remains even when the response is lost.
+  const claim=claimId(op),claimAt=Math.floor(time()/1000);
+  await batch(db,[baseFence(db,s,claimAt),memberFence(db,s,a),configFence(db,c),latestFence(p),auditAbsent(db,op),auditAbsent(db,claim),audit(db,claim,'developer.shared_pin_claim',s,claimAt,{version:c.pin_version}),changed(db)]);
+  let finalAttempt=false;
+  try{
+   const nonce=random();
+   if(!await rpc('verify',{kind:'master',secret:body.master,version:1,record:c.master,nonce}))await rejected(a,c,nonce,'pin_change',null,'credential');
+   const v=c.pin_version+1,pin=await rpc('derive',{kind:'pin',secret:body.next,version:v});
+   const encrypted=await seal(body.next,'shared-role:'+scope+':'+v);if(!sealedOk(encrypted))deny(503,'unavailable');
+   const at=Math.floor(time()/1000);finalAttempt=true;
+   await batch(db,[baseFence(db,s,at),memberFence(db,s,a),configFence(db,c),latestFence(p),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND actor_member_id=? AND operation='developer.shared_pin_claim')",claim,s.memberBinding),auditAbsent(db,op),q(db,"UPDATE app_shared_role_config SET pin_version=?,pin_record=?,pin_iv=?,pin_ciphertext=? WHERE singleton_key='shared-role' AND pin_version=?",v,JSON.stringify(pin),encrypted.iv,encrypted.ciphertext,c.pin_version),changed(db),audit(db,op,'developer.shared_pin_change',s,at,{changed:true,version:v}),changed(db)]);
+   return {changed:true,version:v};
+  }catch(e){
+   // A definite pre-commit rejection may close the reservation. An
+   // uncertain final batch is never retried or declared not applied.
+   if(!finalAttempt&&['credential_mismatch','pin_locked','forbidden','conflict'].includes(e?.code)){
+    try{const r=await cancelPin(op);if(r.pinChangeState!=='cancelled')deny(503,'result_unknown')}catch{deny(503,'result_unknown')}
+    throw e;
+   }
+   deny(503,'result_unknown');
+  }
  }
  return Object.freeze({status,setup,begin,confirm,readPin,rotatePin});
 }

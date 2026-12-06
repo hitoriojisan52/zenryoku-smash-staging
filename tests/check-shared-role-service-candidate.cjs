@@ -58,7 +58,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   const svc=s=>createSharedRoleServiceCandidate({db:dbAdapter,session:s,clock,key,scope,verifier,seal,unseal,notificationEnabled:true});
   const reject=(f,code)=>assert.rejects(f,e=>e.code===code);
   const setup={pin,confirm:pin,master};
-  assert.deepEqual(await svc(owner).status(),{configured:false,role:'admin',setupAvailable:true,proofExpiresAt:now+300});
+  assert.deepEqual(await svc(owner).status(),{configured:false,role:'admin',setupAvailable:true,proofExpiresAt:now+300,pinChangeState:'idle'});
   await reject(()=>svc(other).setup(setup),'forbidden');await reject(()=>svc(admin).setup(setup),'forbidden');
   await reject(()=>svc(inactive).status(),'forbidden');await reject(()=>svc({...other,source:'oidc'}).status(),'forbidden');await reject(()=>svc({...other,sub:third.sub}).status(),'forbidden');
   await reject(()=>svc(other).begin({to:'developer'}),'forbidden');assert.equal(rpcCalls,0);
@@ -95,8 +95,8 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await error(http('setup',setup),403,'forbidden');
   await error(http('pin-status'),403,'forbidden');
   assert.equal(rpcCalls,beforeHttpRpc);
-  assert.deepEqual(await good(handleAppNativeBff(makeRequest('status'),httpEnv,{clock:()=>new Date(ms)})),{configured:true,role:'member',setupAvailable:false,proofExpiresAt:now+300});
-  assert.deepEqual(await good(http('status')),{configured:true,role:'member',setupAvailable:false,proofExpiresAt:now+300});
+  assert.deepEqual(await good(handleAppNativeBff(makeRequest('status'),httpEnv,{clock:()=>new Date(ms)})),{configured:true,role:'member',setupAvailable:false,proofExpiresAt:now+300,pinChangeState:'idle'});
+  assert.deepEqual(await good(http('status')),{configured:true,role:'member',setupAvailable:false,proofExpiresAt:now+300,pinChangeState:'idle'});
   const ordinaryReq=(route,method='GET',body)=>new Request(httpOrigin+'/d1-app/v1/'+route,{method,headers:httpHeaders,...(body===undefined?{}:{body:JSON.stringify(body)})});
   const ordinary=(route,env=httpEnv,method='GET',body)=>handleAppNativeBff(ordinaryReq(route,method,body),env,{clock:()=>new Date(ms)});
   const activeEnv={...httpEnv,APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_COLLECTION_ENABLED:'true'};
@@ -159,13 +159,19 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   await assert.rejects(()=>sharedDb.batch([authority.developerFence(sharedDb,third.sub,other.memberBinding)]));
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_developer_accounts').get().n,0);assert.equal(db.prepare('SELECT formal_admin FROM app_shared_role_state WHERE member_id=?').get(other.memberBinding).formal_admin,0);assert.equal(await svc(other).readPin().then(x=>x.current),pin);await reject(()=>svc(third).readPin(),'forbidden');
   const stale=await start(third,'developer',master);
-  await reject(()=>svc(third).rotatePin({next:'12345678',confirm:'12345678',master}),'forbidden');
+  await reject(()=>svc(third).rotatePin({prepare:true}),'forbidden');
   await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678'}),'invalid_input');
-  await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master'}),'credential_mismatch');assert.equal(denials().length,2);assert.equal(JSON.parse(denials()[1].result_json).response.action,'pin_change');
-  const pinOperation='00000000-0000-4000-8000-000000000001',pinBody={next:'12345678',confirm:'12345678',master,operationId:pinOperation};
-  assert.equal((await svc(other).status({pinOperationId:pinOperation})).pinChangeState,'unknown');
+  const badPrep=await svc(other).rotatePin({prepare:true});await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master:'incorrect-master',operationId:badPrep.operationId}),'credential_mismatch');assert.equal((await svc(other).status()).pinChangeState,'cancelled');assert.equal(denials().length,2);assert.equal(JSON.parse(denials()[1].result_json).response.action,'pin_change');
+  const cancelledPrep=await svc(other).rotatePin({prepare:true}),pending=await svc(other).status();
+  assert.equal(pending.pinChangeState,'pending');assert.equal((await svc(third).status()).pinChangeState,'idle');
+  await reject(()=>svc(other).rotatePin({prepare:true}),'conflict');
+  const beforeCancel=rpcCalls;
+  assert.equal((await svc(other).rotatePin({reconcile:pending.pinRecoveryId})).pinChangeState,'cancelled');
+  await reject(()=>svc(other).rotatePin({next:'12345678',confirm:'12345678',master,operationId:cancelledPrep.operationId}),'conflict');assert.equal(rpcCalls,beforeCancel);
+  const prepared=await svc(other).rotatePin({prepare:true}),pinBody={next:'12345678',confirm:'12345678',master,operationId:prepared.operationId};
+  assert.equal((await svc(other).status()).pinChangeState,'pending');
   assert.equal((await svc(other).rotatePin(pinBody)).version,2);
-  const pinReceipt=await svc(other).status({pinOperationId:pinOperation});assert.equal(pinReceipt.pinChangeState,'committed');assert.equal(pinReceipt.pinChangeVersion,2);assert.equal((await svc(third).status({pinOperationId:pinOperation})).pinChangeState,'unknown');
+  const pinReceipt=await svc(other).status();assert.equal(pinReceipt.pinChangeState,'committed');assert.equal(pinReceipt.pinChangeVersion,2);assert.equal((await svc(third).status()).pinChangeState,'idle');
   const beforeDuplicate=rpcCalls;await reject(()=>svc(other).rotatePin(pinBody),'conflict');assert.equal(rpcCalls,beforeDuplicate);
   assert.ok(!JSON.stringify(pinReceipt).includes('12345678'));await reject(()=>svc(third).confirm(stale),'conflict');
   await reject(async()=>svc(third).confirm(await start(third,'developer',pin)),'credential_mismatch');
@@ -196,7 +202,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.equal((await svc(owner).confirm(success)).role,'member');
   assert.equal(countAdmins(),0);assert.equal(witnesses(),0);
   await reject(()=>svc(owner).confirm(success),'conflict');
-  await reject(()=>svc(owner).rotatePin({next:'87654321',confirm:'87654321',master}),'forbidden');
+  await reject(()=>svc(owner).rotatePin({prepare:true}),'forbidden');
   // The same active member can recover through the ordinary authorized path,
   // without any developer reservation or external operation.
   assert.equal((await svc(owner).confirm(await start(owner,'developer',master))).role,'developer');
@@ -267,7 +273,7 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_denied'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
   assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_role'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
   assert.throws(()=>db.prepare("UPDATE app_shared_role_config SET master_record='{}',pin_version=3").run(),/SHARED_ROLE_CONFIG_IMMUTABLE|CHECK/);
-  const audit=JSON.stringify(db.prepare('SELECT result_json FROM operation_audit').all());for(const secret of [pin,master,'12345678',pepper,'01020305','incorrect-master'])assert.ok(!audit.includes(secret));
+  assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_pin_prepare'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);const audit=JSON.stringify(db.prepare('SELECT result_json FROM operation_audit').all());for(const secret of [pin,master,'12345678',pepper,'01020305','incorrect-master'])assert.ok(!audit.includes(secret));
   db.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run(owner.memberBinding,'f'.repeat(64));await reject(()=>svc(owner).status(),'forbidden');assert.equal(await hasDeveloper(owner),false);
   assert.equal(db.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,0);
   console.log('GEN145 offline SQLite: GEN144 cases + real AES-GCM, master-only final-admin self-demotion/zero-admin recovery, direct demotion/withdrawal refusal, witness consumption/rollback, master-required rotation PASS');
