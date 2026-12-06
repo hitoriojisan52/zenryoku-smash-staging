@@ -40,3 +40,7 @@ https://developers.cloudflare.com/workers/platform/limits/
 - 現行仕様の通常8桁/固定マスターを維持した候補。PBKDF2-HMAC-SHA256 600,000回、ランダムsalt、環境別サーバー専用pepper、目的/環境/種類/版を結合したHMAC verifier、Web Crypto verify。KDF未対応は拒否、弱い自動fallbackなし。平文・pepper・中間値をDBやログに返さない。既存通常PINの表示機能に必要な暗号化は別部品、マスター表示なし。新pepper設定・本番/検証DB・ルート接続なし。
 - OWASP推奨とCloudflare FreeのHTTP CPU 10msの衝突を確認。ローカルNode22のPBKDF2同期処理（5回、架空値）10,000回2.09–2.59ms、100,000回21.72–25.92ms、600,000回123.59–142.82ms。ローカル値はCloudflareのCPU実測ではない。workerdの歴史的100,000回上限報告 https://github.com/cloudflare/workerd/issues/1346 を踏まえ、既存の固定Wrangler依存を用いたUnix socket・外部通信禁止の実workerd診断を追加。診断成功とKDF対応/無料枠成立を区別し、activationAllowed=falseを維持。
 - 次：診断結果を基に無料枠で成立する標準的な認証設計を決定。8桁の共通秘密の低エントロピー・広い漏えい影響・旧PIN表示/変更仕様・初回設定/退会/最終管理者保護を同時に評価。KDFを黙って弱めない。追加費用・秘密仕様変更が必要ならユーザー判断、実権限切替API/全導線結線/実DDL/配備は未完。旧安全停止・本番版5保護維持。
+
+## GEN143 — 内部SQLite Durable Object候補・分散試行制限
+- 既存の600,000回KDFを変更せず、環境単位で1つの非公開RPC objectに分離する候補。SQLiteの原子的な試行予約、個人5失敗/15分、全体30試行/15分ローリング（暫定値、DoS/負荷評価後確定）、3分の有効期限、単回nonce。処理前に試行を消費し、結果不明/異常終了でも試行回数を復元しない。通常入力の誤りを含めて制限、正常時個人失敗を解除。共通秘密・生LINE IDをobjectのstorage/logに記録しない。公開fetchは常に404。BFFの本人/会員/セッション/CSRF/初期設定認可・D1版/権限preimage照合は別途必須。認証結果単独での権限変更は禁止。
+- 架空データと固定版ローカルWorkerdのUnix socket、外部通信なし、SQLite localDiskで同時要求/重複/個人・全体制限/再起動後の制限維持を試験。実Cloudflare namespace/secret/Worker/D1等は未作成・未変更。内部bindingの公開・ルート接続なし。FreeのCPU・共有quota実測・DoS評価・認証設定/原子切替/既存全導線統合・独立評価は未完。既存Version5・旧安全停止の保護は不変。

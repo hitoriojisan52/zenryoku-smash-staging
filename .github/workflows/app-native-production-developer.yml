@@ -8,6 +8,8 @@ on:
       - 'd1-staging/app-native/shared-role-credential-candidate.mjs'
       - 'tests/check-shared-role-credential-candidate.cjs'
       - 'tests/check-shared-role-credential-workerd.cjs'
+      - 'd1-staging/app-native/shared-role-credential-object-candidate.mjs'
+      - 'tests/check-shared-role-credential-object.cjs'
       - 'scripts/app-native-production-developer.cjs'
       - 'scripts/app-native-production-developer-package.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
@@ -47,3 +49,7 @@ jobs:
         env:
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
         run: node tests/check-shared-role-credential-workerd.cjs
+      - name: Local private SQLite Durable Object binding and persisted attempt budget
+        env:
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
+        run: node tests/check-shared-role-credential-object.cjs
