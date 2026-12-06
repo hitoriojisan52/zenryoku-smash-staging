@@ -79,7 +79,7 @@ async function stageReference(root,{entry=true}={}){
  }catch(e){db.close();throw e}
 }
 function inventoryDigest(rows){
- if(!Array.isArray(rows)||!rows.length||rows.length>600||rows.some(x=>!x||!['table','trigger','index'].includes(x.type)||typeof x.name!=='string'||typeof x.tbl_name!=='string'||typeof x.sql!=='string'||Object.keys(x).length!==4)||new Set(rows.map(key)).size!==rows.length)stop('INVENTORY_SHAPE');
+ if(!Array.isArray(rows)||!rows.length||rows.length>600||rows.some(x=>!x||!['table','trigger','index','view'].includes(x.type)||typeof x.name!=='string'||typeof x.tbl_name!=='string'||typeof x.sql!=='string'||Object.keys(x).length!==4)||new Set(rows.map(key)).size!==rows.length)stop('INVENTORY_SHAPE');
  const sorted=rows.map(({type,name,tbl_name,sql})=>({type,name,tbl_name,sql})).sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
  return sha(JSON.stringify(sorted));
 }

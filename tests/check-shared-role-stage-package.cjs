@@ -40,6 +40,7 @@ for(const legacy of [false,true]){
    const observed=db.prepare(inventorySql).all().map(x=>({...x})),before=schema(db);
    const plan=await stageMigrationPlan(root,observed.slice().reverse());
    assert.equal(plan.stageOnly,true);assert.equal(plan.entry,entry);assert.equal(plan.beforeDigest,inventoryDigest(observed));assert.equal(schema(db),before);
+   if(entry){const views=observed.filter(x=>x.type==='view');assert.ok(views.length>=2);await assert.rejects(()=>stageMigrationPlan(root,observed.map(x=>x===views[0]?{...x,sql:x.sql+' '}:x)),/STAGE_PREIMAGE/);}
    const tampered=observed.map(x=>x.name==='members'?{...x,sql:x.sql+' '}:x);
    await assert.rejects(()=>stageMigrationPlan(root,tampered),/STAGE_PREIMAGE/);
    await assert.rejects(()=>stageMigrationPlan(root,[...observed,observed[0]]),/INVENTORY_SHAPE/);
