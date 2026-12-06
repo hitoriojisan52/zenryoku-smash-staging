@@ -1,6 +1,6 @@
 import {autoMemberCards} from './my-smash-member-init.mjs';
 import {pauseMySmashIfPoolInvalid} from './my-smash-store.mjs';
-import {effectiveDutySqlForDb} from './effective-role.mjs';
+import {effectiveDutySqlForDb,sharedAuthorityReadySql,protectedRoleSqlForDb} from './effective-role.mjs';
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 /** Dedicated app-native membership lifecycle. Default-off until schema/activation approval.
  * All writes use the server-verified subject and the session-fenced D1 batch.
@@ -114,8 +114,14 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
   if(!t||t.active!==1||!subOk(t.line_user_id))fail('not_found');
   check("EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+roleSql(db)+"=?) AND NOT EXISTS(SELECT 1 FROM withdrawal_history WHERE member_id=?)",target,t.line_user_id,t.role,target);
   if(developerEnabled&&['role','withdraw'].includes(action)){
-   if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
-   check('NOT EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=?)',target);
+   if(db.sharedAuthorityEnabled===true){
+    const p=await q(db,'SELECT '+sharedAuthorityReadySql+' AS ready,EXISTS(SELECT 1 FROM app_shared_role_state WHERE member_id=? AND elevated=1) AS protected',target).first();
+    if(p?.ready!==1||p.protected!==0)fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
+    check(sharedAuthorityReadySql+' AND NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND '+protectedRoleSqlForDb(db)+')',target);
+   }else{
+    if(await q(db,'SELECT member_id FROM app_developer_accounts WHERE member_id=?',target).first())fail('forbidden','MEMBER_DEVELOPER_PROTECTED');
+    check('NOT EXISTS(SELECT 1 FROM app_developer_accounts WHERE member_id=?)',target);
+   }
   }
   if(action==='edit'){
    if(t.display_name!==b.expectedName||t.name_kana!==b.expectedKana)fail('conflict','VERSION_CHANGED');
@@ -139,6 +145,12 @@ export const memberChange=action=>async({db,verifiedLineSubject:sub,body:b,audit
    if(b.role==='duty'){
     add("INSERT INTO duty_teams(team_id,team_name,active) SELECT 'T-ROLE-DUTY','権限管理用・当番担当',1 WHERE NOT EXISTS(SELECT 1 FROM duty_teams WHERE team_id='T-ROLE-DUTY') AND NOT EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1)",target);
     add("INSERT INTO team_memberships(team_id,member_id,active) SELECT 'T-ROLE-DUTY',?,1 WHERE EXISTS(SELECT 1 FROM duty_teams WHERE team_id='T-ROLE-DUTY' AND active=1) AND NOT EXISTS(SELECT 1 FROM team_memberships tm JOIN duty_teams t ON t.team_id=tm.team_id WHERE tm.member_id=? AND tm.active=1 AND t.active=1) ON CONFLICT(team_id,member_id) DO UPDATE SET active=1",target,target);
+   }
+   // A formal appointment clears an existing temporary override and advances
+   // its version. Never create a temporary-role record for an ordinary member.
+   if(db.sharedAuthorityEnabled===true){
+    check(sharedAuthorityReadySql+' AND NOT EXISTS(SELECT 1 FROM app_shared_role_state WHERE member_id=? AND elevated=1)',target);
+    add('UPDATE app_shared_role_state SET formal_admin=?,duty_override=NULL,role_version=role_version+1 WHERE member_id=? AND elevated=0',b.role==='admin'?1:0,target);
    }
    add('UPDATE members SET is_admin=? WHERE member_id=? AND active=1',b.role==='admin'?1:0,target);one();
    check('EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND '+roleSql(db)+'=?)',target,b.role);

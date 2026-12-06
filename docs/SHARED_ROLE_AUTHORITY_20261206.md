@@ -54,3 +54,6 @@ https://developers.cloudflare.com/workers/platform/limits/
 承認 [7450423567](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7450423567)。通常PIN変更は開発者+master再認証必須。最後の管理者本人はmaster認証済み自己切替に限りメンバー/当番担当へ降格可、通常PINでは不可。最後の管理者退会・他者降格・古い証跡再利用は不可。既存legacy例外を非設定時だけ維持した別DDL候補を追加し、短期の取引内証跡を本人/現在のsession・権限版・認証版・master・対象権限に拘束、同一batchで消費/監査/失敗rollback、残留証跡は拒否。任意SQL実行者に対する認証境界ではなく、正規APIの誤操作防止。旧master guardの置換は架空DB内のみ。実AES-GCM形式の架空鍵でPIN保存/参照を検証し、masterで0名からの自己復帰を検証する。実BFF・業務権限参照・旧開発者移行・配備・無料枠確認は未完。旧本番安全停止と本番版5を維持。
 
 - GEN145結線追加：既存developerCapabilities/developerAuthorized/developerFence/developerEnrollmentPendingの読み取り・取引fenceに信頼済みサーバーadapterのsharedモードを追加。実業務collection/ledger/receipt/match/participation/member-read/writeの当番権限判定を同一mode-aware SQLへ統一。旧modeは従来SQL、新modeは共通設定あり・旧登録なし・残留降格証跡なしで現在の有効な本人/権限だけを許容。架空DBで旧/新の権限判定・本人不一致・昇降格・fence・旧モード混在拒否を検証。実env・BFFへのsharedモード接続はまだ行わない。MySmash/通知・会員の正式任命・監査表示/LINE・UI・実移行は未完。
+
+## GEN146 — 正式資格・ガチャ抽選・監査結線
+GEN145最終CI5/5成功。新旧権限モードを保持したMySmash抽選pool/準備判定/正式資格集計のSQLを導入、通常の会員権限任命で既存一時切替状態を更新し、古い要求を失効。本人切替は正式資格を変更しない。共有モードでの新規managed UR資格は正式管理者基準の候補とし、既存の独立管理カード・正式指定との全整合は次の評価対象。監査v1/v2へ新操作名と安全な表示を追加、MySmashのsession scoped DBでtrusted modeを維持。既存公開ルート・実DB/配備未変更。管理画面の全権限判定・managedカード作成・旧モード移行・BFF/画面・実環境検証は未完。実機開始不可。

@@ -101,10 +101,21 @@ const load=n=>import(pathToFileURL(path.resolve(__dirname,'../d1-staging/app-nat
   assert.equal((await svc(owner).confirm(await start(owner,'duty',master))).role,'duty');assert.equal(countAdmins(),0);assert.equal(witnesses(),0);
   assert.equal((await svc(owner).confirm(await start(owner,'admin',master))).role,'admin');assert.equal(countAdmins(),1);
   assert.throws(()=>db.prepare('UPDATE members SET is_admin=0 WHERE member_id=?').run(owner.memberBinding),/P39_LAST_ADMIN_PROTECTED/);
-  // Formal appointments must not be inferred from the temporary role.
-  // This projection is a candidate until member management and MySmash use it.
+  // Real shared-mode MySmash pool and formal member management paths.
   const formal=id=>db.prepare('SELECT COALESCE(r.formal_admin,m.is_admin) AS formal FROM members m LEFT JOIN app_shared_role_state r ON r.member_id=m.member_id WHERE m.member_id=?').get(id).formal;
   assert.equal(formal(owner.memberBinding),1);assert.equal(formal(admin.memberBinding),1);assert.equal(formal(other.memberBinding),0);assert.equal(formal(third.memberBinding),0);
+  const store=await load('my-smash-store.mjs'),mw=await load('member-write.mjs'),auditApi=await load('developer-audit.mjs');
+  const formalCount=()=>db.prepare('SELECT '+store.mySmashRoleQueries(sharedDb).formalCount+' AS n').get().n;
+  const urPool=()=>db.prepare('SELECT card_id FROM ('+store.mySmashRoleQueries(sharedDb).poolQuery+") WHERE rarity='UR' ORDER BY card_id").all().map(x=>x.card_id);
+  for(const s of [owner,admin,other,third]){db.prepare("INSERT INTO app_smash_profiles VALUES(?,'accepted',1,0,'架空','sample-01',1)").run(s.memberBinding);db.prepare("INSERT INTO app_smash_cards(card_id,rarity,owner_member_id,enabled) VALUES(?,'UR',?,1)").run('UR-'+s.memberBinding,s.memberBinding);}
+  assert.equal(formalCount(),2);assert.deepEqual(urPool(),['UR-M-a','UR-M-e']);
+  const appointment=async (target,from,to,op)=>mw.memberChange('role')({db:sharedDb,verifiedLineSubject:owner.sub,body:{memberId:target.memberBinding,expectedRole:from,role:to,operationId:op},auditHmacKey:key,now:new Date(ms),developerEnabled:true});
+  await appointment(other,'member','admin','FICTIONAL-APPOINT-1');assert.equal(formal(other.memberBinding),1);assert.deepEqual(urPool(),['UR-M-a','UR-M-b','UR-M-e']);
+  await appointment(other,'admin','duty','FICTIONAL-APPOINT-2');assert.equal(formal(other.memberBinding),0);assert.equal(hasDuty(other),true);assert.deepEqual(urPool(),['UR-M-a','UR-M-e']);
+  assert.equal((await svc(third).confirm(await start(third,'developer',master))).role,'developer');assert.equal(formalCount(),2);assert.deepEqual(urPool(),['UR-M-a','UR-M-e']);
+  const history=await auditApi.readAuditHistory({db:sharedDb,verifiedLineSubject:third.sub,body:{memberId:owner.memberBinding,period:'all',group:'developer',before:null},developerEnabled:true,now:new Date(ms)});
+  assert.ok(history.data.entries.some(x=>x.label==='共通パスフレーズ初回設定'));assert.ok(history.data.entries.some(x=>x.label==='自身の権限切替'&&x.details.some(v=>v.includes(' → '))));
+  assert.ok(!JSON.stringify(history).includes(master));
   assert.throws(()=>db.prepare("DELETE FROM operation_audit WHERE operation='developer.shared_role'").run(),/SHARED_ROLE_AUDIT_IMMUTABLE/);
   assert.throws(()=>db.prepare("UPDATE app_shared_role_config SET master_record='{}',pin_version=3").run(),/SHARED_ROLE_CONFIG_IMMUTABLE|CHECK/);
   const audit=JSON.stringify(db.prepare('SELECT result_json FROM operation_audit').all());for(const secret of [pin,master,'12345678',pepper])assert.ok(!audit.includes(secret));

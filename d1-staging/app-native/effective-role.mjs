@@ -13,3 +13,11 @@ export const effectiveDutySqlForDb=db=>effectiveDutySql(db?.sharedAuthorityEnabl
 export function sharedDeveloperSql(db){
  return db?.sharedAuthorityEnabled===true?"(m.active=1 AND m.is_admin=1 AND "+sharedAuthorityReadySql+" AND EXISTS(SELECT 1 FROM app_shared_role_state r WHERE r.member_id=m.member_id AND r.elevated=1))":null;
 }
+
+// Formal appointment is independent of a temporary self-role switch.
+// All predicates use the existing member alias m.
+export const legacyFormalAdminSql="(m.is_admin=1 AND NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) OR EXISTS(SELECT 1 FROM app_smash_formal_developer_admin f JOIN app_developer_accounts d ON d.member_id=f.member_id WHERE f.member_id=m.member_id))";
+export const legacyManagedUrOwnerSql="(m.is_admin=1 OR EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id))";
+export const formalAdminSqlForDb=db=>db?.sharedAuthorityEnabled===true?"("+sharedAuthorityReadySql+" AND COALESCE((SELECT r.formal_admin FROM app_shared_role_state r WHERE r.member_id=m.member_id),m.is_admin)=1)":legacyFormalAdminSql;
+export const managedUrOwnerSqlForDb=db=>db?.sharedAuthorityEnabled===true?formalAdminSqlForDb(db):legacyManagedUrOwnerSql;
+export const protectedRoleSqlForDb=db=>db?.sharedAuthorityEnabled===true?"EXISTS(SELECT 1 FROM app_shared_role_state r WHERE r.member_id=m.member_id AND r.elevated=1)":"EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id)";
