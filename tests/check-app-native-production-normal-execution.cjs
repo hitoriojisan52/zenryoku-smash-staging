@@ -65,7 +65,7 @@ async function simulate(mode){
   const p=url.slice(root.length);
   if(url==='https://api.cloudflare.com/client/v4/graphql'){
    const q=JSON.parse(o.body).query;
-   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'||mode==='runner-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
+   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
   }
   if(o.method==='GET'){
    if(url.includes('/zones?'))return response(page([]));
@@ -152,7 +152,7 @@ async function observeOrdinary(mode){
    assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_ANALYTICS_TOKEN);graph++;
    const q=JSON.parse(o.body).query;
    assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
-   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
+   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'||mode==='runner-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
   }
   if(runnerMode&&url===root+sp+'/assets-upload-session'){
    assert.equal(o.method,'POST');sessions++;assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
