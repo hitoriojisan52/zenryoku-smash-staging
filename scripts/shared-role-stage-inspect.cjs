@@ -8,6 +8,7 @@ const {stageMigrationPlan,inventorySql}=require('./shared-role-stage-package.cjs
 const {checkQuota}=require('./d1-quota-preflight.cjs');
 const {requireQuota,createReadBudget,activeVersion}=require('./tournament-entry-stage-upgrade.cjs');
 const {assertTarget}=require('./member-last-access-deployment.cjs');
+const {planStageBindings}=require('./shared-role-stage-bindings.cjs');
 const ROOT=path.resolve(__dirname,'..'),MODE='inspect-shared-role',WORKFLOW='.github/workflows/app-native-business-stage.yml',REPO='hitoriojisan52/zenryoku-smash-staging';
 const stop=code=>{throw Error('ZS_APP_STAGE_NO_GO_SHARED_INSPECT_'+code)};
 const readySql="SELECT EXISTS(SELECT 1 FROM zs_app_business_stage_guard WHERE marker='ZS_APP_NATIVE_BUSINESS_STAGE_20261124' AND auth_only=1) AS stage, EXISTS(SELECT 1 FROM app_setup_state z JOIN members m ON m.member_id=z.bootstrap_admin_member_id WHERE z.singleton_key='app' AND z.state='ready' AND z.generation=2 AND m.active=1 AND m.is_admin=1) AS ready, (SELECT COUNT(*) FROM (SELECT 1 FROM app_developer_accounts LIMIT 1001)) AS legacy, EXISTS(SELECT 1 FROM app_developer_switches WHERE state='processing' OR (state='pending' AND expires_at>unixepoch())) AS pending, EXISTS(SELECT 1 FROM app_developer_pin_state WHERE locked_until>unixepoch() OR (failures>0 AND locked_until=0)) AS locked";
@@ -78,13 +79,14 @@ async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>
  if(liff!=='2012771887-50YzlwL5'||!receipt||!stage.masterFromSurface(surface)||!stage.longFromSurface(surface)||!stage.completeFromSurface(surface)||!stage.memberFromSurface(surface)||!stage.guestFromSurface(surface)||stage.notificationValidationFromSurface(surface))stop('LEGACY_SURFACE');
  stage.assertBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),liff,true,true,true,receipt,true,true,true,true);
  const before=await getActive(c,fetcher);
+ const bindingPlan=planStageBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),before.version,env.GITHUB_SHA);
  const observed=await fixedInventory(c,fetcher,budget);
  const plan=await stageMigrationPlan(ROOT,observed.inventory);
  await assertMain();
  const after=await getActive(c,fetcher);
  if(before.version!==after.version||before.deployment!==after.deployment)stop('VERSION_CHANGED');
  requireQuota(q,clock());budget.assertOpen();
- const result={revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,requestId:env.ZS_SHARED_ROLE_INSPECT_REQUEST,observedAt:new Date(clock()).toISOString(),schemaDigest:plan.beforeDigest,plannedSchemaDigest:plan.afterDigest,planDigest:plan.digest,schemaObjects:observed.inventory.length,batchStatements:plan.batch.length,entry:plan.entry,legacyAccounts:observed.legacyAccounts,legacyPending:observed.pending,legacyLocked:observed.locked,quota:q,readMetrics:observed.metrics,active:after,closureVerified:false,deploymentAllowed:false};
+ const result={revision:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,requestId:env.ZS_SHARED_ROLE_INSPECT_REQUEST,observedAt:new Date(clock()).toISOString(),schemaDigest:plan.beforeDigest,plannedSchemaDigest:plan.afterDigest,planDigest:plan.digest,schemaObjects:observed.inventory.length,batchStatements:plan.batch.length,entry:plan.entry,legacyAccounts:observed.legacyAccounts,legacyPending:observed.pending,legacyLocked:observed.locked,quota:q,readMetrics:observed.metrics,active:after,closureVerified:false,bindingPlanDigest:bindingPlan.digest,preservedBindings:bindingPlan.preserved.length,addedBindings:bindingPlan.added.length,deploymentAllowed:false};
  log('ZS_APP_STAGE_SHARED_ROLE_INSPECT: '+JSON.stringify(result));
  return result;
 }

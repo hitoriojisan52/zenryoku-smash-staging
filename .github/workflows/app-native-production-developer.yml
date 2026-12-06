@@ -19,6 +19,7 @@ on:
       - 'scripts/shared-role-stage-package.cjs'
       - 'tests/check-shared-role-stage-package.cjs'
       - 'scripts/shared-role-stage-inspect.cjs'
+      - 'scripts/shared-role-stage-bindings.cjs'
       - 'tests/check-shared-role-stage-inspect.cjs'
       - 'scripts/shared-role-stage-transition.cjs'
       - 'tests/check-shared-role-stage-transition.cjs'

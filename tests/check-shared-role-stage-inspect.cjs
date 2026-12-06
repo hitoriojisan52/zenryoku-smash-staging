@@ -3,12 +3,24 @@ const assert=require('node:assert/strict'),path=require('node:path');
 const d=require('../scripts/app-native-business-stage.cjs'),m=require('../scripts/app-native-messaging-deploy.cjs');
 const {stageReference,inventorySql}=require('../scripts/shared-role-stage-package.cjs');
 const {runInspect,MODE,readySql}=require('../scripts/shared-role-stage-inspect.cjs');
+const {planStageBindings,uploadMetadata,verifySharedBindingSurface}=require('../scripts/shared-role-stage-bindings.cjs');
+const {assetConfig}=require('../scripts/native-receipt-pdf-assets.cjs');
 const root=path.resolve(__dirname,'..'),now=Date.parse('2026-12-06T06:00:00.000Z'),id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',version='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',deployment='cccccccc-cccc-cccc-cccc-cccccccccccc';
 const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',GH_TOKEN:'g'.repeat(43),ZS_SHARED_ROLE_INSPECT_REQUEST:'SR-20261206-GEN163-001',ZS_APP_STAGE_MODE:MODE,ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:id,ZS_APP_STAGE_ORIGIN:'https://zenryoku-smash-app-native-business-stage.fixture.workers.dev',ZS_APP_STAGE_LINE_CHANNEL_ID:'2012771887',ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(43),ZS_APP_STAGE_D1_TOKEN:'d'.repeat(43),ZS_APP_STAGE_ANALYTICS_TOKEN:'q'.repeat(43),ZS_APP_STAGE_LINE_SECRET:'a'.repeat(32),ZS_APP_STAGE_KEY_SEED:'s'.repeat(64),ZS_APP_STAGE_SETUP_APPROVAL:'a'.repeat(64)+':'+('0123456789abcdef'.repeat(4)),ZS_APP_STAGE_MESSAGING_CHANNEL_ID:'2012782629',ZS_APP_STAGE_MESSAGING_SECRET:'b'.repeat(32),ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved'};
 const c=d.readConfig(env),approval=d.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),liff='2012771887-50YzlwL5',receipt='https://script.google.com/macros/s/'+'A'.repeat(50)+'/exec';
 const bindings=d.metadata(c).bindings.concat(d.setupBindings(approval),d.liffBindings(c,liff),d.scheduleBindings(),d.memberBindings(),d.guestBindings(),d.receiptBindings(c,receipt),d.longBindings(),d.developerBindings(),d.pinBindings(),d.masterBindings(),m.bindings(c,'U'+'f'.repeat(32))).map(x=>x.type==='secret_text'?{name:x.name,type:x.type}:x);
 const settings={bindings},secrets=bindings.filter(x=>x.type==='secret_text');
 (async()=>{
+ const plan=planStageBindings(c,{settings,secrets,cron:[d.CRON]},approval,version,env.GITHUB_SHA);
+ const pdf={jwt:'aaa.bbb.ccc',config:assetConfig},upload=uploadMetadata(c,plan,pdf),out=upload.metadata;
+ assert.equal(upload.deploymentAllowed,false);assert.equal(upload.query,'bindings_inherit=strict');assert.equal(out.keep_bindings,undefined);assert.equal(out.keep_assets,undefined);assert.deepEqual(out.assets,pdf);assert.deepEqual(out.migrations,{new_tag:'shared-role-sqlite-v1',new_sqlite_classes:['SharedCredentialObjectCandidate']});
+ assert.ok(out.bindings.filter(x=>x.type==='inherit').every(x=>x.version_id===version&&!Object.hasOwn(x,'text')));assert.equal(out.bindings.filter(x=>x.type==='inherit').length,secrets.length);
+ const newSecrets=out.bindings.filter(x=>x.type==='secret_text');assert.equal(newSecrets.length,2);assert.notEqual(newSecrets[0].text,newSecrets[1].text);assert.ok(newSecrets.every(x=>/^[a-f0-9]{64}$/.test(x.text)));assert.ok(!JSON.stringify(plan).includes(newSecrets[0].text));
+ assert.deepEqual(uploadMetadata(c,plan,pdf),upload);assert.throws(()=>uploadMetadata(c,{...plan,preserved:plan.preserved.slice(1)},pdf),/PLAN/);assert.throws(()=>uploadMetadata(c,plan,{...pdf,config:{}}),/PDF_ASSETS/);
+ const namespace='a'.repeat(32),actual=plan.expected.map(x=>x.type==='durable_object_namespace'?{...x,namespace_id:namespace}:x),surface={settings:{bindings:actual},secrets:actual.filter(x=>x.type==='secret_text')};
+ assert.equal(verifySharedBindingSurface(plan,surface,namespace).matched,true);assert.equal(verifySharedBindingSurface(plan,surface,namespace).activationAllowed,false);assert.throws(()=>verifySharedBindingSurface(plan,surface,'b'.repeat(32)),/NAMESPACE/);
+ for(const rows of [actual.slice(1),[...actual,{name:'APP_NATIVE_DEVELOPER_PIN_ENABLED',type:'plain_text',text:'true'}],actual.map(x=>x.type==='d1'?{...x,id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}:x),actual.map(x=>x.type==='durable_object_namespace'?{...x,script_name:'production'}:x)])assert.throws(()=>verifySharedBindingSurface(plan,{...surface,settings:{bindings:rows}}));
+ assert.throws(()=>verifySharedBindingSurface(plan,{...surface,secrets:surface.secrets.slice(1)}),/SECRET_NAMES/);
  const db=await stageReference(root,{entry:true});const inventory=db.prepare(inventorySql).all();db.close();
  const counts={stage:1,ready:1,legacy:3,pending:0,locked:0};
  const ok=result=>Response.json({success:true,result});
@@ -37,7 +49,7 @@ const settings={bindings},secrets=bindings.filter(x=>x.type==='secret_text');
  };
  return {fetcher,clock:()=>now,assertMain:()=>{main++;if(opts.stale&&main>1)throw Error('MAIN_CHANGED')},log:s=>logs.push(s),calls,logs,reads:()=>reads};
  };
- let f=mock();const result=await runInspect(env,MODE,f);assert.equal(result.deploymentAllowed,false);assert.equal(result.closureVerified,false);assert.equal(result.legacyAccounts,3);assert.equal(result.entry,true);assert.equal(f.reads(),1);assert.equal(f.logs.length,1);assert.ok(!f.logs[0].includes('CREATE TABLE'));assert.ok(!f.logs[0].includes(env.ZS_APP_STAGE_D1_TOKEN));assert.ok(result.schemaDigest!==result.plannedSchemaDigest);
+ let f=mock();const result=await runInspect(env,MODE,f);assert.equal(result.deploymentAllowed,false);assert.equal(result.closureVerified,false);assert.equal(result.bindingPlanDigest,plan.digest);assert.equal(result.preservedBindings,plan.preserved.length);assert.equal(result.addedBindings,plan.added.length);assert.equal(result.legacyAccounts,3);assert.equal(result.entry,true);assert.equal(f.reads(),1);assert.equal(f.logs.length,1);assert.ok(!f.logs[0].includes('CREATE TABLE'));assert.ok(!f.logs[0].includes(env.ZS_APP_STAGE_D1_TOKEN));assert.ok(result.schemaDigest!==result.plannedSchemaDigest);
  for(const [opts,pattern,reads] of [[{duplicate:true},/REQUEST_REUSED_OR_BUSY/,0],[{busy:true},/REQUEST_REUSED_OR_BUSY/,0],[{badRun:true},/RUN_SCOPE/,0],[{noData:true},/NO_DATA/,0],[{over:true},/QUOTA_RESERVE/,0],[{wrongDb:true},/DB_NAME_UUID_MISMATCH/,0],[{settings:{bindings:[]}},/LEGACY_SURFACE/,0],[{tamper:true},/STAGE_PREIMAGE/,1],[{writes:true},/READ_METRICS/,1],[{readFailure:true},/READ_UNKNOWN_NO_RETRY/,1],[{changed:true},/VERSION_CHANGED/,1],[{stale:true},/MAIN_CHANGED/,1],[{counts:{legacy:1001}},/TARGET_STATE/,1]]){
   f=mock(opts);await assert.rejects(()=>runInspect(env,MODE,f),pattern);assert.equal(f.reads(),reads);assert.equal(f.logs.length,0);
  }
@@ -45,5 +57,5 @@ const settings={bindings},secrets=bindings.filter(x=>x.type==='secret_text');
  for(const patch of [{ZS_SHARED_ROLE_INSPECT_REQUEST:''},{GITHUB_REF:'refs/heads/shared-role-authority-gen141'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_EVENT_NAME:'push'},{ZS_APP_STAGE_DEVELOPER_ACTIVATION:'true'},{ZS_APP_STAGE_LINE_CHANNEL_ID:'9000000001'},{ZS_APP_STAGE_ANALYTICS_TOKEN:env.ZS_APP_STAGE_D1_TOKEN}]){
   f=mock();await assert.rejects(()=>runInspect({...env,...patch},MODE,f));assert.equal(f.calls.length,0);
  }
- console.log('GEN163 exact stage read-only preflight: real SQLite schema, main-only, separate quota, fixed two SELECT, active version fence, no mutation, no retry PASS');
+ console.log('GEN165 exact binding preservation/inherit/DO readback and stage read-only preflight: real SQLite schema, main-only, separate quota, fixed two SELECT, active version fence, no mutation, no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
