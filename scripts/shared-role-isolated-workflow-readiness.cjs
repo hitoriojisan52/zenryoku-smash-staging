@@ -28,8 +28,9 @@ function errorCause(e){
 // Never infer this from the broad diagnostic cause alone or a previous run.
 function approvedServiceUnavailable(b,httpStatus){
  if(httpStatus!==200||!b||typeof b!=='object'||Array.isArray(b)||b.data!=null||!Array.isArray(b.errors)||b.errors.length<1||b.errors.length>10)return false;
- const messages=new Set(['internal server error','unable to execute query, please try again later','service unavailable','temporarily unavailable','service temporarily unavailable']);
- const codes=new Set([500,503,'500','503','INTERNAL_SERVER_ERROR','SERVICE_UNAVAILABLE']);
+ // Generic internal errors and code 500 are not a proven service outage.
+ const messages=new Set(['unable to execute query, please try again later','service unavailable','temporarily unavailable','service temporarily unavailable']);
+ const codes=new Set([503,'503','SERVICE_UNAVAILABLE']);
  return b.errors.every(e=>{
   if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.message!=='string'||!messages.has(e.message.trim().toLowerCase().replace(/\.$/,'')))return false;
   if(e.extensions!=null&&(typeof e.extensions!=='object'||Array.isArray(e.extensions)))return false;
@@ -110,7 +111,7 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,first
  if(firstUseApproved){steps.approvedCauseVerified=true;steps.firstUseApproval='7461350109'}
  if(steps.state==='GRAPHQL_ERROR'&&!firstUseApproved&&steps.causes.some(c=>['AUTH_OR_PERMISSION','RATE_OR_RESOURCE_LIMIT','SERVICE_UNAVAILABLE'].includes(c)))return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  // A rejected first-use observation cannot trigger further diagnostic queries.
- if(firstUseServiceUnavailable===true&&!firstUseApproved&&steps.state==='GRAPHQL_ERROR')return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
+ if(firstUseServiceUnavailable===true&&!firstUseApproved)return {day,observedAt:end,workflows,namespaces,steps,readOnly:true,deploymentAllowed:false};
  let datasetAvailability;
  if(steps.state==='GRAPHQL_ERROR'&&!firstUseApproved){
   const settings=await request('/graphql',{query:SETTINGS_QUERY,variables:{accountTag:account}});

@@ -59,7 +59,7 @@ async function simulate(mode){
   }
   if(url.endsWith('/graphql')){
    const query=JSON.parse(o.body).query;
-   if(query.includes('workflowsAdaptiveGroups'))return mode==='workflowMetricDenied'?new Response(null,{status:403}):Response.json({data:mode==='workflowPartial'?{}:null,errors:mode==='workflowMixed'?[{message:'Internal server error'},{message:'Unauthorized'}]:[{message:mode==='workflowUnknown'?'hidden':mode==='workflowConcurrency'?'too many queries in progress, please try again later':'Internal server error'}]});
+   if(query.includes('workflowsAdaptiveGroups'))return mode==='workflowMetricDenied'?new Response(null,{status:403}):Response.json({data:mode==='workflowPartial'?{}:null,errors:mode==='workflowMixed'?[{message:'Internal server error'},{message:'Unauthorized'}]:[{message:mode==='workflowUnknown'?'hidden':mode==='workflowConcurrency'?'too many queries in progress, please try again later':mode==='workflowGenericInternal'?'Internal server error':'unable to execute query, please try again later'}]});
    for(const dataset of ['durableObjectsInvocationsAdaptiveGroups','durableObjectsPeriodicGroups','durableObjectsSqlStorageGroups'])if(query.includes(dataset))return Response.json({data:{viewer:{accounts:[{[dataset]:mode==='runtimePartialDO'&&dataset==='durableObjectsInvocationsAdaptiveGroups'?[{sum:{requests:1}}]:[]}]}}});
    if(query.includes('workersInvocationsAdaptive'))return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:mode==='workerNoData'?[]:[{sum:{requests:10}}]}]}}});
    return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:mode==='noData'?[]:[{dimensions:{date:'2026-12-06'},sum:{rowsRead:62,rowsWritten:5}}]}]}}});
@@ -100,7 +100,7 @@ async function simulate(mode){
   const x=await simulate(mode);assert.match(x.error?.message||'',pattern);assert.equal(x.calls.filter(c=>c[0].endsWith('/query')).length,n);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,['lostDeploy','publicVersion','badActive','badDO'].includes(mode)?1:0);
  }
  // GEN213: exercise the real observer -> permit -> live runner wiring without modifying evidence.
- for(const mode of ['workflowUnknown','workflowPartial','workflowMixed','workflowConcurrency','workflowBillingAuth','workflowBillingRate']){
+ for(const mode of ['workflowUnknown','workflowPartial','workflowMixed','workflowConcurrency','workflowGenericInternal','workflowBillingAuth','workflowBillingRate']){
   const blocked=await simulate(mode);assert.match(blocked.error?.message||'',/METRIC_STATE/);assert.ok(blocked.calls.every(([url,method])=>method==='GET'||url.endsWith('/graphql')),mode);
  }
  const wf=await simulate('workflowOk');assert.ifError(wf.error);assert.equal(wf.result.runtimeInvocationVerified,true);assert.equal(wf.result.runtimeCalls,34);assert.equal(wf.result.workflowSteps,36);assert.equal(wf.result.additionalUseAllowed,false);
