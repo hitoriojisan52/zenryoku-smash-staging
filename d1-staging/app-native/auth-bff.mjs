@@ -2,6 +2,7 @@ import {readGroupConfig,changeGroupConfig} from './notification-group-binding.mj
 import {readSystemStatus} from './developer-system-status.mjs';
 import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
 import {lastAccessEnabled,queueLastAccess} from './member-last-access.mjs';
+import {PRODUCTION_NORMAL_RUNTIME,runtimeIdentityMatches} from './runtime-identity.mjs';
 import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,notificationFollowSendEnabled,notificationGroupTarget,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
@@ -109,7 +110,7 @@ function config(env,request){
     o.username||o.password||o.port||u.origin!==o.origin||u.hash)
   deny(403,'forbidden_origin');
  if(env.APP_NATIVE_LONG_SESSION_ENABLED==='true'&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'))deny(503,'unavailable');
- if(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true'))deny(503,'unavailable');
+ if(PRODUCTION_NORMAL_RUNTIME?(!developerEnabled(env)||env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_PIN_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_MASTER_ENABLED!=='true'):(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true')))deny(503,'unavailable');
  return {developerEnabled:developerEnabled(env),pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
@@ -350,7 +351,7 @@ const matchWrites=new Set(['match/create','match/change','match/delete','match/r
 const developerPaths=new Set(['developer/audit-members','developer/audit-history','schedule/archive-list','match/archive-list','match/restore-preview','match/restore','receipt/review-list','receipt/review-inspect','receipt/review-close','finance/recovery-inspect','finance/recovery-close'].map(x=>P+x));
 const receiptManagementRoutes=new Map([[P+'receipt/manage-list',listReceiptManagement],[P+'receipt/manage-preview',previewSupersededReceipt],[P+'receipt/manage-trash',trashSupersededReceipt],[P+'receipt/manage-reconcile',reconcileReceiptTrash]]);
 const receiptManagementWrites=new Set([P+'receipt/manage-trash',P+'receipt/manage-reconcile']);
-const receiptRecoveryStage=(env,c)=>env.ZS_APP_STAGE_RECEIPT_ENABLED==='true'&&c.clientId==='2012771887'&&/^https:\/\/zenryoku-smash-app-native-business-stage\.[a-z0-9-]+\.workers\.dev$/.test(c.origin);
+const receiptRecoveryStage=(env,c)=>env.ZS_APP_STAGE_RECEIPT_ENABLED==='true'&&runtimeIdentityMatches(c.clientId,c.origin);
 // Candidate: the legacy closure remains disabled unless every stage-only gate is explicitly enabled.
 export function receiptLegacyCloseStage(env,c){return c.receiptEnabled===true&&receiptRecoveryStage(env,c)&&env.APP_NATIVE_RECEIPT_RECOVERY_V2==='true'&&env.APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED==='true';}
 export function receiptOptionalStage(env,c){return receiptLegacyCloseStage(env,c)&&env.APP_NATIVE_RECEIPT_OPTIONAL_ENABLED==='true';}

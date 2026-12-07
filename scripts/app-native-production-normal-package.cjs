@@ -56,7 +56,7 @@ function materializeBundle({input,root,dir,runtimeDir,builtAt,pdfDist}){
  const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=prepareNormalSources(input,read),t=g.target;
  const sourceRoot=path.join(dir,'src'),out=path.join(dir,'out');
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
- const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess};
+ const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'runtime-identity.mjs':g.runtimeIdentity};
  for(const [p,s] of Object.entries(gen))fs.writeFileSync(path.join(sourceRoot,base,p),s);
  const nr=prepareBuildAssets(root),assets=convertNormalAssets(g,nr.assets),tags=nrDeliveryEtags(assets);
  const pdf=pdfPlan(loadPdfAssets(pdfDist));

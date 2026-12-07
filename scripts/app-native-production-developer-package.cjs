@@ -22,7 +22,7 @@ function materializeDeveloperBundle({input,root,dir,runtimeDir}){
  const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=prepareDeveloperSources(input,read),t=validateProductionTarget(input);
  const src=path.join(dir,'src'),out=path.join(dir,'out');fs.mkdirSync(src);fs.cpSync(path.join(root,'d1-staging'),path.join(src,'d1-staging'),{recursive:true});
  const base=path.join(src,'d1-staging/app-native');
- for(const [p,s] of Object.entries({'production-developer-auth.generated.mjs':g.auth,'production-developer-entry.generated.mjs':g.worker,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess}))fs.writeFileSync(path.join(base,p),s);
+ for(const [p,s] of Object.entries({'production-developer-auth.generated.mjs':g.auth,'production-developer-entry.generated.mjs':g.worker,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess,'runtime-identity.mjs':g.runtimeIdentity}))fs.writeFileSync(path.join(base,p),s);
  const conf=path.join(dir,'wrangler.json');fs.writeFileSync(conf,JSON.stringify({name:t.workerName,main:path.join(base,'production-developer-entry.generated.mjs'),compatibility_date:'2026-11-24',workers_dev:false}));
  const cli=path.join(runtimeDir,'node_modules','.bin','wrangler');fs.accessSync(cli,fs.constants.X_OK);
  const run=spawnSync(cli,['deploy','--dry-run','--config',conf,'--outdir',out],{cwd:src,env:{PATH:process.env.PATH||'',HOME:dir,CI:'true',WRANGLER_SEND_METRICS:'false'},encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024});
