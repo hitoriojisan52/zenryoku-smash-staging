@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN37（#981/#517）** — 通常非公開run47751453628/#8/permit7472019144消費済、両NO_DATA個別承認・履歴・設定・固定catalog2回（236+236 read/0 write）通過。PUT intentとHTTP200 ACK検査・post bracket通過を固定ソース順序から確認。事後GitHub_READ停止、新版/閉鎖/コード/スキーマ最終未照合、再送・別更新禁止。sole witness #981 comment7472167837。GitHub読取失敗の固定stage/status/分類とACK・bracketを安全判定/通信数不変で記録する候補、6異常形状＋PUT後停止/非再送回帰。既存readbackの実測gate維持。欠測継続時はGET-only観測の独立承認が必要、SQL/Worker呼出/PUTなし。CI・独立保全待ち、実環境操作・新permitなし。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN36（#981/#517）** — 通常非公開run47746226720/#7/permit7471291837消費済。実INDIVIDUALLY_APPROVED_UNKNOWN・履歴通過、versions total_pages省略/total_count4・deployments3完全を実証。固定版/閉鎖面通過後ORDINARY_SETTINGS、SQL/asset/PUT前停止。過去GEN133/136実ログで固定版runtime date/cache・settings date/bindings・worker obs/logpush確認。公式version runtimeでempty flags省略、script settingsは異なる契約。固定同版runtimeとscript settings/workerの明示証拠を照合し、未記載のみ代替、明示矛盾/null/不明拒否、cache false/date必須・obs/logpush独立worker false維持。設定shape固定分類をログ、同じ実応答形（履歴・routes・両NO_DATA）複合回帰追加、API追加なし。旧run再送禁止、実環境未更新、新個別承認/permitなし。CI/保全待ち。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN35（#981/#517）** — 本番通常非公開更新run47742786259/#6/permit7470494249消費済。実INDIVIDUALLY_APPROVED_UNKNOWN通過、D1/Worker NO_DATA、固定prior pin通過後ORDINARY_INVENTORY_INCOMPLETE、SQL/asset/PUT前停止。公式deployment一覧は非page API、旧GEN136確認の同契約を再利用。version正の完全性（total_count一致またはpage/count/total_pages）必須、deployment省略metadataは独立完全versionに連続1対1の既存履歴suffix（最古保持版除外）を証明する場合のみ、明示矛盾/欠落/複数traffic拒否。既存pin/前後履歴/閉鎖等維持。停止時shape数値のみログ、CI/保全待ち、旧run再送禁止、新規個別承認/ユーザー可否確認まで本番実行なし。
