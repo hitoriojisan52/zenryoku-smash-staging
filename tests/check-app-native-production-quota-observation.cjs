@@ -7,7 +7,7 @@ const pos=n=>Number.isSafeInteger(n)&&n>0;
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const empty=a=>Array.isArray(a)&&a.length===0;
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>a[k]===b[k]);
-async function tests(api){
+async function tests(api,real){
  const start=Date.parse('2026-12-07T01:00:00Z'),revision='a'.repeat(40),targetHash='b'.repeat(64),runId=123,runNumber=2,workflowId=456,permitId=789,account='c'.repeat(32),token='T'.repeat(30),zoneToken='Z'.repeat(30),analytics='A'.repeat(30),workerId='d'.repeat(32),db='00000000-0000-0000-0000-000000000001';
  const permit={kind:'zs-prod-quota-observation-permit-v1',approvalRecord,sourceRunId,revision,workflowId,runNumber,targetHash,validUntil:new Date(start+600000).toISOString()};
  const ownerC=(id,issue,body)=>({id,issue_url:'https://api.github.com/repos/'+repo+'/issues/'+issue,author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:new Date(start-2000).toISOString(),updated_at:new Date(start-2000).toISOString(),body});
@@ -33,22 +33,32 @@ async function tests(api){
  await reject(()=>api.createAuthorization({...options,get:async p=>p==='/actions/runs/'+sourceRunId?{...await gh(p),updated_at:new Date(start+1000).toISOString()}:gh(p)}),'source still not prior');
  for(const [k,v] of [['runNumber',3],['revision','d'.repeat(40)],['targetHash','d'.repeat(64)],['validUntil',new Date(start-1).toISOString()],['kind','write']])await reject(()=>api.createAuthorization({...options,get:async p=>p==='/issues/comments/'+permitId?ownerC(permitId,517,JSON.stringify({...permit,[k]:v})):gh(p)}),k);
  await reject(()=>api.createAuthorization({...options,get:async p=>p==='/actions/runs/'+runId?{...current,triggering_actor:{id:1}}:gh(p)}),'trigger');
+ const preEnv={...env,GITHUB_JOB:'authorize'};for(const k of ['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED','ZS_APP_PROD_ACCOUNT_ID','ZS_APP_PROD_BOOTSTRAP_TOKEN','ZS_APP_PROD_ZONE_READ_TOKEN','ZS_APP_PROD_ANALYTICS_TOKEN'])delete preEnv[k];
+ const pre=await api.createAuthorization({...options,env:preEnv});check(pre.claim()===true,'secret-free preauthorization');
+ await reject(()=>api.createAuthorization({...options,env:preEnv,get:async p=>p==='/issues/comments/'+permitId?ownerC(permitId,517,JSON.stringify({...permit,runNumber:3})):gh(p)}),'invalid permit before queue');
+ await reject(()=>api.createAuthorization({...options,env:{...preEnv,GITHUB_JOB:'offline'}}),'wrong preauth job');
+ await reject(()=>api.runObservation({env:preEnv,auth:pre,fetcher:async()=>{throw Error('no network')},deps:{}}),'preauth cannot observe');
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/',spec={worker:'fixture-worker',database:'fixture-db'},wl='workers/workers?page=1&per_page=100';
  const closed={name:spec.worker,id:workerId,subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false,deployed_on:new Date(start-10000).toISOString()};
  const list=a=>({success:true,result:a,result_info:{page:1,count:a.length,total_count:a.length,total_pages:a.length?1:0}});
  async function exercise(change,expect){
   const trace=[],auth=await api.createAuthorization(options);
-  const deps={spec,targetHash,targetCommitment:t=>t.accountId===account&&t.workerId===workerId&&t.databaseId===db?targetHash:'bad',complete:(r,n)=>{if(r.result.length!==n||r.result_info?.total_count!==n)throw Error('inventory');return r.result},buildPlan:()=>({}),createClient:({fetcher})=>async({path,zone=false})=>(await fetcher((zone?'https://api.cloudflare.com/client/v4/':base)+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+(zone?zoneToken:token)}})).json(),createReadOnlyFetch:(_a,f)=>({read:f}),collectDiagnosticQuota:async({fetcher,report})=>{
-   const q=()=>fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+analytics},body:'fixture'});
-   await q();if(change==='sql')await fetcher(base+'d1/database/'+db+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token},body:'SELECT 1'});
-   if(change==='third'){await q();await q();}
-   if(change==='missing'){report('D1_ANALYTICS_NO_DATA',{day:'2026-12-07'});await q();report('WORKER_ANALYTICS_NO_DATA',{});throw Error('ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')}
-   await q();return {d1:{rowsRead:1,rowsWritten:0,observedAt:new Date(start).toISOString()},worker:{requests:2,observedAt:new Date(start).toISOString()}};
-  }};
+  const deps={spec,targetHash,targetCommitment:t=>t.accountId===account&&t.workerId===workerId&&t.databaseId===db?targetHash:'bad',complete:(r,n)=>{if(r.result.length!==n||r.result_info?.total_count!==n)throw Error('inventory');return r.result},buildPlan:real.buildPlan,createClient:({fetcher})=>async({path,zone=false})=>(await fetcher((zone?'https://api.cloudflare.com/client/v4/':base)+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+(zone?zoneToken:token)}})).json(),createReadOnlyFetch:real.createReadOnlyFetch,checkQuota:real.checkQuota,checkWorkerQuota:real.checkWorkerQuota,verifyQuota:real.verifyQuota};
+  if(change==='sql')deps.checkQuota=async({fetcher})=>fetcher(base+'d1/database/'+db+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token},body:'SELECT 1'});
+  if(change==='third')deps.checkWorkerQuota=async o=>{await real.checkWorkerQuota(o);return real.checkWorkerQuota(o)};
   const fetcher=async(url,o)=>{
    trace.push({url,method:o.method});
    let b;const p=url.slice(base.length);
-   if(url.endsWith('/graphql'))b={};
+   if(url.endsWith('/graphql')){
+    const q=JSON.parse(o.body),day='2026-12-07';
+    const isD1=q.query.includes('d1AnalyticsAdaptiveGroups');
+    if((isD1&&['d1-denied','d1-rate','d1-bad','d1-transport'].includes(change))||(!isD1&&['worker-denied','worker-rate','worker-bad','worker-transport'].includes(change))){
+     if(change.endsWith('transport'))throw Error('network');
+     if(change.endsWith('bad'))b={data:{viewer:{accounts:[]}}};
+     else return {status:change.endsWith('rate')?429:403,ok:false,redirected:false,headers:{get:()=>null}};
+    }else if(isD1)b={data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:['missing','d1-missing'].includes(change)?[]:[{dimensions:{date:day},sum:{rowsRead:change==='d1-high'?3450000:1,rowsWritten:0}}]}]}}};
+    else b={data:{viewer:{accounts:[{workersInvocationsAdaptive:['missing','worker-missing'].includes(change)?[]:[{sum:{requests:change==='worker-high'?69000:2}}]}]}}};
+   }
    else if(p===wl)b=list([change==='open'?{...closed,subdomain:{enabled:true}}:closed]);
    else if(p==='d1/database?page=1&per_page=100')b=list([{name:spec.database,uuid:change==='target'?'bad':db}]);
    else if(p==='workers/scripts/'+spec.worker+'/subdomain')b={result:{enabled:false,previews_enabled:false}};
@@ -63,10 +73,23 @@ async function tests(api){
   let result,error;try{result=await api.runObservation({env,auth,fetcher,clock:()=>start,deps})}catch(e){error=e}
   check(expect?result?.state===expect&&result.sqlCalls===0&&result.remoteAuthorized===false&&result.deploymentAllowed===false:!!error,change);
   check(!trace.some(x=>x.url.includes('/query')||!['GET','POST'].includes(x.method))&&trace.filter(x=>x.url.endsWith('/graphql')).length<=2,change+' no SQL');
+  if(expect){
+   check(result.d1.state===(['missing','d1-missing'].includes(change)?'NO_DATA':change==='d1-high'?'INSUFFICIENT_RESERVE':'MEASURED'),change+' D1 state');
+   check(result.worker.state===(['missing','worker-missing'].includes(change)?'NO_DATA':change==='worker-high'?'INSUFFICIENT_RESERVE':'MEASURED'),change+' Worker state');
+   check(result.d1.state==='NO_DATA'?!Object.hasOwn(result.d1,'rowsRead'):result.d1.rowsRead===(change==='d1-high'?3450000:1),change+' D1 metric');
+   check(result.worker.state==='NO_DATA'?!Object.hasOwn(result.worker,'requests'):result.worker.requests===(change==='worker-high'?69000:2),change+' Worker metric');
+  }
+  if(change.startsWith('d1-')&&!expect)check(trace.filter(x=>x.url.endsWith('/graphql')).length===1,change+' stops before Worker');
   await reject(()=>api.runObservation({env,auth,fetcher,clock:()=>start,deps}),change+' replay');
  }
  await exercise('ok','MEASURED');await exercise('missing','D1_NO_DATA');
- for(const e of ['sql','third','open','target','domain','pages'])await exercise(e,null);
+ await exercise('d1-missing','D1_NO_DATA');await exercise('worker-missing','WORKER_NO_DATA');await exercise('d1-high','INSUFFICIENT_RESERVE');await exercise('worker-high','INSUFFICIENT_RESERVE');
+ for(const e of ['sql','third','open','target','domain','pages','d1-denied','d1-rate','d1-bad','d1-transport','worker-denied','worker-rate','worker-bad','worker-transport'])await exercise(e,null);
+ const wf=real.workflow;
+ check(!/^concurrency:/m.test(wf),'no workflow-level shared queue');
+ const preJob=wf.split('  authorize:\n')[1]?.split('  observe:\n')[0],observeJob=wf.split('  observe:\n')[1];
+ check(!!preJob&&!/secrets\.|environment:|concurrency:/.test(preJob)&&preJob.includes('GITHUB_TOKEN:'),'secret-free preauth no queue');
+ check(observeJob?.includes('needs: [offline, authorize]')&&observeJob.includes("needs.authorize.result == 'success'")&&observeJob.includes('group: app-native-business-production')&&observeJob.includes('environment: app-native-business-production'),'shared queue only after valid preauthorization');
  return n;
 }
-if(require.main===module)tests(require('../scripts/app-native-production-quota-observation.cjs')).then(n=>console.log('PASS '+n+' quota observation checks')).catch(e=>{console.error(e.message);process.exitCode=1});
+if(require.main===module)tests(require('../scripts/app-native-production-quota-observation.cjs'),{...require('../scripts/d1-quota-preflight.cjs'),...require('../scripts/app-native-production-initialization-preflight.cjs'),...require('../scripts/app-native-production-initialization-package.cjs'),...require('../scripts/app-native-production-initialization-inspect.cjs'),...require('../scripts/app-native-production-schema.cjs'),workflow:require('node:fs').readFileSync(require('node:path').join(__dirname,'../.github/workflows/app-native-production-quota-observation.yml'),'utf8')}).then(n=>console.log('PASS '+n+' quota observation checks')).catch(e=>{console.error(e.message);process.exitCode=1});

@@ -9,7 +9,7 @@ const empty=a=>Array.isArray(a)&&a.length===0;
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>a[k]===b[k]);
 async function createAuthorization({env,event,proveMain,get,clock=Date.now,targetHash}={}){
  const revision=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),permitId=Number(event?.inputs?.permit_record);
- if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='observe'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!pos(runId)||!pos(runNumber)||!pos(permitId)||!hash(targetHash)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||typeof get!=='function'||typeof proveMain!=='function')fail('AUTH');
+ if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||!['authorize','observe'].includes(env.GITHUB_JOB)||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!pos(runId)||!pos(runNumber)||!pos(permitId)||!hash(targetHash)||env.GITHUB_JOB==='observe'&&!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||typeof get!=='function'||typeof proveMain!=='function')fail('AUTH');
  let original,until,claimed=false,failed=false,checks=0,workflowId,approvedAt,sourceEnded;
  const ownerComment=(c,id,issue)=>c?.id===id&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/'+issue&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  const check=async()=>{
@@ -61,14 +61,17 @@ function productionDependencies(){
  const {targetHash,createClient}=require('./app-native-production-version-reset.cjs');
  const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
  const {complete}=require('./app-native-production-upload-diagnostic.cjs');
- const {createMainProof,createReadOnlyFetch,collectDiagnosticQuota}=require('./app-native-production-initialization-inspect.cjs');
+ const {createMainProof,createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
+ const {checkQuota}=require('./d1-quota-preflight.cjs');
+ const {checkWorkerQuota}=require('./app-native-production-initialization-preflight.cjs');
+ const {verifyQuota}=require('./app-native-production-initialization-package.cjs');
  const {buildPlan}=require('./app-native-production-schema.cjs');
- return {spec,targetHash,createClient,targetCommitment,complete,createMainProof,createReadOnlyFetch,collectDiagnosticQuota,buildPlan};
+ return {spec,targetHash,createClient,targetCommitment,complete,createMainProof,createReadOnlyFetch,checkQuota,checkWorkerQuota,verifyQuota,buildPlan};
 }
 async function runObservation({env,auth,fetcher,clock=Date.now,report=()=>{},deps=productionDependencies()}={}){
- const {spec,targetHash,targetCommitment,createClient,complete,createReadOnlyFetch,collectDiagnosticQuota,buildPlan}=deps;
+ const {spec,targetHash,targetCommitment,createClient,complete,createReadOnlyFetch,checkQuota,checkWorkerQuota,verifyQuota,buildPlan}=deps;
  const account=env?.ZS_APP_PROD_ACCOUNT_ID,token=env?.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env?.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env?.ZS_APP_PROD_ANALYTICS_TOKEN;
- if(!/^[a-f0-9]{32}$/.test(account||'')||account==='5817f07a73dbb56011012074ce1b11c5'||![token,zoneToken,analytics].every(x=>typeof x==='string'&&/^\S{20,500}$/.test(x))||!hash(targetHash)||typeof fetcher!=='function'||!auth||auth.claim()!==true)fail('CONFIG');
+ if(env?.GITHUB_JOB!=='observe'||!/^[a-f0-9]{32}$/.test(account||'')||account==='5817f07a73dbb56011012074ce1b11c5'||![token,zoneToken,analytics].every(x=>typeof x==='string'&&/^\S{20,500}$/.test(x))||!hash(targetHash)||typeof fetcher!=='function'||!auth||auth.claim()!==true)fail('CONFIG');
  const start=clock(),day=new Date(start).toISOString().slice(0,10);
  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',zone=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const sp='workers/scripts/'+spec.worker,workerList=prefix+'workers/workers?page=1&per_page=100';
@@ -99,18 +102,33 @@ async function runObservation({env,auth,fetcher,clock=Date.now,report=()=>{},dep
  if(!closed(latest)||latest.id!==w.id)fail('CLOSURE');
  if(await auth.refresh()!==true)fail('AUTH');
  stage='ANALYTICS';
- let missing=false,workerDiagnostic=null;
  const fence=createReadOnlyFetch(account,transport,buildPlan()).read;
- let quota;
- try{quota=await collectDiagnosticQuota({account,token:analytics,fetcher:fence,clock,report:(name,data)=>{
-   if(name==='D1_ANALYTICS_NO_DATA')missing=true;
-   if(name==='WORKER_ANALYTICS_OBSERVED')workerDiagnostic={state:'MEASURED',requests:data.requests,observedAt:data.observedAt,withinReserve:data.withinReserve};
-   if(name==='WORKER_ANALYTICS_NO_DATA')workerDiagnostic={state:'NO_DATA'};
- }})}catch(e){if(e?.message!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'||!missing)throw e;}
+ // Observation is not a deployment gate. Valid measurements are retained
+ // even if they leave insufficient reserve; only exact NO_DATA is recoverable.
+ const observe=async(kind,read,missingCode)=>{
+  const at=window(),observedAt=new Date(at).toISOString();
+  let v;
+  try{v=await read({account,token:analytics,fetcher:fence,now:at})}
+  catch(e){if(e?.message!==missingCode)throw e;window();return Object.freeze({state:'NO_DATA',day,observedAt})}
+  const finished=window();
+  if(v?.day!==day||v.observedAt!==observedAt||finished-at>300000)fail('ANALYTICS_TIME');
+  if(kind==='d1'){
+   if(![v.rowsRead,v.rowsWritten].every(x=>Number.isSafeInteger(x)&&x>=0)||v.withinReserve!==(v.rowsRead<3500000&&v.rowsWritten<70000))fail('D1_INVALID');
+   let withinReserve=true;
+   try{verifyQuota(v,finished)}catch(e){if(e?.message!=='PRODUCTION_INIT_PACKAGE_NO_GO_QUOTA')throw e;withinReserve=false}
+   return Object.freeze({state:withinReserve?'MEASURED':'INSUFFICIENT_RESERVE',day,observedAt,rowsRead:v.rowsRead,rowsWritten:v.rowsWritten,withinReserve});
+  }
+  if(!Number.isSafeInteger(v.requests)||v.requests<0||v.withinReserve!==(v.requests+1000<70000))fail('WORKER_INVALID');
+  return Object.freeze({state:v.withinReserve?'MEASURED':'INSUFFICIENT_RESERVE',day,observedAt,requests:v.requests,withinReserve:v.withinReserve});
+ };
+ const d1=await observe('d1',checkQuota,'ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA');
+ report('D1_OBSERVED',{...d1,deploymentAllowed:false});
+ const worker=await observe('worker',checkWorkerQuota,'PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA');
  stage='DONE';window();if(await auth.refresh()!==true)fail('AUTH');window();
  if(analyticsCalls!==2)fail('ANALYTICS_INCOMPLETE');
  const common={day,revision:env.GITHUB_SHA,targetHash,calls,analyticsCalls,sqlCalls:0,closureObserved:true,versionVerified:false,accountCoverageComplete:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
- const result=quota?{...common,state:'MEASURED',d1:{rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,observedAt:quota.d1.observedAt},worker:{state:'MEASURED',requests:quota.worker.requests,observedAt:quota.worker.observedAt,withinReserve:true}}:{...common,state:'D1_NO_DATA',d1:{state:'NO_DATA'},worker:workerDiagnostic};
+ const state=d1.state==='NO_DATA'?'D1_NO_DATA':worker.state==='NO_DATA'?'WORKER_NO_DATA':d1.withinReserve&&worker.withinReserve?'MEASURED':'INSUFFICIENT_RESERVE';
+ const result={...common,state,d1,worker};
  report('RESULT',result);
  return Object.freeze(result);
 }
@@ -119,7 +137,8 @@ async function main(){
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
  const auth=await createAuthorization({env,event,proveMain:dep.createMainProof(execFileSync),get:createGithubGet(env.GITHUB_TOKEN,fetch),targetHash:dep.targetHash});
+ if(env.GITHUB_JOB==='authorize'){auth.claim();auth.assertLocal();console.log('PROD_QUOTA_OBSERVATION_PREAUTHORIZED');return}
  await runObservation({env,auth,fetcher:fetch,report:(name,data)=>console.log('PROD_QUOTA_OBSERVATION_'+name+' '+JSON.stringify(data))});
 }
 module.exports={createAuthorization,createGithubGet,runObservation};
-if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_QUOTA_OBSERVATION_|ZS_APP_STAGE_QUOTA_PREFLIGHT_|PRODUCTION_INIT_PREFLIGHT_NO_GO_|PRODUCTION_INIT_INSPECT_NO_GO_|PRODUCTION_VERSION_RESET_NO_GO_|PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_QUOTA_OBSERVATION_STOP');process.exitCode=1});
+if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_QUOTA_OBSERVATION_|ZS_APP_STAGE_QUOTA_PREFLIGHT_|PRODUCTION_INIT_PREFLIGHT_NO_GO_|PRODUCTION_INIT_PACKAGE_NO_GO_|PRODUCTION_INIT_INSPECT_NO_GO_|PRODUCTION_VERSION_RESET_NO_GO_|PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_QUOTA_OBSERVATION_STOP');process.exitCode=1});
