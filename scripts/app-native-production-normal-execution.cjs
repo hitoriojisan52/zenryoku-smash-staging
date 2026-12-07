@@ -113,7 +113,7 @@ function verifyUnknownQuotaEvidence(q,now){
  return true;
 }
 // GEN37: bounded diagnostic only; no extra requests, retries or gate changes.
-async function ordinaryGithubEvidenceRead({fetcher,token,p,stage,report}){
+async function ordinaryGithubEvidenceRead({fetcher,token,p,stage,report,stopOnLimit=false}){
  const failure=(kind,r)=>{
   const header=k=>typeof r?.headers?.get==='function'?r.headers.get(k):null;
   const remaining=header('x-ratelimit-remaining');
@@ -122,6 +122,7 @@ async function ordinaryGithubEvidenceRead({fetcher,token,p,stage,report}){
  };
  let r;try{r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)})}catch{return failure('TRANSPORT')}
  if(r?.ok!==true||r.redirected!==false)return failure(r?.redirected===true?'REDIRECT':'HTTP',r);
+ if(stopOnLimit&&(r.headers?.get('retry-after')!=null||r.headers?.get('x-ratelimit-remaining')==='0'))return failure('LIMIT',r);
  try{return await r.json()}catch{return failure('JSON',r)}
 }
 async function ordinaryAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
@@ -933,11 +934,7 @@ async function observeProductionPushEvidence({env,event,fetcher=fetch,clock=Date
  const invalid=()=>fail('PRODUCTION_PUSH_EVIDENCE');
  if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/production'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_production_candidate'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/production'||env.GITHUB_WORKFLOW_SHA!==revision||!sha40(revision)||!sha40(previousProductionRevision)||revision===previousProductionRevision||!pos(runId)||!pos(runNumber)||runNumber<=4||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof fetcher!=='function'||typeof clock!=='function')invalid();
  if(event?.repository?.id!==repositoryId||event.repository.full_name!==repo||event.sender?.id!==ownerId||event.sender.login!==owner||event.ref!==env.GITHUB_REF||event.after!==revision||event.created!==false||event.deleted!==false||event.forced!==false)invalid();
- const get=(p,stage)=>ordinaryGithubEvidenceRead({token:env.GITHUB_TOKEN,p,stage,report,fetcher:async(url,o)=>{
-  const response=await fetcher(url,o);
-  if(response?.headers?.get('retry-after')!=null||response?.headers?.get('x-ratelimit-remaining')==='0')fail('PRODUCTION_PUSH_READ_LIMIT');
-  return response;
- }});
+ const get=(p,stage)=>ordinaryGithubEvidenceRead({token:env.GITHUB_TOKEN,p,stage,report,fetcher,stopOnLimit:true});
  const run=await get('/actions/runs/'+runId,'PUSH_RUN'),started=Date.parse(run?.created_at),observed=clock();
  if(run?.id!==runId||run.run_number!==runNumber||run.workflow_id!==ordinaryWorkflowId||run.run_attempt!==1||run.head_sha!==revision||run.head_branch!=='production'||run.event!=='push'||run.status!=='in_progress'||run.conclusion!==null||run.actor?.id!==ownerId||run.triggering_actor?.id!==ownerId||run.repository?.id!==repositoryId||run.repository?.full_name!==repo||run.head_repository?.id!==repositoryId||!Number.isFinite(started)||!Number.isFinite(observed)||started>observed||observed-started>=3600000)invalid();
  const since=encodeURIComponent(new Date(started-3600000).toISOString());

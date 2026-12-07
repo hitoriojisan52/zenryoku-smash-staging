@@ -176,7 +176,7 @@ async function productionPushFixture(){
    if(n===6&&mode==='missing-bypass')value={...args.environment,can_admins_bypass:undefined};
    if(n===8&&mode==='no-review')value=[];
    if(n===2&&mode==='403')return new Response('not allowed',{status:403});
-   if(n===2&&mode==='429')return new Response('limit',{status:429});
+   if(n===2&&mode==='429')return new Response('limit',{status:429,headers:{'retry-after':'30'}});
    if(n===2&&mode==='retry-after')return new Response(JSON.stringify(value),{headers:{'retry-after':'30'}});
    if(n===2&&mode==='rate-zero')return new Response(JSON.stringify(value),{headers:{'x-ratelimit-remaining':'0'}});
    if(n===2&&mode==='transport')throw Error('untrusted network error');
@@ -187,6 +187,7 @@ async function productionPushFixture(){
   const invoke=()=>mod.exports.observeProductionPushEvidence({env:mode==='bad-context'?{...authEnv,GITHUB_RUN_ATTEMPT:'2'}:authEnv,event:args.event,fetcher:read,clock:()=>now,report:(name,data)=>diagnostics.push([name,data])});
   if(mode==='ok'){const result=await invoke();assert.equal(result.nativeRulesObserved,true);assert.equal(result.bypassConfigurationVerified,false);assert.equal(result.remoteAuthorized,false);assert.equal(result.permitId,p.id);assert.equal(calls.length,10)}
   else{await assert.rejects(invoke,/PRODUCTION_NORMAL_EXECUTION_NO_GO_/);assert.equal(calls.length,mode==='bad-context'?0:mode==='old-run'?1:['ambiguous','full-page'].includes(mode)?2:mode==='unprotected'?5:['missing-rules','missing-bypass','no-review'].includes(mode)?10:3,mode)}
+  if(['403','429','retry-after','rate-zero'].includes(mode)){const detail=diagnostics[0]?.[1];assert.equal(detail?.kind,['403','429'].includes(mode)?'HTTP':'LIMIT');assert.equal(detail?.status,['403','429'].includes(mode)?Number(mode):200);assert.equal(detail?.retryAfterPresent,['429','retry-after'].includes(mode))}
   assert.doesNotMatch(JSON.stringify(diagnostics),/fixture\.session\.token|untrusted network error/);
  }
  console.log('GEN34 production read-only evidence: 1 observed, 16 refused; setup bypass unverified, no authorization');
