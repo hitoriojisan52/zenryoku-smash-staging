@@ -224,10 +224,13 @@ function createClosedUpdateSequence({beforeTransfer,transfer,prepare,put,verify}
 // must obtain these responses through the existing fixed-target read fence,
 // bind the account and IDs to the approved target commitment, and hold the
 // shared exclusion across the final read and PUT. No permission issued here.
+// scripts.list routes is nullable/optional (GEN32 live shape NULL). The
+// complete empty zones, custom domains, Pages and schedules proofs remain
+// mandatory independently, as in the existing post-deployment verifier.
 function verifyOrdinaryClosedSurface({input,workerId,observation}={}){
  const target=validateProductionTarget(input),x=observation,w=x?.worker,s=x?.subdomain,settings=x?.settings;
  if(!/^[a-f0-9]{32}$/.test(workerId||'')||x?.accountId!==target.accountId||x?.database?.uuid!==target.databaseId||x.database.name!==spec.database||w?.id!==workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on)))fail('ORDINARY_TARGET');
- if(w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||w.observability?.enabled!==false||w.logpush!==false||s?.enabled!==false||s?.previews_enabled!==false||!empty(x.domains)||!empty(x.schedules)||!empty(x.zones)||!empty(x.pages)||!Array.isArray(x.scripts)||x.scripts.length!==1||x.scripts[0]?.id!==spec.worker||!empty(x.scripts[0].routes))fail('ORDINARY_SURFACE');
+ if(w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||w.observability?.enabled!==false||w.logpush!==false||s?.enabled!==false||s?.previews_enabled!==false||!empty(x.domains)||!empty(x.schedules)||!empty(x.zones)||!empty(x.pages)||!Array.isArray(x.scripts)||x.scripts.length!==1||x.scripts[0]?.id!==spec.worker||x.scripts[0].routes!=null&&!empty(x.scripts[0].routes))fail('ORDINARY_SURFACE');
  if(settings?.compatibility_date!=='2026-11-24'||!empty(settings.compatibility_flags)||settings.cache_options?.enabled!==false||settings.observability?.enabled!==false||settings.logpush!==false)fail('ORDINARY_SETTINGS');
  return verifyOrdinarySchema(x.schema);
 }
