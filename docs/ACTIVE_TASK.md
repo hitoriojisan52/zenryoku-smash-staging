@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN9（#517 限定HTTPS初回実行準備）** — 承認7478415415、DO初回7477924470、既存隔離資源のみ、カード/Access/Workflows/追加費用なし。PR1005候補833aed09、mainには実行入口のみ別PR（業務runtime/DB/既存配備trigger変更なし）。新receipt7478733998 PREPARED（未許可・未消費）。候補CI/独立評価・入口CI/評価・最新main/実行許可予約・既存Free/全namespace空/未使用/D1/Worker70%reserve/排他確認後、一度だけowner main dispatchを対象。旧許可/旧run再送禁止。実行前に必要なユーザー操作可否確認。実配備・機能有効化・本番変更なし。詳細#517。
+
 - **D-MODE-20261207 GEN5 候補（#517/#981）** — GEN3 PR1002 検証配備47773865975成功、GEN4 PR1003 CI3/3・独立Codex指摘0・main `5efa6f1`、検証runtime変更なし。GEN5はWorker/BFF/領収書復旧/最終アクセスの固定ビルド環境識別を共通moduleへ集約。既存stage/normal/initializationの認証・origin/revision/LIFF・初期化/送信/公開/DB/無料枠境界を維持。候補CI/独立評価/保全/統合・検証配備は各証跡確認まで未完。旧候補・Version6非公開保護・本番個別承認維持。最新状態は#517優先。
 
 - **D-MODE-20261207 GEN3（#517/#981、承認済）** — D方式承認7474328880/7474335881、GEN2 PR1001 main `08b624c4`・検証run47770516095実配備/witness完了・D1 40read/3write withinReserve。GEN3 PR1002でWorker生成の個別9変換を固定build mode 1箇所へ集約、既存環境・初期化/通知/公開/権限/無料枠境界を維持する回帰追加。候補CI・独立評価・保全・統合/配備は各証跡確認まで未完。初回continuity失敗は本索引未更新のみ。#999等旧候補/GEN248診断は必要性判定まで保留。本番Version6非公開、旧permit消費済、本番ref/公開/実データ変更なし。最新状態は#517を優先。次：候補CI/独立評価、BFF環境設定化と通常配備経路分離。

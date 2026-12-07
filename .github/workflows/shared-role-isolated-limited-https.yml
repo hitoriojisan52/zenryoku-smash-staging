@@ -1,0 +1,62 @@
+name: Shared role isolated - limited HTTPS first use
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_free_plan:
+        description: 'Existing validation account is Workers Free. No new contract, card or upgrade.'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: app-native-business-stage
+  cancel-in-progress: false
+  queue: max
+jobs:
+  prepare:
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.repository_id == '1459765623' && github.actor_id == '357278270' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.run_number == 1 && github.workflow_sha == github.sha && inputs.confirm_free_plan == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify new owner-bound receipt without Cloudflare credentials
+        env:
+          ZS_ISOLATED_FREE_CONFIRMED: ${{ inputs.confirm_free_plan }}
+        run: node scripts/shared-role-isolated-limited-launch.cjs prepare
+  initialize:
+    needs: prepare
+    if: needs.prepare.result == 'success' && github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.repository_id == '1459765623' && github.actor_id == '357278270' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.run_number == 1 && github.workflow_sha == github.sha && inputs.confirm_free_plan == true
+    permissions:
+      contents: read
+      actions: read
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '833aed09760466b1dcb041693abfcc2cb2308134'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing pinned offline build toolchain
+        run: npm install --prefix "$RUNNER_TEMP/zs-isolated-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: First-use fictional fixture only, close HTTPS after test
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_FREE_CONFIRMED: ${{ inputs.confirm_free_plan }}
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-isolated-runtime
+        run: node scripts/shared-role-isolated-limited-launch.cjs run
