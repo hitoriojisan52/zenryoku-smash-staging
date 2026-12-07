@@ -187,8 +187,9 @@ async function main(){
  const mode=event?.inputs?.ordinary_readback;
  if(mode!==undefined&&mode!=='true'&&mode!=='false')fail('MODE');
  const ordinary=mode==='true',candidate=require('./app-native-production-normal-execution.cjs');
- const authorize=await (ordinary?candidate.ordinaryReadbackAuthorization:authorization)({env,event,proveMain});
- const result=await (ordinary?candidate.runAuthorizedOrdinaryReadback:run)({env,authorize,proveMain,fetcher:fetch,report:(n,d)=>console.log('PRODUCTION_NORMAL_READBACK_PHASE '+n+' '+JSON.stringify(d))});
+ const report=(n,d)=>console.log('PRODUCTION_NORMAL_READBACK_PHASE '+n+' '+JSON.stringify(d));
+ const authorize=await (ordinary?candidate.ordinaryReadbackAuthorization:authorization)({env,event,proveMain,report});
+ const result=await (ordinary?candidate.runAuthorizedOrdinaryReadback:run)({env,authorize,proveMain,fetcher:fetch,report});
  console.log('PRODUCTION_NORMAL_READBACK_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_READBACK_NO_GO_UNKNOWN');process.exitCode=1});

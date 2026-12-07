@@ -136,7 +136,7 @@ async function simulate(mode){
 }
 // GEN17: actual read adapter against fictional provider. No live I/O.
 // GEN19: exact immutable per-run approval, real GitHub response shape.
-async function ordinaryAuthFixture(mode){
+async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={}){
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=50,runId=90000101,permitId=90000102,approvalId=90000103,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const authEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),ordinary_closed_update:'true'},ref:'main'};
@@ -177,10 +177,34 @@ async function ordinaryAuthFixture(mode){
  const githubFetcher=async(url,o)=>{
   calls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
   const path=url.split(repo)[1];
+  if(path==='/issues/comments/'+permitId){
+   if(faultAfter()||mode==='github-read-403')return new Response('fixture untrusted body',{status:403,headers:{'x-ratelimit-remaining':'0'}});
+   if(mode==='github-read-429')return new Response('fixture untrusted body',{status:429,headers:{'retry-after':'30'}});
+   if(mode==='github-read-500')return new Response('fixture untrusted body',{status:500});
+   if(mode==='github-read-json')return new Response('invalid JSON',{status:200});
+   if(mode==='github-read-transport')throw Error('fixture untrusted exception');
+   if(mode==='github-read-redirect')return {ok:true,redirected:true,status:200};
+  }
   const v=path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:path==='/issues/comments/'+risk.riskRecord?policy:path==='/issues/comments/'+risk.evidenceRecord?evidence:path==='/actions/runs/'+risk.diagnosticRun?diagnostic:null;
   return new Response(JSON.stringify(v),{status:v===null?404:200});
  };
- const make=()=>mod.exports.ordinaryAuthorization({env:authEnv,event,proveMain:async x=>main&&x===revision,fetcher:githubFetcher,clock:()=>time});
+ const diagnostics=[];
+ const make=()=>mod.exports.ordinaryAuthorization({env:authEnv,event,proveMain:async x=>main&&x===revision,fetcher:githubFetcher,clock:()=>time,report:(n,d)=>{diagnostics.push([n,d]);report(n,d)}});
+ if(mode.startsWith('github-read-')){
+  const auth=await make();
+  await assert.rejects(auth,/GITHUB_READ/);assert.equal(calls,1);
+  await assert.rejects(auth,/TERMINAL/);assert.equal(calls,1);
+  const expected={
+   'github-read-403':['HTTP',403,false,0],
+   'github-read-429':['HTTP',429,true,null],
+   'github-read-500':['HTTP',500,false,null],
+   'github-read-json':['JSON',200,false,null],
+   'github-read-transport':['TRANSPORT',null,false,null],
+   'github-read-redirect':['REDIRECT',200,false,null]
+  }[mode];
+  assert.deepEqual(diagnostics,[['ORDINARY_GITHUB_READ_FAILURE',{stage:'WRITE_PERMIT',kind:expected[0],status:expected[1],retryAfterPresent:expected[2],rateLimitRemaining:expected[3]}]]);
+  return;
+ }
  const accepted=['ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
  if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
  const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,exception?6:3);
@@ -291,13 +315,20 @@ async function observeOrdinary(mode){
   return;
  }
  if(authorizedMode){
-  const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture(exceptionMode?'runner-exception':'runner');
   const reports=[];
+  const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture(exceptionMode?'runner-exception':'runner',{faultAfter:()=>mode==='authorized-post-github-read'&&post,report:(n,d)=>reports.push([n,d])});
   const run=()=>mod.exports.runAuthorizedOrdinaryCandidate({env:authEnv,authorize:verified,proveMain,fetcher,githubFetcher,clock:()=>at,report:(n,d)=>reports.push([n,d])});
   if(['authorized-ok','authorized-repeat','authorized-exception-both','authorized-exception-d1','authorized-exception-worker','authorized-exception-measured','authorized-exception-provider-shape'].includes(mode)){
    const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.equal(result.rowsWritten,0);assert.equal(puts,1);assert.equal(sql,3);assert.ok(calls<=60);
    if(exceptionMode){const measured=mode==='authorized-exception-measured';assert.equal(result.accountQuotaVerified,measured);assert.equal(result.accountUpperBoundProven,false);assert.equal(result.quotaMode,measured?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN');const e=reports.find(x=>x[0]==='ORDINARY_QUOTA_EVIDENCE')?.[1];assert.equal(e.accountQuotaVerified,measured);if(e.d1.state==='NO_DATA')assert.ok(!Object.hasOwn(e.d1,'rowsRead'));if(e.worker.state==='NO_DATA')assert.ok(!Object.hasOwn(e.worker,'requests'));assert.equal(graph,2);const end=calls;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls,end)}
    if(mode==='authorized-repeat'){const end=calls;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls,end)}
+  }else if(mode==='authorized-post-github-read'){
+   await assert.rejects(run,/GITHUB_READ/);assert.equal(puts,1);assert.equal(sql,2);assert.equal(sessions,1);
+   const names=reports.map(x=>x[0]),intent=names.indexOf('ORDINARY_CLOSED_UPLOAD_INTENT'),ack=names.indexOf('ORDINARY_CLOSED_UPLOAD_ACK_NOT_FINAL'),bracket=names.indexOf('ORDINARY_CLOSED_UPLOAD_BRACKET_VERIFIED'),error=names.indexOf('ORDINARY_GITHUB_READ_FAILURE');
+   assert.ok(intent>=0&&intent<ack&&ack<bracket&&bracket<error);
+   assert.equal(reports[bracket][1].finalReadbackVerified,false);
+   assert.equal(reports[error][1].stage,'WRITE_PERMIT');assert.equal(reports[error][1].status,403);
+   const end=calls;await assert.rejects(run,/TERMINAL/);assert.equal(calls,end);assert.equal(puts,1);
   }else{await assert.rejects(run);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0)}
   return;
  }
@@ -347,6 +378,9 @@ async function observeOrdinary(mode){
  for(const mode of ['ok','edited','prior-drift','number','wrong-target','revision','expiry','extra','old-permit','approval-edited','approval-missing','replay','other-run','other-workflow','other-actor','run-before-permit','wrong-repo','old-main','no-mode','changed-after-proof','local-stale','main-changed'])await ordinaryAuthFixture(mode);
  for(const mode of ['authorized-ok','authorized-repeat','authorized-prior-drift','authorized-metadata-drift'])await observeOrdinary(mode);
  console.log('GEN19 ordinary per-run approval/metadata: 26/26, immutable run scope, prior pins, shared 60-call budget and no replay PASS');
+ for(const mode of ['github-read-403','github-read-429','github-read-500','github-read-json','github-read-transport','github-read-redirect'])await ordinaryAuthFixture(mode);
+ await observeOrdinary('authorized-post-github-read');
+ console.log('GEN37: six sanitized GitHub failure shapes and one post-ACK authorization failure, no retry and no second PUT PASS');
  for(const mode of ['exception-no-acceptance','exception-edited-policy','exception-diagnostic-mismatch','exception-overbroad'])await ordinaryAuthFixture(mode);
  for(const mode of ['authorized-exception-both','authorized-exception-d1','authorized-exception-worker','authorized-exception-measured','authorized-exception-d1-high','authorized-exception-worker-high','authorized-exception-denied','authorized-exception-worker-denied','authorized-exception-rate','authorized-exception-malformed'])await observeOrdinary(mode);
  console.log('GEN33 individually approved UNKNOWN: 14/14, typed missing only, known reserve/denial/rate/malformed stop, no fake metrics or replay PASS');
