@@ -10,16 +10,16 @@ function makeRecoveryDiagnostic(o){
  const start=clock();
  if(!valid(start)||start>8640000000000000||pin.validUntil<=start||pin.validUntil-start>3600000)fail('WINDOW');
  const day=new Date(start).toISOString().slice(0,10);
- let invoked=false,claimed=false,probeSent=false,d1Calls=0,workerCalls=0;
- const result=(state,extra={})=>Object.freeze({state,day,d1Calls,workerCalls,claimed,probeSent,deploymentAllowed:false,remoteAuthorized:false,retryAllowed:false,...extra});
+ let invoked=false,claimAttempted=false,claimed=false,probeSent=false,d1Calls=0,workerCalls=0;
+ const result=(state,extra={})=>Object.freeze({state,day,d1Calls,workerCalls,claimAttempted,claimed,probeSent,deploymentAllowed:false,remoteAuthorized:false,retryAllowed:false,...extra});
  const now=()=>{const t=clock();if(!valid(t)||t<start||t>=pin.validUntil||t-start>300000||new Date(t).toISOString().slice(0,10)!==day)fail('WINDOW');return t};
- const scopeCheck=async()=>{now();if(await o.assertScope(pin)!==true)fail('SCOPE');return now()};
+ const scopeCheck=async()=>{now();let ok;try{ok=await o.assertScope(pin)}catch{fail('SCOPE')}if(ok!==true)fail('SCOPE');return now()};
  const fresh=(v,t)=>{const at=Date.parse(v?.observedAt);return v?.day===day&&Number.isFinite(at)&&at>=start&&at<=t&&t-at<=300000};
  const d1Ok=(v,t)=>fresh(v,t)&&v.withinReserve===true&&valid(v.rowsRead)&&valid(v.rowsWritten)&&v.rowsRead+50000<3500000&&v.rowsWritten+2000<70000;
  const workerOk=(v,t)=>fresh(v,t)&&v.withinReserve===true&&valid(v.requests)&&v.requests+1000<70000;
  const exactPin=(v)=>v&&['kind','accountFingerprint','targetHash','revision','runId','validUntil'].every(k=>v[k]===pin[k]);
- const measuredD1=async()=>{const t=await scopeCheck();d1Calls++;let v=await o.readD1({now:t,day});await scopeCheck();if(!d1Ok(v,now()))fail('D1_RESERVE_OR_INVALID');return v};
- const measuredWorker=async()=>{const t=await scopeCheck();workerCalls++;let v=await o.readWorker({now:t,day});await scopeCheck();if(!workerOk(v,now()))fail('WORKER_RESERVE_OR_INVALID');return v};
+ const measuredD1=async(allowMissing=false)=>{const t=await scopeCheck();d1Calls++;let v;try{v=await o.readD1({now:t,day})}catch(e){if(!allowMissing||e?.message!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')throw e;await scopeCheck();return null}await scopeCheck();if(!d1Ok(v,now()))fail('D1_RESERVE_OR_INVALID');return Object.freeze({day,observedAt:new Date(Date.parse(v.observedAt)).toISOString(),rowsRead:v.rowsRead,rowsWritten:v.rowsWritten,withinReserve:true})};
+ const measuredWorker=async()=>{const t=await scopeCheck();workerCalls++;let v=await o.readWorker({now:t,day});await scopeCheck();if(!workerOk(v,now()))fail('WORKER_RESERVE_OR_INVALID');return Object.freeze({day,observedAt:new Date(Date.parse(v.observedAt)).toISOString(),requests:v.requests,withinReserve:true})};
  const checkClaim=(p,w,t)=>exactPin(p)&&p.day===day&&p.claimed===true&&p.coverageComplete===true&&p.exclusive===true&&typeof p.proofId==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(p.proofId)&&valid(p.observedAt)&&p.observedAt>=start&&p.observedAt>=Date.parse(w.observedAt)&&p.observedAt<=t&&t-p.observedAt<=300000&&[p.readsUpper,p.writesUpper,p.workerUpper,p.probeReadsUpper].every(valid)&&p.probeReadsUpper>=1&&p.probeWritesUpper===0&&p.workerUpper>=w.requests&&Number.isSafeInteger(p.readsUpper+p.probeReadsUpper+50000)&&p.readsUpper+p.probeReadsUpper+50000<3500000&&p.writesUpper+2000<70000&&p.workerUpper+1000<70000;
  const sql=Object.freeze({sql:'SELECT 1 AS quota_probe',params:Object.freeze([])});
  function verifyProbe(response){
@@ -32,14 +32,13 @@ function makeRecoveryDiagnostic(o){
   if(invoked)return result('ALREADY_CONSUMED');
   invoked=true;
   try{
-   let initial;
-   try{initial=await measuredD1()}catch(e){if(e?.message!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')throw e;}
+   const initial=await measuredD1(true);
    const worker=await measuredWorker();
-   if(initial)return result('MEASURED_NO_PROBE',{d1:initial,worker});
+   if(initial){if(Date.parse(worker.observedAt)<Date.parse(initial.observedAt))fail('WORKER_RESERVE_OR_INVALID');return result('MEASURED_NO_PROBE',{d1:initial,worker})}
    const t=await scopeCheck();
    // The callback must be bound to a separately authenticated durable one-shot
    // claim and complete account coverage. This module is not that authority.
-   const proof=await o.claimProbe(pin,{day,now:t,workerRequests:worker.requests});
+   claimAttempted=true;let proof;try{proof=await o.claimProbe(pin,{day,now:t,workerRequests:worker.requests})}catch{fail('PROBE_CLAIM_UNKNOWN')}
    await scopeCheck();
    if(!checkClaim(proof,worker,now()))fail('PROBE_BUDGET_UNPROVEN');
    claimed=true;
@@ -55,7 +54,7 @@ function makeRecoveryDiagnostic(o){
    return result('MEASURED_AFTER_PROBE',{d1,worker,probe});
   }catch(e){
    const code=e?.message;
-   const known=['WINDOW','SCOPE','D1_RESERVE_OR_INVALID','WORKER_RESERVE_OR_INVALID','PROBE_BUDGET_UNPROVEN','PROBE_RESULT_UNKNOWN','ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA','ZS_APP_STAGE_QUOTA_PREFLIGHT_ACCESS_DENIED','ZS_APP_STAGE_QUOTA_PREFLIGHT_RATE_LIMIT','ZS_APP_STAGE_QUOTA_PREFLIGHT_GRAPHQL_ERROR','ZS_APP_STAGE_QUOTA_PREFLIGHT_UNAVAILABLE','ZS_APP_STAGE_QUOTA_PREFLIGHT_INVALID_RESPONSE','ZS_APP_STAGE_QUOTA_PREFLIGHT_HTTP_ERROR','ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN','ZS_APP_STAGE_QUOTA_PREFLIGHT_CONFIG'];
+   const known=['WINDOW','SCOPE','D1_RESERVE_OR_INVALID','WORKER_RESERVE_OR_INVALID','PROBE_BUDGET_UNPROVEN','PROBE_CLAIM_UNKNOWN','PROBE_RESULT_UNKNOWN','ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA','ZS_APP_STAGE_QUOTA_PREFLIGHT_ACCESS_DENIED','ZS_APP_STAGE_QUOTA_PREFLIGHT_RATE_LIMIT','ZS_APP_STAGE_QUOTA_PREFLIGHT_GRAPHQL_ERROR','ZS_APP_STAGE_QUOTA_PREFLIGHT_UNAVAILABLE','ZS_APP_STAGE_QUOTA_PREFLIGHT_INVALID_RESPONSE','ZS_APP_STAGE_QUOTA_PREFLIGHT_HTTP_ERROR','ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN','ZS_APP_STAGE_QUOTA_PREFLIGHT_CONFIG'];
    return result(known.includes(code)?code:'DIAGNOSTIC_STOP');
   }
  }});
@@ -72,7 +71,7 @@ async function selfTest(){
   const baseProbe=()=>({success:true,errors:[],result:[{success:true,results:[{quota_probe:1}],meta:{rows_read:1,rows_written:0}}]});
   const h={scope,clock:()=>now,assertScope:async()=>{auth++;return change.auth?change.auth(auth):true},readD1:async()=>{rd++;if(change.d1)return change.d1(rd,baseD1);if(rd===1)throw Error(missing);return baseD1()},readWorker:async()=>{rw++;return change.worker?change.worker(baseWorker):baseWorker()},claimProbe:async()=>{claim++;return change.claim?change.claim(baseClaim):baseClaim()},sendFixedProbe:async q=>{sql++;if(q.sql!=='SELECT 1 AS quota_probe'||q.params.length!==0||!Object.isFrozen(q)||!Object.isFrozen(q.params))throw Error('unexpected SQL');if(change.probe)return change.probe(baseProbe,()=>{now+=301000});return baseProbe()}};
   const d=makeRecoveryDiagnostic(h),r=await d.run();
-  if(r.state!==expected||r.deploymentAllowed!==false||r.remoteAuthorized!==false||r.retryAllowed!==false||[rd,rw,claim,sql].join()!==counts.join()||r.d1Calls!==rd||r.workerCalls!==rw||r.probeSent!==(sql>0))throw Error(name+': '+JSON.stringify({r,rd,rw,claim,sql}));
+  if(r.state!==expected||r.deploymentAllowed!==false||r.remoteAuthorized!==false||r.retryAllowed!==false||[rd,rw,claim,sql].join()!==counts.join()||r.d1Calls!==rd||r.workerCalls!==rw||r.probeSent!==(sql>0)||r.claimAttempted!==(claim>0))throw Error(name+': '+JSON.stringify({r,rd,rw,claim,sql}));
   const again=await d.run();if(again.state!=='ALREADY_CONSUMED'||[rd,rw,claim,sql].join()!==counts.join())throw Error(name+' repeat');
   n++;
  }
@@ -91,6 +90,10 @@ async function selfTest(){
  await test('window after SQL',{probe:(b,advance)=>{advance();return b()}},'WINDOW',[1,1,1,1]);
  await test('still missing',{d1:()=>{throw Error(missing)}},missing,[2,1,1,1]);
  await test('scope loss',{auth:i=>i<4},'SCOPE',[1,1,0,0]);
+ await test('scope error cannot simulate analytics missing',{auth:()=>{throw Error(missing)}},'SCOPE',[0,0,0,0]);
+ await test('scope error after genuine missing',{auth:i=>{if(i===2)throw Error(missing);return true}},'SCOPE',[1,0,0,0]);
+ await test('claim acknowledgement lost',{claim:()=>{throw Error('network')}},'PROBE_CLAIM_UNKNOWN',[1,1,1,0]);
+ await test('scope loss after claim',{auth:i=>i<6},'SCOPE',[1,1,1,0]);
  return n;
 }
 module.exports={makeRecoveryDiagnostic,selfTest};
