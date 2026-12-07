@@ -240,12 +240,27 @@ async function productionPushFixture({runner=false,faultAfter=()=>false}={}){
    assert.equal(calls.length,mode==='initial-mismatched-approval'?10:2,mode);
   }
  }
- console.log('GEN38 initial-release evidence: distinct exact records, no mixed selection, bounded read-only requests; execution not connected');
+ console.log('GEN38 initial-release evidence: distinct exact records, no mixed selection, bounded read-only requests');
+ // The selector is read-only and emits a fixed route only after the complete
+ // proof. The execution authorization remains separate and must revalidate.
+ for(const mode of ['observe','initial-release','mixed','missing','wrong-approval']){
+  const calls=[];
+  const rows=mode==='observe'?[a,p]:mode==='initial-release'||mode==='wrong-approval'?[initialApproval,initialPermit]:mode==='mixed'?[a,p,initialApproval,{...initialPermit,id:p.id+10}]:[];
+  const read=async(url,o)=>{
+   const i=calls.length;calls.push(url);assert.equal(url,'https://api.github.com/repos/'+repo+paths[i]);assert.equal(o.method,'GET');assert.equal(o.body,undefined);
+   return new Response(JSON.stringify(i===1?rows:i===2?(mode==='observe'||mode==='wrong-approval'?a:initialApproval):values[i]));
+  };
+  const select=()=>mod.exports.selectProductionPushMode({env:authEnv,event:args.event,fetcher:read,clock:()=>now});
+  if(mode==='observe'||mode==='initial-release'){
+   const result=await select();assert.equal(result.mode,mode);assert.equal(result.evidence.remoteAuthorized,false);assert.equal(result.evidence.deploymentAllowed,false);assert.equal(calls.length,10);
+  }else{await assert.rejects(select,/PRODUCTION_PUSH_EVIDENCE/);assert.equal(calls.length,mode==='wrong-approval'?10:2)}
+ }
+ console.log('GEN38 production push route selection: exact exclusive proof, no credentials or remote authority PASS');
  // Candidate fence is private; all calls below are fictional GitHub reads.
  // Reauthorization must observe a fresh identical full proof, never a
  // caller-supplied assertion or a reused observation permit.
  for(const mode of ['ok','expired','drift','revoked','checkout','rate','old-kind']){
-  let time=now,round=0,calls=0,checkout=true;
+  let time=now,round=0,calls=0,checkout=true,mainProofs=0;
   const read=async(url,o)=>{
    const n=calls++%10;assert.equal(url,'https://api.github.com/repos/'+repo+paths[n]);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
    let value=n===1?(mode==='old-kind'?[a,p]:[initialApproval,initialPermit]):n===2?initialApproval:values[n];
@@ -254,16 +269,16 @@ async function productionPushFixture({runner=false,faultAfter=()=>false}={}){
    if(round&&n===2&&mode==='rate')return new Response('{}',{status:429});
    return new Response(JSON.stringify(value));
   };
-  const auth=await mod.exports.fixtureInitialReleasePushAuthorization({env:authEnv,event:args.event,proveMain:async rev=>checkout&&rev===revision,fetcher:read,clock:()=>time});
+  const auth=await mod.exports.fixtureInitialReleasePushAuthorization({env:authEnv,event:args.event,proveMain:async rev=>{mainProofs++;return checkout&&rev===revision},fetcher:read,clock:()=>time});
   assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
   if(mode==='old-kind'){await assert.rejects(auth,/PRODUCTION_PUSH_EVIDENCE/);assert.equal(calls,2);continue}
-  assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,10);
+  assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,10);assert.equal(mainProofs,2);
   const claimed=mod.exports.fixtureInitialReleasePushClaim(auth);assert.equal(claimed.permitId,initialPermit.id);assert.equal(claimed.remoteAuthorized,false);
   assert.throws(()=>mod.exports.fixtureInitialReleasePushClaim(auth),/CONSUMED/);
   round=1;
   if(mode==='expired'){time=now+600000;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/)}
   if(mode==='checkout')checkout=false;
-  if(mode==='ok'){time=now+15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(calls,20);assert.throws(()=>mod.exports.fixtureInitialReleasePushClaim(auth),/CONSUMED/)}
+  if(mode==='ok'){time=now+15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(calls,20);assert.equal(mainProofs,3);assert.throws(()=>mod.exports.fixtureInitialReleasePushClaim(auth),/CONSUMED/)}
   else{await assert.rejects(auth,/PRODUCTION_NORMAL_EXECUTION_NO_GO_/);const stop=calls;await assert.rejects(auth,/TERMINAL/);assert.equal(calls,stop);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/)}
  }
  // Legacy authorization or an arbitrary caller cannot enter the private
@@ -702,8 +717,9 @@ async function observeOrdinary(mode,initialRelease=false){
  assert.match(y,/environment: app-native-business-production/);
  assert.match(y,/permissions:\s+contents: read\s+actions: read\s+issues: read/);
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs\s*$/gm)||[]).length,1);
- assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --observe-production-push\s*$/gm)||[]).length,1);
- assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,2);
+ assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --select-production-push\s*$/gm)||[]).length,1);
+ assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --execute-initial-release-production-push\s*$/gm)||[]).length,1);
+ assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,3);
  console.log('GEN20 explicit mode and unchanged shared production workflow fences PASS');
  for(const mode of ['recovery-unknown','recovery-expired','recovery-prior','recovery-wrong-witness','recovery-wrong-source'])await observeOrdinary(mode);
  const readbackYml=fs.readFileSync(path.join(__dirname,'../.github/workflows/app-native-production-normal-readback.yml'),'utf8');

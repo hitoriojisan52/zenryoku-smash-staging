@@ -1,7 +1,7 @@
 name: Production normal candidate (closed deployment)
 on:
   # D-mode: verify the exact production ref using the existing build job.
-  # Push has no deployment authority until the replacement protection is proven.
+  # Push requires a separate exact per-run approval/permit and native review.
   push:
     branches: [production]
   workflow_dispatch:
@@ -109,9 +109,8 @@ jobs:
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
         run: node scripts/app-native-production-normal-execution.cjs
-  # GEN35: same workflow, native human review, GitHub-only observation.
-  # No Cloudflare/GAS/LINE secrets, deployment calls or live authorization.
-  # A separately approved production promotion is required to exercise this.
+  # GEN38: secret-free selection; only a separately authorized initial-release
+  # permit selects the credentialed step. Observation remains non-mutating.
   deploy_production_candidate:
     name: deploy_production_candidate
     needs: offline
@@ -126,7 +125,7 @@ jobs:
       !github.event.created && !github.event.deleted && !github.event.forced &&
       github.event.after == github.sha && github.event.before != github.sha
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     environment: app-native-business-production
     permissions:
       contents: read
@@ -140,7 +139,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Observe approval evidence only (no deployment credentials)
+      - name: Select exact approval purpose (no deployment credentials)
+        id: route
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/app-native-production-normal-execution.cjs --observe-production-push
+        run: node scripts/app-native-production-normal-execution.cjs --select-production-push
+      - name: Prepare existing pinned build dependencies (no production credentials)
+        if: steps.route.outputs.mode == 'initial-release'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nr-art-venv"
+          "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/nr-art-venv/bin/python" >> "$GITHUB_ENV"
+          bash scripts/native-receipt-pdf-fetch.sh
+          npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
+          npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - name: Separately approved initial-release closed update (revalidate before execution)
+        if: steps.route.outputs.mode == 'initial-release'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
+          ZS_APP_PROD_EXPECTED_SHA: ${{ github.sha }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ secrets.ZS_APP_PROD_OWNER_LINE_USER_ID }}
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+          ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET: ${{ secrets.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ secrets.ZS_APP_PROD_GAS_CLASPRC_JSON }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-normal-execution.cjs --execute-initial-release-production-push

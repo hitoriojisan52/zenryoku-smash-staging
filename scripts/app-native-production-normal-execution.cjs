@@ -758,7 +758,7 @@ async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,g
 }
 // Private candidate wrapper: the existing metadata, quota, transfer and
 // readback lifecycle is reused. No exception quota, no release flag, no
-// externally supplied target or package. There is no live CLI selection.
+// externally supplied target or package. Selected only by explicit execution CLI.
 async function runAuthorizedInitialReleasePushCandidate({env,authorize,proveMain,fetcher,githubFetcher,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
  const auth=initialReleasePushAuthorizations.get(authorize);
  if(!auth||typeof fetcher!=='function'||typeof githubFetcher!=='function'||typeof proveMain!=='function'||await authorize()!==true)fail('ORDINARY_RUNNER_NOT_ACTIVE');
@@ -1001,6 +1001,8 @@ async function observeProductionPushEvidence(args){return readProductionPushEvid
 // Offline/injected-reader candidate only. CLI and workflow do not select
 // this function; it uses no production credentials and cannot deploy.
 async function inspectProductionPushInitialReleaseEvidence(args){return readProductionPushEvidenceFor(args,productionPushInitialReleaseKinds)}
+// Selection uses the same strict, secret-free reader; the output never grants authority.
+async function selectProductionPushMode(args){return readProductionPushEvidenceFor(args,null)}
 async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date.now,report=()=>{}}={},kinds){
  const revision=env?.GITHUB_SHA,previousProductionRevision=event?.before,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER);
  const invalid=()=>fail('PRODUCTION_PUSH_EVIDENCE');
@@ -1018,7 +1020,9 @@ async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date
   let p;try{p=JSON.parse(c.body)}catch{continue}
   if([productionPushObservationKinds.permit,productionPushInitialReleaseKinds.permit].includes(p?.kind)&&p.revision===revision&&p.previousProductionRevision===previousProductionRevision&&p.workflowId===ordinaryWorkflowId&&p.runNumber===runNumber&&p.targetHash===targetHash)candidates.push({c,p});
  }
- if(candidates.length!==1||candidates[0].p.kind!==kinds.permit||!pos(candidates[0].c.id)||!pos(candidates[0].p.approvalRecord)||candidates[0].c.id===candidates[0].p.approvalRecord)invalid();
+ if(candidates.length!==1||!pos(candidates[0].c.id)||!pos(candidates[0].p.approvalRecord)||candidates[0].c.id===candidates[0].p.approvalRecord)invalid();
+ const selected=kinds??(candidates[0].p.kind===productionPushObservationKinds.permit?productionPushObservationKinds:productionPushInitialReleaseKinds);
+ if(candidates[0].p.kind!==selected.permit||selected===productionPushInitialReleaseKinds&&runNumber<=10)invalid();
  const {c:permit,p}=candidates[0],approval=await get('/issues/comments/'+p.approvalRecord,'PUSH_APPROVAL');
  if(approval?.id!==p.approvalRecord)invalid();
  const main=await get('/branches/main','PUSH_MAIN'),production=await get('/branches/production','PUSH_PRODUCTION');
@@ -1028,10 +1032,11 @@ async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date
  const branchRules=await get('/environments/app-native-business-production/deployment-branch-policies?per_page=100','PUSH_BRANCH_POLICIES');
  const reviews=await get('/actions/runs/'+runId+'/approvals','PUSH_REVIEW');
  const jobs=await get('/actions/runs/'+runId+'/attempts/1/jobs?per_page=100','PUSH_JOBS');
- return verifyProductionPushEvidenceFor({revision,previousProductionRevision,main,production,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now:clock()},kinds);
+ const evidence=verifyProductionPushEvidenceFor({revision,previousProductionRevision,main,production,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now:clock()},selected);
+ return kinds?evidence:Object.freeze({mode:selected===productionPushObservationKinds?'observe':'initial-release',evidence});
 }
 // GEN38 continuation: a private, one-shot candidate authorization fence.
-// No CLI/Workflow calls it. Initial observation alone cannot create it.
+// Only the explicit execution CLI selects it; observation alone cannot create it.
 // Recheck the exact current run, owner records, both refs and all native
 // review/rules evidence at each authorized boundary; fail terminally on drift.
 async function createInitialReleasePushAuthorization({env,event,proveMain,fetcher,clock=Date.now,report=()=>{}}={}){
@@ -1042,7 +1047,10 @@ async function createInitialReleasePushAuthorization({env,event,proveMain,fetche
   busy=true;at=null;
   try{
    const rev=env.GITHUB_SHA;
-   if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
+   // The full GitHub evidence reader checks both refs at every boundary.
+   // Retain the initial precheck and the final checkout/main proof every time;
+   // omit only the redundant precheck on subsequent full revalidations.
+   if(pin===null&&await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const proof=await readProductionPushEvidenceFor({env,event,fetcher,clock,report},productionPushInitialReleaseKinds);
    if(pin!==null&&!same(pin,proof))fail('INITIAL_RELEASE_PUSH_PIN_CHANGED');
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
@@ -1069,15 +1077,29 @@ async function main(){
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
  const report=(n,d)=>console.log('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' '+JSON.stringify(d));
- // This mode only observes GitHub evidence after native Environment review.
- // It never creates a live authorization, reads Cloudflare or invokes a
- // deployment runner. Do not fall through to the historic CLI.
+ // Selection/observation is secret-free and never authorizes deployment.
+ // Execution must independently revalidate the separate initial-release
+ // permit, exact refs and native review. Never fall through to legacy mode.
  const args=process.argv.slice(2);
  if(args.length){
-  if(args.length!==1||args[0]!=='--observe-production-push')fail('CLI_MODE');
+  if(args.length!==1||!['--observe-production-push','--select-production-push','--execute-initial-release-production-push'].includes(args[0]))fail('CLI_MODE');
+  if(args[0]==='--execute-initial-release-production-push'){
+   const proveMain=createMainProof(execFileSync);
+   const authorize=await createInitialReleasePushAuthorization({env,event,proveMain,fetcher:fetch,report});
+   const result=await runAuthorizedInitialReleasePushCandidate({env,authorize,proveMain,fetcher:fetch,githubFetcher:fetch,report});
+   console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));return;
+  }
   if(Object.keys(env).some(k=>/^ZS_APP_PROD_(ACCOUNT_ID|BOOTSTRAP_TOKEN|ZONE_READ_TOKEN|ANALYTICS_TOKEN|KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|GAS_CLASPRC_JSON|OWNER_LINE_USER_ID)$/.test(k)))fail('OBSERVATION_CREDENTIALS');
-  const evidence=await observeProductionPushEvidence({env,event,report});
-  console.log('PRODUCTION_PUSH_OBSERVATION_RESULT '+JSON.stringify(evidence));
+  if(args[0]==='--observe-production-push'){
+   const evidence=await observeProductionPushEvidence({env,event,report});
+   console.log('PRODUCTION_PUSH_OBSERVATION_RESULT '+JSON.stringify(evidence));return;
+  }
+  if(typeof env.GITHUB_OUTPUT!=='string'||!env.GITHUB_OUTPUT)fail('CLI_MODE');
+  const selected=await selectProductionPushMode({env,event,report});
+  if(selected.mode!=='observe'&&selected.mode!=='initial-release')fail('CLI_MODE');
+  fs.appendFileSync(env.GITHUB_OUTPUT,'mode='+selected.mode+'\n');
+  if(selected.mode==='observe')console.log('PRODUCTION_PUSH_OBSERVATION_RESULT '+JSON.stringify(selected.evidence));
+  else report('PRODUCTION_PUSH_ROUTE_SELECTED',{mode:selected.mode,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
   return;
  }
  const proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
@@ -1086,4 +1108,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
