@@ -13,8 +13,7 @@ import {ENTRY_MENU_CRON,entryMenuSyncEnabled} from './tournament-entry-menu-sync
 import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
-// Build-time mode only. Never derived from a request, binding or user input.
-const PRODUCTION_NORMAL_RUNTIME=false;
+import {PRODUCTION_NORMAL_RUNTIME} from './runtime-identity.mjs';
 const P='/d1-app/v1/';
 const UI='/d1-app/live.html';
 const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{
