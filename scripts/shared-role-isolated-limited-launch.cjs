@@ -2,7 +2,7 @@
 // One-time fictional isolation test. Reuse the existing reviewed first-use
 // executor, fixed D1/Worker, private bindings and shared deployment lock.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),{execFileSync}=require('node:child_process');
-const REPO='hitoriojisan52/zenryoku-smash-staging',CANDIDATE='0521d61699954dfe3ad59603615d97e19b7c9556',RECEIPT=7478733998,APPROVAL='7478415415';
+const REPO='hitoriojisan52/zenryoku-smash-staging',CANDIDATE='3403486d08899f038a6e99536c022ff48a0a8f06',RECEIPT=7478733998,APPROVAL='7478415415';
 const WORKFLOW='.github/workflows/shared-role-isolated-limited-https.yml',ACCOUNT='5817f07a73dbb56011012074ce1b11c5',NAME='zenryoku-smash-shared-role-isolated';
 const fail=c=>{throw Error('ISOLATED_INIT_HTTPS_'+c)};
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');

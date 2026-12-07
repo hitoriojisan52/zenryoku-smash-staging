@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '0521d61699954dfe3ad59603615d97e19b7c9556'
+          ref: '3403486d08899f038a6e99536c022ff48a0a8f06'
           path: candidate
           persist-credentials: false
       - uses: actions/setup-node@v4
