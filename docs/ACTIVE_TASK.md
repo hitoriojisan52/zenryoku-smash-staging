@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **CHAT-ONLY-OPERATIONS-20261207 GEN2（#789/#517）** — 承認7481480307。通常production非force pushの認可境界をoffline候補で検証。実run/対象SHA・前ref/祖先・同版stage job成功・受入/個別承認/新permit・前稼働版witness・期限・run番号を照合、結果は常にdeploymentAllowed=false。既存本番実行器・owner手動/単回/必須独立承認・無料枠/排他・非再送は変更しない。架空45ケース成功、候補CI・独立評価・保全待ち。実Environment/保護・GitHub実読取・単回/既存実行器統合は未証明、PR1010と重複改修しない。本番ref/実配備/権限/費用は別承認。詳細#789。
+
 - **D-MODE-20261207 GEN10-R（#517 途中停止後の読戻し）** — GEN10 run47810184656 版77793c95-7f72-4b58-97f9-e40519147b0f ACK・同一namespace確認・HTTPS閉鎖読戻し成功。業務試験は包括エラーで停止、回数/部分変更不明。承認7480181749消費、再実行/初期化/再配備/route開放禁止。既存read-only auditのgen10_postimage_only候補は固定閉鎖Worker/active版/D1、fresh70% reserve・固定架空fixture aggregate SELECTのみ、実データ/DO/Worker起動/変更なし。CI/評価/保全後、ユーザー起動可否確認。詳細#517 7480601375。
 
 - **D-MODE-20261207 GEN10（#517 配備済み隔離環境復旧候補）** — ユーザー復旧承認、GEN9-R run47804028508 success・自己参照1/外部0/閉鎖確認。元version83037b52-4343-467e-9e9c-8dd2960aa656・D1/DO保持、初回receipt BOUND再利用禁止。offline復旧候補は固定version/同一namespace/active100%/module digest/既存binding確認、migrationsなし、旧4secret固定版継承・gate/windowだけ更新。新承認7480181749に限定した新owner初回run・固定版・既存共有排他・fresh D1/Worker70% reserve・DO実測超過停止・欠測/storage余裕のみ許容。初期化/migrationsなし。既存transport/scenario/旧版読戻し再利用。実行器候補CI/独立評価/保全・main統合・起動前照合までは実操作禁止。詳細#517 7479727687。
