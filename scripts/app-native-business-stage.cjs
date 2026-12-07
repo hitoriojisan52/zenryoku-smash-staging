@@ -233,7 +233,7 @@ function config(c,dir,assets,initialOverrides){
  const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
  const revision=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?process.env.GITHUB_SHA:null;
  const buildInfo=revision?{revision,builtAt:new Date().toISOString()}:null;
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nconst legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(initialOverrides)+';\nconst nrImageEtags='+JSON.stringify(nrImageEtags)+';\nconst buildInfo='+JSON.stringify(buildInfo)+';\nexport default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(assets,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
@@ -1429,7 +1429,7 @@ async function main(){
  try{
   // One immutable generated snapshot for bundling and exact public-byte witnesses.
   // This is scoped to the current checked-out commit and deployment invocation.
-  const nrDelivery=require('./my-smash-nr-delivery.cjs').prepareNrDelivery(ROOT,require('./app-native-legacy-assets.cjs').legacyAssets(ROOT));
+  const nrDelivery=require('./app-native-build-assets.cjs').prepareBuildAssets(ROOT);
   const deploymentAssets=Object.freeze(nrDelivery.assets);
   if(nrDelivery.optimized)console.log('ZS_APP_STAGE_NR_DELIVERY_OPTIMIZED: '+JSON.stringify({count:80,width:240,height:240,beforeBytes:nrDelivery.beforeBytes,afterBytes:nrDelivery.afterBytes}));
   const conf=config(c,dir,deploymentAssets,nrDelivery.initialOverrides);

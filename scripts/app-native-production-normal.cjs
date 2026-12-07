@@ -57,8 +57,8 @@ function prepareNormalSources(input,read){
  if(!worker.includes("fetch:()=>reply(503")||!worker.includes("scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED')")||auth.includes('id="bootstrapIdentity"')||auth.includes('bootstrapFingerprint:'))fail('CLOSED_CANDIDATE');
  return Object.freeze({...g,worker,auth,lastAccess,releaseAllowed:false,deploymentAllowed:false});
 }
-function prepareNormalAssets(input,read,assets){
- const g=prepareNormalSources(input,read),out={...assets};
+function convertNormalAssets(g,assets){
+ const out={...assets};
  for(const [key,source] of [['d1-live-transport.js','live'],['d1-registration-transport.js','registration']]){
   // legacyAssets adds the access signal and entry transport to these files.
   // Preserve those transformations; replace only the exact origin guard.
@@ -69,4 +69,5 @@ function prepareNormalAssets(input,read,assets){
  }
  return out;
 }
-module.exports={prepareNormalSources,prepareNormalAssets,paths,base};
+function prepareNormalAssets(input,read,assets){return convertNormalAssets(prepareNormalSources(input,read),assets)}
+module.exports={prepareNormalSources,prepareNormalAssets,convertNormalAssets,paths,base};

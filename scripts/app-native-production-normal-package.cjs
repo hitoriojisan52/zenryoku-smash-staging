@@ -3,10 +3,10 @@
 // no credentials, no remote writes. Exact target and origin pin are reused.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process'),{gzipSync}=require('node:zlib');
-const {prepareNormalSources,prepareNormalAssets,base}=require('./app-native-production-normal.cjs');
+const {prepareNormalSources,convertNormalAssets,base}=require('./app-native-production-normal.cjs');
 const {validateProductionTarget}=require('./app-native-production-target.cjs');
-const {legacyAssets}=require('./app-native-legacy-assets.cjs');
-const {prepareNrDelivery,nrDeliveryEtags}=require('./my-smash-nr-delivery.cjs');
+const {prepareBuildAssets,buildAssetDeclarations}=require('./app-native-build-assets.cjs');
+const {nrDeliveryEtags}=require('./my-smash-nr-delivery.cjs');
 const {loadPdfAssets,assetConfig,PREFIX}=require('./native-receipt-pdf-assets.cjs');
 const {receiptKey}=require('./app-native-production-receipt.cjs');
 const fail=c=>{throw Error('PRODUCTION_NORMAL_PACKAGE_NO_GO_'+c)};
@@ -58,13 +58,13 @@ function materializeBundle({input,root,dir,runtimeDir,builtAt,pdfDist}){
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
  const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess};
  for(const [p,s] of Object.entries(gen))fs.writeFileSync(path.join(sourceRoot,base,p),s);
- const nr=prepareNrDelivery(root,legacyAssets(root)),assets=prepareNormalAssets(input,read,nr.assets),tags=nrDeliveryEtags(assets);
+ const nr=prepareBuildAssets(root),assets=convertNormalAssets(g,nr.assets),tags=nrDeliveryEtags(assets);
  const pdf=pdfPlan(loadPdfAssets(pdfDist));
  const entry=path.join(sourceRoot,'entry.mjs');
  // In nonpublic form even a direct request is closed before DB/LINE access.
  // No release flag is ever supplied by the current workflow.
  fs.writeFileSync(entry,"import {handleProductionBusiness} from './d1-staging/app-native/production-normal.generated.mjs';\n"+
-  'const legacyAssets='+JSON.stringify(assets)+';\nconst nrInitialAssetOverrides='+JSON.stringify(nr.initialOverrides)+';\nconst nrImageEtags='+JSON.stringify(tags)+';\nconst buildInfo='+JSON.stringify({revision:t.revision,builtAt})+';\n'+
+  buildAssetDeclarations(assets,nr.initialOverrides,tags,{revision:t.revision,builtAt})+
   "const closed=()=>new Response(JSON.stringify({ok:false,error:'production_not_approved'}),{status:503,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});\n"+
   'const pdfPaths=new Set('+JSON.stringify(Object.keys(pdf.manifest).sort())+');\n'+
   'const target='+JSON.stringify({origin:t.origin,revision:t.revision,login:t.loginChannelId})+';\n'+

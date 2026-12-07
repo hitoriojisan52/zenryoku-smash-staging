@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN2（#517/#981、D方式・承認済）** — 承認7474328880/7474335881、GEN1 7474625388。基準main `920d2d73`、本番Version6非公開/旧permit消費済。共通ビルド資産生成とentry宣言の一本化、production重複ソース生成削減を別候補で実施。既存の環境選択・認証・公開・権限・Cron・無料枠ゲート不変。CI/独立保全/検証反映は別証跡。#999等旧候補/GEN248追加診断は必要性判定まで保留、実行・統合・削除なし。次は共通runtimeの環境設定化、通常配備の初期/復旧経路分離。production作成/更新・本番/実データは個別承認。旧索引のGEN248/GEN39は当時記録で、最新状態は#517/#981を優先。
+
 - **PROD-RESUME-20261202 GEN248（#517/#981）** — A案7473640436、GEN247 PR999 CI5/5・固定候補維持7473747022。公式Settings nodeでWorkflow datasetのenabled/availableFields/count・日次全窓maxDuration/retention/selection条件を先に確認する読取限定診断を追加。固定GraphQL最大2回、SQL/Billing/inventory/Worker/配備/許可発行0、従来の実行ゲート・旧許可消費不変、CODE形状は固定enumのみ。既知不足/不明/403/429等は追加読取停止、欠測0扱い禁止。新規実環境通信なし、CI/保全待ち。#999未統合・Version6非公開維持。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN39（#981/#517）** — #981承認7473069676、GEN38本番readback47756182382 success、#517 7472762482現行Version6確定、旧更新/読戻しpermit消費済。今後のsource run>8向けに別kind v2の未編集owner証跡/新規個別承認/単回permitを固定run・旧permit/approval・唯一witness・対象・revision・予算・時系列で照合。旧v1は消費済permit番号に限定、通常実測経路・NO_DATA厳格判定・60CF API/固定catalog1回reported<=2048/write0・共有排他/owner/main/attempt1/閉鎖/非再送を維持。独立評価6216318755 P2×2に対応（認証済みPUT intentの旧permit/approvalとwitness digestを記録・照合、v2承認/証跡を各再認可時再取得）。20+8回帰候補、最終CI・独立保全待ち。実環境操作/新permitなし。Workflows/DO実測障害・全account上界未証明は別残課題、公開/本番実行/権限変更なし。
