@@ -891,7 +891,14 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
 // existing per-run owner records and require a separate Environment review.
 // A same-owner review is NOT evidence of a distinct human reviewer.
 // The current CLI/Workflow does not select this contract.
-function verifyProductionPushEvidence({revision,previousProductionRevision,main,production,protection,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now}={}){
+// GEN38: explicitly separate the future initial-release closed update's
+// per-run owner records from observation. Both verifiers are still evidence
+// only; neither creates a runner authorization or grants remote access.
+const productionPushObservationKinds=Object.freeze({approval:'zs-prod-production-push-closed-approval-v1',permit:'zs-prod-production-push-closed-permit-v1'});
+const productionPushInitialReleaseKinds=Object.freeze({approval:'zs-prod-production-push-initial-release-closed-approval-v1',permit:'zs-prod-production-push-initial-release-closed-permit-v1'});
+function verifyProductionPushEvidence(args){return verifyProductionPushEvidenceFor(args,productionPushObservationKinds)}
+function verifyProductionPushInitialReleaseEvidence(args){return verifyProductionPushEvidenceFor(args,productionPushInitialReleaseKinds)}
+function verifyProductionPushEvidenceFor({revision,previousProductionRevision,main,production,protection,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now}={},kinds){
  const invalid=()=>fail('PRODUCTION_PUSH_EVIDENCE');
  const scope={revision,previousProductionRevision,workflowId:ordinaryWorkflowId,runNumber:run?.run_number,targetHash};
  const ownerRecord=c=>c&&pos(c.id)&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=2048;
@@ -911,7 +918,7 @@ function verifyProductionPushEvidence({revision,previousProductionRevision,main,
  let a,p;try{a=JSON.parse(approval.body);p=JSON.parse(permit.body)}catch{invalid()}
  const pins={...scope,priorVersionHash:p?.priorVersionHash,priorDeploymentHash:p?.priorDeploymentHash,priorRevision:p?.priorRevision};
  if(!hex64(pins.priorVersionHash)||!hex64(pins.priorDeploymentHash)||!sha40(pins.priorRevision)||pins.priorRevision===revision)invalid();
- if(!exactKeys(a,{...ordinaryApprovalExpected(p,pins),kind:'zs-prod-production-push-closed-approval-v1'})||!exactKeys(p,{...ordinaryPermitExpected(p,pins),kind:'zs-prod-production-push-closed-permit-v1',approvalRecord:approval.id}))invalid();
+ if(!exactKeys(a,{...ordinaryApprovalExpected(p,pins),kind:kinds.approval})||!exactKeys(p,{...ordinaryPermitExpected(p,pins),kind:kinds.permit,approvalRecord:approval.id}))invalid();
  const approved=Date.parse(approval.created_at),created=Date.parse(permit.created_at),started=Date.parse(run.created_at),until=Date.parse(p.validUntil);
  if(![approved,created,started,until].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved>created||created>started||started>now||until<=now||until-created>3600000)invalid();
  const name='app-native-business-production',rules=environment?.protection_rules;
@@ -929,7 +936,11 @@ function verifyProductionPushEvidence({revision,previousProductionRevision,main,
 // no Cloudflare requests, no CLI selection, no authorization claim. Locate
 // an exact immutable permit in a single bounded recent-comment page; never
 // ask the operator to transcribe its ID and never retry a denied/unknown read.
-async function observeProductionPushEvidence({env,event,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
+async function observeProductionPushEvidence(args){return readProductionPushEvidenceFor(args,productionPushObservationKinds)}
+// Offline/injected-reader candidate only. CLI and workflow do not select
+// this function; it uses no production credentials and cannot deploy.
+async function inspectProductionPushInitialReleaseEvidence(args){return readProductionPushEvidenceFor(args,productionPushInitialReleaseKinds)}
+async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date.now,report=()=>{}}={},kinds){
  const revision=env?.GITHUB_SHA,previousProductionRevision=event?.before,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER);
  const invalid=()=>fail('PRODUCTION_PUSH_EVIDENCE');
  if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/production'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_production_candidate'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/production'||env.GITHUB_WORKFLOW_SHA!==revision||!sha40(revision)||!sha40(previousProductionRevision)||revision===previousProductionRevision||!pos(runId)||!pos(runNumber)||runNumber<=4||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof fetcher!=='function'||typeof clock!=='function')invalid();
@@ -944,9 +955,9 @@ async function observeProductionPushEvidence({env,event,fetcher=fetch,clock=Date
  for(const c of comments){
   if(typeof c?.body!=='string'||c.body.length>2048)continue;
   let p;try{p=JSON.parse(c.body)}catch{continue}
-  if(p?.kind==='zs-prod-production-push-closed-permit-v1'&&p.revision===revision&&p.previousProductionRevision===previousProductionRevision&&p.workflowId===ordinaryWorkflowId&&p.runNumber===runNumber&&p.targetHash===targetHash)candidates.push({c,p});
+  if([productionPushObservationKinds.permit,productionPushInitialReleaseKinds.permit].includes(p?.kind)&&p.revision===revision&&p.previousProductionRevision===previousProductionRevision&&p.workflowId===ordinaryWorkflowId&&p.runNumber===runNumber&&p.targetHash===targetHash)candidates.push({c,p});
  }
- if(candidates.length!==1||!pos(candidates[0].c.id)||!pos(candidates[0].p.approvalRecord)||candidates[0].c.id===candidates[0].p.approvalRecord)invalid();
+ if(candidates.length!==1||candidates[0].p.kind!==kinds.permit||!pos(candidates[0].c.id)||!pos(candidates[0].p.approvalRecord)||candidates[0].c.id===candidates[0].p.approvalRecord)invalid();
  const {c:permit,p}=candidates[0],approval=await get('/issues/comments/'+p.approvalRecord,'PUSH_APPROVAL');
  if(approval?.id!==p.approvalRecord)invalid();
  const main=await get('/branches/main','PUSH_MAIN'),production=await get('/branches/production','PUSH_PRODUCTION');
@@ -956,7 +967,7 @@ async function observeProductionPushEvidence({env,event,fetcher=fetch,clock=Date
  const branchRules=await get('/environments/app-native-business-production/deployment-branch-policies?per_page=100','PUSH_BRANCH_POLICIES');
  const reviews=await get('/actions/runs/'+runId+'/approvals','PUSH_REVIEW');
  const jobs=await get('/actions/runs/'+runId+'/attempts/1/jobs?per_page=100','PUSH_JOBS');
- return verifyProductionPushEvidence({revision,previousProductionRevision,main,production,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now:clock()});
+ return verifyProductionPushEvidenceFor({revision,previousProductionRevision,main,production,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now:clock()},kinds);
 }
 function ordinaryMode(event){
  const v=event?.inputs?.ordinary_closed_update;
@@ -986,4 +997,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={observeProductionPushEvidence,verifyProductionPushEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};

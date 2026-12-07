@@ -158,6 +158,22 @@ async function productionPushFixture(){
  assert.equal(native.nativeRulesObserved,true);assert.equal(native.branchProtectionDetailsVerified,false);assert.equal(native.bypassConfigurationVerified,false);assert.equal(native.remoteAuthorized,false);
  for(const rules of [[],effectiveRules.slice(0,1),effectiveRules.map(r=>({...r,ruleset_source:'other/repo'})),[{...effectiveRules[0],ruleset_id:333},effectiveRules[1]]])assert.throws(()=>verify({...args,protection:undefined,effectiveRules:rules}),/PRODUCTION_PUSH_EVIDENCE/);
  assert.throws(()=>verify({...args,effectiveRules}),/PRODUCTION_PUSH_EVIDENCE/);
+ // GEN38: distinct owner records for future initial-release closed updates;
+ // this remains a non-authorizing candidate, not a new runtime mode.
+ const initialApproval={...a,body:JSON.stringify({...JSON.parse(a.body),kind:'zs-prod-production-push-initial-release-closed-approval-v1'})};
+ const initialPermit={...p,body:JSON.stringify({...JSON.parse(p.body),kind:'zs-prod-production-push-initial-release-closed-permit-v1'})};
+ const verifyInitial=mod.exports.verifyProductionPushInitialReleaseEvidence;
+ const initialArgs={...args,approval:initialApproval,permit:initialPermit};
+ const initialResult=verifyInitial(initialArgs);
+ assert.equal(initialResult.remoteAuthorized,false);assert.equal(initialResult.deploymentAllowed,false);assert.equal(initialResult.publicationAllowed,false);
+ assert.equal(initialResult.priorRevision,pins.priorRevision);
+ assert.throws(()=>verify(initialArgs),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.throws(()=>verifyInitial(args),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.throws(()=>verifyInitial({...initialArgs,approval:a}),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.throws(()=>verifyInitial({...initialArgs,permit:p}),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.throws(()=>verifyInitial({...initialArgs,permit:{...initialPermit,body:JSON.stringify({...JSON.parse(initialPermit.body),unknownQuotaApproved:true})}}),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.throws(()=>verifyInitial({...initialArgs,now:now+600000}),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.equal(verifyInitial({...initialArgs,protection:undefined,effectiveRules}).bypassConfigurationVerified,false);
  const authEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/production',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_production_candidate',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/production',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
  const since=encodeURIComponent(new Date(Date.parse(args.run.created_at)-3600000).toISOString());
  const paths=['/actions/runs/'+runId,'/issues/517/comments?since='+since+'&per_page=100','/issues/comments/'+a.id,'/branches/main','/branches/production','/rules/branches/production?per_page=100&page=1','/environments/app-native-business-production','/environments/app-native-business-production/deployment-branch-policies?per_page=100','/actions/runs/'+runId+'/approvals','/actions/runs/'+runId+'/attempts/1/jobs?per_page=100'];
@@ -191,6 +207,25 @@ async function productionPushFixture(){
   assert.doesNotMatch(JSON.stringify(diagnostics),/fixture\.session\.token|untrusted network error/);
  }
  console.log('GEN34 production read-only evidence: 1 observed, 16 refused; setup bypass unverified, no authorization');
+ // The exact same bounded GET reader is reused, with no mixed-purpose
+ // selection and no fallback from a rejected initial-release record.
+ for(const mode of ['initial-ok','initial-old','initial-mixed','observer-initial','initial-duplicate','initial-mismatched-approval']){
+  const calls=[];
+  const selected=mode==='initial-old'?[a,p]:mode==='initial-mixed'?[a,p,initialApproval,{...initialPermit,id:p.id+10}]:mode==='initial-duplicate'?[initialApproval,initialPermit,{...initialPermit,id:p.id+10}]:[initialApproval,initialPermit];
+  const read=async(url,o)=>{
+   const n=calls.length;calls.push(url);assert.equal(url,'https://api.github.com/repos/'+repo+paths[n]);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
+   const value=n===1?selected:n===2?(mode==='initial-mismatched-approval'?a:initialApproval):values[n];
+   return new Response(JSON.stringify(value));
+  };
+  const invoke=()=> (mode==='observer-initial'?mod.exports.observeProductionPushEvidence:mod.exports.inspectProductionPushInitialReleaseEvidence)({env:authEnv,event:args.event,fetcher:read,clock:()=>now});
+  if(mode==='initial-ok'){
+   const observed=await invoke();assert.equal(observed.remoteAuthorized,false);assert.equal(observed.deploymentAllowed,false);assert.equal(observed.publicationAllowed,false);assert.equal(calls.length,10);
+  }else{
+   await assert.rejects(invoke,/PRODUCTION_NORMAL_EXECUTION_NO_GO_/);
+   assert.equal(calls.length,mode==='initial-mismatched-approval'?10:2,mode);
+  }
+ }
+ console.log('GEN38 initial-release evidence: distinct exact records, no mixed selection, bounded read-only requests; execution not connected');
 }
 // GEN17: actual read adapter against fictional provider. No live I/O.
 // GEN19: exact immutable per-run approval, real GitHub response shape.
