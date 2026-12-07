@@ -33,6 +33,7 @@ async function simulate(mode,dispatchPermit){
   calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
   const res=(result,errors=[])=>Response.json({success:true,errors,result,...(url.endsWith('?page=1&per_page=100')?{result_info:{page:1,per_page:100,count:result.length,total_count:mode==='incompleteList'?result.length+1:result.length}}:{})});
   if(url===base+'/workers/workers/'+workerId){
+   if(mode==='httpsFinalProofRate'&&httpsCalls===34&&o.method==='GET')return new Response(null,{status:429,headers:{'retry-after':'60'}});
    if(o.method==='PATCH'){assert.equal(limited,true);if(mode==='httpsRateLimited')return new Response(null,{status:429,headers:{'retry-after':'60'}});const b=JSON.parse(o.body);assert.deepEqual(Object.keys(b),['subdomain']);routeEnabled=b.subdomain.enabled;if(routeEnabled&&mode==='httpsLostOpen')throw Error('lost open');}
    return res(mode==='public'?{...worker,subdomain:{enabled:true,previews_enabled:false}}:deployed?{...worker,deployed_on:new Date(now).toISOString(),subdomain:{enabled:routeEnabled,previews_enabled:false}}:worker,null);
   }
@@ -168,6 +169,7 @@ async function simulate(mode,dispatchPermit){
  for(const [mode,count,patches] of [['httpsWrongOrigin',0,0],['httpsLostOpen',0,2],['httpsLostRequest',13,2],['httpsBadPostimage',34,2],['httpsRateLimited',0,1]]){
   const x=await simulate(mode);assert.ok(x.error,mode);assert.equal(x.routeEnabled,false,mode);assert.equal(x.httpsCalls,count,mode);assert.equal(x.calls.filter(([u,m])=>m==='PATCH').length,patches,mode);assert.equal(x.calls.filter(([u])=>u.includes('/workflows')).length,0,mode);
  }
+ const stopped=await simulate('httpsFinalProofRate');assert.match(stopped.error?.message||'',/HTTPS_RATE_LIMIT/);assert.equal(stopped.httpsCalls,34);assert.equal(stopped.routeEnabled,true);assert.equal(stopped.calls.filter(([u,m])=>m==='PATCH').length,1);assert.deepEqual(stopped.calls.at(-1),[base+'/workers/workers/'+workerId,'GET']);
  const limitedPath='.github/workflows/shared-role-isolated-limited-https.yml',candidate='a'.repeat(40),limitedEnv={...env,GITHUB_WORKFLOW_REF:repo+'/'+limitedPath+'@refs/heads/main',GITHUB_RUN_NUMBER:'1',ZS_ISOLATED_LIMITED_RECEIPT_ID:'7478415416'};
  const limitedRecord={id:7478415416,user:{id:actorId},author_association:'OWNER',issue_url:'https://api.github.com/repos/'+repo+'/issues/517',body:'ZS_ISOLATED_LIMITED_HTTPS_V1\napproval=7478415415\nstate=BOUND\nmain='+mainRevision+'\ncandidate='+candidate+'\nrunNumber=1\nrunId=12345'};
  const limitedHistory={total_count:1,workflow_runs:[{...runRecord,path:limitedPath,run_number:1}]};
