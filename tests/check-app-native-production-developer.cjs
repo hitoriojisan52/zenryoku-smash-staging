@@ -12,9 +12,10 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   for(const x of buildPlan().batch)db.prepare(x.sql).all(...x.params);
   fs.cpSync(path.join(root,'d1-staging'),path.join(dir,'d1-staging'),{recursive:true});
   const base=path.join(dir,'d1-staging/app-native');
+  assert.match(g.runtimeIdentity,/const NORMAL_TARGET=Object\.freeze\(/);
   fs.writeFileSync(path.join(base,'production-developer-auth.generated.mjs'),g.auth);
   fs.writeFileSync(path.join(base,'production-developer-entry.generated.mjs'),g.worker);
-  for(const [p,s] of Object.entries({'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess}))fs.writeFileSync(path.join(base,p),s);
+  for(const [p,s] of Object.entries({'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess,'runtime-identity.mjs':g.runtimeIdentity}))fs.writeFileSync(path.join(base,p),s);
   const mod=await import(pathToFileURL(path.join(base,'production-developer-entry.generated.mjs')).href);
   const normal=await import(pathToFileURL(path.join(base,'production-developer-bootstrap.mjs')).href);
   const subject='U'+'a'.repeat(32),other='U'+'b'.repeat(32),ownerHash=createHash('sha256').update(subject).digest('hex'),id='M-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';

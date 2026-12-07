@@ -30,6 +30,6 @@ function prepareDeveloperSources(input,read){
  if(!handler.includes('const LIMITED_TARGET=__LIMITED_TARGET__;'))throw Error('DEVELOPER_HANDLER_SOURCE_DRIFT');
  auth=prefix+auth+'\n'+replace(handler,'__LIMITED_TARGET__',JSON.stringify(target));
  const worker="import {handleProductionDeveloperEnrollment} from './production-developer-auth.generated.mjs';\nexport {handleProductionDeveloperEnrollment};\nexport default {fetch:(req,env)=>handleProductionDeveloperEnrollment(req,env),scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED')}};\n";
- return Object.freeze({auth,worker,target,tabs:g.tabs,menus:g.menus,messaging:g.messaging,lastAccess:g.lastAccess,releaseAllowed:false,deploymentAllowed:false,missingActivationScope:['isolated-package','read-only-preflight','single-use-deployment-permit','live-closure-and-reversion']});
+ return Object.freeze({auth,worker,target,tabs:g.tabs,menus:g.menus,messaging:g.messaging,lastAccess:g.lastAccess,runtimeIdentity:g.runtimeIdentity,releaseAllowed:false,deploymentAllowed:false,missingActivationScope:['isolated-package','read-only-preflight','single-use-deployment-permit','live-closure-and-reversion']});
 }
 module.exports={prepareDeveloperSources};

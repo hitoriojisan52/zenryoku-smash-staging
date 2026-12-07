@@ -12,6 +12,10 @@ on:
       - 'd1-staging/app-native/auth-bff.mjs'
       - 'd1-staging/app-native/member-last-access.mjs'
       - 'tests/check-app-native-production-normal.cjs'
+      - 'scripts/app-native-production-developer.cjs'
+      - 'scripts/app-native-production-developer-package.cjs'
+      - 'tests/check-app-native-production-developer.cjs'
+      - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-normal-package.cjs'
       - 'scripts/app-native-build-assets.cjs'
       - 'tests/check-app-native-build-assets.cjs'
@@ -48,6 +52,7 @@ jobs:
           node --check scripts/app-native-production-normal.cjs
           node tests/check-app-native-build-assets.cjs
           node tests/check-app-native-production-normal.cjs
+          node tests/check-app-native-production-developer.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-initialization-preflight.cjs
@@ -66,4 +71,6 @@ jobs:
       - name: Exact bundled multipart and real local workerd (closed)
         env:
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
-        run: node tests/check-app-native-production-normal-workerd.cjs
+        run: |
+          node tests/check-app-native-production-normal-workerd.cjs
+          node tests/check-app-native-production-developer-package.cjs
