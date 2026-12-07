@@ -445,19 +445,20 @@ async function observeOrdinary(mode){
   const initialPackage=require('../scripts/app-native-production-initialization-package.cjs');
   for(const k of ['checkWorkerQuota','verifyCombinedQuota','collectQuota'])assert.equal(shared[k],legacy[k]);
   assert.equal(shared.verifyQuota,initialPackage.verifyQuota);
+  const measuredAt=Date.parse(date);
   const d1={day,observedAt:date,rowsRead:10,rowsWritten:2,withinReserve:true};
   const worker={day,observedAt:date,requests:0,withinReserve:true};
-  const calls=[],args={account,token:'t'.repeat(48),clock:()=>now,readD1:async()=>{calls.push('d1');return d1},readWorker:async()=>{calls.push('worker');return worker}};
+  const calls=[],args={account,token:'t'.repeat(48),clock:()=>measuredAt,readD1:async()=>{calls.push('d1');return d1},readWorker:async()=>{calls.push('worker');return worker}};
   assert.deepEqual(await shared.collectQuota(args),{d1,worker});
   assert.deepEqual(calls,['d1','worker']);calls.length=0;
   await assert.rejects(()=>shared.collectQuota({...args,readD1:async()=>{calls.push('d1');return {...d1,rowsRead:3450000}}}),/PRODUCTION_INIT_PACKAGE_NO_GO_QUOTA/);
   assert.deepEqual(calls,['d1']);calls.length=0;
   await assert.rejects(()=>shared.collectQuota({...args,readWorker:async()=>{calls.push('worker');throw Error('PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA')}}),/WORKER_NO_DATA/);
   assert.deepEqual(calls,['d1','worker']);
-  assert.throws(()=>shared.verifyCombinedQuota({d1,worker:{...worker,requests:69000}},now),/WORKER_RESERVE/);
-  assert.throws(()=>shared.verifyCombinedQuota({d1,worker:{day,state:'NO_DATA',observedAt:date}},now),/WORKER_RESERVE/);
-  assert.throws(()=>shared.verifyCombinedQuota({d1:{...d1,rowsWritten:68000},worker},now),/NO_GO_QUOTA/);
-  assert.throws(()=>shared.verifyCombinedQuota({d1,worker:{...worker,observedAt:new Date(now-300001).toISOString()}},now),/WORKER_RESERVE/);
+  assert.throws(()=>shared.verifyCombinedQuota({d1,worker:{...worker,requests:69000}},measuredAt),/WORKER_RESERVE/);
+  assert.throws(()=>shared.verifyCombinedQuota({d1,worker:{day,state:'NO_DATA',observedAt:date}},measuredAt),/WORKER_RESERVE/);
+  assert.throws(()=>shared.verifyCombinedQuota({d1:{...d1,rowsWritten:68000},worker},measuredAt),/NO_GO_QUOTA/);
+  assert.throws(()=>shared.verifyCombinedQuota({d1,worker:{...worker,observedAt:new Date(measuredAt-300001).toISOString()}},measuredAt),/WORKER_RESERVE/);
  }
  for(const mode of ['ok','alternative','stale','no-data','bad-target','missing-page','bad-schema','open-surface','unknown-sql'])await observeOrdinary(mode);
  console.log('GEN17 fixed-target ordinary reader: 9/9, exact SELECT, no Workflow/DO queries, non-resend PASS');
