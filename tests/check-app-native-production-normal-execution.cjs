@@ -557,7 +557,9 @@ async function observeOrdinary(mode,initialRelease=false){
  assert.ok(y.includes("github.ref == 'refs/heads/main'")&&y.includes("github.run_attempt == '1'")&&y.includes("github.event.sender.id == 357278270")&&y.includes("inputs.expected_sha == github.sha"));
  assert.match(y,/environment: app-native-business-production/);
  assert.match(y,/permissions:\s+contents: read\s+actions: read\s+issues: read/);
- assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,1);
+ assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs\s*$/gm)||[]).length,1);
+ assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --observe-production-push\s*$/gm)||[]).length,1);
+ assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,2);
  console.log('GEN20 explicit mode and unchanged shared production workflow fences PASS');
  for(const mode of ['recovery-unknown','recovery-expired','recovery-prior','recovery-wrong-witness','recovery-wrong-source'])await observeOrdinary(mode);
  const readbackYml=fs.readFileSync(path.join(__dirname,'../.github/workflows/app-native-production-normal-readback.yml'),'utf8');
