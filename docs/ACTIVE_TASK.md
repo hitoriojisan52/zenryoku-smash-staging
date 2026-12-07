@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN39（#981/#517）** — #981承認7473069676、GEN38本番readback47756182382 success、#517 7472762482現行Version6確定、旧更新/読戻しpermit消費済。今後のsource run>8向けに別kind v2の未編集owner証跡/新規個別承認/単回permitを固定run・旧permit/approval・唯一witness・対象・revision・予算・時系列で照合。旧v1は消費済permit番号に限定、通常実測経路・NO_DATA厳格判定・60CF API/固定catalog1回reported<=2048/write0・共有排他/owner/main/attempt1/閉鎖/非再送を維持。20回帰候補、CI・独立評価・保全待ち。実環境操作/新permitなし。Workflows/DO実測障害・全account上界未証明は別残課題、公開/本番実行/権限変更なし。
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN39（#981/#517）** — #981承認7473069676、GEN38本番readback47756182382 success、#517 7472762482現行Version6確定、旧更新/読戻しpermit消費済。今後のsource run>8向けに別kind v2の未編集owner証跡/新規個別承認/単回permitを固定run・旧permit/approval・唯一witness・対象・revision・予算・時系列で照合。旧v1は消費済permit番号に限定、通常実測経路・NO_DATA厳格判定・60CF API/固定catalog1回reported<=2048/write0・共有排他/owner/main/attempt1/閉鎖/非再送を維持。独立評価6216318755 P2×2に対応（認証済みPUT intentの旧permit/approvalとwitness digestを記録・照合、v2承認/証跡を各再認可時再取得）。20+8回帰候補、最終CI・独立保全待ち。実環境操作/新permitなし。Workflows/DO実測障害・全account上界未証明は別残課題、公開/本番実行/権限変更なし。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN13〜38 / PROD-RESUME-20261202 GEN138〜245（#981/#517）** — 完了・停止・旧許可・独立評価・CI等の詳細は[GEN39着手前の固定main索引](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/a407dea524c974e4faf206b8aad14b3b17262083/docs/ACTIVE_TASK.md)およびIssueの最新証跡を参照。#517 7472762482で本番Version6非公開確認済み。#981 7472784121で復旧完了・恒久汎用化を分離。旧許可再利用禁止、#972/#976/#980等の未統合候補は最新状態照合まで統合・実行不可。実業務データ/公開/権限/費用は別承認。
 

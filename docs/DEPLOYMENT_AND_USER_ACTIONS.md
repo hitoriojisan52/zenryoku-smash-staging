@@ -207,12 +207,12 @@ https://liff.line.me/2012771887-50YzlwL5?entry=attendance
 
 ### GEN39: 将来の本番非公開更新の欠測時独立読戻し（v2、候補）
 
-#8 は Version 6 の照合成功（#517 comment 7472762482）・旧許可消費済み。v1 を新規発行しない。通常の実測読戻しは既存通り。将来の通常非公開更新 run_number > 8 が終端 failure/cancelled/timed_out で、唯一の PUT intent が保存されている場合のみ、欠測時の個別承認候補とする。対象版・承認・予算の異なる操作を一括承認しない。
+#8 は Version 6 の照合成功（#517 comment 7472762482）・旧許可消費済み。v1 を新規発行しない。通常の実測読戻しは既存通り。将来の通常非公開更新 run_number > 8 が終端 failure/cancelled/timed_out で、唯一の PUT intent と、認証済み実行器が直前に出力した唯一の ORDINARY_CLOSED_UPLOAD_AUTHORIZED_INTENT が保存されている場合のみ、欠測時の個別承認候補とする。対象版・承認・予算の異なる操作を一括承認しない。
 
-#517 に別々の未編集 owner JSON コメントを時系列順に記録する（ログの唯一の intent を実際に確認し、その値を転記・照合する。ソースはアーカイブログ自体を取得せず、owner 証跡を検証する）。
+#517 に別々の未編集 owner JSON コメントを時系列順に記録する（旧runの deploy_closed ログで両intentが各1件、同一run・実際の旧permit/approval ID、同一witness SHA-256であることを承認前に照合して転記する。別記録で代用しない。ソースはアーカイブログ自体を取得せず、owner 証跡の厳密照合を行う。認証済みintentがない旧runはv2対象外）。
 
-1. `zs-prod-ordinary-readback-source-witness-v2`：`kind, sourceRunId, sourceRunNumber, sourcePermitId, sourceApprovalId, soleIntentCount:1, witness`（既存の全 witness フィールド）。旧実行の終端後に記録。
+1. `zs-prod-ordinary-readback-source-witness-v2`：`kind, sourceRunId, sourceRunNumber, sourcePermitId, sourceApprovalId, soleIntentCount:1, authorizedIntentCount:1, witness, authorizationIntent`（既存の全 witness フィールドと、実ログの `kind:"zs-prod-ordinary-authorized-intent-v1", sourceRunId, sourceRunNumber, sourcePermitId, sourceApprovalId, sourceRevision, targetHash, witnessDigest` の全フィールド。digestは検証済みwitnessの固定フィールド順JSON SHA-256）。旧実行の終端後に記録。
 2. `zs-prod-ordinary-readback-unknown-quota-approval-v2`：`kind, revision, workflowId:442284342, runNumber, sourceRunId, sourceRunNumber, sourcePermitId, sourceApprovalId, sourceRevision, targetHash, evidenceRecord, risk:"ACCOUNT_DAILY_BOUND_UNPROVEN", maxSqlCalls:1, maxReportedRowsReadPerCall:2048, maxWorkerPuts:0, maxAssetBuckets:0`。新規ユーザー個別承認後に記録。
-3. `zs-prod-ordinary-readback-unknown-quota-permit-v2`：`kind, revision, workflowId:442284342, runNumber, sourceRunId, sourcePermitId, witness, approvalRecord, evidenceRecord, risk:"ACCOUNT_DAILY_BOUND_UNPROVEN", maxSqlCalls:1, maxReportedRowsReadPerCall:2048, maxWorkerPuts:0, maxAssetBuckets:0, validUntil`。ユーザー起動可否・最新 main/ordinal/共有排他確認後のみ発行、期限は既存1時間以内。各記録 ID は別、既存承認/実行許可を流用しない。
+3. `zs-prod-ordinary-readback-unknown-quota-permit-v2`：`kind, revision, workflowId:442284342, runNumber, sourceRunId, sourcePermitId, witness, approvalRecord, evidenceRecord, risk:"ACCOUNT_DAILY_BOUND_UNPROVEN", maxSqlCalls:1, maxReportedRowsReadPerCall:2048, maxWorkerPuts:0, maxAssetBuckets:0, validUntil`。ユーザー起動可否・最新 main/ordinal/共有排他確認後のみ発行、期限は既存1時間以内。各記録 ID は別、既存承認/実行許可を流用しない。v2の承認・証跡は各既存再認可時に再取得し、削除・編集・不一致で即時停止する（SELECT直前・最終確定を含む）。既に完了した読取は取り消せず、結果確定・再送は不可。
 
 既存 readback Workflow の `ordinary_readback=true`、owner/main/attempt1、共有 Environment/排他、既存閉鎖面と履歴・コード・資産設定/識別・bindings・schema 検査を使用。CF API 最大60、固定 catalog SELECT 最大1回・reported rowsRead<=2048/write0、既存 GraphQL 最大2回。厳密 NO_DATA のみ個別例外、既知不足/403/429/通信/不正応答は停止。アカウント上界・70%保証なし。PUT/asset/Worker呼出/公開/実業務SELECT/再送不可。旧版観測も再送許可ではない。読戻し成功後も公開や次回更新は個別承認。新規権限・自動起動なし。
