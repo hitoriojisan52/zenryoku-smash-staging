@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN7（通常更新ビルド候補・#517）** — GEN6 PR1005 fixed `fdf2ff96` CI6/6・Codex指摘0、未統合/未有効化。候補専用の別descendant。既存shared-role-stage-packageの資産生成をGEN2共通buildへ接続、DO初回登録と登録後通常コード更新のdry-run configを分離。初回tag/class登録は既存のまま、通常buildは同じDO class/bindingを保持しmigrationを再要求しない。通常版生成自体は実配備許可ではない。既存upload契約は初回migration必須のまま、実CLI/配備/承認/DB/DO/Secrets/無料枠/権限変更なし。2build回帰候補。既存GEN6を変更せず、CIは次の統合可能条件確定後に実施。詳細#517。
+
 - **D-MODE-20261207 GEN6（共通パスフレーズ候補・#517）** — 基準main `6579905f`、GEN5 PR1004 CI6/6・独立再評価指摘0、検証配備run47778720568結果確認待ち。既存#999固定 `dc2848ac` の業務・SQL・UI・架空回帰を再利用、最新mainとの重複5ファイルを選別：auth/workerはGEN5環境識別を保持して候補差分を結合、stage workflowはブラウザ試験のみ、stage builderの旧inspect入口は採用しない、索引は最新を維持。旧本番生成物のshared-role拒否、実機能有効化・DDL・DO migration/Secrets・公開・配備は未承認のまま。Draft/offline専用、通常配備経路・実DB未変更。旧#999と隔離資源/証跡は保全。GEN6 CI・独立評価・実配備は別条件。最新は#517優先。
 
 - **D-MODE-20261207 GEN5 候補（#517/#981）** — GEN3 PR1002 検証配備47773865975成功、GEN4 PR1003 CI3/3・独立Codex指摘0・main `5efa6f1`、検証runtime変更なし。GEN5はWorker/BFF/領収書復旧/最終アクセスの固定ビルド環境識別を共通moduleへ集約。既存stage/normal/initializationの認証・origin/revision/LIFF・初期化/送信/公開/DB/無料枠境界を維持。候補CI/独立評価/保全/統合・検証配備は各証跡確認まで未完。旧候補・Version6非公開保護・本番個別承認維持。最新状態は#517優先。
