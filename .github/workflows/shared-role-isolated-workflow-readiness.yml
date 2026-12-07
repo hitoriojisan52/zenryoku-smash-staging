@@ -15,6 +15,11 @@ on:
         type: boolean
         required: false
         default: false
+      settings_diagnostic_only:
+        description: 'Read-only dataset entitlement/limits, at most two GraphQL queries; no SQL or initialization.'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -54,6 +59,7 @@ jobs:
       - name: Read fixed target, namespaces, Workflow inventory and usage
         env:
           ZS_ISOLATED_RECONCILE: ${{ inputs.reconcile_failed_first_use }}
+          ZS_ISOLATED_SETTINGS_DIAGNOSTIC: ${{ inputs.settings_diagnostic_only }}
           ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
           ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
         run: node scripts/shared-role-isolated-workflow-readiness.cjs
