@@ -967,8 +967,20 @@ function ordinaryMode(event){
 async function main(){
  const env=process.env,{execFileSync}=require('node:child_process');
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
- const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
  const report=(n,d)=>console.log('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' '+JSON.stringify(d));
+ // This mode only observes GitHub evidence after native Environment review.
+ // It never creates a live authorization, reads Cloudflare or invokes a
+ // deployment runner. Do not fall through to the historic CLI.
+ const args=process.argv.slice(2);
+ if(args.length){
+  if(args.length!==1||args[0]!=='--observe-production-push')fail('CLI_MODE');
+  if(Object.keys(env).some(k=>/^ZS_APP_PROD_(ACCOUNT_ID|BOOTSTRAP_TOKEN|ZONE_READ_TOKEN|ANALYTICS_TOKEN|KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|GAS_CLASPRC_JSON|OWNER_LINE_USER_ID)$/.test(k)))fail('OBSERVATION_CREDENTIALS');
+  const evidence=await observeProductionPushEvidence({env,event,report});
+  console.log('PRODUCTION_PUSH_OBSERVATION_RESULT '+JSON.stringify(evidence));
+  return;
+ }
+ const proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
  const authorize=await (ordinary?ordinaryAuthorization:authorization)({env,event,proveMain,report});
  const result=ordinary?await runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher:fetch,report}):await run({env,authorize,proveMain,report});
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
