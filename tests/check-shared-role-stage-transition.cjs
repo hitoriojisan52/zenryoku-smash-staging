@@ -85,6 +85,23 @@ async function legacyInFlight(db){
    assert.equal(db.prepare(maintenanceSql(true)).get().receipt_free,0);
    assert.throws(()=>apply(db,mb),/malformed JSON/i);assert.equal(state().state,'preimage_present');
    db.exec('ROLLBACK TO test_pending; RELEASE test_pending');
+   // The business claim/result and schedule notice are independent send paths.
+   for(const outcome of [null,'unknown','accepted','failed','skipped']){
+    db.exec('SAVEPOINT business_notice_fixture');
+    const payload=status=>JSON.stringify({entry:{kind:'application',status}});
+    const put=db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,NULL,?,'BIZ-TEST',?)");
+    put.run('NCLAIM-BIZ-TEST','notification.business.claim',end,payload(outcome==='skipped'?'skipped':'processing'));
+    if(outcome&&outcome!=='skipped')put.run('NRESULT-BIZ-TEST','notification.business.result',end,payload(outcome));
+    assert.equal(db.prepare(maintenanceSql(true)).get().notification_free,[null,'unknown'].includes(outcome)?0:1);
+    db.exec('ROLLBACK TO business_notice_fixture; RELEASE business_notice_fixture');
+   }
+   // Defer the foreign key solely in this rolled-back fixture to isolate the
+   // existing delivery status check, without creating a tournament or sending.
+   db.exec('SAVEPOINT schedule_notice_fixture; PRAGMA defer_foreign_keys=ON');
+   db.prepare("INSERT INTO app_entry_schedule_notice_delivery(operation_id,claim_id,kind,status,reason,at_raw,finished_at_raw) VALUES('ENTRY-TEST','CLAIM-TEST','schedule','unknown','fixture',?,?)").run(end,end);
+   assert.equal(db.prepare(maintenanceSql(true)).get().entry_free,0);
+   assert.throws(()=>apply(db,mb),/malformed JSON/i);
+   db.exec('ROLLBACK TO schedule_notice_fixture; RELEASE schedule_notice_fixture; PRAGMA defer_foreign_keys=OFF');
    const inFlight=n?await legacyInFlight(db):null;
    const ack=apply(db,mb);if(inFlight)await inFlight.finish();assert.equal(acknowledge(ack,m.expected).state,'acknowledged');assert.equal(acknowledge(null,e).state,'unknown');assert.equal(acknowledge({...ack,result:ack.result.slice(1)},m.expected).state,'unknown');
    assert.equal(acknowledge({...ack,result:ack.result.map((r,i)=>i? r:{...r,meta:{}})},m.expected).state,'ack_metadata_unknown');

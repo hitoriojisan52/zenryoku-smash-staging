@@ -78,11 +78,14 @@ function verifyClosureVersion(version,detail){
 // This is a partial D1 witness, NOT evidence of external effects being drained.
 const {legacyPendingFreeSql,trashPendingFreeSql}=require('./optional-receipt-deployment.cjs');
 const {activeVersion}=require('./tournament-entry-stage-upgrade.cjs');
+// The business sender records skipped claims directly; a processing claim
+// requires the corresponding terminal result for the same operation and kind.
+const businessFreeSql="NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='notification.business.claim' AND (c.operation_id IS NOT 'NCLAIM-'||c.target_id OR c.target_id IS NULL OR c.actor_member_id IS NOT NULL OR COALESCE(json_extract(c.result_json,'$.entry.kind'),'') NOT IN ('application','visitor','decision') OR NOT ((json_extract(c.result_json,'$.entry.status') IS 'skipped' AND NOT EXISTS(SELECT 1 FROM operation_audit r WHERE r.operation_id='NRESULT-'||c.target_id)) OR (json_extract(c.result_json,'$.entry.status') IS 'processing' AND EXISTS(SELECT 1 FROM operation_audit r WHERE r.operation_id='NRESULT-'||c.target_id AND r.operation='notification.business.result' AND r.target_id=c.target_id AND r.actor_member_id IS NULL AND json_extract(r.result_json,'$.entry.kind')=json_extract(c.result_json,'$.entry.kind') AND json_extract(r.result_json,'$.entry.status') IN ('accepted','failed')))))) AND NOT EXISTS(SELECT 1 FROM operation_audit r WHERE r.operation='notification.business.result' AND NOT EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation_id='NCLAIM-'||r.target_id AND c.operation='notification.business.claim' AND c.target_id=r.target_id AND r.operation_id='NRESULT-'||c.target_id))";
 const maintenanceSql=entry=>{
  if(typeof entry!=='boolean')stop('MAINTENANCE_SCHEMA');
  return "SELECT ("+legacyPendingFreeSql+") AS receipt_free, ("+trashPendingFreeSql+") AS trash_free, "+
- "NOT EXISTS(SELECT 1 FROM app_notification_runs r WHERE r.state<>'done' OR EXISTS(SELECT 1 FROM json_each(r.entries_json) e WHERE COALESCE(json_extract(e.value,'$.status'),'') NOT IN ('accepted','failed','skipped'))) AS notification_free, "+
- (entry?"NOT EXISTS(SELECT 1 FROM app_entry_notice_delivery WHERE status IN ('processing','unknown')) AND NOT EXISTS(SELECT 1 FROM app_entry_menu_sync WHERE lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000)":"1")+" AS entry_free, "+
+ "NOT EXISTS(SELECT 1 FROM app_notification_runs r WHERE r.state<>'done' OR EXISTS(SELECT 1 FROM json_each(r.entries_json) e WHERE COALESCE(json_extract(e.value,'$.status'),'') NOT IN ('accepted','failed','skipped'))) AND "+businessFreeSql+" AS notification_free, "+
+ (entry?"NOT EXISTS(SELECT 1 FROM app_entry_notice_delivery WHERE status IN ('processing','unknown')) AND NOT EXISTS(SELECT 1 FROM app_entry_schedule_notice_delivery WHERE status IN ('processing','unknown')) AND NOT EXISTS(SELECT 1 FROM app_entry_menu_sync WHERE lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000)":"1")+" AS entry_free, "+
  "(SELECT COUNT(*) FROM operation_audit) AS audit_count, (SELECT COUNT(*) FROM ledger_rows) AS ledger_count, (SELECT COUNT(*) FROM members) AS member_count, "+
  "(SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1) AS admin_count";
 };
