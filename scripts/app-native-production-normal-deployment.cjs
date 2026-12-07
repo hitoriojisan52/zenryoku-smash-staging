@@ -151,7 +151,7 @@ function ordinaryPage(b,n,versions){
  const i=b?.result_info;
  if(versions!==undefined&&i===undefined){
   const v=versions?.result,ds=b?.result?.deployments;
-  if(!Array.isArray(v)||!Array.isArray(ds)||v.length<2||n!==v.length-1)fail('ORDINARY_INVENTORY_INCOMPLETE');
+  if(!Array.isArray(v)||!Array.isArray(ds)||ds.length!==n||v.length<2||n!==v.length-1||v.some(x=>!uuid(x?.id)||!Number.isSafeInteger(x.number)))fail('ORDINARY_INVENTORY_INCOMPLETE');
   const ordered=[...v].sort((a,b)=>b.number-a.number);
   if(ordered.some((x,j)=>!Number.isSafeInteger(x.number)||x.number<1||j>0&&x.number!==ordered[j-1].number-1)||ds.some((x,j)=>x?.strategy!=='percentage'||!Array.isArray(x.versions)||x.versions.length!==1||x.versions[0]?.percentage!==100||x.versions[0]?.version_id!==ordered[j].id))fail('ORDINARY_INVENTORY_INCOMPLETE');
   return;
