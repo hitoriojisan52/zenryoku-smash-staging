@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN32（#981/#517）** — 実診断run47736571341/permit7469947224消費済、3job成功、routes=NULL、完全空zones/Pages・非公開/preview off、REST11 GET＋GraphQL2、D1/Worker両NO_DATA、SQL0・配備なし。既存承認のprobeはWorker実測＋事前上界必須のため不可。通常閉鎖更新の同じnull応答拒否を先行互換修正（独立空zones/Pages/domains/Cron等は維持、既存post verifierと一致、70%/認証/排他不変）、実環境未実行。利用量欠測の解除は別条件、旧run再送禁止。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN31（#981/#517）** — 本番読取診断run47735826636/permit7469813771消費済み、offline/authorize成功、observe146355719051 CLOSURE停止、analytics未到達、SQL/配備なし。公式scripts.list routes optional/nullableと既存閉鎖確認実装を照合。原因候補（生応答未記録）に限定し、読取診断のみ省略/nullを独立完全空zones・domains・Pages・Cron・固定閉鎖条件付きで扱う。明示route/未知型拒否、停止理由/形状の固定コードを追加。通常配備gate不変。CI・保全後に新規単回許可をユーザー作業可否確認後発行。旧run再送禁止。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN30（#981/#517、PR #990）** — 独立評価6214768995 P1/P2を修正。共有queue参加を秘密なしの事前owner/permit認証成功後のobserve jobに限定し、参加後に再認証。既存厳密計測器・GraphQL fenceを使用して実測/余裕不足/厳密NO_DATAを独立記録、既存配備gateは不変。SQL/配備/公開なし、実行許可なし。実計測器のHTTP模擬回帰を追加、CI待ち。旧run5再送不可、ユーザー作業可否確認前に時限permit発行禁止。
