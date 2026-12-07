@@ -16,5 +16,9 @@ export function runtimeRevisionMatches(revision){
 // this predicate does not enable a release or replace the member/DB checks.
 export function runtimeMySmashIdentityMatches(env){
  if(!PRODUCTION_NORMAL_RUNTIME)return env?.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env?.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629';
- return env?.ZS_APP_PRODUCTION_RELEASE_ENABLED==='true'&&env.ZS_APP_PRODUCTION_MESSAGING_ENABLED==='true'&&env.APP_NATIVE_LIFF_ENABLED==='true'&&env.APP_NATIVE_BFF_ENABLED==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeRevisionMatches(env.ZS_APP_PRODUCTION_REVISION)&&env.APP_NATIVE_LIFF_ID===NORMAL_TARGET.fullLiffId&&env.APP_NATIVE_MESSAGING_CHANNEL_ID===NORMAL_TARGET.messagingChannelId&&env.APP_NATIVE_PARTICIPANT_TALL_LIFF_ID===undefined;
+ return runtimeProductionLineIdentityMatches(env);
+}
+// Shared fixed identity for future production LINE features, not activation.
+export function runtimeProductionLineIdentityMatches(env){
+ return PRODUCTION_NORMAL_RUNTIME&&env?.ZS_APP_PRODUCTION_RELEASE_ENABLED==='true'&&env.ZS_APP_PRODUCTION_MESSAGING_ENABLED==='true'&&env.APP_NATIVE_LIFF_ENABLED==='true'&&env.APP_NATIVE_BFF_ENABLED==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeRevisionMatches(env.ZS_APP_PRODUCTION_REVISION)&&env.APP_NATIVE_LIFF_ID===NORMAL_TARGET.fullLiffId&&env.APP_NATIVE_MESSAGING_CHANNEL_ID===NORMAL_TARGET.messagingChannelId&&env.APP_NATIVE_PARTICIPANT_TALL_LIFF_ID===undefined;
 }

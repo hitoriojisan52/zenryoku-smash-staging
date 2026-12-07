@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
 const {DatabaseSync}=require('node:sqlite');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {prepareNormalSources,prepareNormalAssets,convertNormalAssets,base}=require('../scripts/app-native-production-normal.cjs');
+const {prepareNormalSources,prepareNormalAssets,convertNormalAssets,prepareInitialFriendshipSchema,base}=require('../scripts/app-native-production-normal.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -58,6 +58,21 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal(prodSmash.mySmashMemberPublicEnabled({...prodSmashEnv,APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:'9000000001-Tall1234'}),false);
   for(const key of Object.keys(stageSmashEnv))assert.equal(stageSmash.mySmashMemberPublicEnabled({...stageSmashEnv,[key]:'false'}),false,key);
   assert.equal(reads,0);assert.equal(writes,0);
+  const stageFriend=await import(pathToFileURL(path.join(root,base,'line-friendship.mjs')).href);
+  const prodFriend=await import(pathToFileURL(path.join(dir,base,'line-friendship.mjs')).href);
+  const bot='U'+'c'.repeat(32);
+  const friendEnv={...prodSmashEnv,APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true',APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:bot,APP_NATIVE_LINE_FRIENDSHIP_BOT_ID:bot};
+  assert.equal(stageFriend.friendshipObservationEnabled({APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'}),true);
+  assert.equal(stageFriend.friendshipObservationEnabled({APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true',APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'true'}),true);
+  assert.equal(prodFriend.friendshipObservationEnabled(friendEnv),true);
+  for(const key of ['ZS_APP_PRODUCTION_RELEASE_ENABLED','ZS_APP_PRODUCTION_MESSAGING_ENABLED','APP_NATIVE_LIFF_ENABLED','APP_NATIVE_BFF_ENABLED','APP_NATIVE_BUSINESS_ENABLED','LINE_LOGIN_CHANNEL_ID','APP_NATIVE_BFF_ORIGIN','ZS_APP_PRODUCTION_REVISION','APP_NATIVE_LIFF_ID','APP_NATIVE_MESSAGING_CHANNEL_ID','APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED','APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED','APP_NATIVE_MESSAGING_BOT_ID','APP_NATIVE_LINE_FRIENDSHIP_BOT_ID']){
+   for(const value of [undefined,'false'])assert.equal(prodFriend.friendshipObservationEnabled({...friendEnv,[key]:value}),false,key);
+  }
+  assert.equal(prodFriend.friendshipObservationEnabled({...friendEnv,APP_NATIVE_LINE_FRIENDSHIP_BOT_ID:'U'+'d'.repeat(32)}),false);
+  assert.equal(prodFriend.friendshipObservationEnabled({...friendEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'}),false);
+  assert.equal(prodFriend.friendshipObservationEnabled({...friendEnv,APP_NATIVE_TOURNAMENT_ENTRY_FRIENDSHIP_BOT_ID:bot}),false);
+  assert.equal(prodFriend.friendshipObservationEnabled({...friendEnv,...stageSmashEnv}),false);
+  assert.equal(await prodFriend.entryFollowerConfirmed(friendEnv,'U'+'a'.repeat(32)),false);
   assert.equal((await call('/d1-app/v1/health',{...env,ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)})).status,503);
   assert.equal(reads,0);
   assert.throws(()=>mod.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
@@ -131,6 +146,33 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal(reads,beforeDenied);
   assert.equal((await call('/d1-app/v1/health',{...env,PHASE39_BOOTSTRAP_KEY:'retained-but-unused',PHASE39_BOOTSTRAP_SUB_SHA256:'f'.repeat(64)})).status,200);
   assert.equal(writes,0);
+  // Exact three-object addition to the existing 60-table production fixture.
+  const friendship=prepareInitialFriendshipSchema();
+  assert.equal(friendship.deploymentAllowed,false);
+  const catalog=()=>db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND sql IS NOT NULL ORDER BY type,name").all().map(x=>[x.type,x.name,x.tbl_name,x.sql]);
+  const snapshot=catalog();
+  assert.equal(snapshot.filter(x=>x[0]==='table').length,60);
+  assert.equal(snapshot.some(x=>x[1].startsWith('app_entry_')),false);
+  const initial=()=>['members','ledger_rows','app_setup_state','operation_audit'].map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY rowid').all());
+  const initialRows=initial();
+  db.exec('SAVEPOINT friendship_candidate');
+  try{
+   for(const sql of friendship.sql)db.exec(sql);
+   const after=catalog(),added=after.filter(x=>!snapshot.some(y=>y[1]===x[1]));
+   assert.deepEqual(added,friendship.objects);
+   assert.deepEqual(after.filter(x=>snapshot.some(y=>y[1]===x[1])),snapshot);
+   assert.deepEqual(initial(),initialRows);
+   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM app_entry_friendship').get().n,0);
+   const insertEvidence=()=>db.prepare("INSERT INTO app_entry_friendship VALUES('M-FO','"+"c".repeat(64)+"',1,1,'follow')").run();
+   const countEvidence=()=>db.prepare('SELECT COUNT(*) AS n FROM app_entry_friendship').get().n;
+   db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)").run('M-FO','架空','U'+'e'.repeat(32),'カクウ');
+   insertEvidence();assert.equal(countEvidence(),1);
+   db.prepare('UPDATE members SET line_user_id=? WHERE member_id=?').run('U'+'f'.repeat(32),'M-FO');assert.equal(countEvidence(),0);
+   insertEvidence();db.prepare("UPDATE members SET active=0 WHERE member_id='M-FO'").run();assert.equal(countEvidence(),0);
+   assert.throws(()=>db.prepare("DELETE FROM members WHERE member_id='M-FO'").run(),/MEMBER_DELETE_GUARD/);
+   assert.throws(()=>db.exec(friendship.sql[0]));
+  }finally{db.exec('ROLLBACK TO friendship_candidate; RELEASE friendship_candidate');}
+  assert.deepEqual(catalog(),snapshot);assert.deepEqual(initial(),initialRows);
   const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root),converted=prepareNormalAssets(input,read,assets);
   for(const k of ['d1-live-transport.js','d1-registration-transport.js']){assert.ok(converted[k].includes('location.origin!=='+JSON.stringify(input.origin)));assert.ok(!converted[k].includes(spec.stageWorker));}
   assert.equal(Object.keys(converted).length,Object.keys(assets).length);

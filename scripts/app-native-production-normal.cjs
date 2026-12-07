@@ -49,4 +49,17 @@ function convertNormalAssets(g,assets){
  return out;
 }
 function prepareNormalAssets(input,read,assets){return convertNormalAssets(prepareNormalSources(input,read),assets)}
-module.exports={prepareNormalSources,prepareNormalAssets,convertNormalAssets,paths,base};
+// Offline only: reuse exactly the existing friendship schema; never import the
+// tournament entry business tables, seeds or migration runner for initial release.
+function prepareInitialFriendshipSchema(){
+ const {expectedEntrySchema}=require('./tournament-entry-deployment-witness.cjs');
+ const table='app_entry_friendship';
+ const names=[table,table+'_identity_change',table+'_withdraw'];
+ const select=version=>expectedEntrySchema(version).filter(x=>names.includes(x[1]));
+ const objects=select('current');
+ if(objects.length!==3||JSON.stringify(objects)!==JSON.stringify(select('legacy'))||
+    objects.some(x=>x[2]!== (x[0]==='table'?table:'members')||x[0]!== (x[1]===table?'table':'trigger'))||
+    new Set(objects.map(x=>x[1])).size!==3)fail('FRIENDSHIP_SCHEMA_DRIFT');
+ return {objects,sql:objects.map(x=>x[3]+';'),deploymentAllowed:false};
+}
+module.exports={prepareNormalSources,prepareNormalAssets,convertNormalAssets,prepareInitialFriendshipSchema,paths,base};
