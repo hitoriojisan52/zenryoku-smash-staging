@@ -160,7 +160,8 @@ function createLimitedHttpsRoute({request,proveActive,emit=()=>{},clock=Date.now
  const read=async()=>{
   const w=await request('GET',HTTPS_WORKER_URL,null);
   const refs=w?.references;
-  if(w?.id!==HTTPS_WORKER_ID||w.name!==TARGET||!Number.isFinite(Date.parse(w.deployed_on))||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206'])||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||!refs||Object.keys(refs).sort().join(',')!=='dispatch_namespace_outbounds,domains,durable_objects,queues,workers'||Object.values(refs).some(v=>!Array.isArray(v)||v.length)||typeof w.subdomain?.enabled!=='boolean'||w.subdomain?.previews_enabled!==false)fail('HTTPS_ROUTE_TARGET');
+  if(w?.id!==HTTPS_WORKER_ID||w.name!==TARGET)fail('HTTPS_ROUTE_IDENTITY');
+  if(!Number.isFinite(Date.parse(w.deployed_on))||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206'])||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||!refs||Object.keys(refs).sort().join(',')!=='dispatch_namespace_outbounds,domains,durable_objects,queues,workers'||Object.values(refs).some(v=>!Array.isArray(v)||v.length)||typeof w.subdomain?.enabled!=='boolean'||w.subdomain?.previews_enabled!==false)fail('HTTPS_ROUTE_TARGET');
   return w.subdomain.enabled;
  };
  const set=async enabled=>{
@@ -186,8 +187,26 @@ function createLimitedHttpsRoute({request,proveActive,emit=()=>{},clock=Date.now
   // a distinct protective operation, not a retry of the open/test. A lost
   // close acknowledgment never triggers a second PATCH.
   try{
-   if(await read()===true)await set(false);
-   else emit({kind:'HTTPS_ALREADY_CLOSED_VERIFIED'});
+   let needsClose=true;
+   try{needsClose=await read();}
+   catch(e){
+    // Prior fixed-ID proof succeeded and opening was attempted. If the state
+    // read is unavailable, attempt exactly one protective close. Never write
+    // if a returned record positively identifies a different resource.
+    if(e?.message==='ISOLATED_PRIVATE_HTTPS_ROUTE_IDENTITY')throw e;
+    emit({kind:'HTTPS_OPEN_STATE_UNKNOWN_PROTECTIVE_CLOSE'});
+   }
+   if(needsClose){
+    emit({kind:'HTTPS_CLOSE_INTENT'});
+    let ack=false;
+    try{
+     const w=await request('PATCH',HTTPS_WORKER_URL,{subdomain:{enabled:false,previews_enabled:false}});
+     ack=w?.id===HTTPS_WORKER_ID&&w.name===TARGET&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false;
+    }catch{}
+    // A lost close ACK is never retried; one independent read may reconcile.
+    if(await read()!==false)fail('HTTPS_CLOSE_RECONCILE');
+    emit({kind:ack?'HTTPS_CLOSE_VERIFIED':'HTTPS_CLOSE_ACK_UNKNOWN_READBACK_VERIFIED'});
+   }else emit({kind:'HTTPS_ALREADY_CLOSED_VERIFIED'});
   }catch{closeFailed=true;}
   if(closeFailed)fail('HTTPS_CLOSE_RECONCILE');
   if(failed)fail('HTTPS_ROUTE_RECONCILE');
@@ -251,24 +270,25 @@ if(require.main===module){(async()=>{
   }}),/RECONCILE/);
   assert.equal(oversizedCalls,1);assert.equal(oversizedDispose,1);
   const t=Date.now(),window=t+':'+(t+120000);
-  for(const mode of ['ok','lostOpen','lostClose','testError','wrongTarget','alreadyOpen','expired','proofRejected']){
+  for(const mode of ['ok','lostOpen','lostOpenRead','lostClose','lostCloseRead','testError','wrongTarget','alreadyOpen','expired','proofRejected','identityDrift']){
    let enabled=mode==='alreadyOpen',opens=0,closes=0,runs=0;
    const w=()=>({id:mode==='wrongTarget'?'other':HTTPS_WORKER_ID,name:TARGET,deployed_on:new Date(t).toISOString(),logpush:false,observability:{enabled:false,logs:{enabled:false},traces:{enabled:false}},tags:['zs-shared-role-isolated-20261206'],tail_consumers:[],references:{dispatch_namespace_outbounds:[],domains:[],durable_objects:[],queues:[],workers:[]},subdomain:{enabled,previews_enabled:false}});
    const driver=createLimitedHttpsRoute({clock:()=>mode==='expired'?t+120000:t,proveActive:async()=>mode!=='proofRejected',request:async(method,url,body)=>{
     assert.equal(url,HTTPS_WORKER_URL);
-    if(method==='GET'){assert.equal(body,null);return w();}
+    if(method==='GET'){assert.equal(body,null);if((mode==='lostOpenRead'&&opens>0&&closes===0)||(mode==='lostCloseRead'&&closes>0))throw Error('lost read');if(mode==='identityDrift'&&opens>0)return {...w(),id:'other'};return w();}
     assert.equal(method,'PATCH');assert.deepEqual(Object.keys(body),['subdomain']);assert.equal(body.subdomain.previews_enabled,false);
     enabled=body.subdomain.enabled;
-    if(enabled){opens++;if(mode==='lostOpen')throw Error('lost');}
+    if(enabled){opens++;if(['lostOpen','lostOpenRead'].includes(mode))throw Error('lost');}
     else{closes++;if(mode==='lostClose')throw Error('lost');}
     return w();
    }});
    const execute=()=>driver({window,run:async()=>{runs++;if(mode==='testError')throw Error('lost test');return {calls:34,scenarioCompleted:true};}});
-   if(mode==='ok'){assert.equal((await execute()).routeClosedVerified,true);assert.deepEqual([opens,closes,runs,enabled],[1,1,1,false]);}
+   if(['ok','lostClose'].includes(mode)){assert.equal((await execute()).routeClosedVerified,true);assert.deepEqual([opens,closes,runs,enabled],[1,1,1,false]);}
    else{
     await assert.rejects(execute,/ISOLATED_PRIVATE_HTTPS/);
     if(['wrongTarget','alreadyOpen','expired','proofRejected'].includes(mode))assert.deepEqual([opens,closes,runs],[0,0,0]);
-    else assert.deepEqual([opens,closes,runs,enabled],[1,1,mode==='lostOpen'?0:1,false]);
+    else if(mode==='identityDrift')assert.deepEqual([opens,closes,runs,enabled],[1,0,0,true]);
+    else assert.deepEqual([opens,closes,runs,enabled],[1,1,['lostOpen','lostOpenRead'].includes(mode)?0:1,false]);
    }
    await assert.rejects(execute,/HTTPS_ROUTE_REUSE/);
   }
