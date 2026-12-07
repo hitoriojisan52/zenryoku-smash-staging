@@ -1,10 +1,11 @@
 'use strict';
 // Production-only offline generation. Stage modules, resources and old links are untouched.
-function prepareFullMenu(target,tabsSource,messagingSource){
+function prepareFullMenu(target,tabsSource,messagingSource,version=10){
  const fail=()=>{throw Error('PRODUCTION_PREPARATION_NO_GO_MENU_SOURCE_DRIFT')};
  const replace=(s,a,b,n=1)=>{if(typeof s!=='string'||s.split(a).length!==n+1)fail();return s.split(a).join(b)};
+ if(![10,12].includes(version))fail();
  const literal=JSON.stringify,full=target.fullLiffId;
- let tabs=replace(tabsSource,"if(![7,8,9,10,11,12].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!==10||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
+ let tabs=replace(tabsSource,"if(![7,8,9,10,11,12].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!=="+version+"||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
  const oldGuard=tabs.split('\n').find(l=>l.includes("full===tall||full.split"));
  if(!oldGuard||!oldGuard.includes("RICH_MENU_NO_GO"))fail();
  tabs=replace(tabs,oldGuard," // Exact Full-only target checked above; historical Tall generation is unavailable.");
@@ -12,7 +13,7 @@ function prepareFullMenu(target,tabsSource,messagingSource){
  // The current V10 layout is shared; use a separate namespace on the reused bot.
  tabs=replace(tabs,"'zs-v'","'zs-prd-v'",4);
  tabs=replace(tabs,"'ZS-D1-STAGE-v'","'ZS-D1-PRD-v'");
- tabs=replace(tabs,"version=7","version=10",4);
+ tabs=replace(tabs,"version=7","version="+version,4);
  const config=literal({origin:target.origin,revision:target.revision,login:target.loginChannelId,full,messaging:target.messagingChannelId});
  const menus=[
  "import {menuApi,desiredMenu,linkedMenu,same} from './rich-menu.mjs';",
@@ -31,7 +32,7 @@ function prepareFullMenu(target,tabsSource,messagingSource){
  "export const registrationAlias='zs-prd-sky-registration';",
  "export function productionMenuDefinitions(){",
  " const registration={size:{width:1200,height:810},selected:true,name:'ZS-D1-PRD-sky-registration',chatBarText:'メニュー',areas:[{bounds:{x:0,y:0,width:1200,height:810},action:{type:'uri',uri:'https://liff.line.me/'+TARGET.full+'?entry=registration'}}]};",
- " return {registration,tabs:tabbedDefinitions(TARGET.full,null,10)};",
+ " return {registration,tabs:tabbedDefinitions(TARGET.full,null,"+version+")};",
  "}",
  "export async function discoverProductionCatalog(token,fetcher=fetch){",
  " const defs=productionMenuDefinitions(),expected=new Map([['registration',defs.registration],...Object.entries(defs.tabs)].map(([key,d])=>[d.name,{key,d}]));",
@@ -41,11 +42,11 @@ function prepareFullMenu(target,tabsSource,messagingSource){
  " for(const record of v.richmenus){const e=expected.get(record?.name);if(!e)continue;const {richMenuId,...body}=record;if(Object.hasOwn(found,e.key)||!idOk(richMenuId)||ids.has(richMenuId)||!same(body,e.d))fail();found[e.key]=richMenuId;ids.add(richMenuId);}",
  " if(Object.keys(found).length!==expected.size||!found.registration)fail();",
  " const {registration,...tabs}=found,aliases=(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases;",
- " if(!tabbedAliasMatches(tabs,aliases,10)||!aliases.some(a=>a.richMenuAliasId===registrationAlias&&a.richMenuId===registration))fail();",
+ " if(!tabbedAliasMatches(tabs,aliases,"+version+")||!aliases.some(a=>a.richMenuAliasId===registrationAlias&&a.richMenuId===registration))fail();",
  " return {registration,tabs,ids:[...ids]};",
  "}",
  "async function imageReady(token,id,fetcher){const b=await menuApi(token,'/richmenu/'+id+'/content',{fetcher,missing:true});if(!b||b.length<100||[137,80,78,71,13,10,26,10].some((v,i)=>b[i]!==v))fail();const d=new DataView(b.buffer,b.byteOffset,b.byteLength);if(d.getUint32(16)!==1200||d.getUint32(20)!==810)fail();}",
- "// Only current approved production V10. Never link old/unknown menus or fall back to historical Tall/V7.",
+ "// Only the fixed candidate production catalog. Never link old/unknown menus or fall back to historical Tall/V7.",
  "export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false,entryMenuState=null,linkedOnly=false,requireEntryReady=false}={}){",
  " if(!subjectOk(sub)||known!==null||tallId!==null||entryMenuState!==null||requireEntryReady)fail();",
  " const catalog=await discoverProductionCatalog(token,fetcher),current=await linkedMenu(token,sub,fetcher);",
@@ -69,7 +70,7 @@ function prepareFullMenu(target,tabsSource,messagingSource){
  messaging=messaging.slice(0,a)+"export const messagingReady=productionMessagingReady;\n"+messaging.slice(b);
  messaging=replace(messaging,"2012771887-50YzlwL5",full,4);
  messaging=replace(messaging,"(participantTallId(env)||'"+full+"?entry=participants')","'"+full+"?entry=participants'");
- messaging=replace(messaging,"^zs-v(?:[789]|10|11|12):","^zs-prd-v10:");
+ messaging=replace(messaging,"^zs-v(?:[789]|10|11|12):","^zs-prd-v"+version+":");
  if(messaging.includes('2012771887-50YzlwL5')||tabs.includes("'https://liff.line.me/'+tall"))fail();
  return Object.freeze({tabs,menus,messaging});
 }

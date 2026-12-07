@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
 const {DatabaseSync}=require('node:sqlite');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {prepareNormalSources,prepareNormalAssets,convertNormalAssets,prepareInitialFriendshipSchema,base}=require('../scripts/app-native-production-normal.cjs');
+const {prepareNormalSources,prepareNormalAssets,convertNormalAssets,prepareInitialFriendshipSchema,prepareInitialReleaseSources,base}=require('../scripts/app-native-production-normal.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -216,6 +216,57 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   for(const k of ['d1-live-transport.js','d1-registration-transport.js']){assert.ok(converted[k].includes('location.origin!=='+JSON.stringify(input.origin)));assert.ok(!converted[k].includes(spec.stageWorker));}
   assert.equal(Object.keys(converted).length,Object.keys(assets).length);
   assert.deepEqual(convertNormalAssets(g,assets),converted);
+  // Initial release candidate is NEVER selected by the closed package.
+  const release=prepareInitialReleaseSources(input,read),releaseDir=path.join(dir,'release-fixture');
+  assert.equal(release.releaseAllowed,false);assert.equal(release.deploymentAllowed,false);
+  fs.cpSync(path.join(root,'d1-staging'),path.join(releaseDir,'d1-staging'),{recursive:true});
+  const releaseFiles={'production-normal.generated.mjs':release.worker,'production-auth.generated.mjs':release.auth,'production-rich-menu-tabs.generated.mjs':release.tabs,'production-rich-menu.generated.mjs':release.menus,'production-line-messaging.generated.mjs':release.messaging,'line-messaging.mjs':release.messagingAlias,'runtime-identity.mjs':release.runtimeIdentity};
+  for(const [p,src] of Object.entries(releaseFiles))fs.writeFileSync(path.join(releaseDir,base,p),src);
+  const load=p=>import(pathToFileURL(path.join(releaseDir,base,p)).href);
+  const live=await load('production-normal.generated.mjs'),menus=await load('production-rich-menu.generated.mjs'),tabs=await load('production-rich-menu-tabs.generated.mjs'),line=await load('production-line-messaging.generated.mjs');
+  const stageTabs=await import(pathToFileURL(path.join(root,base,'rich-menu-tabs.mjs')).href);
+  await require('./check-app-native-production-full-menu.cjs').verifyFullMenu(input,tabs,menus,line,stageTabs,12);
+  const defs=menus.productionMenuDefinitions();assert.equal(Object.keys(defs.tabs).length,24);
+  for(const d of Object.values(defs.tabs))assert.ok(d.areas.every(a=>!a.action.uri?.includes('tournamentEntry')));
+  assert.equal((await live.default.fetch(req('/d1-app/'),noticeEnv)).status,503);
+  assert.throws(()=>live.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
+  const relEnv={...noticeEnv,APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'false',APP_NATIVE_LAST_ACCESS_ENABLED:'true'};
+  const relCall=(p,e=relEnv,m='GET')=>live.handleProductionBusiness(req(p,m),e);
+  const beforeRelease=reads;
+  for(const patch of [{ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{ZS_APP_STAGE_SETUP_ONLY:'true'},{APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true'},{APP_NATIVE_NOTIFICATION_GROUP_ID:'C'+'a'.repeat(32)},{APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'},{APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:'9000000001-Tall1234'}])assert.equal((await relCall('/d1-app/v1/health',{...relEnv,...patch})).status,503);
+  assert.equal(reads,beforeRelease);
+  assert.equal((await relCall('/d1-app/v1/health')).status,200);
+  assert.equal((await relCall('/d1-app/setup/')).status,404);
+  assert.equal((await relCall('/d1-app/v1/tournament-entry/list',relEnv,'POST')).status,404);
+  assert.equal((await relCall('/d1-app/v1/health',{...relEnv,APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'true'})).status,503);
+  db.exec('SAVEPOINT release_friendship');
+  try{for(const sql of friendship.sql)db.exec(sql);assert.equal((await relCall('/d1-app/v1/health',{...relEnv,APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'true'})).status,200);}
+  finally{db.exec('ROLLBACK TO release_friendship; RELEASE release_friendship');}
+  // Use actual generated HTTP route, existing LINE signature/destination checks,
+  // and a strictly local fake provider, never the real LINE service.
+  const {createHmac}=require('node:crypto'),now=new Date('2026-12-07T06:00:00Z'),event={destination:bot,events:[{type:'message',mode:'active',source:{type:'user',userId:subject},timestamp:now.getTime(),replyToken:'r'.repeat(32),message:{type:'text',text:'参加者一覧'}}]};
+  let calls=0;const fake=async(u,o)=>{calls++;const p=new URL(u).pathname;if(p==='/oauth2/v3/token')return Response.json({access_token:'t'.repeat(60),token_type:'Bearer',expires_in:600});if(p==='/v2/bot/message/reply'){assert.match(JSON.parse(o.body).messages[0].text,/参加者一覧/);return Response.json({});}throw Error('UNEXPECTED_PROVIDER');};
+  const signed=(body,signature)=>new Request(input.origin+'/d1-app/v1/line/webhook',{method:'POST',headers:{'x-line-signature':signature??createHmac('sha256',relEnv.APP_NATIVE_MESSAGING_SECRET).update(body).digest('base64')},body});
+  assert.equal((await live.handleProductionBusiness(signed(JSON.stringify(event),'invalid'),relEnv,{clock:()=>now,fetchImpl:fake})).status,401);
+  assert.equal((await live.handleProductionBusiness(signed(JSON.stringify({...event,destination:'U'+'f'.repeat(32)})),relEnv,{clock:()=>now,fetchImpl:fake})).status,403);
+  assert.equal(calls,0);
+  assert.equal((await live.handleProductionBusiness(signed(JSON.stringify(event)),relEnv,{clock:()=>now,fetchImpl:fake})).status,200);
+  assert.equal(calls,2);
+  // Existing daily/25th and absence functions on the real fixture schema.
+  // Empty practices/attendance must perform no mutations.
+  let cronReads=0,cronWrites=0;
+  const cronDb={prepare(sql){let args=[];return {bind(...a){args=a;return this},async first(){cronReads++;return db.prepare(sql).get(...args)??null},async all(){cronReads++;return {success:true,results:db.prepare(sql).all(...args)}},async run(){cronWrites++;throw Error('UNEXPECTED_WRITE')}}},async batch(){cronWrites++;throw Error('UNEXPECTED_WRITE')}};
+  const cronEnv={...relEnv,APP_NATIVE_BFF_DB:cronDb};
+  const daily={cron:live.BUSINESS_STAGE_CRON,scheduledTime:Date.parse('2026-12-24T15:00:00Z')},at=()=>new Date(daily.scheduledTime);
+  assert.deepEqual(await live.handleProductionScheduledCandidate(daily,{...cronEnv,ZS_APP_PRODUCTION_CRON_ENABLED:undefined},{clock:at,fetchImpl:fake}),{ok:true,skipped:true});
+  await assert.rejects(live.handleProductionScheduledCandidate({...daily,cron:live.BUSINESS_STAGE_LEGACY_CRON},cronEnv,{clock:at,fetchImpl:fake}),/PRODUCTION_CRON_NO_GO/);
+  await assert.rejects(live.handleProductionScheduledCandidate(daily,{...cronEnv,ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},{clock:at,fetchImpl:fake}),/PRODUCTION_CRON_NO_GO/);
+  assert.equal(cronReads,0);
+  const dailyResult=await live.handleProductionScheduledCandidate(daily,cronEnv,{clock:at,fetchImpl:fake});
+  assert.equal(dailyResult.checked,0);assert.equal(dailyResult.unknown,0);assert.ok(dailyResult.attendanceAutoAbsent);
+  const notify={cron:live.BUSINESS_STAGE_NOTIFICATION_CRON,scheduledTime:daily.scheduledTime};
+  assert.deepEqual(await live.handleProductionScheduledCandidate(notify,{...cronEnv,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined},{clock:at,fetchImpl:fake}),{ok:true,skipped:true});
+  assert.equal(cronWrites,0);assert.equal(calls,2);assert.equal(writes,0);
   const {gzipSync}=require('node:zlib'),raw=Buffer.from(JSON.stringify(converted));console.log('GEN129 normal candidate fictional SQLite ready gates + closed entry + full asset conversion PASS; assets='+Object.keys(converted).length+' raw='+raw.length+' gzip='+gzipSync(raw).length);
  }finally{global.fetch=oldFetch;db.close();fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
