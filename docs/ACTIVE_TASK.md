@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN10-R（#517 途中停止後の読戻し）** — GEN10 run47810184656 版77793c95-7f72-4b58-97f9-e40519147b0f ACK・同一namespace確認・HTTPS閉鎖読戻し成功。業務試験は包括エラーで停止、回数/部分変更不明。承認7480181749消費、再実行/初期化/再配備/route開放禁止。既存read-only auditのgen10_postimage_only候補は固定閉鎖Worker/active版/D1、fresh70% reserve・固定架空fixture aggregate SELECTのみ、実データ/DO/Worker起動/変更なし。CI/評価/保全後、ユーザー起動可否確認。詳細#517 7480601375。
+
 - **D-MODE-20261207 GEN10（#517 配備済み隔離環境復旧候補）** — ユーザー復旧承認、GEN9-R run47804028508 success・自己参照1/外部0/閉鎖確認。元version83037b52-4343-467e-9e9c-8dd2960aa656・D1/DO保持、初回receipt BOUND再利用禁止。offline復旧候補は固定version/同一namespace/active100%/module digest/既存binding確認、migrationsなし、旧4secret固定版継承・gate/windowだけ更新。新承認7480181749に限定した新owner初回run・固定版・既存共有排他・fresh D1/Worker70% reserve・DO実測超過停止・欠測/storage余裕のみ許容。初期化/migrationsなし。既存transport/scenario/旧版読戻し再利用。実行器候補CI/独立評価/保全・main統合・起動前照合までは実操作禁止。詳細#517 7479727687。
 
 - **D-MODE-20261207 GEN9-R（#517 配備済み隔離Worker参照限定診断）** — GEN9 run47801722910: D1初期化426SQL/read982/write612・読戻し成功、version83037b52-4343-467e-9e9c-8dd2960aa656 ACK後のWORKER_REFERENCES停止。旧receipt BOUND・再利用禁止。ユーザー限定診断承認済み。PR1007: 既存read-only auditに明示選択モード、固定Worker管理GET1回、route/preview・参照種別/件数/自己参照候補のみ。D1/DOアクセス・Worker起動・配備・設定変更0、自己参照候補を安全確定としない。CI/独立評価・main統合後、所有者手動起動可否を事前確認。初期化・旧run再送・本番変更禁止。詳細#517 7479392997。

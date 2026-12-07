@@ -10,10 +10,16 @@ on:
       - 'scripts/shared-role-isolated-recovery-route.cjs'
       - 'scripts/shared-role-isolated-recovery-run.cjs'
       - '.github/workflows/shared-role-isolated-recovery.yml'
+      - 'scripts/shared-role-isolated-postimage-audit.cjs'
   workflow_dispatch:
     inputs:
       gen9_references_only:
         description: 'GEN9 deployed isolated Worker: references and closed route only (one GET)'
+        type: boolean
+        required: true
+        default: false
+      gen10_postimage_only:
+        description: 'GEN10 failed test: closed fixed Worker and fictional D1 aggregate readback only'
         type: boolean
         required: true
         default: false
@@ -39,6 +45,7 @@ jobs:
       - run: node scripts/shared-role-isolated-recovery-plan.cjs
       - run: node scripts/shared-role-isolated-recovery-route.cjs
       - run: node scripts/shared-role-isolated-recovery-run.cjs --offline-test
+      - run: node scripts/shared-role-isolated-postimage-audit.cjs --offline-test
   audit:
     needs: offline
     if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.actor_id == '357278270' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1
@@ -52,19 +59,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Reject conflicting audit modes
+        if: inputs.gen9_references_only == true && inputs.gen10_postimage_only == true
+        run: exit 1
       - name: Check exact current main
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Read only fixed target and aggregate usage metrics
-        if: inputs.gen9_references_only == false
+        if: inputs.gen9_references_only == false && inputs.gen10_postimage_only == false
         env:
           ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
           ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
         run: node scripts/shared-role-isolated-runtime-audit.cjs
       - name: GEN9 fixed Worker references only
-        if: inputs.gen9_references_only == true
+        if: inputs.gen9_references_only == true && inputs.gen10_postimage_only == false
         env:
           ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
           ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
         run: node scripts/shared-role-isolated-reference-audit.cjs
+      - name: GEN10 fixed closed Worker and fictional aggregate readback
+        if: inputs.gen10_postimage_only == true && inputs.gen9_references_only == false
+        env:
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+        run: node scripts/shared-role-isolated-postimage-audit.cjs
