@@ -40,6 +40,24 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal(prodIdentity.runtimeRevisionMatches(input.revision),true);
   assert.equal(prodIdentity.runtimeRevisionMatches('b'.repeat(40)),false);
   assert.equal(prodIdentity.runtimeRevisionMatches(undefined),false);
+  // A purely fictional future production publication contract. No remote calls,
+  // binding activation or release authorization are performed by this test.
+  const stageSmash=await import(pathToFileURL(path.join(root,base,'my-smash-read.mjs')).href);
+  const prodSmash=await import(pathToFileURL(path.join(dir,base,'my-smash-read.mjs')).href);
+  const smashFlags=Object.fromEntries(['MEMBER_PUBLIC_ENABLED','ENABLED','STORE_ENABLED','IMAGE_ENABLED','MANAGED_ENABLED','MUTATIONS_ENABLED','VALIDATION_ONLY'].map(k=>['APP_NATIVE_MY_SMASH_'+k,'true']));
+  const stageSmashEnv={...smashFlags,APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629'};
+  const prodSmashEnv={...env,...smashFlags,ZS_APP_PRODUCTION_RELEASE_ENABLED:'true',ZS_APP_PRODUCTION_MESSAGING_ENABLED:'true',APP_NATIVE_MESSAGING_CHANNEL_ID:input.messagingChannelId};
+  assert.equal(stageSmash.mySmashMemberPublicEnabled(stageSmashEnv),true);
+  assert.equal(stageSmash.mySmashMemberPublicEnabled(prodSmashEnv),false);
+  assert.equal(prodSmash.mySmashMemberPublicEnabled(stageSmashEnv),false);
+  assert.equal(prodSmash.mySmashMemberPublicEnabled(prodSmashEnv),true);
+  for(const key of [...Object.keys(smashFlags),'ZS_APP_PRODUCTION_RELEASE_ENABLED','ZS_APP_PRODUCTION_MESSAGING_ENABLED','APP_NATIVE_LIFF_ENABLED','APP_NATIVE_BFF_ENABLED','APP_NATIVE_BUSINESS_ENABLED','LINE_LOGIN_CHANNEL_ID','APP_NATIVE_BFF_ORIGIN','ZS_APP_PRODUCTION_REVISION','APP_NATIVE_LIFF_ID','APP_NATIVE_MESSAGING_CHANNEL_ID']){
+   for(const value of [undefined,'false'])assert.equal(prodSmash.mySmashMemberPublicEnabled({...prodSmashEnv,[key]:value}),false,key);
+  }
+  assert.equal(prodSmash.mySmashMemberPublicEnabled({...prodSmashEnv,...stageSmashEnv}),false);
+  assert.equal(prodSmash.mySmashMemberPublicEnabled({...prodSmashEnv,APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:'9000000001-Tall1234'}),false);
+  for(const key of Object.keys(stageSmashEnv))assert.equal(stageSmash.mySmashMemberPublicEnabled({...stageSmashEnv,[key]:'false'}),false,key);
+  assert.equal(reads,0);assert.equal(writes,0);
   assert.equal((await call('/d1-app/v1/health',{...env,ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)})).status,503);
   assert.equal(reads,0);
   assert.throws(()=>mod.default.scheduled(),/PRODUCTION_NOT_APPROVED/);

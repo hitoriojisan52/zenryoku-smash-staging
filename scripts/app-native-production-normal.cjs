@@ -14,7 +14,7 @@ function prepareNormalSources(input,read){
  worker=replace(worker,'async function handleBusinessStage(req,env,options={}){','export async function handleProductionBusiness(req,env,options={}){');
  // One fixed normal-runtime identity for the Worker, BFF, receipt and access observation.
  // Initial setup uses its independent existing generator and never receives this mode.
- const runtimeIdentity=replace(read(base+'runtime-identity.mjs'),'const NORMAL_TARGET=null;','const NORMAL_TARGET=Object.freeze('+JSON.stringify({origin:target.origin,revision:target.revision,loginChannelId:target.loginChannelId})+');');
+ const runtimeIdentity=replace(read(base+'runtime-identity.mjs'),'const NORMAL_TARGET=null;','const NORMAL_TARGET=Object.freeze('+JSON.stringify({origin:target.origin,revision:target.revision,loginChannelId:target.loginChannelId,fullLiffId:target.fullLiffId,messagingChannelId:target.messagingChannelId})+');');
  // The shared outer runtime keeps initialization disabled in production.
  // The retired setup implementation is also removed from auth independently.
  auth=cut(auth,"  if([P+'setup/status',P+'setup/admin',P+'setup/opening',P+'setup/lookup'].includes(path)){","  if([P+'schedule/delete-preview',","  if(path.startsWith(P+'setup/'))deny(404,'not_found');\n");
