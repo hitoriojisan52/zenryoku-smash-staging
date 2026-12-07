@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http'),{spawn}=require('node:child_process'),{once}=require('node:events'),{setTimeout:delay}=require('node:timers/promises');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {bindingPlan,materializeBundle,expectedRetained,closedFlag}=require('../scripts/app-native-production-normal-package.cjs');
+const {bindingPlan,materializeBundle,materializeInitialReleaseBundle,expectedRetained,closedFlag}=require('../scripts/app-native-production-normal-package.cjs');
 const {uploadForm}=require('../scripts/app-native-production-initialization-transport.cjs');
 const root=path.resolve(__dirname,'..'),input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 const secret={seed:'s'.repeat(64),lineSecret:'l'.repeat(32)};
@@ -37,6 +37,29 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   child=spawn(path.join(deps,'node_modules','.bin','workerd'),['serve',conf,'config'],{cwd:tmp,env:{PATH:process.env.PATH,HOME:tmp,LANG:'C.UTF-8'},stdio:['ignore','ignore','pipe']});child.stderr.setEncoding('utf8');child.stderr.on('data',s=>{stderr=(stderr+s).slice(-6000)});exited=once(child,'exit');exited.catch(()=>{});
   const started=Date.now();while(!fs.existsSync(socketPath)){if(child.exitCode!==null||child.signalCode!==null||Date.now()-started>15000)throw Error('workerd startup failed');await delay(50)}
   for(const p of ['/d1-app/','/d1-app/liff/','/d1-app/v1/health','/d1-app/v1/setup/admin','/d1-app/v1/line/webhook','/d1-app/receipt-pdf-6.5.438/build/pdf.mjs']){const r=await request(socketPath,p,p.includes('/setup/')||p.includes('/line/')?'POST':'GET');assert.equal(r.status,503);assert.equal(JSON.parse(r.body).error,'production_not_approved')}
+  // GEN24: same build pipeline, separate candidate module. Existing closed
+  // deployment must refuse it; no provider or deployment action is invoked.
+  const releaseDir=path.join(tmp,'initial-release');fs.mkdirSync(releaseDir);
+  const release=materializeInitialReleaseBundle({input,root,dir:releaseDir,runtimeDir:deps,builtAt:'2026-12-05T00:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST});
+  assert.notEqual(release.main,pack.main);
+  assert.notEqual(release.digest,pack.digest);
+  assert.equal(release.pdf.digest,pack.pdf.digest);
+  assert.equal(release.assets,pack.assets);
+  assert.equal(release.releaseAllowed,false);assert.equal(release.deploymentAllowed,false);
+  assert.throws(()=>require('../scripts/app-native-production-normal-deployment.cjs').prepareOrdinaryClosedUpload({pack:release}),/PACKAGE/);
+  const releaseFile=path.join(releaseDir,release.main);fs.mkdirSync(path.dirname(releaseFile),{recursive:true});fs.writeFileSync(releaseFile,release.modules[release.main]);
+  const candidate=(await import(require('node:url').pathToFileURL(releaseFile).href)).default;
+  const trap={prepare(){throw Error('UNEXPECTED_DB')}};
+  const fixture={...baseEnv,APP_NATIVE_BFF_DB:trap,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:input.fullLiffId,ZS_APP_STAGE_MEMBER_ENABLED:'true'};
+  for(const p of ['/d1-app/','/d1-app/v1/health',assetPath]){
+   assert.equal((await candidate.fetch(new Request(input.origin+p),{...fixture,[closedFlag]:'false'},{})).status,503);
+   assert.equal((await candidate.fetch(new Request(input.origin+p),{...fixture,[closedFlag]:'true',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'},{})).status,503);
+  }
+  await assert.rejects(candidate.scheduled({cron:'0 15 * * *'},{...fixture,[closedFlag]:'false'}),/PRODUCTION_NOT_APPROVED/);
+  assert.deepEqual(await candidate.scheduled({cron:'0 15 * * *'},{...fixture,[closedFlag]:'true'}),{ok:true,skipped:true});
+  assert.equal(calls,1);
+  assert.equal(await (await candidate.fetch(pdfRequest,{...fixture,[closedFlag]:'true'},{})).text(),'fixture-pdf');assert.equal(calls,2);
+  console.log('GEN24 initial-release exact single-module dry-run candidate PASS bytes='+release.bytes+' gzip='+release.gzipBytes+' UI-assets='+release.assets+' PDF-assets='+release.pdf.count+' old transport rejected');
   console.log('GEN129 exact single-module Wrangler dry-run + workerd closed HTTP PASS bytes='+pack.bytes+' gzip='+pack.gzipBytes+' UI-assets='+pack.assets+' PDF-assets='+pack.pdf.count+' bindings='+plan.bindings.length+' retained-bootstrap-inert=2');
  }catch(e){if(stderr)console.error(stderr);throw e}
  finally{if(child&&child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await Promise.race([exited.catch(()=>{}),delay(1000)]);if(child.exitCode===null&&child.signalCode===null){child.kill('SIGKILL');await exited.catch(()=>{})}}fs.rmSync(tmp,{recursive:true,force:true})}

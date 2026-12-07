@@ -3,7 +3,7 @@
 // no credentials, no remote writes. Exact target and origin pin are reused.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process'),{gzipSync}=require('node:zlib');
-const {prepareNormalSources,convertNormalAssets,base}=require('./app-native-production-normal.cjs');
+const {prepareNormalSources,prepareInitialReleaseSources,convertNormalAssets,base}=require('./app-native-production-normal.cjs');
 const {validateProductionTarget}=require('./app-native-production-target.cjs');
 const {prepareBuildAssets,buildAssetDeclarations}=require('./app-native-build-assets.cjs');
 const {nrDeliveryEtags}=require('./my-smash-nr-delivery.cjs');
@@ -12,6 +12,7 @@ const {receiptKey}=require('./app-native-production-receipt.cjs');
 const fail=c=>{throw Error('PRODUCTION_NORMAL_PACKAGE_NO_GO_'+c)};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const moduleName='d1-staging/app-native/production-normal.bundle.mjs';
+const initialReleaseModuleName='d1-staging/app-native/production-initial-release.candidate.mjs';
 const closedFlag='ZS_APP_PRODUCTION_RELEASE_ENABLED';
 const expectedRetained=Object.freeze(['PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256']);
 const assetBinding='APP_NATIVE_PDF_ASSETS';
@@ -51,9 +52,13 @@ function pdfPlan(assets){
  }
  return {manifest,config:pdfConfig,count:Object.keys(manifest).length,digest:hash(JSON.stringify(Object.entries(manifest).sort())),uploadAllowed:false};
 }
-function materializeBundle({input,root,dir,runtimeDir,builtAt,pdfDist}){
+function materializeBundle(options){return buildBundle(options,false);}
+ // Build the exact initial-release candidate with the existing pinned toolchain.
+ // Deliberately incompatible with the existing closed upload contract.
+ function materializeInitialReleaseBundle(options){return buildBundle(options,true);}
+ function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease){
  if(!path.isAbsolute(root)||!path.isAbsolute(dir)||!path.isAbsolute(runtimeDir)||!Number.isFinite(Date.parse(builtAt))||new Date(builtAt).toISOString()!==builtAt)fail('BUILD_CONFIG');
- const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=prepareNormalSources(input,read),t=g.target;
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=(initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
  const sourceRoot=path.join(dir,'src'),out=path.join(dir,'out');
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
  const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'line-messaging.mjs':g.messagingAlias,'runtime-identity.mjs':g.runtimeIdentity};
@@ -63,12 +68,13 @@ function materializeBundle({input,root,dir,runtimeDir,builtAt,pdfDist}){
  const entry=path.join(sourceRoot,'entry.mjs');
  // In nonpublic form even a direct request is closed before DB/LINE access.
  // No release flag is ever supplied by the current workflow.
- fs.writeFileSync(entry,"import {handleProductionBusiness} from './d1-staging/app-native/production-normal.generated.mjs';\n"+
+ const imports=initialRelease?"handleProductionBusiness,handleProductionScheduledCandidate,initialReleaseReady":"handleProductionBusiness";
+ fs.writeFileSync(entry,"import {"+imports+"} from './d1-staging/app-native/production-normal.generated.mjs';\n"+
   buildAssetDeclarations(assets,nr.initialOverrides,tags,{revision:t.revision,builtAt})+
   "const closed=()=>new Response(JSON.stringify({ok:false,error:'production_not_approved'}),{status:503,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});\n"+
   'const pdfPaths=new Set('+JSON.stringify(Object.keys(pdf.manifest).sort())+');\n'+
   'const target='+JSON.stringify({origin:t.origin,revision:t.revision,login:t.loginChannelId})+';\n'+
-  "export default {async fetch(req,env,ctx){if(env?.ZS_APP_PRODUCTION_RELEASE_ENABLED!=='true')return closed();const u=new URL(req.url);if(u.origin!==target.origin||env.APP_NATIVE_BFF_ORIGIN!==target.origin||env.ZS_APP_PRODUCTION_REVISION!==target.revision||env.LINE_LOGIN_CHANNEL_ID!==target.login||env.APP_NATIVE_SETUP_ENABLED!=='false')return closed();if(pdfPaths.has(u.pathname)){if(!['GET','HEAD'].includes(req.method)||u.search||!env.APP_NATIVE_PDF_ASSETS?.fetch)return closed();return env.APP_NATIVE_PDF_ASSETS.fetch(req);}return handleProductionBusiness(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)});},scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED')}};\n");
+  "export default {async fetch(req,env,ctx){if(env?.ZS_APP_PRODUCTION_RELEASE_ENABLED!=='true')return closed();const u=new URL(req.url);if(u.origin!==target.origin||env.APP_NATIVE_BFF_ORIGIN!==target.origin||env.ZS_APP_PRODUCTION_REVISION!==target.revision||env.LINE_LOGIN_CHANNEL_ID!==target.login||env.APP_NATIVE_SETUP_ENABLED!=='false')return closed();"+(initialRelease?"if(!initialReleaseReady(env))return closed();":"")+"if(pdfPaths.has(u.pathname)){if(!['GET','HEAD'].includes(req.method)||u.search||!env.APP_NATIVE_PDF_ASSETS?.fetch)return closed();return env.APP_NATIVE_PDF_ASSETS.fetch(req);}return handleProductionBusiness(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)});},scheduled:"+(initialRelease?"async(controller,env)=>{if(!initialReleaseReady(env))throw Error('PRODUCTION_NOT_APPROVED');return handleProductionScheduledCandidate(controller,env);}":"()=>{throw Error('PRODUCTION_NOT_APPROVED')}")+"};\n");
  const conf=path.join(dir,'wrangler.json');
  fs.writeFileSync(conf,JSON.stringify({name:t.workerName,main:entry,compatibility_date:'2026-11-24',workers_dev:false}));
  const cli=path.join(runtimeDir,'node_modules','.bin','wrangler');fs.accessSync(cli,fs.constants.X_OK);
@@ -80,6 +86,7 @@ function materializeBundle({input,root,dir,runtimeDir,builtAt,pdfDist}){
  const bytes=Buffer.byteLength(source);
  if(!bytes||bytes>64*1024*1024)fail('BUNDLE_SIZE');
  if(!source.includes(closedFlag)||!source.includes('production_not_approved')||!source.includes('PRODUCTION_NOT_APPROVED'))fail('BUNDLE_FENCE');
- return {main:moduleName,modules:{[moduleName]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
+ const main=initialRelease?initialReleaseModuleName:moduleName;
+ return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={publicBindingPlan,bindingPlan,materializeBundle,pdfPlan,expectedRetained,closedFlag,moduleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,assetBinding,pdfConfig};
