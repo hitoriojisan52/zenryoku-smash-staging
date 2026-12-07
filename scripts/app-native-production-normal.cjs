@@ -43,7 +43,15 @@ function prepareNormalSources(input,read){
 function prepareSharedNormalSources(input,read){
  const g=prepareNormalSources(input,read);
  const worker=replace(g.worker," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')return reply(503,{ok:false,error:'unavailable'});"," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true')return reply(503,{ok:false,error:'unavailable'});");
- const auth=replace(g.auth," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')deny(503,'unavailable');"," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true')deny(503,'unavailable');");
+ let auth=replace(g.auth," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')deny(503,'unavailable');"," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true')deny(503,'unavailable');");
+ // The existing generator strips the retired stage provisioner up to the BFF
+ // export. Restore ONLY the shared dispatcher from the same reviewed source,
+ // not the old provisioner or its stage-specific initialization code.
+ const original=read(base+paths.auth),start='const sharedRoleActions=new Map([',end='export async function handleAppNativeBff(';
+ if(original.split(start).length!==2||original.split(end).length!==2||auth.includes(start))fail('SHARED_DISPATCH_SOURCE');
+ const i=original.indexOf(start),j=original.indexOf(end,i);
+ if(j<=i||!original.slice(i,j).includes('export async function handleSharedRoleBffCandidate(')||original.slice(i,j).includes('provisionApprovedStage'))fail('SHARED_DISPATCH_SOURCE');
+ auth=replace(auth,end,original.slice(i,j)+end);
  return Object.freeze({...g,worker,auth,sharedAuthorityCandidate:true,releaseAllowed:false,deploymentAllowed:false});
 }
 function convertNormalAssets(g,assets){
