@@ -4,7 +4,7 @@ const {stageReference,stageMigrationPlan,inventorySql}=require('../scripts/share
 const {prepareMigration,acknowledge,reconciliationQuery,reconcile,closureArtifact,verifyClosureVersion,maintenanceSql,assessMaintenance,prepareMaintenanceMigration}=require('../scripts/shared-role-stage-transition.cjs');
 const root=path.resolve(__dirname,'..');
 const snapshot=db=>db.prepare(inventorySql).all();
-const apply=(db,batch)=>{db.exec('BEGIN');try{const result=batch.map(b=>({success:true,results:db.prepare(b.sql).all(...b.params),meta:{rows_read:1,rows_written:0}}));db.exec('COMMIT');return {success:true,result}}catch(e){db.exec('ROLLBACK');throw e}};
+const apply=(db,batch)=>{db.exec('SAVEPOINT migration_test');try{const result=batch.map(b=>({success:true,results:db.prepare(b.sql).all(...b.params),meta:{rows_read:1,rows_written:0}}));db.exec('RELEASE migration_test');return {success:true,result}}catch(e){db.exec('ROLLBACK TO migration_test; RELEASE migration_test');throw e}};
 function seed(db,n){
  const at='2026-12-06T00:00:00.000Z';
  db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES('M-s','架空',?,1,1,'カクウ')").run('U'+'a'.repeat(32));
@@ -75,14 +75,16 @@ async function legacyInFlight(db){
    assert.throws(()=>assessMaintenance(evidence,now+300001),/MAINTENANCE_WINDOW/);
    const mb=JSON.parse(m.body).batch;
    // Simulate an intervening audit after the final observation; no DDL may run.
+   db.exec('SAVEPOINT test_late');
    db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('LATE','test.late','M-s',?,'app','{}')").run(end);
-   assert.throws(()=>apply(db,mb));assert.equal(state().state,'preimage_present');
-   db.exec("DELETE FROM operation_audit WHERE operation_id='LATE'");
-   // Verify actual receipt claim and unknown notification block independently.
+   assert.throws(()=>apply(db,mb),/malformed JSON/i);assert.equal(state().state,'preimage_present');
+   db.exec('ROLLBACK TO test_late; RELEASE test_late');
+   // Verify actual receipt claim blocks independently; never delete immutable audit.
+   db.exec('SAVEPOINT test_pending');
    db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('PENDING','receipt.claim','M-s',?,'OPEN-STAGE','{}')").run(end);
    assert.equal(db.prepare(maintenanceSql(true)).get().receipt_free,0);
-   assert.throws(()=>apply(db,mb));assert.equal(state().state,'preimage_present');
-   db.exec("DELETE FROM operation_audit WHERE operation_id='PENDING'");
+   assert.throws(()=>apply(db,mb),/malformed JSON/i);assert.equal(state().state,'preimage_present');
+   db.exec('ROLLBACK TO test_pending; RELEASE test_pending');
    const inFlight=n?await legacyInFlight(db):null;
    const ack=apply(db,mb);if(inFlight)await inFlight.finish();assert.equal(acknowledge(ack,m.expected).state,'acknowledged');assert.equal(acknowledge(null,e).state,'unknown');assert.equal(acknowledge({...ack,result:ack.result.slice(1)},m.expected).state,'unknown');
    assert.equal(acknowledge({...ack,result:ack.result.map((r,i)=>i? r:{...r,meta:{}})},m.expected).state,'ack_metadata_unknown');
