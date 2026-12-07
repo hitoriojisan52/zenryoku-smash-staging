@@ -103,7 +103,7 @@ function makeRecoveryProviderTransport({target,token,analytics,fetcher,makeFence
  let phase=0,busy=false,failed=false,missing=false,active=false,used=false,analyticsCalls=0,sqlCalls=0;
  const noRetry=async(url,o)=>{
   const r=await fetcher(url,o);
-  if(r?.headers?.get('retry-after')!=null)fail('PROVIDER_RETRY_AFTER');
+  if(r?.status!==429&&r?.headers?.get('retry-after')!=null)fail('PROVIDER_RETRY_AFTER');
   return r;
  };
  const analyticsFetch=async(url,o)=>{
@@ -163,8 +163,9 @@ function createFixedRecoveryCandidate(options={}){
  const {checkWorkerQuota}=require('./app-native-production-initialization-preflight.cjs');
  const {createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
  const {buildPlan}=require('./app-native-production-schema.cjs');
- const plan=buildPlan();
- const provider=makeRecoveryProviderTransport({target,token,analytics,fetcher,makeFence:f=>createReadOnlyFetch(target.accountId,f,plan).read,collectD1:checkQuota,collectWorker:checkWorkerQuota});
+ const plan=buildPlan(),fixedTarget=Object.freeze({...target});
+ if(targetCommitment(fixedTarget)!==targetHash||scope.accountFingerprint!==createHash('sha256').update('zs-prod-d1-recovery-account-v1\n'+fixedTarget.accountId).digest('hex'))throw Error('PROVIDER_TARGET');
+ const provider=makeRecoveryProviderTransport({target:fixedTarget,token,analytics,fetcher,makeFence:f=>createReadOnlyFetch(fixedTarget.accountId,f,plan).read,collectD1:checkQuota,collectWorker:checkWorkerQuota});
  return makeRecoveryDiagnostic({scope,clock,assertScope,claimProbe,readD1:provider.readD1,readWorker:provider.readWorker,sendFixedProbe:provider.sendFixedProbe});
 }
 async function providerSelfTest(deps){
@@ -204,10 +205,12 @@ async function providerSelfTest(deps){
  await test({d1:(_i,r)=>r([{dimensions:{date:day},sum:{rowsRead:10,rowsWritten:1}}])},'MEASURED_NO_PROBE',['D1','Worker']);
  await test({claim:true},'PROBE_BUDGET_UNPROVEN',['D1','Worker']);
  await test({d1:()=>({status:403,ok:false,redirected:false,headers:{get:()=>null}})},'ZS_APP_STAGE_QUOTA_PREFLIGHT_ACCESS_DENIED',['D1']);
- await test({d1:()=>({status:429,ok:false,redirected:false,headers:{get:()=>null}})},'ZS_APP_STAGE_QUOTA_PREFLIGHT_RATE_LIMIT',['D1']);
+ await test({d1:()=>({status:429,ok:false,redirected:false,headers:{get:n=>n==='retry-after'?'60':null}})},'ZS_APP_STAGE_QUOTA_PREFLIGHT_RATE_LIMIT',['D1']);
+ await test({d1:()=>({...d1([]),headers:{get:n=>n==='retry-after'?'60':null}})},'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNAVAILABLE',['D1']);
  await test({d1:()=>success({errors:[{message:'failure'}]})},'ZS_APP_STAGE_QUOTA_PREFLIGHT_GRAPHQL_ERROR',['D1']);
  await test({worker:()=>success({data:{viewer:{accounts:[{workersInvocationsAdaptive:[]}]}}})},'DIAGNOSTIC_STOP',['D1','Worker']);
  await test({probe:()=>{throw Error('unknown')}},'PROBE_RESULT_UNKNOWN',['D1','Worker','Probe']);
+ await test({probe:()=>({status:429,ok:false,redirected:false,headers:{get:()=> '60'}})},'PROBE_RESULT_UNKNOWN',['D1','Worker','Probe']);
  await test({d1:(_i,r)=>r([])},'ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA',['D1','Worker','Probe','D1']);
  await test({probe:()=>success({success:true,result:[{success:true,results:[{quota_probe:1}],meta:{rows_read:1,rows_written:0,total_attempts:4}}]})},'PROBE_RESULT_UNKNOWN',['D1','Worker','Probe']);
  return n;
