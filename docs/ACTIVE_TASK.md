@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN10（#517 配備済み隔離環境復旧候補）** — ユーザー復旧承認、GEN9-R run47804028508 success・自己参照1/外部0/閉鎖確認。元version83037b52-4343-467e-9e9c-8dd2960aa656・D1/DO保持、初回receipt BOUND再利用禁止。offline復旧候補は固定version/同一namespace/active100%/module digest/既存binding確認、migrationsなし、旧4secret固定版継承・gate/windowだけ更新。実行器/実接続なし。通常DO計測（特に全account storage余裕）の証明が未成立、欠測許可の再利用なし。CI・評価・独立保全後、通常計測条件の成立または具体的な新承認まで実配備/route開放禁止。詳細#517 7479727687。
+
 - **D-MODE-20261207 GEN9-R（#517 配備済み隔離Worker参照限定診断）** — GEN9 run47801722910: D1初期化426SQL/read982/write612・読戻し成功、version83037b52-4343-467e-9e9c-8dd2960aa656 ACK後のWORKER_REFERENCES停止。旧receipt BOUND・再利用禁止。ユーザー限定診断承認済み。PR1007: 既存read-only auditに明示選択モード、固定Worker管理GET1回、route/preview・参照種別/件数/自己参照候補のみ。D1/DOアクセス・Worker起動・配備・設定変更0、自己参照候補を安全確定としない。CI/独立評価・main統合後、所有者手動起動可否を事前確認。初期化・旧run再送・本番変更禁止。詳細#517 7479392997。
 
 - **D-MODE-20261207 GEN9（#517 限定HTTPS初回実行準備）** — 承認7478415415、DO初回7477924470、既存隔離資源のみ、カード/Access/Workflows/追加費用なし。PR1005候補3403486d、mainには実行入口のみ別PR（業務runtime/DB/既存配備trigger変更なし）。新receipt7478733998 PREPARED（未許可・未消費）。候補CI/独立評価・入口CI/評価・最新main/実行許可予約・既存Free/全namespace空/未使用/D1/Worker70%reserve/排他確認後、一度だけowner main dispatchを対象。旧許可/旧run再送禁止。実行前に必要なユーザー操作可否確認。実配備・機能有効化・本番変更なし。詳細#517。
