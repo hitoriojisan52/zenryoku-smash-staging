@@ -49,6 +49,8 @@ async function runTests(assert,sources){
  const c=prepareProductionSources(x,sources);
  const init=prepareProductionInitializationSources(x,sources,fs.readFileSync(path.join(root,'d1-staging/app-native/setup-screen.mjs'),'utf8'));
  check(init.screen.includes('data-recovery')&&init.screen.includes('初期残高は0円のみ')&&init.auth.includes('productionOwnerHash'),'dedicated initialization candidate');
+ check([c.auth,init.auth].every(s=>s.includes("if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')deny(503,'unavailable');")),"existing production candidate cannot activate shared role");
+ check(!init.auth.includes('if(sharedRoleActions.has(path))return await handleSharedRoleBffCandidate'),"initialization dispatch cannot open shared credential endpoints");
  check(c.worker.includes("u.origin!==PRODUCTION_ORIGIN||env.ZS_APP_PRODUCTION_REVISION!==PRODUCTION_REVISION")&&c.worker.split("u.origin!==PRODUCTION_ORIGIN").length===3,"http and cron both fenced");
  check(c.worker.includes("production_not_approved")&&c.worker.includes("PRODUCTION_NOT_APPROVED")&&!c.worker.includes("export async function handleBusinessStage"),"entry points disabled");
  const entry=c.worker.slice(c.worker.lastIndexOf("export default ")).replace("export default ","");

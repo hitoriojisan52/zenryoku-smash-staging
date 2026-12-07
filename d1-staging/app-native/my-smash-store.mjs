@@ -4,6 +4,7 @@
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {legacyFormalAdminSql,legacyManagedUrOwnerSql,formalAdminSqlForDb,managedUrOwnerSqlForDb,sharedAuthorityReadySql} from './effective-role.mjs';
 import {validSample,sampleSelectionFence} from './my-smash-samples.mjs';
 import {nrCatalogVersionSql,nrExpected} from './my-smash-nr-catalog-state.mjs';
 import {mySmashRewardPending,mySmashRewardFence} from './my-smash-rewards.mjs';
@@ -19,7 +20,7 @@ const natural=n=>Number.isSafeInteger(n)&&n>=0;
 const program="(SELECT state FROM app_smash_ticket_program WHERE singleton_key='smash')";
 const balance="(SELECT COALESCE(SUM(delta),0) FROM app_smash_ticket_journal WHERE member_id=?)";
 const epoch="EXISTS(SELECT 1 FROM app_smash_program_epoch WHERE singleton_key='smash' AND activated_at IS NOT NULL AND activated_at<=?)";
-const formal="(m.is_admin=1 AND NOT EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id) OR EXISTS(SELECT 1 FROM app_smash_formal_developer_admin f JOIN app_developer_accounts d ON d.member_id=f.member_id WHERE f.member_id=m.member_id))";
+const formal=legacyFormalAdminSql;
 const eligible="EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
 // Complete immutable LR weight snapshots are stored with the existing admin receipt.
 export const mySmashLrSnapshot="(SELECT json_extract(o.after_json,'$.detail.weights') FROM app_smash_admin_operations o WHERE o.kind='lrConfigure' AND COALESCE(json_extract(o.response_json,'$.cancelled'),0)=0 ORDER BY json_extract(o.response_json,'$.version') DESC LIMIT 1)";
@@ -39,7 +40,15 @@ const adminCount=mySmashAdminCount,formalCount=mySmashFormalCount;
 // Aggregate the bounded pool once, rather than embedding a separate scalar
 // subquery for every readiness condition (D1 rejected the expanded expression).
 export const mySmashPoolReady="(WITH zs_ready_pool AS MATERIALIZED ("+poolQuery+"), zs_ready_counts AS MATERIALIZED (SELECT COUNT(*) AS total,COUNT(*) FILTER (WHERE rarity='N') AS n,COUNT(*) FILTER (WHERE rarity='R') AS r,COUNT(*) FILTER (WHERE rarity='SR') AS sr,COUNT(*) FILTER (WHERE rarity='UR') AS ur,COUNT(*) FILTER (WHERE rarity='LR') AS lr,COALESCE(SUM(weight) FILTER (WHERE rarity='LR'),0) AS lr_weight,COUNT(*) FILTER (WHERE rarity='LR' AND (typeof(weight)<>'integer' OR weight NOT BETWEEN 1 AND 100)) AS bad_lr,COUNT(*) FILTER (WHERE rarity='N' AND (card_id NOT GLOB 'N-[0-9][0-9]' OR card_id NOT BETWEEN 'N-01' AND 'N-50') OR rarity='R' AND (card_id NOT GLOB 'R-[0-9][0-9]' OR card_id NOT BETWEEN 'R-01' AND 'R-30')) AS bad_nr FROM zs_ready_pool), zs_ready_catalog AS MATERIALIZED (SELECT "+nrCatalogVersionSql+" AS version) SELECT CASE WHEN NOT ("+mySmashManagedUrConfigured+") AND ("+adminCount+"=0 OR "+formalCount+"=0) THEN 0 WHEN n<>(CASE version WHEN 1 THEN 24 WHEN 2 THEN 50 ELSE -1 END) THEN 0 WHEN r<>(CASE version WHEN 1 THEN 12 WHEN 2 THEN 30 ELSE -1 END) THEN 0 WHEN version=2 AND bad_nr<>0 THEN 0 WHEN sr=0 OR ur=0 THEN 0 WHEN lr NOT BETWEEN 1 AND 100 THEN 0 WHEN lr_weight<>100 OR bad_lr<>0 THEN 0 WHEN total>1000 THEN 0 ELSE 1 END FROM zs_ready_counts CROSS JOIN zs_ready_catalog)";
-export function pauseMySmashIfPoolInvalid(db){return q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=CASE WHEN NOT ("+mySmashManagedUrConfigured+") AND ("+adminCount+"=0 OR "+formalCount+"=0) THEN 'no_admin' ELSE 'pool_empty' END WHERE singleton_key='smash' AND state='running' AND NOT ("+mySmashPoolReady+")");}
+// Keep legacy exports byte-compatible for existing diagnostics and tests.
+export function mySmashRoleQueries(db){
+ if(db?.sharedAuthorityEnabled!==true)return {poolQuery,poolJSON,adminCount,formalCount,ready:mySmashPoolReady};
+ const p=poolQuery.replace(legacyManagedUrOwnerSql,managedUrOwnerSqlForDb(db)).replace(legacyFormalAdminSql,formalAdminSqlForDb(db));
+ const f=formalCount.replace(legacyFormalAdminSql,formalAdminSqlForDb(db));
+ const ready='('+sharedAuthorityReadySql+' AND '+mySmashPoolReady.replace(poolQuery,p).replace(formalCount,f)+')';
+ return {poolQuery:p,poolJSON:'(SELECT json_group_array(json_array(card_id,rarity,weight)) FROM ('+p+'))',adminCount,formalCount:f,ready};
+}
+export function pauseMySmashIfPoolInvalid(db){const {adminCount,formalCount,ready}=mySmashRoleQueries(db);return q(db,"UPDATE app_smash_draw_control SET state='paused',version=version+1,reason=CASE WHEN NOT ("+mySmashManagedUrConfigured+") AND ("+adminCount+"=0 OR "+formalCount+"=0) THEN 'no_admin' ELSE 'pool_empty' END WHERE singleton_key='smash' AND state='running' AND NOT ("+ready+")");}
 const profileSql="SELECT consent,owner_enabled,developer_stopped,display_name,sample_id,version FROM app_smash_profiles WHERE member_id=?";
 const receipt=(db,id,op)=>q(db,'SELECT kind,request_hash,response_json FROM app_smash_operations WHERE member_id=? AND operation_id=?',id,op);
 async function batch(db,ss){
@@ -137,12 +146,13 @@ function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]))
 export async function drawMySmash(args){
  exact(args.body,['operationId']);const c=await context(args,'draw',[]);if(c.previous)return c.previous;
  const {db,id}=c;
+ const {poolQuery,poolJSON,adminCount,formalCount,ready}=mySmashRoleQueries(db);
  const [states,rows,rewards]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,'+mySmashManagedUrConfigured+' AS managedUrConfigured,'+nrCatalogVersionSql+' AS nrVersion,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery),mySmashRewardPending(db,id,c.at)]);
  const s=states[0];if(!s||!Number.isSafeInteger(s.balance)||rows.length>1000||!nrExpected(s.nrVersion))fail('unavailable');
  if(s.program!=='active'||s.eligible!==1||s.started!==1)fail('forbidden');
  if(s.state!=='running')fail('gacha_stopped');
  const pools=poolsFrom(rows),pool=JSON.stringify(rows.map(x=>[x.card_id,x.rarity,x.weight]));
- const fences=[activeFence(c),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,nrCatalogVersionSql+'=?',s.nrVersion),guard(db,mySmashManagedUrConfigured+'=? AND '+poolJSON+'=?'+(s.managedUrConfigured===1?'':' AND '+adminCount+'=? AND '+formalCount+'=?'),s.managedUrConfigured,pool,...(s.managedUrConfigured===1?[]:[s.admins,s.formalAdmins]))];
+ const fences=[activeFence(c),...(db.sharedAuthorityEnabled===true?[guard(db,sharedAuthorityReadySql)]:[]),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,nrCatalogVersionSql+'=?',s.nrVersion),guard(db,mySmashManagedUrConfigured+'=? AND '+poolJSON+'=?'+(s.managedUrConfigured===1?'':' AND '+adminCount+'=? AND '+formalCount+'=?'),s.managedUrConfigured,pool,...(s.managedUrConfigured===1?[]:[s.admins,s.formalAdmins]))];
  let reason=s.managedUrConfigured!==1&&(s.admins===0||s.formalAdmins===0)?'no_admin':null;
  if(!reason){try{validateDrawPools(pools,s.nrVersion);}catch(e){reason=e.code==='gacha_pool_empty'?'pool_empty':'invalid_pool';}}
  if(reason){
