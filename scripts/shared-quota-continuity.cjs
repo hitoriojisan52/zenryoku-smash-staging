@@ -131,8 +131,60 @@ function logSelfTest(){
  check(parseOrdinaryQuotaLog(valid+"\n2026-12-03T00:25:13.000Z ZS_APP_STAGE_QUOTA_PREFLIGHT_RESERVE",run,"d1RowsRead")===null);
  return n;
 }
-module.exports={planQuota,parseOrdinaryQuotaLog};
+// GEN24: the shared arithmetic for the already-approved theoretical path.
+// This is an advisory calculation, never a credential, a reservation claim,
+// or evidence that all account activity was actually captured. The original
+// measured gate and its output contract are unchanged.
+function planTheoreticalQuota(input){
+ const result=(state,details={})=>({state,remoteAuthorized:false,...details});
+ const limits={d1RowsRead:5000000,d1RowsWritten:100000,workerRequests:100000};
+ const isCount=v=>Number.isSafeInteger(v)&&v>=0;
+ const validDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+ const proofId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+ if(!input||typeof input!=='object'||!['stage','production'].includes(input.scope)||!Object.hasOwn(limits,input.metric)||!isCount(input.now)||input.now>8640000000000000||!/^([a-f0-9]{64})$/.test(input.accountFingerprint||''))return result('INVALID_INPUT');
+ const limit=limits[input.metric],day=new Date(input.now).toISOString().slice(0,10),threshold=limit*7/10;
+ if(input.measurementState!=='NO_DATA')return result('NOT_ELIGIBLE');
+ const same=x=>x&&x.scope===input.scope&&x.metric===input.metric&&x.accountFingerprint===input.accountFingerprint;
+ const b=input.base,c=input.coverage,r=input.reservation,p=input.operation;
+ if(!same(b)||!validDay(b.day)||b.day>day||!isCount(b.upper)||!isCount(b.observedAt)||b.observedAt>input.now||new Date(b.observedAt).toISOString().slice(0,10)!==b.day||!proofId(b.proofId))return result('BASE_UNKNOWN');
+ // Even across a proven UTC reset, a missing new baseline is carried,
+ // not discarded. An independently proven new-day bound may replace it
+ // only when supplied as the new base with complete coverage.
+ if(!same(c)||c.complete!==true||c.from!==b.observedAt||c.through>input.now||!isCount(c.through)||input.now-c.through>300000||c.through<c.from||!proofId(c.proofId)||![c.consumedUpper,c.unknownUpper,c.normalUpper,c.margin,c.fixedReserve].every(isCount)||c.fixedReserve===0)return result('COVERAGE_UNKNOWN');
+ if(!same(r)||r.complete!==true||r.day!==day||!isCount(r.observedAt)||r.observedAt>input.now||input.now-r.observedAt>300000||!isCount(r.parallelUpper)||!proofId(r.proofId)||!proofId(r.generation))return result('RESERVATION_UNKNOWN');
+ if(!same(p)||p.day!==day||!proofId(p.id)||!proofId(p.proofId)||!isCount(p.max)||p.reserved!==true||p.generation!==r.generation)return result('OPERATION_UNKNOWN');
+ const upper=b.upper+c.consumedUpper+c.unknownUpper+r.parallelUpper+p.max+c.normalUpper+c.margin+c.fixedReserve;
+ if(!isCount(upper))return result('BOUND_OVERFLOW');
+ return result(upper<threshold?'THEORETICAL_HEADROOM':'RESERVE_STOP',{upper,threshold,limit,day,carriedPriorDay:b.day!==day});
+}
+function theoreticalSelfTest(){
+ const now=Date.parse('2026-12-07T01:00:00Z'),day='2026-12-07',scope='production',metric='d1RowsRead',accountFingerprint='a'.repeat(64),common={scope,metric,accountFingerprint};
+ const base={...common,day:'2026-12-06',observedAt:Date.parse('2026-12-06T23:30:00Z'),upper:10000,proofId:'base'};
+ const coverage={...common,complete:true,from:base.observedAt,through:now,proofId:'coverage',consumedUpper:20000,unknownUpper:30000,normalUpper:40000,margin:50000,fixedReserve:100000};
+ const reservation={...common,day,observedAt:now,complete:true,parallelUpper:60000,proofId:'reservation',generation:'g1'};
+ const operation={...common,day,id:'run5',proofId:'intent',max:6144,reserved:true,generation:'g1'};
+ const input={...common,now,measurementState:'NO_DATA',base,coverage,reservation,operation};
+ let n=0;
+ const check=(change,state)=>{const x=planTheoreticalQuota({...input,...change});if(x.state!==state||x.remoteAuthorized!==false)throw Error('theoretical '+n+': '+x.state);n++;return x};
+ const x=check({},'THEORETICAL_HEADROOM');if(x.upper!==316144||x.carriedPriorDay!==true)throw Error('theoretical sum');
+ for(const state of ['ACCESS_DENIED','RATE_LIMIT','GRAPHQL_ERROR','UNAVAILABLE','INVALID_RESPONSE','UNKNOWN','MEASURED'])check({measurementState:state},'NOT_ELIGIBLE');
+ for(const b of [null,{...base,accountFingerprint:'b'.repeat(64)},{...base,upper:null},{...base,day},{...base,observedAt:now+1}])check({base:b},'BASE_UNKNOWN');
+ for(const c of [null,{...coverage,complete:false},{...coverage,from:base.observedAt+1},{...coverage,through:now-300001},{...coverage,through:now+1},{...coverage,unknownUpper:null},{...coverage,normalUpper:null},{...coverage,fixedReserve:0},{...coverage,metric:'workerRequests'}])check({coverage:c},'COVERAGE_UNKNOWN');
+ for(const r of [null,{...reservation,complete:false},{...reservation,day:base.day},{...reservation,observedAt:now-300001},{...reservation,parallelUpper:null},{...reservation,generation:''}])check({reservation:r},'RESERVATION_UNKNOWN');
+ for(const p of [null,{...operation,reserved:false},{...operation,generation:'g2'},{...operation,max:null},{...operation,day:base.day}])check({operation:p},'OPERATION_UNKNOWN');
+ check({base:{...base,upper:3193856}},'RESERVE_STOP'); // exact 70% edge
+ check({base:{...base,upper:3193855}},'THEORETICAL_HEADROOM');
+ check({base:{...base,upper:Number.MAX_SAFE_INTEGER}},'BOUND_OVERFLOW');
+ check({metric:'storage'},'INVALID_INPUT');
+ // No cross-account/cross-metric reuse: rebuild all scope objects.
+ for(const [m,max,threshold] of [['d1RowsWritten',0,70000],['workerRequests',1000,70000]]){
+  const c={...common,metric:m};const v=planTheoreticalQuota({...input,...c,base:{...base,...c,upper:100},coverage:{...coverage,...c,consumedUpper:100,unknownUpper:100,normalUpper:100,margin:100,fixedReserve:1000},reservation:{...reservation,...c,parallelUpper:100},operation:{...operation,...c,max}});
+  if(v.state!=='THEORETICAL_HEADROOM'||v.threshold!==threshold||v.remoteAuthorized!==false)throw Error('metric case');n++;
+ }
+ return n;
+}
+module.exports={planQuota,parseOrdinaryQuotaLog,planTheoreticalQuota};
 if(require.main===module){
- if(process.argv[2]==='--self-test'){console.log('PASS quota continuity advisory: '+(selfTest()+logSelfTest())+' cases');}
+ if(process.argv[2]==='--self-test'){console.log('PASS quota continuity advisory: '+(selfTest()+logSelfTest()+theoreticalSelfTest())+' cases');}
  else {console.error('Import planQuota from a verified evidence adapter; no remote operation is implemented.');process.exitCode=1;}
 }

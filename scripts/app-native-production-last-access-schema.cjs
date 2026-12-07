@@ -55,18 +55,34 @@ function verifyBatch(plan,index,body){
 }
 // Code-only update: prove the exact catalog without reading member, ledger
 // or audit rows. Initial registration/count guards remain in makePlan/verifyBatch.
+// Limit the raw catalog scan BEFORE filtering or sorting. Reaching the
+// limit is incomplete evidence, never an acceptable partial schema.
+const ordinaryCatalogScanLimit=512;
+const ordinaryCatalogSql='SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY rowid LIMIT '+ordinaryCatalogScanLimit;
 function ordinarySchemaPlan(){
  const original=buildPlan();
  if(definition!==ddl||original.digest!==schemaDigest||original.expected.tables.length!==59||original.expected.objects.length!==162)fail('SOURCE');
  const objects=original.expected.objects.concat({type:'table',name:table,tbl_name:table,sql:ddl.slice(0,-1)}).sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
- return {query:q(schemaSql+' LIMIT 164'),objects};
+ return {query:q(ordinaryCatalogSql),objects};
 }
 function verifyOrdinarySchema(body){
  const {objects}=ordinarySchemaPlan(),rs=body?.result;
  if(body?.success!==true||!(body.errors===null||body.errors===undefined||empty(body.errors))||!Array.isArray(rs)||rs.length!==1)fail('SQL_RESULT');
  const r=rs[0];
  if(r?.success!==true||!Array.isArray(r.results)||!Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||r.meta.rows_read>2048||r.meta.rows_written!==0)fail('SQL_METRICS');
- if(r.results.some(x=>!x||Object.keys(x).length!==4)||!same(catalog(r.results),catalog(objects)))fail('CATALOG');
+ if(r.results.length>=ordinaryCatalogScanLimit)fail('CATALOG_INCOMPLETE');
+ const seen=new Set();
+ for(const x of r.results){
+  if(!x||Object.keys(x).length!==4||!['type','name','tbl_name','sql'].every(k=>Object.hasOwn(x,k))||typeof x.type!=='string'||typeof x.name!=='string'||typeof x.tbl_name!=='string'||!(x.sql===null||typeof x.sql==='string'))fail('CATALOG');
+  const key=JSON.stringify([x.type,x.name]);if(seen.has(key))fail('CATALOG');seen.add(key);
+  // A null definition is only legitimate for an implicit internal index.
+  if(x.sql===null&&(x.type!=='index'||!x.name.startsWith('sqlite_autoindex_')))fail('CATALOG');
+ }
+ // The exact existing visible-object policy is retained. Do not move this
+ // filter back into SQL: the pre-filter raw limit is the bounded scan.
+ const visible=r.results.filter(x=>!x.name.startsWith('sqlite_')&&x.name!=='_cf_KV'&&x.sql!==null)
+  .sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
+ if(!same(catalog(visible),catalog(objects)))fail('CATALOG');
  return Object.freeze({rowsRead:r.meta.rows_read,rowsWritten:0,catalogDigest:hash(JSON.stringify(catalog(objects))),remoteAuthorized:false});
 }
 async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
