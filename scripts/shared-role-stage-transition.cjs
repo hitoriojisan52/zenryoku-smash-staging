@@ -73,4 +73,59 @@ function verifyClosureVersion(version,detail){
  if(!Array.isArray(detail.bindings)||detail.bindings.length!==0||detail.assets!=null||detail.migrations!=null||detail.migration_tag!=null||!plain(detail.exports)||Object.keys(detail.exports).length!==0)stop('CLOSURE_RESOURCES');
  return Object.freeze({version,sourceDigest:art.digest,artifactMatched:true,drainProven:false,deploymentAllowed:false});
 }
-module.exports={prepareMigration,acknowledge,reconciliationQuery,reconcile,postSql,closureArtifact,verifyClosureVersion,inventorySql};
+// #517 7481464564: validation-only planned maintenance. Reuse existing
+// receipt terminal semantics; pending/unknown sends must not be treated as done.
+// This is a partial D1 witness, NOT evidence of external effects being drained.
+const {legacyPendingFreeSql,trashPendingFreeSql}=require('./optional-receipt-deployment.cjs');
+const {activeVersion}=require('./tournament-entry-stage-upgrade.cjs');
+const maintenanceSql=entry=>{
+ if(typeof entry!=='boolean')stop('MAINTENANCE_SCHEMA');
+ return "SELECT ("+legacyPendingFreeSql+") AS receipt_free, ("+trashPendingFreeSql+") AS trash_free, "+
+ "NOT EXISTS(SELECT 1 FROM app_notification_runs r WHERE r.state<>'done' OR EXISTS(SELECT 1 FROM json_each(r.entries_json) e WHERE COALESCE(json_extract(e.value,'$.status'),'') NOT IN ('accepted','failed','skipped'))) AS notification_free, "+
+ (entry?"NOT EXISTS(SELECT 1 FROM app_entry_notice_delivery WHERE status IN ('processing','unknown')) AND NOT EXISTS(SELECT 1 FROM app_entry_menu_sync WHERE lease_until_ms>CAST(strftime('%s','now') AS INTEGER)*1000)":"1")+" AS entry_free, "+
+ "(SELECT COUNT(*) FROM operation_audit) AS audit_count, (SELECT COUNT(*) FROM ledger_rows) AS ledger_count, (SELECT COUNT(*) FROM members) AS member_count, "+
+ "(SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1) AS admin_count";
+};
+const maintenanceKeys='admin_count,audit_count,entry_free,ledger_count,member_count,notification_free,receipt_free,trash_free';
+function validMaintenanceRows(rows){
+ if(!Array.isArray(rows)||rows.length!==1||!exact(rows[0],maintenanceKeys))stop('MAINTENANCE_STATE');
+ const v=rows[0];
+ if(['receipt_free','trash_free','notification_free','entry_free'].some(k=>v[k]!==1)||['audit_count','ledger_count','member_count','admin_count'].some(k=>!Number.isSafeInteger(v[k])||v[k]<0)||v.admin_count<1||v.admin_count>v.member_count)stop('MAINTENANCE_STATE');
+ return v;
+}
+const iso=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v;
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
+// Caller must obtain these values from the exact target, not a user-supplied
+// form, a fixture, or a timer. The contract has no network or permission grant.
+// A fresh observation must cover the FULL 30-minute window after the last
+// verified closure, including the old version. New or unknown activity stops.
+function assessMaintenance(e,now=Date.now()){
+ if(!plain(e)||e.approval!==7481464564||e.environment!=='validation'||!uuid(e.originalVersion)||!uuid(e.closedVersion)||e.originalVersion===e.closedVersion||!iso(e.stoppedAt)||!iso(e.observedAt)||!Number.isSafeInteger(now))stop('MAINTENANCE_SCOPE');
+ const start=Date.parse(e.stoppedAt),end=Date.parse(e.observedAt);
+ if(end-start<1800000||end>now||now-end>300000)stop('MAINTENANCE_WINDOW');
+ const closure=verifyClosureVersion(e.closedVersion,e.versionDetail);
+ const active=activeVersion(e.deployments);
+ if(active.version!==closure.version)stop('MAINTENANCE_ACTIVE');
+ if(!exact(e.ingress,'cron,other,preview,webhook,workersDev')||Object.values(e.ingress).some(v=>v!==false))stop('MAINTENANCE_INGRESS');
+ const a=e.activity;
+ if(!plain(a)||a.state!=='MEASURED_COMPLETE'||a.version!==e.originalVersion||a.start!==e.stoppedAt||a.end!==e.observedAt||a.requests!==0||a.scheduled!==0||a.pending!==0)stop('MAINTENANCE_ACTIVITY');
+ // D1 aggregates cannot prove that already-issued LINE/GAS requests finished.
+ // All these existing operation/provider observations remain mandatory.
+ if(!exact(e.unresolved,'external,line,other,receipt,reservation')||Object.values(e.unresolved).some(v=>v!==0)||e.recoveryVerified!==true||e.dataScopeVerified!==true||e.exclusionVerified!==true)stop('MAINTENANCE_UNRESOLVED');
+ const before=validMaintenanceRows(e.before),after=validMaintenanceRows(e.after);
+ if(!Object.keys(before).every(k=>before[k]===after[k]))stop('MAINTENANCE_CHANGED');
+ return {state:'conditional_candidate',approval:e.approval,closedVersion:e.closedVersion,observedAt:e.observedAt,counts:{...after},absoluteDrainProven:false,deploymentAllowed:false};
+}
+// The database witness is rechecked in the SAME batch as the existing legacy
+// freeze and migration. Even a valid offline rehearsal never grants execution.
+async function prepareMaintenanceMigration(root,inventory,observation,evidence,now=Date.now()){
+ const assessed=assessMaintenance(evidence,now);
+ const plan=await prepareMigration(root,inventory,observation);
+ const v=assessed.counts,keys=Object.keys(v).sort();
+ const sameState=guard('EXISTS(SELECT 1 FROM ('+maintenanceSql(observation.entry)+') WHERE '+keys.map(k=>k+'=CAST(? AS INTEGER)').join(' AND ')+')',...keys.map(k=>v[k]));
+ const batch=[sameState,...JSON.parse(plan.body).batch,sameState];
+ const body=JSON.stringify({batch});
+ if(batch.length>1000||Buffer.byteLength(body)>900000)stop('BATCH_LIMIT');
+ return {body,expected:Object.freeze({...plan.expected,statements:batch.length,bodyDigest:sha(body)}),maintenance:assessed,deploymentAllowed:false};
+}
+module.exports={maintenanceSql,assessMaintenance,prepareMaintenanceMigration,prepareMigration,acknowledge,reconciliationQuery,reconcile,postSql,closureArtifact,verifyClosureVersion,inventorySql};

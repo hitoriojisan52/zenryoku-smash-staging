@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN13（#517 計画メンテナンス承認）** — 7481464564。既存transition/receipt終端判定を再利用し、固定閉鎖版・全経路停止・30分観測・外部未完了0・復元/対象/排他と既存D1集計を条件とするoffline候補。観測欠測/変化時停止、DDL同一batchの前後に集計再確認。絶対drain証明/実行許可ではない。実観測adapter・実施条件は未成立、DO通常無料枠/本番/実データ保護維持、追加隔離なし。PR1010 draft継続。詳細#517 7481464564。
+
 - **D-MODE-20261207 GEN12（#517 通常権限共通化・offline候補）** — GEN11 CI6/6/Codex0、最新main f7529d44の変更は運用文書4件のみ、業務差分競合なし。旧権限モードを維持し、共有権限の本番identityでの認証前提・last-access・healthを共通業務ソースで整理。既存本番packageのshared拒否・公開fenceは維持、別offline生成関数のみ共有権限候補、LINE送信/cron/entry禁止。架空SQLite既存DDL移行・旧flag混在・schema不在・別版・未設定業務拒否等の回帰。現行drain No-Go、実環境/production操作なし。詳細#517 7481145886。
 
 - **D-MODE-20261207 GEN11（#517 通常検証・本番移行優先）** — 承認7480834371、GEN10-R run47812431517 success、非公開・active版確認、sessions2/configs0/roles0/監査0/ledger維持、試験全体未合格。隔離専用追加開発終了・既存資源保全・再試験禁止。PR1005固定3403486dの業務/通常stage候補59 blobを最新main143847d9へ選別再利用（基準差分競合0）、隔離専用差分12ファイル非採用、既存stageブラウザ/production offline回帰のみ追加、旧履歴/安全条件維持。新候補はdraft・offlineのみ、通常stage移行の旧実行drain/実権限/DB/DO/無料枠/個別承認が未成立、本番Version6 closed既存証跡、production ref未作成。次はCI/差分評価・通常配備不足scopeの選別、実変更なし。詳細#517 7480910347。

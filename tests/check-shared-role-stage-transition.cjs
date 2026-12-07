@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
 const {stageReference,stageMigrationPlan,inventorySql}=require('../scripts/shared-role-stage-package.cjs');
-const {prepareMigration,acknowledge,reconciliationQuery,reconcile,closureArtifact,verifyClosureVersion}=require('../scripts/shared-role-stage-transition.cjs');
+const {prepareMigration,acknowledge,reconciliationQuery,reconcile,closureArtifact,verifyClosureVersion,maintenanceSql,assessMaintenance,prepareMaintenanceMigration}=require('../scripts/shared-role-stage-transition.cjs');
 const root=path.resolve(__dirname,'..');
 const snapshot=db=>db.prepare(inventorySql).all();
 const apply=(db,batch)=>{db.exec('BEGIN');try{const result=batch.map(b=>({success:true,results:db.prepare(b.sql).all(...b.params),meta:{rows_read:1,rows_written:0}}));db.exec('COMMIT');return {success:true,result}}catch(e){db.exec('ROLLBACK');throw e}};
@@ -58,9 +58,34 @@ async function legacyInFlight(db){
    const wrong=await prepareMigration(root,inv,{...o,legacyAccounts:1-n});assert.throws(()=>apply(db,JSON.parse(wrong.body).batch));assert.equal(state().state,'preimage_present');
    assert.throws(()=>apply(db,[...batch,{sql:"SELECT json_extract('FAIL','$.x')",params:[]}]));
    assert.equal(state().state,'preimage_present');
+   // Reuse the real stage schema and existing migration in a fictional rehearsal.
+   const closed=closureArtifact(),cv='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',ov='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',at='2026-12-07T12:00:00.000Z',end='2026-12-07T12:30:00.000Z',now=Date.parse(end);
+   const rows=db.prepare(maintenanceSql(true)).all();
+   const evidence={approval:7481464564,environment:'validation',originalVersion:ov,closedVersion:cv,stoppedAt:at,observedAt:end,versionDetail:{id:cv,main_module:closed.main,modules:[{name:closed.main,content_type:'application/javascript+module',content_base64:Buffer.from(closed.source).toString('base64')}],bindings:[],exports:{}},deployments:{deployments:[{id:'cccccccc-cccc-cccc-cccc-cccccccccccc',versions:[{version_id:cv,percentage:100}]}]},ingress:{cron:false,other:false,preview:false,webhook:false,workersDev:false},activity:{state:'MEASURED_COMPLETE',version:ov,start:at,end,requests:0,scheduled:0,pending:0},unresolved:{external:0,line:0,other:0,receipt:0,reservation:0},recoveryVerified:true,dataScopeVerified:true,exclusionVerified:true,before:rows,after:rows};
+   const m=await prepareMaintenanceMigration(root,inv,o,evidence,now);
+   assert.equal(m.maintenance.absoluteDrainProven,false);assert.equal(m.deploymentAllowed,false);
+   assert.equal(m.expected.statements,batch.length+2);
+   for(const [change,reason] of [
+    [x=>x.environment='production','SCOPE'],[x=>x.approval=7480181749,'SCOPE'],
+    [x=>x.stoppedAt='2026-12-07T12:01:00.000Z','WINDOW'],[x=>x.ingress.preview=true,'INGRESS'],
+    [x=>x.activity.state='NO_DATA','ACTIVITY'],[x=>x.activity.requests=1,'ACTIVITY'],
+    [x=>x.unresolved.line=1,'UNRESOLVED'],[x=>delete x.unresolved.external,'UNRESOLVED'],
+    [x=>x.after[0].receipt_free=0,'STATE'],[x=>{x.after=[{...x.after[0],audit_count:x.after[0].audit_count+1}]},'CHANGED']
+   ]){const x=structuredClone(evidence);change(x);assert.throws(()=>assessMaintenance(x,now),new RegExp('MAINTENANCE_'+reason))}
+   assert.throws(()=>assessMaintenance(evidence,now+300001),/MAINTENANCE_WINDOW/);
+   const mb=JSON.parse(m.body).batch;
+   // Simulate an intervening audit after the final observation; no DDL may run.
+   db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('LATE','test.late','M-s',?,'app','{}')").run(end);
+   assert.throws(()=>apply(db,mb));assert.equal(state().state,'preimage_present');
+   db.exec("DELETE FROM operation_audit WHERE operation_id='LATE'");
+   // Verify actual receipt claim and unknown notification block independently.
+   db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('PENDING','receipt.claim','M-s',?,'OPEN-STAGE','{}')").run(end);
+   assert.equal(db.prepare(maintenanceSql(true)).get().receipt_free,0);
+   assert.throws(()=>apply(db,mb));assert.equal(state().state,'preimage_present');
+   db.exec("DELETE FROM operation_audit WHERE operation_id='PENDING'");
    const inFlight=n?await legacyInFlight(db):null;
-   const ack=apply(db,batch);if(inFlight)await inFlight.finish();assert.equal(acknowledge(ack,e).state,'acknowledged');assert.equal(acknowledge(null,e).state,'unknown');assert.equal(acknowledge({...ack,result:ack.result.slice(1)},e).state,'unknown');
-   assert.equal(acknowledge({...ack,result:ack.result.map((r,i)=>i? r:{...r,meta:{}})},e).state,'ack_metadata_unknown');
+   const ack=apply(db,mb);if(inFlight)await inFlight.finish();assert.equal(acknowledge(ack,m.expected).state,'acknowledged');assert.equal(acknowledge(null,e).state,'unknown');assert.equal(acknowledge({...ack,result:ack.result.slice(1)},m.expected).state,'unknown');
+   assert.equal(acknowledge({...ack,result:ack.result.map((r,i)=>i? r:{...r,meta:{}})},m.expected).state,'ack_metadata_unknown');
    assert.deepEqual(state(),{state:'migration_present',retryAllowed:false,oldWorkerRestoreAllowed:false,activationAllowed:false});
    assert.throws(()=>apply(db,batch));assert.equal(state().state,'migration_present');
    if(n){db.exec("UPDATE app_shared_role_state SET role_version=role_version+1");assert.equal(state().state,'unknown')}
