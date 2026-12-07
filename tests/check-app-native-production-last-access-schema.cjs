@@ -39,6 +39,40 @@ for(const change of [d=>d.exec('CREATE TABLE unrelated(x)'),d=>d.exec("CREATE IN
 const rollback=fixture();try{assert.throws(()=>batch(rollback,[...plan.batches[1],{sql:"SELECT json_extract('FAIL','$.x')",params:[]}]));assert.equal(rollback.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='app_member_last_access'").get().n,0)}finally{rollback.close()}
 console.log('GEN129 last access: exact 59→60 catalog, atomic single DDL, registration/rows preserved, replay and drift denied PASS');
 
+// GEN24: actual SQLite catalog (including implicit indexes) and plan.
+// Business rows do not participate. The limit executes before advancing
+// the cursor and the engine uses no sorting pass.
+const {ordinarySchemaPlan,verifyOrdinarySchema}=require('../scripts/app-native-production-last-access-schema.cjs');
+const bounded=fixture();
+try{
+ verifyBatch(plan,1,batch(bounded,plan.batches[1]));
+ const p=ordinarySchemaPlan(),r=()=>batch(bounded,[p.query]);
+ const raw=r(),n=raw.result[0].results.length;
+ assert.ok(n>=163&&n<512);
+ assert.equal(verifyOrdinarySchema(raw).rowsWritten,0);
+ assert.equal(verifyOrdinarySchema({...raw,result:[{...raw.result[0],results:[...raw.result[0].results].reverse()}]}).catalogDigest,verifyOrdinarySchema(raw).catalogDigest);
+ const ops=bounded.prepare('EXPLAIN '+p.query.sql).all().map(x=>x.opcode);
+ assert.ok(ops.includes('Rewind')&&ops.includes('DecrJumpZero')&&ops.indexOf('DecrJumpZero')<ops.indexOf('Next'));
+ assert.ok(!ops.some(x=>/Sort|OpenEphemeral/.test(x)));
+ // Adding business rows does not change the catalog size or digest.
+ bounded.prepare("INSERT INTO app_member_last_access VALUES('M-TEST',123)").run();
+ assert.equal(r().result[0].results.length,n);
+ assert.equal(verifyOrdinarySchema(r()).catalogDigest,verifyOrdinarySchema(raw).catalogDigest);
+ const mk=rows=>({...raw,result:[{...raw.result[0],results:rows}]});
+ const row=raw.result[0].results[0];
+ assert.throws(()=>verifyOrdinarySchema(mk([...raw.result[0].results,row])),/CATALOG/);
+ assert.throws(()=>verifyOrdinarySchema(mk([...raw.result[0].results,{type:'table',name:'unexpected',tbl_name:'unexpected',sql:null}])),/CATALOG/);
+ assert.throws(()=>verifyOrdinarySchema(mk(raw.result[0].results.slice(1))),/CATALOG/);
+ bounded.exec('CREATE TABLE unrelated(x)');
+ assert.throws(()=>verifyOrdinarySchema(r()),/CATALOG/);
+ // Overfull raw catalog fails closed, regardless of visible prefix.
+ for(let i=0;i<520;i++)bounded.exec('CREATE TABLE extra_'+i+'(x)');
+ const full=r();assert.equal(full.result[0].results.length,512);
+ assert.throws(()=>verifyOrdinarySchema(full),/CATALOG_INCOMPLETE/);
+ assert.throws(()=>verifyOrdinarySchema({...raw,result:[{...raw.result[0],meta:{rows_read:2049,rows_written:0}}]}),/SQL_METRICS/);
+ console.log('GEN24 bounded catalog actual SQLite PASS raw='+n+' limit=512 no sorter; exact catalog, overflow, drift, duplicate and metric checks');
+}finally{bounded.close()}
+
 (async()=>{
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47528682163,runId=90000001,runNumber=6,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-last-access-schema.yml';
  const now=Date.parse('2026-12-05T14:55:00Z'),created='2026-12-05T14:54:00Z';

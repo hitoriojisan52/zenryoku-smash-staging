@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN33（#981/#517）** — ユーザー上界未証明時の報告・個別承認方式指示 #517 comment7470234276。GEN32 run47736571341両NO_DATA/閉鎖証拠。#989のbounded raw512 catalog・推定advisory・回帰を最新mainに再利用。通常閉鎖更新に独立kindの固定run・未編集approval/permit・リスク記録/診断証拠を検証する限定経路を追加。厳密NO_DATAだけを明示UNKNOWNとして扱い、実測70%/reserve、その他エラー停止、固定3 SQL/報告rows<=2048各/書込0、1 PUT/6 asset buckets/60 API、閉鎖と独立空面をSQL前後に確認、公開・権限・費用・業務変更なし。通常・読戻し実測gate不変。上界未証明の絶対70%保証なし、実行前に個別リスク承認・独立評価・ユーザー作業可否確認。新permit/実環境操作なし。CI待ち。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN32（#981/#517）** — 実診断run47736571341/permit7469947224消費済、3job成功、routes=NULL、完全空zones/Pages・非公開/preview off、REST11 GET＋GraphQL2、D1/Worker両NO_DATA、SQL0・配備なし。既存承認のprobeはWorker実測＋事前上界必須のため不可。通常閉鎖更新の同じnull応答拒否を先行互換修正（独立空zones/Pages/domains/Cron等は維持、既存post verifierと一致、70%/認証/排他不変）、実環境未実行。利用量欠測の解除は別条件、旧run再送禁止。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN31（#981/#517）** — 本番読取診断run47735826636/permit7469813771消費済み、offline/authorize成功、observe146355719051 CLOSURE停止、analytics未到達、SQL/配備なし。公式scripts.list routes optional/nullableと既存閉鎖確認実装を照合。原因候補（生応答未記録）に限定し、読取診断のみ省略/nullを独立完全空zones・domains・Pages・Cron・固定閉鎖条件付きで扱う。明示route/未知型拒否、停止理由/形状の固定コードを追加。通常配備gate不変。CI・保全後に新規単回許可をユーザー作業可否確認後発行。旧run再送禁止。

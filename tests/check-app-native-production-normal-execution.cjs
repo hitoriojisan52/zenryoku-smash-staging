@@ -143,6 +143,9 @@ async function ordinaryAuthFixture(mode){
  const scope={revision,workflowId,runNumber,targetHash,priorVersionHash:versionHash(id(4)),priorDeploymentHash:deploymentCommitment(old[0].id),priorRevision:'c'.repeat(40)};
  const permit={kind:'zs-prod-ordinary-closed-permit-v1',approvalRecord:approvalId,...scope,validUntil:new Date(now+600000).toISOString()};
  const approval={kind:'zs-prod-ordinary-closed-approval-v1',...scope};
+ const exception=mode.startsWith('runner-exception')||mode.startsWith('exception-');
+ const risk={riskRecord:7470234276,evidenceRecord:7470076631,diagnosticRun:47736571341,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6};
+ if(exception){Object.assign(permit,{kind:'zs-prod-ordinary-closed-unknown-quota-permit-v1',...risk});Object.assign(approval,{kind:'zs-prod-ordinary-closed-unknown-quota-approval-v1',...risk})}
  const comment=(id,body,at)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:at,updated_at:at});
  let p=comment(permitId,permit,new Date(now-120000).toISOString()),a=comment(approvalId,approval,new Date(now-180000).toISOString()),r={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:new Date(now-60000).toISOString()},time=now,main=true,calls=0;
  const setPermit=change=>p={...p,body:JSON.stringify({...permit,...change})};
@@ -164,16 +167,23 @@ async function ordinaryAuthFixture(mode){
  if(mode==='wrong-repo')r.repository.full_name='another/repo';
  if(mode==='old-main')main=false;
  if(mode==='no-mode')delete event.inputs.ordinary_closed_update;
+ const policy=comment(risk.riskRecord,'利用量の上界に関しては証明できない場合でもその旨をユーザーの報告することで、承認をもとに後続を実施可とする認識です。',new Date(now-240000).toISOString());
+ const evidence={...comment(risk.evidenceRecord,'D1 NO_DATA 11:35:44.359 / Worker NO_DATA 11:35:44.704 JST SQL0・配備/公開0',new Date(now-300000).toISOString()),issue_url:'https://api.github.com/repos/'+repo+'/issues/981'};
+ const diagnostic={...r,id:risk.diagnosticRun,workflow_id:443544390,run_number:6,head_sha:'9a9243bc1a4d5a6d98ac9112f9c05edb8fa70f88',status:'completed',conclusion:'success',updated_at:new Date(now-360000).toISOString()};
+ if(mode==='exception-no-acceptance')a={...a,body:JSON.stringify({...approval,kind:'zs-prod-ordinary-closed-approval-v1'})};
+ if(mode==='exception-edited-policy')policy.updated_at=date;
+ if(mode==='exception-diagnostic-mismatch')diagnostic.conclusion='failure';
+ if(mode==='exception-overbroad')setPermit({maxWorkerPuts:2});
  const githubFetcher=async(url,o)=>{
   calls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
   const path=url.split(repo)[1];
-  const v=path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:null;
+  const v=path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:path==='/issues/comments/'+risk.riskRecord?policy:path==='/issues/comments/'+risk.evidenceRecord?evidence:path==='/actions/runs/'+risk.diagnosticRun?diagnostic:null;
   return new Response(JSON.stringify(v),{status:v===null?404:200});
  };
  const make=()=>mod.exports.ordinaryAuthorization({env:authEnv,event,proveMain:async x=>main&&x===revision,fetcher:githubFetcher,clock:()=>time});
- const accepted=['ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift'];
+ const accepted=['ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
  if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
- const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,3);
+ const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,exception?6:3);
  if(mode==='changed-after-proof'){setPermit({validUntil:new Date(now+700000).toISOString()});await assert.rejects(auth,/ORDINARY_PERMIT/);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return}
  if(mode==='local-stale'){time+=15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);return}
  if(mode==='main-changed'){main=false;await assert.rejects(auth,/MAIN_CHANGED/);main=true;await assert.rejects(auth,/TERMINAL/);return}
@@ -188,7 +198,7 @@ async function observeOrdinary(mode){
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
  let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null,witness=null,denyWrite=false;
- const authorizedMode=mode.startsWith('authorized-');
+ const authorizedMode=mode.startsWith('authorized-'),exceptionMode=mode.startsWith('authorized-exception-');
  const recoveryMode=mode.startsWith('recovery-');
  const runnerMode=mode.startsWith('runner-')||authorizedMode||recoveryMode;const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
  const auth=async()=>{authorizations++;if(denyWrite)throw Error('fixture original write permit expired');return true};auth.assertLocal=()=>true;
@@ -198,7 +208,13 @@ async function observeOrdinary(mode){
    assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_ANALYTICS_TOKEN);graph++;
    const q=JSON.parse(o.body).query;
    assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
-   return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:mode==='no-data'||mode==='runner-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
+   const isD1=q.includes('EntryQuota');
+   if(exceptionMode&&((isD1&&mode==='authorized-exception-denied')||(!isD1&&mode==='authorized-exception-worker-denied')))return response({},403);
+   if(exceptionMode&&mode==='authorized-exception-rate')return response({},429);
+   if(exceptionMode&&mode==='authorized-exception-malformed')return response({data:{viewer:{accounts:[]}}});
+   const dMissing=['no-data','runner-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied'].includes(mode);
+   const wMissing=['authorized-exception-both','authorized-exception-worker'].includes(mode);
+   return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:dMissing?[]:[{dimensions:{date:day},sum:{rowsRead:mode==='authorized-exception-d1-high'?3450000:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:wMissing?[]:[{sum:{requests:mode==='authorized-exception-worker-high'?69000:42}}]}]}}});
   }
   if(recoveryMode&&denyWrite&&o.method!=='GET'&&url!=='https://api.cloudflare.com/client/v4/graphql'&&url!==root+'d1/database/'+databaseId+'/query')throw Error('recovery attempted mutation');
   if(runnerMode&&url===root+sp+'/assets-upload-session'){
@@ -275,10 +291,12 @@ async function observeOrdinary(mode){
   return;
  }
  if(authorizedMode){
-  const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture('runner');
-  const run=()=>mod.exports.runAuthorizedOrdinaryCandidate({env:authEnv,authorize:verified,proveMain,fetcher,githubFetcher,clock:()=>at});
-  if(mode==='authorized-ok'||mode==='authorized-repeat'){
+  const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture(exceptionMode?'runner-exception':'runner');
+  const reports=[];
+  const run=()=>mod.exports.runAuthorizedOrdinaryCandidate({env:authEnv,authorize:verified,proveMain,fetcher,githubFetcher,clock:()=>at,report:(n,d)=>reports.push([n,d])});
+  if(['authorized-ok','authorized-repeat','authorized-exception-both','authorized-exception-d1','authorized-exception-worker','authorized-exception-measured'].includes(mode)){
    const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.equal(result.rowsWritten,0);assert.equal(puts,1);assert.equal(sql,3);assert.ok(calls<=60);
+   if(exceptionMode){const measured=mode==='authorized-exception-measured';assert.equal(result.accountQuotaVerified,measured);assert.equal(result.accountUpperBoundProven,false);assert.equal(result.quotaMode,measured?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN');const e=reports.find(x=>x[0]==='ORDINARY_QUOTA_EVIDENCE')?.[1];assert.equal(e.accountQuotaVerified,measured);if(e.d1.state==='NO_DATA')assert.ok(!Object.hasOwn(e.d1,'rowsRead'));if(e.worker.state==='NO_DATA')assert.ok(!Object.hasOwn(e.worker,'requests'));assert.equal(graph,2);const end=calls;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls,end)}
    if(mode==='authorized-repeat'){const end=calls;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls,end)}
   }else{await assert.rejects(run);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0)}
   return;
@@ -323,6 +341,9 @@ async function observeOrdinary(mode){
  for(const mode of ['ok','edited','prior-drift','number','wrong-target','revision','expiry','extra','old-permit','approval-edited','approval-missing','replay','other-run','other-workflow','other-actor','run-before-permit','wrong-repo','old-main','no-mode','changed-after-proof','local-stale','main-changed'])await ordinaryAuthFixture(mode);
  for(const mode of ['authorized-ok','authorized-repeat','authorized-prior-drift','authorized-metadata-drift'])await observeOrdinary(mode);
  console.log('GEN19 ordinary per-run approval/metadata: 26/26, immutable run scope, prior pins, shared 60-call budget and no replay PASS');
+ for(const mode of ['exception-no-acceptance','exception-edited-policy','exception-diagnostic-mismatch','exception-overbroad'])await ordinaryAuthFixture(mode);
+ for(const mode of ['authorized-exception-both','authorized-exception-d1','authorized-exception-worker','authorized-exception-measured','authorized-exception-d1-high','authorized-exception-worker-high','authorized-exception-denied','authorized-exception-worker-denied','authorized-exception-rate','authorized-exception-malformed'])await observeOrdinary(mode);
+ console.log('GEN33 individually approved UNKNOWN: 14/14, typed missing only, known reserve/denial/rate/malformed stop, no fake metrics or replay PASS');
  // GEN20: explicit mode only, same existing credentialed job and fence.
  const {ordinaryMode}=mod.exports;
  assert.equal(ordinaryMode({inputs:{ordinary_closed_update:'true'}}),true);
