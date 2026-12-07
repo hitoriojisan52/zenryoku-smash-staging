@@ -42,7 +42,7 @@ async function tests(api,real){
  const closed={name:spec.worker,id:workerId,subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false,deployed_on:new Date(start-10000).toISOString()};
  const list=a=>({success:true,result:a,result_info:{page:1,count:a.length,total_count:a.length,total_pages:a.length?1:0}});
  async function exercise(change,expect){
-  const trace=[],auth=await api.createAuthorization(options);
+  const trace=[],reports=[],auth=await api.createAuthorization(options);
   const deps={spec,targetHash,targetCommitment:t=>t.accountId===account&&t.workerId===workerId&&t.databaseId===db?targetHash:'bad',complete:(r,n)=>{if(r.result.length!==n||r.result_info?.total_count!==n)throw Error('inventory');return r.result},buildPlan:real.buildPlan,createClient:({fetcher})=>async({path,zone=false})=>(await fetcher((zone?'https://api.cloudflare.com/client/v4/':base)+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+(zone?zoneToken:token)}})).json(),createReadOnlyFetch:real.createReadOnlyFetch,checkQuota:real.checkQuota,checkWorkerQuota:real.checkWorkerQuota,verifyQuota:real.verifyQuota};
   if(change==='sql')deps.checkQuota=async({fetcher})=>fetcher(base+'d1/database/'+db+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token},body:'SELECT 1'});
   if(change==='third')deps.checkWorkerQuota=async o=>{await real.checkWorkerQuota(o);return real.checkWorkerQuota(o)};
@@ -61,19 +61,25 @@ async function tests(api,real){
    }
    else if(p===wl)b=list([change==='open'?{...closed,subdomain:{enabled:true}}:closed]);
    else if(p==='d1/database?page=1&per_page=100')b=list([{name:spec.database,uuid:change==='target'?'bad':db}]);
-   else if(p==='workers/scripts/'+spec.worker+'/subdomain')b={result:{enabled:false,previews_enabled:false}};
+   else if(p==='workers/scripts/'+spec.worker+'/subdomain')b={result:{enabled:change==='subdomain-open',previews_enabled:change==='preview-open'}};
    else if(p.startsWith('workers/domains?'))b={result:change==='domain'?[{}]:[]};
-   else if(p.endsWith('/schedules'))b={result:{schedules:[]}};
-   else if(p==='workers/scripts')b={result:[{id:spec.worker,routes:[]}]};
-   else if(url.includes('/zones?'))b=list([]);
-   else if(p==='pages/projects?page=1&per_page=10')b=list(change==='pages'?[{}]:[]);
+   else if(p.endsWith('/schedules'))b={result:{schedules:change==='schedule'?[{}]:[]}};
+   else if(p==='workers/scripts')b={result:change==='extra-script'?[{id:spec.worker},{id:'other'}]:[{id:spec.worker,...(change.startsWith('routes-omitted')?{}:{routes:change.startsWith('routes-null')?null:change==='routes-present'?[{}]:change==='routes-malformed'?false:[]})}]};
+   else if(url.includes('/zones?'))b=list(change.endsWith('-zone')?[{}]:[]);
+   else if(p==='pages/projects?page=1&per_page=10')b=list(change==='pages'||change.endsWith('-pages')?[{}]:[]);
    else throw Error('unexpected CF');
    return {status:200,ok:true,redirected:false,headers:{get:()=>null},json:async()=>b};
   };
-  let result,error;try{result=await api.runObservation({env,auth,fetcher,clock:()=>start,deps})}catch(e){error=e}
+  let result,error;try{result=await api.runObservation({env,auth,fetcher,clock:()=>start,deps,report:(name,data)=>reports.push({name,data})})}catch(e){error=e}
   check(expect?result?.state===expect&&result.sqlCalls===0&&result.remoteAuthorized===false&&result.deploymentAllowed===false:!!error,change);
   check(!trace.some(x=>x.url.includes('/query')||!['GET','POST'].includes(x.method))&&trace.filter(x=>x.url.endsWith('/graphql')).length<=2,change+' no SQL');
+  const shape=change.startsWith('routes-omitted')?'OMITTED':change.startsWith('routes-null')?'NULL':change==='routes-present'||change==='routes-malformed'?'INVALID_OR_PRESENT':'EMPTY';
+  if(change.startsWith('routes-')){
+   check(reports.some(x=>x.name==='SCRIPT_ROUTES_SHAPE'&&x.data.state===shape),'route shape');
+   if(!expect)check(!trace.some(x=>x.url.endsWith('/graphql')),'no analytics on unverified closure');
+  }
   if(expect){
+   check(result.routeShape===shape&&reports.some(x=>x.name==='CLOSURE_CONFIRMED'&&x.data.emptyZones===true&&x.data.emptyPages===true),'closure evidence');
    check(result.d1.state===(['missing','d1-missing'].includes(change)?'NO_DATA':change==='d1-high'?'INSUFFICIENT_RESERVE':'MEASURED'),change+' D1 state');
    check(result.worker.state===(['missing','worker-missing'].includes(change)?'NO_DATA':change==='worker-high'?'INSUFFICIENT_RESERVE':'MEASURED'),change+' Worker state');
    check(result.d1.state==='NO_DATA'?!Object.hasOwn(result.d1,'rowsRead'):result.d1.rowsRead===(change==='d1-high'?3450000:1),change+' D1 metric');
@@ -84,7 +90,8 @@ async function tests(api,real){
  }
  await exercise('ok','MEASURED');await exercise('missing','D1_NO_DATA');
  await exercise('d1-missing','D1_NO_DATA');await exercise('worker-missing','WORKER_NO_DATA');await exercise('d1-high','INSUFFICIENT_RESERVE');await exercise('worker-high','INSUFFICIENT_RESERVE');
- for(const e of ['sql','third','open','target','domain','pages','d1-denied','d1-rate','d1-bad','d1-transport','worker-denied','worker-rate','worker-bad','worker-transport'])await exercise(e,null);
+ await exercise('routes-omitted','MEASURED');await exercise('routes-null','MEASURED');
+ for(const e of ['routes-omitted-zone','routes-null-zone','routes-omitted-pages','routes-null-pages','routes-present','routes-malformed','subdomain-open','preview-open','schedule','extra-script','sql','third','open','target','domain','pages','d1-denied','d1-rate','d1-bad','d1-transport','worker-denied','worker-rate','worker-bad','worker-transport'])await exercise(e,null);
  const wf=real.workflow;
  check(!/^concurrency:/m.test(wf),'no workflow-level shared queue');
  const preJob=wf.split('  authorize:\n')[1]?.split('  observe:\n')[0],observeJob=wf.split('  observe:\n')[1];

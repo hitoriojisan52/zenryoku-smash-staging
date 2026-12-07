@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN31（#981/#517）** — 本番読取診断run47735826636/permit7469813771消費済み、offline/authorize成功、observe146355719051 CLOSURE停止、analytics未到達、SQL/配備なし。公式scripts.list routes optional/nullableと既存閉鎖確認実装を照合。原因候補（生応答未記録）に限定し、読取診断のみ省略/nullを独立完全空zones・domains・Pages・Cron・固定閉鎖条件付きで扱う。明示route/未知型拒否、停止理由/形状の固定コードを追加。通常配備gate不変。CI・保全後に新規単回許可をユーザー作業可否確認後発行。旧run再送禁止。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN30（#981/#517、PR #990）** — 独立評価6214768995 P1/P2を修正。共有queue参加を秘密なしの事前owner/permit認証成功後のobserve jobに限定し、参加後に再認証。既存厳密計測器・GraphQL fenceを使用して実測/余裕不足/厳密NO_DATAを独立記録、既存配備gateは不変。SQL/配備/公開なし、実行許可なし。実計測器のHTTP模擬回帰を追加、CI待ち。旧run5再送不可、ユーザー作業可否確認前に時限permit発行禁止。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN29（#981/#517、PR #990）** — 本番通常非公開更新run5 D1 NO_DATA（消費済、再送禁止）を受け、固定対象の新しい読取観測経路を独立PR化。既存owner/main/attempt1・未編集単回permit/runNumber・既存共有排他・閉鎖対象GET・固定D1/Worker GraphQLを再利用。SQL/Worker呼出/配備/公開は不可。計測値は観測のみで絶対上界・現行版・配備許可ではない。GEN28の条件付きprobe候補と#989は独立保全、事前上界未成立。模擬44チェック、診断CI初回成功、継続管理CIの索引不足を本追記で修正。独立品質評価最大中・新CI・統合・owner実行未完、時限permit未発行、ユーザー作業前に可否確認。実機不要。詳細はPR #990 / Issue #981。
