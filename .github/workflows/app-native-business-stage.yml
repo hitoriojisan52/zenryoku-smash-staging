@@ -213,19 +213,19 @@ jobs:
           PREVIOUS: ${{ github.event.before }}
         run: |
           only=false
-          if [ "$PREVIOUS" = '61e0b5119c2db267c43b5697e6fa9c82e5ae0bd8' ] && [ "$(git rev-parse HEAD^1)" = "$PREVIOUS" ] && [ "$(git diff --name-only --no-renames "$PREVIOUS" "$GITHUB_SHA")" = "$(printf '%s\n%s' .github/workflows/app-native-business-stage.yml docs/ACTIVE_TASK.md)" ]; then only=true; fi
+          if [ "$PREVIOUS" = '750b34db3edfe1c57dee3b78e10a369dad8ea6b9' ] && [ "$(git rev-parse HEAD^1)" = "$PREVIOUS" ] && [ "$(git diff --name-only --no-renames "$PREVIOUS" "$GITHUB_SHA")" = "$(printf '%s\n%s' .github/workflows/app-native-business-stage.yml docs/ACTIVE_TASK.md)" ]; then only=true; fi
           echo "only=$only" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'task/517-gen16-inspect-pin'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'task/517-gen17-inspect-pin'
         with:
-          ref: 0802a68933e34b095c3a84b010531aee14d304ce
+          ref: 021391515a2718f56edee0dc50fea9ea6f00d9d1
           path: shared-role-inspection-candidate
           persist-credentials: false
       - name: Offline regression of the exact updated inspection candidate
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'task/517-gen16-inspect-pin'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'task/517-gen17-inspect-pin'
         working-directory: shared-role-inspection-candidate
         run: |
-          test "$(git rev-parse HEAD)" = '0802a68933e34b095c3a84b010531aee14d304ce'
+          test "$(git rev-parse HEAD)" = '021391515a2718f56edee0dc50fea9ea6f00d9d1'
           node --check scripts/shared-role-stage-inspect.cjs
           node tests/check-shared-role-stage-inspect.cjs
       - name: Prepare pinned build-only artwork encoder
@@ -572,7 +572,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 0802a68933e34b095c3a84b010531aee14d304ce
+          ref: 021391515a2718f56edee0dc50fea9ea6f00d9d1
           path: shared-role-inspection-candidate
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -584,7 +584,7 @@ jobs:
           const {execFileSync}=require('node:child_process');
           const path=require('node:path');
           const candidate=path.join(process.env.GITHUB_WORKSPACE,'shared-role-inspection-candidate');
-          const sha='0802a68933e34b095c3a84b010531aee14d304ce';
+          const sha='021391515a2718f56edee0dc50fea9ea6f00d9d1';
           const git=(cwd,args)=>execFileSync('git',args,{cwd,encoding:'utf8',timeout:15000,maxBuffer:65536}).trim();
           let stopped=false;
           const assertMain=()=>{
@@ -594,8 +594,15 @@ jobs:
             if(stopped)throw Error('SHARED_INSPECT_PROVIDER_STOP');
             const u=new URL(url);
             if(!['api.github.com','api.cloudflare.com'].includes(u.hostname)||u.protocol!=='https:'||o.redirect!=='manual'||!(o.method==='GET'||u.hostname==='api.cloudflare.com'&&o.method==='POST'&&(u.pathname==='/client/v4/graphql'||u.pathname==='/client/v4/accounts/'+process.env.ZS_APP_STAGE_ACCOUNT_ID+'/d1/database/'+process.env.ZS_APP_STAGE_DB_ID+'/query')))throw Error('SHARED_INSPECT_READ_SCOPE');
-            let r;try{r=await fetch(url,o)}catch{stopped=true;throw Error('SHARED_INSPECT_PROVIDER_UNKNOWN')}
-            if([401,403,429].includes(r.status)||r.headers.get('retry-after')!==null){stopped=true;throw Error('SHARED_INSPECT_PROVIDER_STOP')}
+            // Fixed categories only: no URL, headers, provider body or credentials.
+            const endpoint=u.hostname==='api.github.com'?'GITHUB_HISTORY':u.pathname==='/client/v4/graphql'?'D1_QUOTA':u.pathname.endsWith('/query')?'D1_READ':u.pathname.includes('/durable_objects/namespaces')?'DO_NAMESPACE':u.pathname.includes('/versions/')?'WORKER_VERSION':u.pathname.endsWith('/workers/subdomain')?'ACCOUNT_SUBDOMAIN':u.pathname.includes('/workers/workers/')?'WORKER_DETAIL':u.pathname.endsWith('/workers/scripts')?'LEGACY_ROUTE_INVENTORY':u.pathname.includes('/workers/domains')?'WORKER_DOMAINS':u.pathname.includes('/workers/scripts/')?'WORKER_SETTINGS':u.pathname.includes('/d1/database/')?'D1_IDENTITY':'OTHER_READ';
+            let r;try{r=await fetch(url,o)}catch{stopped=true;console.error('SHARED_INSPECT_PROTECTED_READ '+endpoint+' TRANSPORT_UNKNOWN');throw Error('SHARED_INSPECT_PROVIDER_UNKNOWN')}
+            if([401,403,429].includes(r.status)||r.headers.get('retry-after')!==null){
+              stopped=true;
+              const reason=r.status===401?'AUTHENTICATION_REJECTED':r.status===403?'ACCESS_DENIED':r.status===429?'RATE_LIMIT':'RETRY_AFTER';
+              console.error('SHARED_INSPECT_PROTECTED_READ '+endpoint+' '+reason);
+              throw Error('SHARED_INSPECT_PROVIDER_STOP');
+            }
             return r;
           };
           const {runInspect,MODE}=require(path.join(candidate,'scripts/shared-role-stage-inspect.cjs'));

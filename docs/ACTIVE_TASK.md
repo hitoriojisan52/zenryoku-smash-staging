@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN17（#517 対象Worker限定現況確認）** — GEN16 run47833127340はWorker一覧の保護停止、HTTP原因未特定、旧ID再送禁止。承認7484032384。PR1010 draft candidate021391515a2718f56edee0dc50fea9ea6f00d9d1：固定名GET、exact ID/参照/前後一致、URL欠落時の独立origin証拠、限定単体25/25。既存route/DO namespace/共有D1枠を維持。既存Workflowの固定候補CIと保護停止の固定分類、基準750b34db・2pathのみ通常配備skip。CI/独立評価/保全後のみ統合。前回拒否/制限の原因・再開条件が成立しない限り新しい実行は不可。#1010/#1012 draft・本番/実データ不変更。詳細7483952305。
+
 - **D-MODE-20261207 GEN16（#517 通常検証現況確認の応答適正化）** — 承認7482738910、旧run47823937588はBETA_WORKER_UNKNOWNで停止・旧request再送禁止。PR1010 draft head0802a68933e34b095c3a84b010531aee14d304ce、差分2path・限定単体28/28・独立Codex7482820599主要指摘なし。候補CI記録なしのため既存stage Workflowの固定SHA更新PRで同候補の実回帰を追加確認。main基準61e0b511・固定差分のみ通常配備skip、owner/main/attempt1/共有排他/無料枠/非再送維持。新規Workflow/隔離/業務候補統合/実環境変更なし。CI・接続差分評価・保存・統合確認後にユーザー作業可否を事前確認。#1012は本番移行後。詳細#517 7482857469。
 
 - **D-MODE-20261207 GEN14（#517 通常検証の現況確認）** — 最新方針7482157355：#1012は本番移行後、依存・統合なし。GEN13 PR1010 ca21e4c CI6/6/Codex0・独立保存済。既存通常stage Workflowに固定候補のread-only inspect-shared-roleを接続、owner/main/attempt1・既存共有排他・D1 70%reserve・実対象照合・明示401/403/429停止・結果不明非再送。業務候補のmain統合や通常配備はしない。今回の接続だけの固定main差分は配備skip、将来の通常pushは従来通り。追加隔離/新規Workflow/本番・DB変更なし。CI・独立評価・保全・統合確認後にユーザー作業可否を事前確認。
