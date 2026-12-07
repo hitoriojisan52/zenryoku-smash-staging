@@ -16,7 +16,7 @@ const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle,materializeInitialReleaseBundle}=require('./app-native-production-normal-package.cjs');
-const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,initialReleaseClosedRecoveryInventory,verifyInitialReleaseClosedRecovery,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -449,8 +449,15 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
  ordinaryReadbackAuthorizations.set(authorize,{claim:()=>{authorize.assertLocal();if(claimed||!pin)fail('READBACK_CONSUMED');claimed=true;return pin}});
  return authorize;
 }
-function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,recoveryWitness,token,zoneToken,analytics,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
- const recovery=recoveryWitness===undefined?null:verifyOrdinaryRecoveryWitness(recoveryWitness);
+function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,recoveryWitness,token,zoneToken,analytics,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={},initialReleaseRecovery=false){
+ // Initial-release reconciliation is a distinct read-only contract. Until
+ // separate source-run/permit authorization is connected, only the private
+ // injected fixture may select it; no ordinary or write grant is accepted.
+ if(initialReleaseRecovery&&(recoveryWitness===undefined||metadataProof!==undefined||ordinaryAuthorizations.has(authorize)||ordinaryReadbackAuthorizations.has(authorize)||initialReleasePushAuthorizations.has(authorize)))fail('INITIAL_RELEASE_READBACK_SCOPE');
+ const recovery=recoveryWitness===undefined?null:(initialReleaseRecovery?verifyInitialReleaseClosedRecoveryWitness:verifyOrdinaryRecoveryWitness)(recoveryWitness);
+ const recoveryInventory=initialReleaseRecovery?initialReleaseClosedRecoveryInventory:ordinaryRecoveryInventory;
+ const verifyRecovery=initialReleaseRecovery?verifyInitialReleaseClosedRecovery:verifyOrdinaryRecovery;
+ if(initialReleaseRecovery&&(priorId!==undefined||priorRevision!==recovery.priorRevision||priorVersionHash!==recovery.priorVersionHash||priorDeploymentHash!==recovery.priorDeploymentHash))fail('INITIAL_RELEASE_READBACK_PIN');
  if(recovery&&recovery.targetHash!==targetHash)fail('READBACK_TARGET');
  const target=validateProductionTarget(input),account=target.accountId,databaseId=target.databaseId;
  const meta=metadataProof===undefined?null:ordinaryMetadataProofs.get(metadataProof);
@@ -518,7 +525,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    if(!Array.isArray(matches)||matches.length!==1||!validUuid(deployment?.id)||deploymentCommitment(deployment.id)!==priorDeploymentHash||priorId!==undefined&&priorId!==matches[0].id)fail('ORDINARY_PRIOR_PIN');
    priorId=matches[0].id;
   }
-  const recovered=recovery?ordinaryRecoveryInventory({witness:recovery,versions,deployments,now:window()}):null;
+  const recovered=recovery?recoveryInventory({witness:recovery,versions,deployments,now:window()}):null;
   const nextId=recovered?recovered.id:post?versions.result?.find(v=>v.number===initial.prior.priorNumber+1)?.id:priorId;
   if(!validUuid(nextId))fail('ORDINARY_ACTIVE_VERSION');
   // Refuse unproven or incomplete inventory before downloading modules.
@@ -582,10 +589,10 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
   readAfter:()=>once(3,4,async()=>(await snapshot(true)).x),
   recover:()=>once(0,4,async()=>{
    if(!recovery)fail('READBACK_SCOPE');await measure();const {x}=await snapshot(false);
-   const result=verifyOrdinaryRecovery({witness:recovery,versions:x.afterVersions,deployments:x.afterDeployments,version:x.version,bindings:x.bindings,secrets:x.secrets,settings:x.settings,schemaDigest:verifyOrdinarySchema(x.schema).catalogDigest,now:window()});
+   const result=verifyRecovery({witness:recovery,versions:x.afterVersions,deployments:x.afterDeployments,version:x.version,bindings:x.bindings,secrets:x.secrets,settings:x.settings,schemaDigest:verifyOrdinarySchema(x.schema).catalogDigest,now:window()});
    // An intervening deployment or closure change is not a verified result.
    const v=await get({path:wp+'/versions?page=1&per_page=100'}),ds=await get({path:sp+'/deployments?page=1&per_page=100'}),sub=await read(sp+'/subdomain');
-   const after=ordinaryRecoveryInventory({witness:recovery,versions:v,deployments:ds,now:window()});
+   const after=recoveryInventory({witness:recovery,versions:v,deployments:ds,now:window()});
    if(after.versionHash!==result.versionHash||after.deploymentHash!==result.deploymentHash||sub?.enabled!==false||sub?.previews_enabled!==false)fail('READBACK_CHANGED');
    await scope();return Object.freeze({...result,apiCalls:calls,rowsRead,releaseAllowed:false,...(unknownReadbackApproved?{quotaMode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false}: {})});
   }),
@@ -594,6 +601,8 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
  return {reader,scope,window,fresh,request,phase:()=>phase};
 }
 function createOrdinaryObservationReader(options){return createOrdinaryContext(options).reader}
+// No CLI or exported production entry selects this fixture-only reader.
+function createInitialReleaseRecoveryReader(options){return createOrdinaryContext(options,true).reader}
 // Integrated candidate only; no CLI dispatch or credential loading. The
 // future real entry must bind authorize to a durable per-run approval and
 // shared exclusion. Explicit transport required, so importing this module
