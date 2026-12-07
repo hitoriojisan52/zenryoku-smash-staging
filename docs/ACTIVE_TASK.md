@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN11（#517 通常検証・本番移行優先）** — 承認7480834371、GEN10-R run47812431517 success、非公開・active版確認、sessions2/configs0/roles0/監査0/ledger維持、試験全体未合格。隔離専用追加開発終了・既存資源保全・再試験禁止。PR1005固定3403486dの業務/通常stage候補59 blobを最新main143847d9へ選別再利用（基準差分競合0）、隔離専用差分12ファイル非採用、既存stageブラウザ/production offline回帰のみ追加、旧履歴/安全条件維持。新候補はdraft・offlineのみ、通常stage移行の旧実行drain/実権限/DB/DO/無料枠/個別承認が未成立、本番Version6 closed既存証跡、production ref未作成。次はCI/差分評価・通常配備不足scopeの選別、実変更なし。詳細#517 7480910347。
+
 - **D-MODE-20261207 GEN10-R（#517 途中停止後の読戻し）** — GEN10 run47810184656 版77793c95-7f72-4b58-97f9-e40519147b0f ACK・同一namespace確認・HTTPS閉鎖読戻し成功。業務試験は包括エラーで停止、回数/部分変更不明。承認7480181749消費、再実行/初期化/再配備/route開放禁止。既存read-only auditのgen10_postimage_only候補は固定閉鎖Worker/active版/D1、fresh70% reserve・固定架空fixture aggregate SELECTのみ、実データ/DO/Worker起動/変更なし。CI/評価/保全後、ユーザー起動可否確認。詳細#517 7480601375。
 
 - **D-MODE-20261207 GEN10（#517 配備済み隔離環境復旧候補）** — ユーザー復旧承認、GEN9-R run47804028508 success・自己参照1/外部0/閉鎖確認。元version83037b52-4343-467e-9e9c-8dd2960aa656・D1/DO保持、初回receipt BOUND再利用禁止。offline復旧候補は固定version/同一namespace/active100%/module digest/既存binding確認、migrationsなし、旧4secret固定版継承・gate/windowだけ更新。新承認7480181749に限定した新owner初回run・固定版・既存共有排他・fresh D1/Worker70% reserve・DO実測超過停止・欠測/storage余裕のみ許容。初期化/migrationsなし。既存transport/scenario/旧版読戻し再利用。実行器候補CI/独立評価/保全・main統合・起動前照合までは実操作禁止。詳細#517 7479727687。

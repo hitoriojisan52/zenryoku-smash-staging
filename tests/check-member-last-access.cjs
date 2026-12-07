@@ -36,6 +36,20 @@ const dir='d1-staging/app-native/';
  await q(stage,{line:true,memberBinding:null,now:when(299000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000);
  await q(stage,{line:true,memberBinding:null,now:when(300000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000+300);
  db.prepare('UPDATE members SET active=0 WHERE member_id=?').run('MEM-1');await q(effective,{now:when(600000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000+300);
+ // Shared role replaces legacy developer flags without dropping access tracking.
+ // The ready BFF and signed LINE paths provide the trusted shared DB adapter.
+ db.prepare('UPDATE members SET active=1 WHERE member_id=?').run('MEM-1');
+ const {APP_NATIVE_DEVELOPER_ENABLED:oldDeveloper,...sharedBase}=stage;
+ const sharedStage={...sharedBase,APP_NATIVE_SHARED_ROLE_ENABLED:'true',APP_NATIVE_LIFF_ID:'2012771887-AbCd1234',APP_NATIVE_AUTH_KEY_HEX:'a'.repeat(64),SHARED_ROLE_SERVICE_KEY:'b'.repeat(64),SHARED_CREDENTIAL_SCOPE:'fictional-shared',SHARED_CREDENTIAL_OBJECT:{idFromName(){throw Error('no DO access')},get(){throw Error('no DO access')}},APP_NATIVE_BFF_DB:adapter};
+ const sharedEffective={...sharedStage,ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_AUTH_ONLY:'false'};
+ const sharedDb={...adapter,sharedAuthorityEnabled:true};
+ assert.equal(lineLastAccessEnabled(sharedStage),true);assert.equal(lastAccessEnabled(sharedEffective),true);
+ for(const bad of [{...sharedEffective,APP_NATIVE_DEVELOPER_ENABLED:'true'},{...sharedEffective,SHARED_CREDENTIAL_SCOPE:undefined},{...sharedEffective,LINE_LOGIN_CHANNEL_ID:'1234567890'},{...sharedEffective,APP_NATIVE_BFF_ORIGIN:'https://production.example'}])assert.equal(lastAccessEnabled(bad),false);
+ await q(sharedEffective,{now:when(600000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000+300);
+ await q(sharedEffective,{db:sharedDb,now:when(600000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000+600);
+ await q(sharedStage,{db:sharedDb,line:true,memberBinding:null,now:when(899000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000+600);
+ await q(sharedStage,{db:sharedDb,line:true,memberBinding:null,now:when(900000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000+900);
+ await q({...sharedEffective,APP_NATIVE_DEVELOPER_ENABLED:'true'},{db:sharedDb,now:when(1200000)});assert.equal(db.prepare('SELECT last_access_at AS n FROM app_member_last_access').get().n,day/1000+900);
  db.close();
  // Foreground signal in a deterministic browser-like VM; no real HTTP.
  let t=1000000,serial=0,sends=0;const handlers={},timers=new Map(),document={visibilityState:'visible',addEventListener:(name,fn)=>handlers[name]=fn};

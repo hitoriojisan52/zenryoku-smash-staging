@@ -208,6 +208,7 @@ jobs:
         run: bash scripts/native-receipt-pdf-fetch.sh
       - name: Native PDF canvas browser regression
         run: |
+          node tests/check-shared-role-browser.cjs
           node tests/check-native-receipt-pdf-browser.cjs
           node tests/check-native-receipt-management-browser.cjs
           node tests/check-unified-audit-browser.cjs
