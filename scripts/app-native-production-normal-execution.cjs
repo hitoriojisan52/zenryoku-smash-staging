@@ -15,8 +15,8 @@ const {complete}=require('./app-native-production-upload-diagnostic.cjs');
 const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
-const {materializeBundle}=require('./app-native-production-normal-package.cjs');
-const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {materializeBundle,materializeInitialReleaseBundle}=require('./app-native-production-normal-package.cjs');
+const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -69,6 +69,8 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
 // by the historical CLI until independent review and separate approval.
 const ordinaryAuthorizations=new WeakMap(),ordinaryReadbackAuthorizations=new WeakMap();
 const ordinaryMetadataProofs=new WeakMap();
+// Distinct candidate authority; never accepted by the historical ordinary runner.
+const initialReleasePushAuthorizations=new WeakMap();
 const ordinaryWorkflowId=442113753;
 const hex64=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const sha40=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
@@ -601,7 +603,8 @@ async function runOrdinaryClosedCandidate(options){return runOrdinaryUpdateCandi
 // No credentialed CLI/authorized wrapper selects it. Existing authority
 // tokens are deliberately refused for this unapproved transport contract.
 async function runOrdinaryUpdateCandidate({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock=Date.now,report=()=>{}}={},initialRelease){
- if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize)||initialRelease&&(metadataProof!==undefined||ordinaryAuthorizations.has(authorize)))fail('ORDINARY_RUNNER_NOT_ACTIVE');
+ const pushAuth=initialReleasePushAuthorizations.has(authorize);
+ if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize)||pushAuth&&!initialRelease||initialRelease&&(ordinaryAuthorizations.has(authorize)||pushAuth!==(metadataProof!==undefined)))fail('ORDINARY_RUNNER_NOT_ACTIVE');
  const assetPlan=initialRelease?prepareInitialReleaseClosedAssets:prepareAssets;
  assetPlan(pack,assets);
  const ctx=createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,token,zoneToken,analytics,authorize,fetcher,clock,report}),reader=ctx.reader;
@@ -718,6 +721,29 @@ async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,g
    report(name,data);
   };
   return await runOrdinaryClosedCandidate({input,workerId,priorRevision:pin.priorRevision,priorVersionHash:pin.priorVersionHash,priorDeploymentHash:pin.priorDeploymentHash,metadataProof:proof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock,report:boundReport});
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+}
+// Private candidate wrapper: the existing metadata, quota, transfer and
+// readback lifecycle is reused. No exception quota, no release flag, no
+// externally supplied target or package. There is no live CLI selection.
+async function runAuthorizedInitialReleasePushCandidate({env,authorize,proveMain,fetcher,githubFetcher,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
+ const auth=initialReleasePushAuthorizations.get(authorize);
+ if(!auth||typeof fetcher!=='function'||typeof githubFetcher!=='function'||typeof proveMain!=='function'||await authorize()!==true)fail('ORDINARY_RUNNER_NOT_ACTIVE');
+ const pin=auth.claim(),{input,workerId,proof,token,zoneToken,analytics,window}=await prepareOrdinaryMetadata({env,authorize,proveMain,fetcher,githubFetcher,clock,report,root,pin});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prod-initial-release-'));
+ try{
+  const pack=materializeInitialReleaseBundle({input,root,dir,runtimeDir,builtAt:new Date(window()).toISOString(),pdfDist}),assets=loadPdfAssets(pdfDist);
+  await authorize();
+  report('INITIAL_RELEASE_CLOSED_PACKAGE_VERIFIED',{digest:pack.digest,pdfDigest:pack.pdf.digest,bytes:pack.bytes,pdfAssets:pack.pdf.count,uiAssets:pack.assets});
+  const boundReport=(name,data)=>{
+   if(name==='INITIAL_RELEASE_CLOSED_UPLOAD_INTENT'){
+    authorize.assertLocal();
+    const witness=verifyInitialReleaseClosedRecoveryWitness(data);
+    report('INITIAL_RELEASE_CLOSED_UPLOAD_AUTHORIZED_INTENT',Object.freeze({kind:'zs-prod-initial-release-authorized-intent-v1',sourceRunId:pin.runId,sourceRunNumber:pin.runNumber,sourcePermitId:pin.permitId,sourceApprovalId:pin.approvalId,sourceRevision:pin.revision,targetHash,witnessDigest:require('node:crypto').createHash('sha256').update(JSON.stringify(witness)).digest('hex')}));
+   }
+   report(name,data);
+  };
+  return await runOrdinaryUpdateCandidate({input,workerId,priorRevision:pin.priorRevision,priorVersionHash:pin.priorVersionHash,priorDeploymentHash:pin.priorDeploymentHash,metadataProof:proof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock,report:boundReport},true);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
 async function runAuthorizedOrdinaryReadback({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..')}={}){
@@ -968,6 +994,34 @@ async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date
  const reviews=await get('/actions/runs/'+runId+'/approvals','PUSH_REVIEW');
  const jobs=await get('/actions/runs/'+runId+'/attempts/1/jobs?per_page=100','PUSH_JOBS');
  return verifyProductionPushEvidenceFor({revision,previousProductionRevision,main,production,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now:clock()},kinds);
+}
+// GEN38 continuation: a private, one-shot candidate authorization fence.
+// No CLI/Workflow calls it. Initial observation alone cannot create it.
+// Recheck the exact current run, owner records, both refs and all native
+// review/rules evidence at each authorized boundary; fail terminally on drift.
+async function createInitialReleasePushAuthorization({env,event,proveMain,fetcher,clock=Date.now,report=()=>{}}={}){
+ if(typeof proveMain!=='function'||typeof fetcher!=='function'||typeof clock!=='function'||env?.ZS_APP_PROD_EXPECTED_SHA!==env?.GITHUB_SHA||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'))fail('INITIAL_RELEASE_PUSH_SCOPE');
+ let pin=null,at=null,failed=false,busy=false,claimed=false;
+ const authorize=async()=>{
+  if(failed||busy){failed=true;fail('INITIAL_RELEASE_PUSH_TERMINAL')}
+  busy=true;at=null;
+  try{
+   const rev=env.GITHUB_SHA;
+   if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
+   const proof=await readProductionPushEvidenceFor({env,event,fetcher,clock,report},productionPushInitialReleaseKinds);
+   if(pin!==null&&!same(pin,proof))fail('INITIAL_RELEASE_PUSH_PIN_CHANGED');
+   if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
+   const n=clock();
+   if(failed||!Number.isFinite(n)||n>=Date.parse(proof.validUntil))fail('INITIAL_RELEASE_PUSH_EXPIRED');
+   if(pin===null)pin=proof;
+   at=n;return true;
+  }catch(e){failed=true;throw e}finally{busy=false}
+ };
+ authorize.assertLocal=()=>{const n=clock();if(failed||busy||!pin||!Number.isFinite(n)||!Number.isFinite(at)||n<at||n-at>15000||n>=Date.parse(pin.validUntil))fail('LOCAL_PROOF');return true};
+ initialReleasePushAuthorizations.set(authorize,{claim:()=>{
+  authorize.assertLocal();if(claimed)fail('INITIAL_RELEASE_PUSH_CONSUMED');claimed=true;return pin;
+ }});
+ return authorize;
 }
 function ordinaryMode(event){
  const v=event?.inputs?.ordinary_closed_update;

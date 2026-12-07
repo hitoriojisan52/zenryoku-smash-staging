@@ -55,8 +55,10 @@ mod.require=p=>{
  if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
-};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);',filename);
+};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;',filename);
 assert.equal(require(filename).fixtureInitialReleaseRunner,undefined);
+assert.equal(require(filename).fixtureInitialReleasePushAuthorization,undefined);
+assert.equal(require(filename).fixtureAuthorizedInitialReleasePushCandidate,undefined);
 async function simulate(mode){
  const db=fixture();let deployed=false,bindings=null,version=null,sql=0,bucketCount=0;const mutations=[],events=[];
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
@@ -226,6 +228,35 @@ async function productionPushFixture(){
   }
  }
  console.log('GEN38 initial-release evidence: distinct exact records, no mixed selection, bounded read-only requests; execution not connected');
+ // Candidate fence is private; all calls below are fictional GitHub reads.
+ // Reauthorization must observe a fresh identical full proof, never a
+ // caller-supplied assertion or a reused observation permit.
+ for(const mode of ['ok','expired','drift','revoked','checkout','rate','old-kind']){
+  let time=now,round=0,calls=0,checkout=true;
+  const read=async(url,o)=>{
+   const n=calls++%10;assert.equal(url,'https://api.github.com/repos/'+repo+paths[n]);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
+   let value=n===1?(mode==='old-kind'?[a,p]:[initialApproval,initialPermit]):n===2?initialApproval:values[n];
+   if(round&&n===1&&mode==='drift'){const changed={...initialPermit,body:JSON.stringify({...JSON.parse(initialPermit.body),validUntil:new Date(now+650000).toISOString()})};value=[initialApproval,changed]}
+   if(round&&n===2&&mode==='revoked')return new Response('{}',{status:404});
+   if(round&&n===2&&mode==='rate')return new Response('{}',{status:429});
+   return new Response(JSON.stringify(value));
+  };
+  const auth=await mod.exports.fixtureInitialReleasePushAuthorization({env:authEnv,event:args.event,proveMain:async rev=>checkout&&rev===revision,fetcher:read,clock:()=>time});
+  assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
+  if(mode==='old-kind'){await assert.rejects(auth,/PRODUCTION_PUSH_EVIDENCE/);assert.equal(calls,2);continue}
+  assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,10);
+  const claimed=mod.exports.fixtureInitialReleasePushClaim(auth);assert.equal(claimed.permitId,initialPermit.id);assert.equal(claimed.remoteAuthorized,false);
+  assert.throws(()=>mod.exports.fixtureInitialReleasePushClaim(auth),/CONSUMED/);
+  round=1;
+  if(mode==='expired'){time=now+600000;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/)}
+  if(mode==='checkout')checkout=false;
+  if(mode==='ok'){time=now+15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(calls,20);assert.throws(()=>mod.exports.fixtureInitialReleasePushClaim(auth),/CONSUMED/)}
+  else{await assert.rejects(auth,/PRODUCTION_NORMAL_EXECUTION_NO_GO_/);const stop=calls;await assert.rejects(auth,/TERMINAL/);assert.equal(calls,stop);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/)}
+ }
+ // Legacy authorization or an arbitrary caller cannot enter the private
+ // initial-release wrapper, even with a fictional transport.
+ await assert.rejects(()=>mod.exports.fixtureAuthorizedInitialReleasePushCandidate({env:authEnv,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('must not call transport')},githubFetcher:async()=>{throw Error('must not call GitHub')}}),/ORDINARY_RUNNER_NOT_ACTIVE/);
+ console.log('GEN38 private single-use authorization: immutable proof, drift/expiry/revocation/checkout/rate/old-kind stops, no CLI activation');
 }
 // GEN17: actual read adapter against fictional provider. No live I/O.
 // GEN19: exact immutable per-run approval, real GitHub response shape.
