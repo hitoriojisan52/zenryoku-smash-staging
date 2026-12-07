@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName,initialReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
 const {createOrdinaryClosedUpdateSequence,createInitialReleaseClosedSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
@@ -196,6 +196,36 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>verifyOrdinaryRecovery(releaseRecover),/RECOVERY_WITNESS/);
  for(const patch of [{version:ordinaryVersion},{version:{...releaseVersion,annotations:{'workers/tag':ordinaryUpload.tag}}},{version:{...releaseVersion,urls:['public']}},{schemaDigest:'f'.repeat(64)},{bindings:releaseUpload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{versions:ordinary.beforeVersions}])assert.throws(()=>verifyInitialReleaseClosedRecovery({...releaseRecover,...patch}));
  console.log('GEN32 candidate closed recovery: exact module/digest, prior state no retry, old witness rejected PASS');
+ // GEN38: a rollback adds one deployment, not a new version. An old
+ // deployment surviving an unknown PUT is not evidence of a rollback.
+ const rollbackAt=now+1000,rollbackNow=now+2000,rollbackDeployment=di(18,rollbackAt,9999);
+ const rollbackAfter={...releaseRecover,deployments:ordinaryDeps([rollbackDeployment,...after]),version:{id:vId(18),number:18,urls:[]},bindings:priorFull,settings:{bindings:priorFull},now:rollbackNow};
+ const rollbackArgs={before:releaseRecover,after:rollbackAfter,rollbackNotBefore:rollbackAt};
+ const rb=verifyInitialReleaseClosedRollbackObservation(rollbackArgs);
+ assert.equal(rb.state,'rollback-observed');assert.equal(rb.activeVersion,18);assert.equal(rb.latestVersion,19);assert.equal(rb.activeRevision,priorRevision);assert.equal(rb.retryAllowed,false);assert.equal(rb.deploymentAllowed,false);assert.equal(rb.remoteAuthorized,false);assert.equal(rb.publicationAllowed,false);
+ assert.equal(verifyInitialReleaseClosedRollbackObservation({...rollbackArgs,after:{...rollbackAfter,deployments:deps([rollbackDeployment,...after])}}).state,'rollback-observed');
+ const badRollback=[
+  {...rollbackArgs,before:{...releaseRecover,versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,version:{id:vId(18),number:18},bindings:priorFull,settings:{bindings:priorFull}}},
+  {...rollbackArgs,rollbackNotBefore:rollbackAt+1},
+  {...rollbackArgs,after:{...rollbackAfter,deployments:ordinaryDeps(after)}},
+  {...rollbackArgs,after:{...rollbackAfter,deployments:ordinaryDeps([di(17,rollbackAt,9999),...after])}},
+  {...rollbackArgs,after:{...rollbackAfter,deployments:ordinaryDeps([{...rollbackDeployment,versions:[{version_id:vId(18),percentage:90}]},...after])}},
+  {...rollbackArgs,after:{...rollbackAfter,deployments:ordinaryDeps([{...rollbackDeployment,id:after[0].id},...after])}},
+  {...rollbackArgs,after:{...rollbackAfter,deployments:ordinaryDeps([rollbackDeployment,...after.slice(0,-1)])}},
+  {...rollbackArgs,after:{...rollbackAfter,deployments:{...rollbackAfter.deployments,result_info:{page:1,count:4,total_count:5,total_pages:2}}}},
+  {...rollbackArgs,after:{...rollbackAfter,versions:vi([20,19,18,17,16])}},
+  {...rollbackArgs,after:{...rollbackAfter,version:{...rollbackAfter.version,urls:['public']}}},
+  {...rollbackArgs,after:{...rollbackAfter,bindings:releaseUpload.expected}},
+  {...rollbackArgs,after:{...rollbackAfter,settings:{bindings:releaseUpload.expected}}},
+  {...rollbackArgs,after:{...rollbackAfter,schemaDigest:'f'.repeat(64)}},
+  {...rollbackArgs,after:{...rollbackAfter,secrets:priorSecretList.slice(1)}}
+ ];
+ for(const x of badRollback)assert.throws(()=>verifyInitialReleaseClosedRollbackObservation(x));
+ // Do not weaken the existing active=latest gate or turn a rollback
+ // observation into proof that the next real update can proceed.
+ assert.throws(()=>verifyOrdinaryPrior({versions:rollbackAfter.versions,deployments:rollbackAfter.deployments,priorId:vId(18),priorRevision,now:rollbackNow}),/ORDINARY_ACTIVE_VERSION/);
+ assert.throws(()=>verifyInitialReleaseClosedRecovery(rollbackAfter),/RECOVERY_HISTORY/);
+ console.log('GEN38 rollback observation: 2 accepted, '+badRollback.length+' rejected; normal update and unknown PUT fences unchanged');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;
