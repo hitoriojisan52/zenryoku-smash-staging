@@ -264,22 +264,28 @@ const versionHistory=v=>commitment(v.map(x=>({id:x.id,number:x.number})).sort((a
 const deploymentHistory=d=>commitment(d);
 const bindingHash=b=>commitment(normalizeBindings(b));
 const witnessFields=['kind','targetHash','revision','priorRevision','priorVersionHash','priorDeploymentHash','priorNumber','versionCount','deploymentCount','versionHistory','deploymentHistory','priorBindingsHash','bindingsHash','packageDigest','packageBytes','assetDigest','schemaDigest','notBefore'];
-function verifyOrdinaryRecoveryWitness(w){
- if(!plainObject(w)||Object.keys(w).length!==witnessFields.length||witnessFields.some(k=>!Object.hasOwn(w,k))||w.kind!=='zs-ordinary-put-witness-v1'||!['targetHash','priorVersionHash','priorDeploymentHash','versionHistory','deploymentHistory','priorBindingsHash','bindingsHash','packageDigest','assetDigest','schemaDigest'].every(k=>hex(w[k]))||!['revision','priorRevision'].every(k=>/^[a-f0-9]{40}$/.test(w[k]||''))||w.revision===w.priorRevision||!Number.isSafeInteger(w.priorNumber)||w.priorNumber<1||!Number.isSafeInteger(w.priorNumber+1)||!['versionCount','deploymentCount'].every(k=>Number.isSafeInteger(w[k])&&w[k]>=1&&w[k]<100)||!Number.isSafeInteger(w.packageBytes)||w.packageBytes<1||w.packageBytes>64*1024*1024||!Number.isSafeInteger(w.notBefore)||w.notBefore<1)fail('RECOVERY_WITNESS');
+const recoveryKind=initialRelease=>initialRelease?'zs-initial-candidate-closed-put-witness-v1':'zs-ordinary-put-witness-v1';
+function verifyOrdinaryRecoveryWitness(w){return verifyRecoveryWitnessFor(w,false)}
+function verifyInitialReleaseClosedRecoveryWitness(w){return verifyRecoveryWitnessFor(w,true)}
+function verifyRecoveryWitnessFor(w,initialRelease){
+ if(!plainObject(w)||Object.keys(w).length!==witnessFields.length||witnessFields.some(k=>!Object.hasOwn(w,k))||w.kind!==recoveryKind(initialRelease)||!['targetHash','priorVersionHash','priorDeploymentHash','versionHistory','deploymentHistory','priorBindingsHash','bindingsHash','packageDigest','assetDigest','schemaDigest'].every(k=>hex(w[k]))||!['revision','priorRevision'].every(k=>/^[a-f0-9]{40}$/.test(w[k]||''))||w.revision===w.priorRevision||!Number.isSafeInteger(w.priorNumber)||w.priorNumber<1||!Number.isSafeInteger(w.priorNumber+1)||!['versionCount','deploymentCount'].every(k=>Number.isSafeInteger(w[k])&&w[k]>=1&&w[k]<100)||!Number.isSafeInteger(w.packageBytes)||w.packageBytes<1||w.packageBytes>64*1024*1024||!Number.isSafeInteger(w.notBefore)||w.notBefore<1)fail('RECOVERY_WITNESS');
  return Object.freeze(Object.fromEntries(witnessFields.map(k=>[k,w[k]])));
 }
-function ordinaryRecoveryWitness({upload,pack,targetHash,revision,schemaDigest,notBefore}={}){
- const prior=ordinaryUploads.get(upload),p=ordinaryPriorProofs.get(prior);
- verifyPack(pack);
+function ordinaryRecoveryWitness(options){return recoveryWitnessFor(options,false)}
+function initialReleaseClosedRecoveryWitness(options){return recoveryWitnessFor(options,true)}
+function recoveryWitnessFor({upload,pack,targetHash,revision,schemaDigest,notBefore}={},initialRelease){
+ const prior=(initialRelease?initialReleaseClosedUploads:ordinaryUploads).get(upload),p=ordinaryPriorProofs.get(prior);
+ verifyPack(pack,initialRelease?initialReleaseModuleName:moduleName);
  if(!p||upload.packageDigest!==pack.digest||upload.assetDigest!==pack.pdf.digest||!Number.isSafeInteger(notBefore)||notBefore<p.observedAt||notBefore-p.observedAt>300000||upload.expected.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION')?.text!==revision)fail('RECOVERY_WITNESS');
  const vs=p.versions.result,ds=p.deployments.result.deployments;
- const w={kind:'zs-ordinary-put-witness-v1',targetHash,revision,priorRevision:prior.priorRevision,priorVersionHash:versionPin(prior.priorId),priorDeploymentHash:deploymentPin(ds[0].id),priorNumber:prior.priorNumber,versionCount:vs.length,deploymentCount:ds.length,versionHistory:versionHistory(vs),deploymentHistory:deploymentHistory(ds),priorBindingsHash:bindingHash(upload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:prior.priorRevision}:b)),bindingsHash:bindingHash(upload.expected),packageDigest:pack.digest,packageBytes:pack.bytes,assetDigest:pack.pdf.digest,schemaDigest,notBefore};
- return verifyOrdinaryRecoveryWitness(w);
+ const w={kind:recoveryKind(initialRelease),targetHash,revision,priorRevision:prior.priorRevision,priorVersionHash:versionPin(prior.priorId),priorDeploymentHash:deploymentPin(ds[0].id),priorNumber:prior.priorNumber,versionCount:vs.length,deploymentCount:ds.length,versionHistory:versionHistory(vs),deploymentHistory:deploymentHistory(ds),priorBindingsHash:bindingHash(upload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:prior.priorRevision}:b)),bindingsHash:bindingHash(upload.expected),packageDigest:pack.digest,packageBytes:pack.bytes,assetDigest:pack.pdf.digest,schemaDigest,notBefore};
+ return verifyRecoveryWitnessFor(w,initialRelease);
 }
 // Recover only a verified present state. An unchanged state is not proof
 // that a pending/late PUT will never take effect, and NEVER grants retry.
-function ordinaryRecoveryInventory({witness,versions,deployments,now}={}){
- const w=verifyOrdinaryRecoveryWitness(witness),a=versions?.result,ds=deployments?.result?.deployments;
+function ordinaryRecoveryInventory(options){return recoveryInventoryFor(options,false)}
+function recoveryInventoryFor({witness,versions,deployments,now}={},initialRelease){
+ const w=verifyRecoveryWitnessFor(witness,initialRelease),a=versions?.result,ds=deployments?.result?.deployments;
  if(!Array.isArray(a)||!Array.isArray(ds)||!Number.isFinite(now)||now<w.notBefore)fail('RECOVERY_HISTORY');
  const increment=a.length-w.versionCount;
  if(![0,1].includes(increment)||ds.length!==w.deploymentCount+increment)fail('RECOVERY_HISTORY');
@@ -290,16 +296,19 @@ function ordinaryRecoveryInventory({witness,versions,deployments,now}={}){
  if(!prior||versionPin(prior.id)!==w.priorVersionHash||deploymentPin(oldDs[0].id)!==w.priorDeploymentHash||oldDs[0].versions[0].version_id!==prior.id||versionHistory(old)!==w.versionHistory||deploymentHistory(oldDs)!==w.deploymentHistory||increment&&(Date.parse(ds[0].created_on)<w.notBefore||Date.parse(ds[0].created_on)<Date.parse(oldDs[0].created_on)))fail('RECOVERY_HISTORY');
  return Object.freeze({id,number:v.priorNumber,updated:increment===1,versionHash:versionPin(id),deploymentHash:deploymentPin(ds[0].id),remoteAuthorized:false});
 }
-function verifyOrdinaryRecovery({witness,versions,deployments,version,bindings,secrets,settings,schemaDigest,now}={}){
- const w=verifyOrdinaryRecoveryWitness(witness),current=ordinaryRecoveryInventory({witness:w,versions,deployments,now});
+function verifyOrdinaryRecovery(options){return verifyRecoveryFor(options,false)}
+function verifyInitialReleaseClosedRecovery(options){return verifyRecoveryFor(options,true)}
+function verifyRecoveryFor({witness,versions,deployments,version,bindings,secrets,settings,schemaDigest,now}={},initialRelease){
+ const w=verifyRecoveryWitnessFor(witness,initialRelease),current=recoveryInventoryFor({witness:w,versions,deployments,now},initialRelease);
+ const expectedModule=initialRelease?initialReleaseModuleName:moduleName,tagPrefix=initialRelease?'zs-initial-candidate-closed-':'zs-normal-closed-';
  const expectedHash=current.updated?w.bindingsHash:w.priorBindingsHash,actual=normalizeBindings(bindings);
  if(schemaDigest!==w.schemaDigest||version?.id!==current.id||version.number!==current.number||bindingHash(actual)!==expectedHash||bindingHash(settings?.bindings)!==expectedHash||actual.find(b=>b.name===closedFlag)?.text!=='false'||actual.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION')?.text!==(current.updated?w.revision:w.priorRevision)||!Array.isArray(secrets)||secrets.some(b=>b?.type!=='secret_text')||!eq(secrets.map(b=>b.name).sort(),[...priorSecrets,receiptSecret].sort()))fail('RECOVERY_BINDINGS');
  if(current.updated){
-  const m=version.modules,main=Array.isArray(m)?m.filter(x=>x?.name===moduleName):[],cfg=version.assets?.config,raw=main[0]?.content_base64,at=Date.parse(version.created_on);
+  const m=version.modules,main=Array.isArray(m)?m.filter(x=>x?.name===expectedModule):[],cfg=version.assets?.config,raw=main[0]?.content_base64,at=Date.parse(version.created_on);
   if(main.length!==1||typeof raw!=='string'||raw.length!==Math.ceil(w.packageBytes/3)*4)fail('RECOVERY_CODE');
   const code=Buffer.from(raw,'base64');
-  if(code.length!==w.packageBytes||code.toString('base64')!==raw||hash(code)!==w.packageDigest||!ordinaryModulesMatch(m,cfg,{main:moduleName,modules:{[moduleName]:code},pdf:{config:pdfConfig}})||!Array.isArray(version.urls)||version.urls.length!==0||version.main_module!==moduleName||version.compatibility_date!=='2026-11-24'||version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length!==0)||version.cache_options?.enabled!==false||version.annotations?.['workers/tag']!=='zs-normal-closed-'+hash(w.packageDigest+'\n'+w.assetDigest).slice(0,40)||!Number.isFinite(at)||at<w.notBefore||at>now||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg?.html_handling!=='none'||cfg?.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('RECOVERY_CODE');
+  if(code.length!==w.packageBytes||code.toString('base64')!==raw||hash(code)!==w.packageDigest||!ordinaryModulesMatch(m,cfg,{main:expectedModule,modules:{[expectedModule]:code},pdf:{config:pdfConfig}})||!Array.isArray(version.urls)||version.urls.length!==0||version.main_module!==expectedModule||version.compatibility_date!=='2026-11-24'||version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length!==0)||version.cache_options?.enabled!==false||version.annotations?.['workers/tag']!==tagPrefix+hash(w.packageDigest+'\n'+w.assetDigest).slice(0,40)||!Number.isFinite(at)||at<w.notBefore||at>now||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg?.html_handling!=='none'||cfg?.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('RECOVERY_CODE');
  }
  return Object.freeze({state:current.updated?'updated-state-observed':'prior-state-observed-no-retry',activeVersion:current.number,versionHash:current.versionHash,deploymentHash:current.deploymentHash,sourceRevision:w.revision,packageDigest:w.packageDigest,assetDigest:w.assetDigest,readOnly:true,rowsWritten:0,retryAllowed:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false});
 }
-module.exports={verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

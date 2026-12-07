@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName,initialReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
 const {createOrdinaryClosedUpdateSequence,createInitialReleaseClosedSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
@@ -185,6 +185,17 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   {version:{...ordinaryVersion,annotations:{}}}
  ])assert.throws(()=>verifyOrdinaryRecovery({...recover,...patch}));
  console.log('GEN21 recovery witness and 99→100 inventory boundary: 3 boundary pairs, 5 observed states, 16 rejections PASS');
+ const releaseWitness=initialReleaseClosedRecoveryWitness({upload:releaseUpload,pack:releasePack,targetHash:'a'.repeat(64),revision:input.revision,schemaDigest:'b'.repeat(64),notBefore:start});
+ assert.equal(verifyInitialReleaseClosedRecoveryWitness(JSON.parse(JSON.stringify(releaseWitness))).kind,'zs-initial-candidate-closed-put-witness-v1');
+ assert.throws(()=>verifyOrdinaryRecoveryWitness(releaseWitness),/RECOVERY_WITNESS/);
+ assert.throws(()=>verifyInitialReleaseClosedRecoveryWitness(witness),/RECOVERY_WITNESS/);
+ const releaseRecover={...recover,witness:releaseWitness,version:releaseVersion,bindings:releaseUpload.expected,settings:{bindings:releaseUpload.expected}};
+ const recovered=verifyInitialReleaseClosedRecovery(releaseRecover);assert.equal(recovered.state,'updated-state-observed');assert.equal(recovered.retryAllowed,false);
+ const unrecovered=verifyInitialReleaseClosedRecovery({...releaseRecover,versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,version:{id:vId(18),number:18},bindings:priorFull,settings:{bindings:priorFull}});
+ assert.equal(unrecovered.state,'prior-state-observed-no-retry');assert.equal(unrecovered.retryAllowed,false);
+ assert.throws(()=>verifyOrdinaryRecovery(releaseRecover),/RECOVERY_WITNESS/);
+ for(const patch of [{version:ordinaryVersion},{version:{...releaseVersion,annotations:{'workers/tag':ordinaryUpload.tag}}},{version:{...releaseVersion,urls:['public']}},{schemaDigest:'f'.repeat(64)},{bindings:releaseUpload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{versions:ordinary.beforeVersions}])assert.throws(()=>verifyInitialReleaseClosedRecovery({...releaseRecover,...patch}));
+ console.log('GEN32 candidate closed recovery: exact module/digest, prior state no retry, old witness rejected PASS');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;
