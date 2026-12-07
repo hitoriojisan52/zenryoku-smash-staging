@@ -64,12 +64,13 @@ async function getActive(c,fetcher){
  if(r?.ok!==true||r.redirected!==false||b?.success!==true)stop('VERSION_UNKNOWN');
  return activeVersion(b.result);
 }
-// A bounded full account list is required: do not guess a beta Worker ID
-// from the legacy script name, or accept missing/partial inventory.
+// Read only the fixed target. The official Worker GET accepts its name or ID;
+// the response must supply the exact name and immutable ID. No account list or
+// retry/fallback after refusal. Origin is still independently verified.
 async function observeWorker(c,fetcher){
  assertTarget(c);
  let r,b;
- try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/workers?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});}
+ try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/workers/'+encodeURIComponent(stage.NAME),{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});}
  catch(e){
   // Preserve only fixed, trusted transport stop classifications; never log provider text.
   if(['SHARED_INSPECT_PROVIDER_STOP','SHARED_INSPECT_PROVIDER_UNKNOWN'].includes(e?.message))throw e;
@@ -80,21 +81,27 @@ async function observeWorker(c,fetcher){
  if(r?.ok!==true||r.redirected!==false)stop('BETA_WORKER_UNKNOWN_HTTP');
  try{b=await r.json();}catch{stop('BETA_WORKER_UNKNOWN_JSON');}
  if(b?.success!==true||(b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length!==0)))stop('BETA_WORKER_UNKNOWN_ENVELOPE');
- const list=b.result,info=b.result_info;
- // Cloudflare documents total_pages as optional. If absent, completeness is
- // still proven by the exact page, requested size and both matching counts.
- // Explicit null, conflicting values and incomplete lists remain a hard stop.
- if(!Array.isArray(list)||!list.length||list.length>100||info?.page!==1||info.per_page!==100||info.count!==list.length||info.total_count!==list.length||(Object.hasOwn(info,'total_pages')&&info.total_pages!==1))stop('BETA_WORKER_UNKNOWN_PAGINATION');
- if(list.some(x=>typeof x?.name!=='string'||!x.name||!/^[a-f0-9]{32}$/.test(x?.id||''))||new Set(list.map(x=>x.id)).size!==list.length)stop('BETA_WORKER_UNKNOWN_ID');
- const matches=list.filter(x=>x.name===stage.NAME);
- if(matches.length!==1||new Set(list.map(x=>x.name)).size!==list.length)stop('BETA_WORKER_IDENTITY');
- const w=matches[0],sub=w.subdomain,refs=w.references;
- if(sub?.url!==c.origin||sub.enabled!==true||typeof sub.previews_enabled!=='boolean'||typeof w.observability?.enabled!=='boolean')stop('BETA_WORKER_SURFACE');
+ const w=b.result;
+ if(!w||typeof w!=='object'||Array.isArray(w)||w.name!==stage.NAME||!/^[a-f0-9]{32}$/.test(w.id||''))stop('BETA_WORKER_IDENTITY');
+ const sub=w.subdomain,refs=w.references;
+ if(sub?.enabled!==true||typeof sub.previews_enabled!=='boolean'||typeof w.observability?.enabled!=='boolean')stop('BETA_WORKER_SURFACE');
+ if(Object.hasOwn(sub,'url')&&sub.url!==c.origin)stop('BETA_WORKER_SURFACE');
  const keys=['dispatch_namespace_outbounds','domains','durable_objects','queues','workers'];
  if(!refs||Object.keys(refs).sort().join(',')!==keys.join(',')||keys.some(k=>!Array.isArray(refs[k])))stop('BETA_WORKER_REFERENCES');
  // Existing stage must have no inbound service/queue/domain/dispatch/DO
  // references. Counts alone would not detect a same-count substitution.
  if(keys.some(k=>refs[k].length!==0))stop('BETA_WORKER_EXTERNAL_REFERENCE');
+ // The documented response may omit url. Do not accept an absent URL as
+ // proof: verify the account's single workers.dev subdomain and fixed name.
+ if(!Object.hasOwn(sub,'url')){
+  let response,body;
+  try{response=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/subdomain',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});}
+  catch(e){if(['SHARED_INSPECT_PROVIDER_STOP','SHARED_INSPECT_PROVIDER_UNKNOWN'].includes(e?.message))throw e;stop('BETA_WORKER_ORIGIN_UNKNOWN');}
+  if(response?.ok!==true||response.redirected!==false||[401,403,429].includes(response.status)||response.headers?.get('retry-after')!=null)stop('BETA_WORKER_ORIGIN_UNKNOWN');
+  try{body=await response.json();}catch{stop('BETA_WORKER_ORIGIN_UNKNOWN');}
+  const domain=body?.result?.subdomain;
+  if(body?.success!==true||(body.errors!=null&&(!Array.isArray(body.errors)||body.errors.length!==0))||typeof domain!=='string'||!/^[a-z0-9-]+$/.test(domain)||'https://'+stage.NAME+'.'+domain+'.workers.dev'!==c.origin)stop('BETA_WORKER_ORIGIN_UNKNOWN');
+ }
  return {id:w.id,versionUrlsEnabled:sub.previews_enabled,observabilityEnabled:w.observability.enabled,referenceCounts:Object.fromEntries(keys.map(k=>[k,refs[k].length]))};
 }
 // Read-only check of exact active version and account namespace inventory.
@@ -133,6 +140,8 @@ async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>
  // Bind the settings read to the same active version as the schema read.
  const before=await getActive(c,fetcher);
  const workerBefore=await observeWorker(c,fetcher);
+ // Preserve the established route/domain checks; the legacy scripts read is
+ // not redundant identity proof because beta references do not include routes.
  const surface=await stage.proveWorker(c,{fresh:false,allowCron:true,fetcher});
  const bindingPlan=planStageBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),before.version,env.GITHUB_SHA,workerBefore.id);
  const doBefore=await observeLegacyDo(c,workerBefore,before,fetcher);
