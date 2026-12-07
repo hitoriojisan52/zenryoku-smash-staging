@@ -16,7 +16,7 @@ async function tests(api){
  const current={id:runId,workflow_id:workflowId,run_number:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId},head_repository:{id:repositoryId},created_at:new Date(start-1000).toISOString()};
  const gh=async(path)=>{
   if(path==='/actions/workflows/'+workflow.split('/').at(-1))return {id:workflowId,path:workflow,state:'active'};
-  if(path==='/actions/runs/'+sourceRunId)return {id:sourceRunId,workflow_id:442113753,run_attempt:1,run_number:5,status:'completed',conclusion:'failure',actor:{id:ownerId},repository:{id:repositoryId},head_sha:'2d3c7ead78da828d10a864ebe6d9eb4b00529735'};
+  if(path==='/actions/runs/'+sourceRunId)return {id:sourceRunId,workflow_id:442113753,run_attempt:1,run_number:5,status:'completed',conclusion:'failure',actor:{id:ownerId},repository:{id:repositoryId},head_sha:'2d3c7ead78da828d10a864ebe6d9eb4b00529735',head_branch:'main',event:'workflow_dispatch',updated_at:new Date(start-3000).toISOString()};
   if(path==='/issues/comments/'+approvalRecord)return ownerC(approvalRecord,981,'上記のD1利用量取得復旧対策を承認します。開発・検証を進めて下さい。');
   if(path==='/issues/comments/'+permitId)return ownerC(permitId,517,JSON.stringify(permit));
   if(path==='/actions/runs/'+runId)return current;
@@ -29,6 +29,8 @@ async function tests(api){
  const auth=await api.createAuthorization(options);check(auth.claim()===true,'claim');await reject(()=>auth.claim(),'repeat');check(await auth.refresh()===true,'refresh');check(await auth.refresh()===true,'last refresh');await reject(()=>auth.refresh(),'refresh bound');
  for(const [k,v] of [['GITHUB_RUN_ATTEMPT','2'],['GITHUB_EVENT_NAME','pull_request'],['GITHUB_ACTOR_ID','1'],['GITHUB_REF','refs/heads/other'],['ZS_APP_PROD_FREE_CONFIRMED','false'],['GITHUB_WORKFLOW_SHA','d'.repeat(40)]])await reject(()=>api.createAuthorization({...options,env:{...env,[k]:v}}),k);
  await reject(()=>api.createAuthorization({...options,proveMain:async()=>false}),'main moved');
+ await reject(()=>api.createAuthorization({...options,get:async p=>p==='/issues/comments/'+approvalRecord?{...await gh(p),created_at:new Date(start+1000).toISOString(),updated_at:new Date(start+1000).toISOString()}:gh(p)}),'permit before approval');
+ await reject(()=>api.createAuthorization({...options,get:async p=>p==='/actions/runs/'+sourceRunId?{...await gh(p),updated_at:new Date(start+1000).toISOString()}:gh(p)}),'source still not prior');
  for(const [k,v] of [['runNumber',3],['revision','d'.repeat(40)],['targetHash','d'.repeat(64)],['validUntil',new Date(start-1).toISOString()],['kind','write']])await reject(()=>api.createAuthorization({...options,get:async p=>p==='/issues/comments/'+permitId?ownerC(permitId,517,JSON.stringify({...permit,[k]:v})):gh(p)}),k);
  await reject(()=>api.createAuthorization({...options,get:async p=>p==='/actions/runs/'+runId?{...current,triggering_actor:{id:1}}:gh(p)}),'trigger');
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/',spec={worker:'fixture-worker',database:'fixture-db'},wl='workers/workers?page=1&per_page=100';

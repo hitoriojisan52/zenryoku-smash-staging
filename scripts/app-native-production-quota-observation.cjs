@@ -10,7 +10,7 @@ const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).len
 async function createAuthorization({env,event,proveMain,get,clock=Date.now,targetHash}={}){
  const revision=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),permitId=Number(event?.inputs?.permit_record);
  if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='observe'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==revision||!/^[a-f0-9]{40}$/.test(revision||'')||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==revision||!['main','refs/heads/main'].includes(event.ref)||!pos(runId)||!pos(runNumber)||!pos(permitId)||!hash(targetHash)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||typeof get!=='function'||typeof proveMain!=='function')fail('AUTH');
- let original,until,claimed=false,failed=false,checks=0,workflowId;
+ let original,until,claimed=false,failed=false,checks=0,workflowId,approvedAt,sourceEnded;
  const ownerComment=(c,id,issue)=>c?.id===id&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/'+issue&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  const check=async()=>{
   if(failed||++checks>3)fail('AUTH_CONSUMED');
@@ -21,9 +21,12 @@ async function createAuthorization({env,event,proveMain,get,clock=Date.now,targe
     if(!pos(w?.id)||w.path!==workflow||w.state!=='active')fail('WORKFLOW');
     workflowId=w.id;
     const source=await get('/actions/runs/'+sourceRunId);
-    if(source?.id!==sourceRunId||source.workflow_id!==442113753||source.run_attempt!==1||source.run_number!==5||source.status!=='completed'||source.conclusion!=='failure'||source.actor?.id!==ownerId||source.repository?.id!==repositoryId||source.head_sha!=='2d3c7ead78da828d10a864ebe6d9eb4b00529735')fail('SOURCE_RUN');
+    if(source?.id!==sourceRunId||source.workflow_id!==442113753||source.run_attempt!==1||source.run_number!==5||source.status!=='completed'||source.conclusion!=='failure'||source.actor?.id!==ownerId||source.repository?.id!==repositoryId||source.head_sha!=='2d3c7ead78da828d10a864ebe6d9eb4b00529735'||source.head_branch!=='main'||source.event!=='workflow_dispatch')fail('SOURCE_RUN');
+    sourceEnded=Date.parse(source.updated_at);
     const a=await get('/issues/comments/'+approvalRecord);
     if(!ownerComment(a,approvalRecord,981)||!a.body.includes('上記のD1利用量取得復旧対策を承認します。開発・検証を進めて下さい。'))fail('APPROVAL');
+    approvedAt=Date.parse(a.created_at);
+    if(!Number.isFinite(approvedAt)||!Number.isFinite(sourceEnded)||approvedAt<sourceEnded)fail('APPROVAL_WINDOW');
    }
    const c=await get('/issues/comments/'+permitId),r=await get('/actions/runs/'+runId);
    if(!ownerComment(c,permitId,517)||original!==undefined&&original!==c.body)fail('PERMIT');
@@ -31,7 +34,7 @@ async function createAuthorization({env,event,proveMain,get,clock=Date.now,targe
    let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
    if(!exact(p,{kind:'zs-prod-quota-observation-permit-v1',approvalRecord,sourceRunId,revision,workflowId,runNumber,targetHash,validUntil:p?.validUntil}))fail('PERMIT');
    const n=clock(),created=Date.parse(c.created_at),started=Date.parse(r.created_at),expires=Date.parse(p.validUntil);
-   if(![n,created,started,expires].every(Number.isFinite)||new Date(expires).toISOString()!==p.validUntil||created>started||started>n||expires<=n||expires-created>3600000||created<Date.parse('2026-12-07T00:00:00Z'))fail('WINDOW');
+   if(![n,created,started,expires].every(Number.isFinite)||new Date(expires).toISOString()!==p.validUntil||created<approvedAt||created<sourceEnded||created>started||started>n||expires<=n||expires-created>3600000)fail('WINDOW');
    original=c.body;until=expires;
    if(await proveMain(revision)!==true||clock()>=until)fail('MAIN_OR_WINDOW');
    return true;
@@ -54,7 +57,13 @@ function createGithubGet(token,fetcher){
  };
 }
 function productionDependencies(){
- return {...require('./app-native-production-target.cjs'),...require('./app-native-production-version-reset.cjs'),...require('./app-native-production-initialization-execution.cjs'),...require('./app-native-production-upload-diagnostic.cjs'),...require('./app-native-production-initialization-inspect.cjs'),...require('./app-native-production-schema.cjs')};
+ const {spec}=require('./app-native-production-target.cjs');
+ const {targetHash,createClient}=require('./app-native-production-version-reset.cjs');
+ const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+ const {complete}=require('./app-native-production-upload-diagnostic.cjs');
+ const {createMainProof,createReadOnlyFetch,collectDiagnosticQuota}=require('./app-native-production-initialization-inspect.cjs');
+ const {buildPlan}=require('./app-native-production-schema.cjs');
+ return {spec,targetHash,createClient,targetCommitment,complete,createMainProof,createReadOnlyFetch,collectDiagnosticQuota,buildPlan};
 }
 async function runObservation({env,auth,fetcher,clock=Date.now,report=()=>{},deps=productionDependencies()}={}){
  const {spec,targetHash,targetCommitment,createClient,complete,createReadOnlyFetch,collectDiagnosticQuota,buildPlan}=deps;
@@ -99,6 +108,7 @@ async function runObservation({env,auth,fetcher,clock=Date.now,report=()=>{},dep
    if(name==='WORKER_ANALYTICS_NO_DATA')workerDiagnostic={state:'NO_DATA'};
  }})}catch(e){if(e?.message!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'||!missing)throw e;}
  stage='DONE';window();if(await auth.refresh()!==true)fail('AUTH');window();
+ if(analyticsCalls!==2)fail('ANALYTICS_INCOMPLETE');
  const common={day,revision:env.GITHUB_SHA,targetHash,calls,analyticsCalls,sqlCalls:0,closureObserved:true,versionVerified:false,accountCoverageComplete:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
  const result=quota?{...common,state:'MEASURED',d1:{rowsRead:quota.d1.rowsRead,rowsWritten:quota.d1.rowsWritten,observedAt:quota.d1.observedAt},worker:{state:'MEASURED',requests:quota.worker.requests,observedAt:quota.worker.observedAt,withinReserve:true}}:{...common,state:'D1_NO_DATA',d1:{state:'NO_DATA'},worker:workerDiagnostic};
  report('RESULT',result);
