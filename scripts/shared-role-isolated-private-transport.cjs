@@ -157,6 +157,7 @@ const HTTPS_WORKER_URL='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+
 function createLimitedHttpsRoute({request,proveActive,emit=()=>{},clock=Date.now}={}){
  if(typeof request!=='function'||typeof proveActive!=='function'||typeof emit!=='function'||typeof clock!=='function')fail('HTTPS_ROUTE_SCOPE');
  let used=false;
+ const blocked=e=>['ISOLATED_INIT_HTTPS_RATE_LIMIT','ISOLATED_INIT_HTTPS_ACCESS_DENIED','ISOLATED_PRIVATE_HTTPS_ROUTE_IDENTITY'].includes(e?.message);
  const read=async()=>{
   const w=await request('GET',HTTPS_WORKER_URL,null);
   const refs=w?.references;
@@ -176,24 +177,25 @@ function createLimitedHttpsRoute({request,proveActive,emit=()=>{},clock=Date.now
   if(typeof run!=='function'||typeof window!=='string'||!/^\d{13}:\d{13}$/.test(window))fail('HTTPS_ROUTE_SCOPE');
   const [start,end]=window.split(':').map(Number),fresh=()=>end-start===SESSION_MS&&clock()>=start&&clock()<end;
   if(!fresh()||await read()!==false||await proveActive({window})!==true||!fresh())fail('HTTPS_ROUTE_PRECHECK');
-  let result,failed=false,closeFailed=false;
+  let result,failed=false,closeFailed=false,providerBlocked=false;
   try{
    await set(true);
    if(!fresh()||await proveActive({window})!==true||!fresh())fail('HTTPS_ROUTE_PRECHECK');
    result=await run();
    if(result?.calls!==34||result.scenarioCompleted!==true)fail('HTTPS_ROUTE_RESULT');
-  }catch{failed=true;}
+  }catch(e){failed=true;providerBlocked=blocked(e);}
   // An uncertain open is reconciled by readback, never re-opened. Closing is
   // a distinct protective operation, not a retry of the open/test. A lost
   // close acknowledgment never triggers a second PATCH.
   try{
+   if(providerBlocked)fail('HTTPS_CLOSE_RECONCILE');
    let needsClose=true;
    try{needsClose=await read();}
    catch(e){
     // Prior fixed-ID proof succeeded and opening was attempted. If the state
     // read is unavailable, attempt exactly one protective close. Never write
     // if a returned record positively identifies a different resource.
-    if(e?.message==='ISOLATED_PRIVATE_HTTPS_ROUTE_IDENTITY')throw e;
+    if(blocked(e))throw e;
     emit({kind:'HTTPS_OPEN_STATE_UNKNOWN_PROTECTIVE_CLOSE'});
    }
    if(needsClose){
@@ -202,7 +204,7 @@ function createLimitedHttpsRoute({request,proveActive,emit=()=>{},clock=Date.now
     try{
      const w=await request('PATCH',HTTPS_WORKER_URL,{subdomain:{enabled:false,previews_enabled:false}});
      ack=w?.id===HTTPS_WORKER_ID&&w.name===TARGET&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false;
-    }catch{}
+    }catch(e){if(blocked(e))throw e;}
     // A lost close ACK is never retried; one independent read may reconcile.
     if(await read()!==false)fail('HTTPS_CLOSE_RECONCILE');
     emit({kind:ack?'HTTPS_CLOSE_VERIFIED':'HTTPS_CLOSE_ACK_UNKNOWN_READBACK_VERIFIED'});
@@ -270,7 +272,7 @@ if(require.main===module){(async()=>{
   }}),/RECONCILE/);
   assert.equal(oversizedCalls,1);assert.equal(oversizedDispose,1);
   const t=Date.now(),window=t+':'+(t+120000);
-  for(const mode of ['ok','lostOpen','lostOpenRead','lostClose','lostCloseRead','testError','wrongTarget','alreadyOpen','expired','proofRejected','identityDrift']){
+  for(const mode of ['ok','lostOpen','lostOpenRead','lostClose','lostCloseRead','testError','wrongTarget','alreadyOpen','expired','proofRejected','identityDrift','rateLimited','denied']){
    let enabled=mode==='alreadyOpen',opens=0,closes=0,runs=0;
    const w=()=>({id:mode==='wrongTarget'?'other':HTTPS_WORKER_ID,name:TARGET,deployed_on:new Date(t).toISOString(),logpush:false,observability:{enabled:false,logs:{enabled:false},traces:{enabled:false}},tags:['zs-shared-role-isolated-20261206'],tail_consumers:[],references:{dispatch_namespace_outbounds:[],domains:[],durable_objects:[],queues:[],workers:[]},subdomain:{enabled,previews_enabled:false}});
    const driver=createLimitedHttpsRoute({clock:()=>mode==='expired'?t+120000:t,proveActive:async()=>mode!=='proofRejected',request:async(method,url,body)=>{
@@ -278,7 +280,7 @@ if(require.main===module){(async()=>{
     if(method==='GET'){assert.equal(body,null);if((mode==='lostOpenRead'&&opens>0&&closes===0)||(mode==='lostCloseRead'&&closes>0))throw Error('lost read');if(mode==='identityDrift'&&opens>0)return {...w(),id:'other'};return w();}
     assert.equal(method,'PATCH');assert.deepEqual(Object.keys(body),['subdomain']);assert.equal(body.subdomain.previews_enabled,false);
     enabled=body.subdomain.enabled;
-    if(enabled){opens++;if(['lostOpen','lostOpenRead'].includes(mode))throw Error('lost');}
+    if(enabled){opens++;if(['lostOpen','lostOpenRead'].includes(mode))throw Error('lost');if(mode==='rateLimited'||mode==='denied'){enabled=false;throw Error(mode==='rateLimited'?'ISOLATED_INIT_HTTPS_RATE_LIMIT':'ISOLATED_INIT_HTTPS_ACCESS_DENIED');}}
     else{closes++;if(mode==='lostClose')throw Error('lost');}
     return w();
    }});
@@ -287,6 +289,7 @@ if(require.main===module){(async()=>{
    else{
     await assert.rejects(execute,/ISOLATED_PRIVATE_HTTPS/);
     if(['wrongTarget','alreadyOpen','expired','proofRejected'].includes(mode))assert.deepEqual([opens,closes,runs],[0,0,0]);
+    else if(['rateLimited','denied'].includes(mode))assert.deepEqual([opens,closes,runs,enabled],[1,0,0,false]);
     else if(mode==='identityDrift')assert.deepEqual([opens,closes,runs,enabled],[1,0,0,true]);
     else assert.deepEqual([opens,closes,runs,enabled],[1,1,['lostOpen','lostOpenRead'].includes(mode)?0:1,false]);
    }

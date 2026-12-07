@@ -125,7 +125,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  let baseline,permit;
  const current=async()=>{if(await proveCurrent(mainRevision)!==true)stop('MAIN_CHANGED')};
  const request=async(method,url,body,kind)=>{
-  let r,b;try{r=await fetcher(url,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});if(r?.ok!==true||r.redirected!==false)stop('HTTP');b=await r.json()}catch{stop(kind+'_RECONCILE')}
+  let r,b;try{r=await fetcher(url,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});if(limited&&(r?.status===429||r?.headers?.get('retry-after')!=null))stop('HTTPS_RATE_LIMIT');if(limited&&[401,403].includes(r?.status))stop('HTTPS_ACCESS_DENIED');if(r?.ok!==true||r.redirected!==false)stop('HTTP');b=await r.json()}catch(e){if(limited&&['ISOLATED_INIT_HTTPS_RATE_LIMIT','ISOLATED_INIT_HTTPS_ACCESS_DENIED'].includes(e?.message))throw e;stop(kind+'_RECONCILE')}
   if(b?.success!==true||(b.errors!==undefined&&!(kind==='WORKER'&&b.errors===null)&&(!Array.isArray(b.errors)||b.errors.length)))stop(kind+'_RECONCILE');
   if(url.endsWith('?page=1&per_page=100')){
    const i=b.result_info;

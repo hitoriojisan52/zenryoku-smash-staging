@@ -33,7 +33,7 @@ async function simulate(mode,dispatchPermit){
   calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
   const res=(result,errors=[])=>Response.json({success:true,errors,result,...(url.endsWith('?page=1&per_page=100')?{result_info:{page:1,per_page:100,count:result.length,total_count:mode==='incompleteList'?result.length+1:result.length}}:{})});
   if(url===base+'/workers/workers/'+workerId){
-   if(o.method==='PATCH'){assert.equal(limited,true);const b=JSON.parse(o.body);assert.deepEqual(Object.keys(b),['subdomain']);routeEnabled=b.subdomain.enabled;if(routeEnabled&&mode==='httpsLostOpen')throw Error('lost open');}
+   if(o.method==='PATCH'){assert.equal(limited,true);if(mode==='httpsRateLimited')return new Response(null,{status:429,headers:{'retry-after':'60'}});const b=JSON.parse(o.body);assert.deepEqual(Object.keys(b),['subdomain']);routeEnabled=b.subdomain.enabled;if(routeEnabled&&mode==='httpsLostOpen')throw Error('lost open');}
    return res(mode==='public'?{...worker,subdomain:{enabled:true,previews_enabled:false}}:deployed?{...worker,deployed_on:new Date(now).toISOString(),subdomain:{enabled:routeEnabled,previews_enabled:false}}:worker,null);
   }
   if(url===base+'/workers/subdomain'){assert.equal(limited,true);return res({subdomain:mode==='httpsWrongOrigin'?'other':'fixture'},null);}
@@ -165,7 +165,7 @@ async function simulate(mode,dispatchPermit){
  const httpsOk=await simulate('httpsOk');assert.ifError(httpsOk.error);assert.equal(httpsOk.result.runtimeInvocationVerified,true);assert.equal(httpsOk.result.runtimeCalls,34);assert.equal(httpsOk.result.routeClosedVerified,true);assert.equal(httpsOk.routeEnabled,false);assert.equal(httpsOk.httpsCalls,34);
  assert.equal(httpsOk.calls.filter(([u])=>u.includes('/workflows')).length,0);
  assert.equal(httpsOk.calls.filter(([u,m])=>m==='PATCH').length,2);
- for(const [mode,count,patches] of [['httpsWrongOrigin',0,0],['httpsLostOpen',0,2],['httpsLostRequest',13,2],['httpsBadPostimage',34,2]]){
+ for(const [mode,count,patches] of [['httpsWrongOrigin',0,0],['httpsLostOpen',0,2],['httpsLostRequest',13,2],['httpsBadPostimage',34,2],['httpsRateLimited',0,1]]){
   const x=await simulate(mode);assert.ok(x.error,mode);assert.equal(x.routeEnabled,false,mode);assert.equal(x.httpsCalls,count,mode);assert.equal(x.calls.filter(([u,m])=>m==='PATCH').length,patches,mode);assert.equal(x.calls.filter(([u])=>u.includes('/workflows')).length,0,mode);
  }
  const limitedPath='.github/workflows/shared-role-isolated-limited-https.yml',candidate='a'.repeat(40),limitedEnv={...env,GITHUB_WORKFLOW_REF:repo+'/'+limitedPath+'@refs/heads/main',GITHUB_RUN_NUMBER:'1',ZS_ISOLATED_LIMITED_RECEIPT_ID:'7478415416'};
