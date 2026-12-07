@@ -1,4 +1,5 @@
 name: New app business-stage (schedule integration)
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'inspect-shared-role' && format('Shared role inspect {0}', inputs.shared_role_inspect_request) || '' }}
 on:
   # Keep runtime inputs symmetric; PR-only tests and historical schema inputs need no new remote write.
   pull_request:
@@ -168,7 +169,12 @@ on:
         required: true
         type: choice
         default: inspect
-        options: [inspect, update-auth, enable-setup, update-schedule]
+        options: [inspect, update-auth, enable-setup, update-schedule, inspect-shared-role]
+      shared_role_inspect_request:
+        description: 'Only inspect-shared-role: SR-YYYYMMDD-GEN14-001 (UTC date)'
+        required: false
+        type: string
+        default: ''
       recovery_run_id:
         description: 'Required only for update-schedule: latest stopped ordinary deployment run ID for current main'
         required: false
@@ -185,7 +191,8 @@ jobs:
   offline-safety:
     outputs:
       quota_queue_only: ${{ steps.quota_queue_only.outputs.queue_only }}
-    if: github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:'))
+      shared_inspect_only: ${{ steps.shared_inspect_only.outputs.only }}
+    if: (github.event_name != 'workflow_dispatch' || inputs.mode != 'inspect-shared-role') && (github.event_name != 'push' || (!startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -199,6 +206,15 @@ jobs:
         id: quota_queue_only
         if: github.event_name == 'push'
         run: node scripts/stage-quota-queue-only.cjs
+      - name: Separate this inspection connection from ordinary deployment
+        id: shared_inspect_only
+        if: github.event_name == 'push'
+        env:
+          PREVIOUS: ${{ github.event.before }}
+        run: |
+          only=false
+          if [ "$PREVIOUS" = 'f7529d446ecb2002a36b6ad55ffbd944f7aecea3' ] && [ "$(git rev-parse HEAD^1)" = "$PREVIOUS" ] && [ "$(git diff --name-only --no-renames "$PREVIOUS" "$GITHUB_SHA")" = "$(printf '%s\n%s' .github/workflows/app-native-business-stage.yml docs/ACTIVE_TASK.md)" ]; then only=true; fi
+          echo "only=$only" >> "$GITHUB_OUTPUT"
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
@@ -360,7 +376,7 @@ jobs:
           RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
         run: bash scripts/native-receipt-helper-discover.sh
   manual-new-business-stage-only:
-    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || needs.offline-safety.outputs.quota_queue_only == 'false') && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    if: always() && (github.event_name != 'workflow_dispatch' || inputs.mode != 'inspect-shared-role') && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || (needs.offline-safety.outputs.quota_queue_only == 'false' && needs.offline-safety.outputs.shared_inspect_only == 'false')) && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
     needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -510,3 +526,65 @@ jobs:
         run: |
           if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
           node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
+
+  # Fixed, already-reviewed candidate; no deployment, setup or generic command.
+  shared-role-current-inspection:
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor_id == '357278270' && github.run_attempt == 1 && inputs.mode == 'inspect-shared-role' && inputs.recovery_run_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: app-native-business-stage
+    permissions:
+      contents: read
+      actions: read
+    env:
+      ZS_APP_STAGE_MODE: inspect-shared-role
+      ZS_SHARED_ROLE_INSPECT_REQUEST: ${{ inputs.shared_role_inspect_request }}
+      GH_TOKEN: ${{ github.token }}
+      ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+      ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+      ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+      ZS_APP_STAGE_LINE_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_LINE_CHANNEL_ID }}
+      ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+      ZS_APP_STAGE_MESSAGING_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_MESSAGING_CHANNEL_ID }}
+      ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+      ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+      ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+      ZS_APP_STAGE_LINE_SECRET: ${{ secrets.ZS_APP_STAGE_LINE_SECRET }}
+      ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
+      ZS_APP_STAGE_SETUP_APPROVAL: ${{ secrets.ZS_APP_STAGE_SETUP_APPROVAL }}
+      ZS_APP_STAGE_MESSAGING_SECRET: ${{ secrets.ZS_APP_STAGE_MESSAGING_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ca21e4c8c3e6c0dd9b8789502f315298b947e247
+          path: shared-role-inspection-candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact candidate and current main read-only inspection
+        run: |
+          node <<'NODE'
+          const {execFileSync}=require('node:child_process');
+          const path=require('node:path');
+          const candidate=path.join(process.env.GITHUB_WORKSPACE,'shared-role-inspection-candidate');
+          const sha='ca21e4c8c3e6c0dd9b8789502f315298b947e247';
+          const git=(cwd,args)=>execFileSync('git',args,{cwd,encoding:'utf8',timeout:15000,maxBuffer:65536}).trim();
+          let stopped=false;
+          const assertMain=()=>{
+            if(stopped||git(candidate,['rev-parse','HEAD'])!==sha||git(process.env.GITHUB_WORKSPACE,['rev-parse','HEAD'])!==process.env.GITHUB_SHA||git(process.env.GITHUB_WORKSPACE,['ls-remote','origin','refs/heads/main'])!==process.env.GITHUB_SHA+'\trefs/heads/main')throw Error('SHARED_INSPECT_MAIN_OR_CANDIDATE_CHANGED');
+          };
+          const fetcher=async(url,o)=>{
+            if(stopped)throw Error('SHARED_INSPECT_PROVIDER_STOP');
+            const u=new URL(url);
+            if(!['api.github.com','api.cloudflare.com'].includes(u.hostname)||u.protocol!=='https:'||o.redirect!=='manual'||!(o.method==='GET'||u.hostname==='api.cloudflare.com'&&o.method==='POST'&&(u.pathname==='/client/v4/graphql'||u.pathname==='/client/v4/accounts/'+process.env.ZS_APP_STAGE_ACCOUNT_ID+'/d1/database/'+process.env.ZS_APP_STAGE_DB_ID+'/query')))throw Error('SHARED_INSPECT_READ_SCOPE');
+            let r;try{r=await fetch(url,o)}catch{stopped=true;throw Error('SHARED_INSPECT_PROVIDER_UNKNOWN')}
+            if([401,403,429].includes(r.status)||r.headers.get('retry-after')!==null){stopped=true;throw Error('SHARED_INSPECT_PROVIDER_STOP')}
+            return r;
+          };
+          const {runInspect,MODE}=require(path.join(candidate,'scripts/shared-role-stage-inspect.cjs'));
+          runInspect(process.env,MODE,{fetcher,assertMain}).catch(e=>{const m=String(e?.message||'');console.error(/^(ZS_APP_STAGE_NO_GO_[A-Z0-9_]+|ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z0-9_]+|SHARED_[A-Z0-9_]+|ENTRY_[A-Z0-9_]+)$/.test(m)?m:'SHARED_INSPECT_UNKNOWN');process.exitCode=1});
+          NODE
