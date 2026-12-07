@@ -21,13 +21,13 @@ function verifyReferences(worker,namespaces,namespaceInfo,database){
  if(!nsId(n?.id)||n.script!==NAME||n.class!==CLS||n.use_sqlite!==true||r.namespace_id!==n.id||r.worker_id!==WORKER||r.worker_name!==NAME)stop('NAMESPACE_IDENTITY');
  return n.id;
 }
-function plan(input,expectedDigest){
+function plan(input,expectedDigest,updated=null){
  const {worker,namespaces,namespaceInfo,database,version,versions,versionInfo,deployment,gate,now}=input;
  const namespace=verifyReferences(worker,namespaces,namespaceInfo,database);
- if(!Array.isArray(versions)||versionInfo?.page!==1||versionInfo.per_page!==100||versionInfo.count!==1||versionInfo.total_count!==1||versions.length!==1||versions[0]?.id!==VERSION)stop('VERSION_INVENTORY');
+ if(!updated&&(!Array.isArray(versions)||versionInfo?.page!==1||versionInfo.per_page!==100||versionInfo.count!==1||versionInfo.total_count!==1||versions.length!==1||versions[0]?.id!==VERSION))stop('VERSION_INVENTORY');
  const a=deployment?.deployments;
- if(!Array.isArray(a)||a.length!==1||!Array.isArray(a[0]?.versions)||a[0].versions.length!==1||a[0].versions[0]?.version_id!==VERSION||a[0].versions[0]?.percentage!==100)stop('ACTIVE_VERSION');
- if(version?.id!==VERSION||version.number!==1||version.main_module!=='worker.mjs'||version.compatibility_date!=='2026-11-24'||version.migration_tag!==TAG||!Array.isArray(version.urls)||version.urls.length||version.assets!=null||version.containers!=null&&(!Array.isArray(version.containers)||version.containers.length)||version.compatibility_flags!=null&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length)||version.cache_options?.enabled===true||version.limits!=null)stop('VERSION');
+ if(!Array.isArray(a)||a.length!==1||!Array.isArray(a[0]?.versions)||a[0].versions.length!==1||a[0].versions[0]?.version_id!==(updated?.id??VERSION)||a[0].versions[0]?.percentage!==100)stop('ACTIVE_VERSION');
+ if(version?.id!==(updated?.id??VERSION)||version.number!==(updated?2:1)||version.main_module!=='worker.mjs'||version.compatibility_date!=='2026-11-24'||(updated?version.migration_tag!=null&&version.migration_tag!==TAG:version.migration_tag!==TAG)||!Array.isArray(version.urls)||version.urls.length||version.assets!=null||version.containers!=null&&(!Array.isArray(version.containers)||version.containers.length)||version.compatibility_flags!=null&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length)||version.cache_options?.enabled===true||version.limits!=null)stop('VERSION');
  const m=version.modules;
  if(!Array.isArray(m)||m.length!==1||m[0]?.name!=='worker.mjs'||m[0]?.content_type!=='application/javascript+module'||typeof m[0]?.content_base64!=='string')stop('MODULE');
  const bytes=Buffer.from(m[0].content_base64,'base64');
@@ -39,7 +39,7 @@ function plan(input,expectedDigest){
  for(const [name,value] of [['ISOLATED_REVISION',REV],['SHARED_CREDENTIAL_SCOPE',SCOPE]])if(get(name).type!=='plain_text'||get(name).text!==value)stop('TEXT_BINDINGS');
  if(['ISOLATED_GATE_KEY',...INHERIT].some(n=>get(n).type!=='secret_text'))stop('SECRET_BINDINGS');
  const old=get('ISOLATED_HTTPS_WINDOW'),parts=typeof old.text==='string'?old.text.split(':'):[];
- if(old.type!=='plain_text'||parts.length!==2||parts.some(x=>!/^\d{13}$/.test(x))||Number(parts[1])-Number(parts[0])!==120000||!Number.isSafeInteger(now)||now<Number(parts[1])||!/^\d{13}$/.test(String(now))||!/^\d{13}$/.test(String(now+120000))||typeof gate!=='string'||!/^[a-f0-9]{64}$/.test(gate))stop('WINDOW');
+ if(old.type!=='plain_text'||parts.length!==2||parts.some(x=>!/^\d{13}$/.test(x))||Number(parts[1])-Number(parts[0])!==120000||!Number.isSafeInteger(now)||(!updated&&now<Number(parts[1]))|| (updated&&old.text!==updated.window)||!/^\d{13}$/.test(String(now))||!/^\d{13}$/.test(String(now+120000))||typeof gate!=='string'||!/^[a-f0-9]{64}$/.test(gate))stop('WINDOW');
  // Do not replay migrations; inherit the four old secrets from the exact
  // version. Explicit export preserves the proven existing SQLite class.
  const exp=version.exports;
@@ -49,6 +49,7 @@ function plan(input,expectedDigest){
   if(e?.type!=='durable-object'||e.storage!=='sqlite'||e.state!=null&&e.state!=='created'||e.container!=null||Object.keys(e).some(k=>!['type','storage','state'].includes(k)))stop('EXPORTS');
   if(def!=null&&(def.type!=='worker'||def.state!=null&&def.state!=='created'||Object.keys(def).some(k=>!['type','state'].includes(k))))stop('EXPORTS');
  }
+ if(updated){if(!exp||exp[CLS]?.type!=='durable-object'||exp[CLS]?.storage!=='sqlite')stop('EXPORTS');return {namespace,verified:true};}
  const window=now+':'+(now+120000);
  const body={main_module:'worker.mjs',compatibility_date:version.compatibility_date,modules:[{name:m[0].name,content_type:m[0].content_type,content_base64:m[0].content_base64}],exports:{...(exp?.default?{default:{type:'worker'}}:{}),[CLS]:{type:'durable-object',storage:'sqlite'}},bindings:[
   {name:'ISOLATED_DB',type:'d1',database_id:DB},{name:'ISOLATED_REVISION',type:'plain_text',text:REV},{name:'SHARED_CREDENTIAL_SCOPE',type:'plain_text',text:SCOPE},{name:'SHARED_CREDENTIAL_OBJECT',type:'durable_object_namespace',class_name:CLS},
@@ -69,4 +70,5 @@ if(require.main===module){
  ]){const x=structuredClone(input);change(x);assert.throws(()=>run(x),new RegExp('GEN10_RECOVERY_'+reason))}
  console.log('GEN10 offline recovery plan PASS: fixed existing namespace/version, no migration, four fixed-version inherited secrets, new gate/window, no execution');
 }
-module.exports={verifyReferences,prepare};
+const verifyUpdated=(input,updated)=>{if(!updated||typeof updated.id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(updated.id)||updated.id===VERSION||typeof updated.window!=='string')stop('NEW_VERSION');return plan(input,DIGEST,updated);};
+module.exports={verifyReferences,prepare,verifyUpdated};

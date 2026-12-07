@@ -7,6 +7,9 @@ on:
       - 'scripts/shared-role-isolated-runtime-audit.cjs'
       - 'scripts/shared-role-isolated-reference-audit.cjs'
       - 'scripts/shared-role-isolated-recovery-plan.cjs'
+      - 'scripts/shared-role-isolated-recovery-route.cjs'
+      - 'scripts/shared-role-isolated-recovery-run.cjs'
+      - '.github/workflows/shared-role-isolated-recovery.yml'
   workflow_dispatch:
     inputs:
       gen9_references_only:
@@ -34,6 +37,8 @@ jobs:
       - run: node scripts/shared-role-isolated-runtime-audit.cjs --offline-test
       - run: node scripts/shared-role-isolated-reference-audit.cjs --offline-test
       - run: node scripts/shared-role-isolated-recovery-plan.cjs
+      - run: node scripts/shared-role-isolated-recovery-route.cjs
+      - run: node scripts/shared-role-isolated-recovery-run.cjs --offline-test
   audit:
     needs: offline
     if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.actor_id == '357278270' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1
