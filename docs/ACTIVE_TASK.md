@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN38（#981/#517）** — #517 7472270251ユーザー承認。#8消費済みsource run47751453628/permit7472019144限定、独立未編集readback-unknown permit、承認記録・実ログwitness7472167837の唯一JSON完全照合。通常readback実測gate不変、例外のみ厳密NO_DATA・上界未証明、固定catalog1回（reported<=2048/write0）、2 GraphQL/60CF API、既知不足・403/429/通信/異常拒否。既存閉鎖/履歴/コード/資産/設定/スキーマ・共有排他・owner/main/attempt1維持、PUT/asset/Worker呼出/公開/再送不可。13回帰候補、CI・独立評価/保全未完、新実行許可・実環境操作なし。
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN39（#981/#517）** — #981承認7473069676、GEN38本番readback47756182382 success、#517 7472762482現行Version6確定、旧更新/読戻しpermit消費済。今後のsource run>8向けに別kind v2の未編集owner証跡/新規個別承認/単回permitを固定run・旧permit/approval・唯一witness・対象・revision・予算・時系列で照合。旧v1は消費済permit番号に限定、通常実測経路・NO_DATA厳格判定・60CF API/固定catalog1回reported<=2048/write0・共有排他/owner/main/attempt1/閉鎖/非再送を維持。20回帰候補、CI・独立評価・保全待ち。実環境操作/新permitなし。Workflows/DO実測障害・全account上界未証明は別残課題、公開/本番実行/権限変更なし。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN37（#981/#517）** — 通常非公開run47751453628/#8/permit7472019144消費済、両NO_DATA個別承認・履歴・設定・固定catalog2回（236+236 read/0 write）通過。PUT intentとHTTP200 ACK検査・post bracket通過を固定ソース順序から確認。事後GitHub_READ停止、新版/閉鎖/コード/スキーマ最終未照合、再送・別更新禁止。sole witness #981 comment7472167837。GitHub読取失敗の固定stage/status/分類とACK・bracketを安全判定/通信数不変で記録する候補、6異常形状＋PUT後停止/非再送回帰。既存readbackの実測gate維持。欠測継続時はGET-only観測の独立承認が必要、SQL/Worker呼出/PUTなし。CI・独立保全待ち、実環境操作・新permitなし。
 

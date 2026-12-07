@@ -82,7 +82,15 @@ const isUnknownPermit=p=>p?.kind===unknownPermitKind;
 // GEN38: independent readback exception scoped to consumed #8, never a PUT.
 const readbackUnknownKind='zs-prod-ordinary-readback-unknown-quota-permit-v1';
 const readbackUnknownPolicy=Object.freeze({riskRecord:7472270251,evidenceRecord:7472167837,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:1,maxReportedRowsReadPerCall:2048,maxWorkerPuts:0,maxAssetBuckets:0});
-const isUnknownReadback=p=>p?.kind===readbackUnknownKind;
+const reusableReadbackKind='zs-prod-ordinary-readback-unknown-quota-permit-v2';
+const reusableReadbackApprovalKind='zs-prod-ordinary-readback-unknown-quota-approval-v2';
+const reusableReadbackEvidenceKind='zs-prod-ordinary-readback-source-witness-v2';
+const reusableReadbackLimits=Object.freeze({risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:1,maxReportedRowsReadPerCall:2048,maxWorkerPuts:0,maxAssetBuckets:0});
+const isReusableReadback=p=>p?.kind===reusableReadbackKind;
+const isUnknownReadback=p=>p?.kind===readbackUnknownKind||isReusableReadback(p);
+// GEN39: exact, independently issued owner records; no generic grant or
+// implication that an operator's log attestation proves the account bound.
+const readbackPolicyFor=p=>isReusableReadback(p)?{approvalRecord:p?.approvalRecord,evidenceRecord:p?.evidenceRecord,...reusableReadbackLimits}:readbackUnknownPolicy;
 function ordinaryPermitExpected(p,scope){
  return {kind:isUnknownPermit(p)?unknownPermitKind:ordinaryPermitKind,approvalRecord:p?.approvalRecord,...scope,...(isUnknownPermit(p)?unknownQuotaPolicy:{}),validUntil:p?.validUntil};
 }
@@ -372,8 +380,10 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'READBACK_PERMIT');if(!comment(c,id)||original!==null&&original!==c.body)fail('READBACK_PERMIT');
    const p=body(c),w=verifyOrdinaryRecoveryWitness(p?.witness);
-   const expected={kind:isUnknownReadback(p)?readbackUnknownKind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,...(isUnknownReadback(p)?readbackUnknownPolicy:{}),validUntil:p?.validUntil};
+   const expected={kind:isReusableReadback(p)?reusableReadbackKind:isUnknownReadback(p)?readbackUnknownKind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,...(isUnknownReadback(p)?readbackPolicyFor(p):{}),validUntil:p?.validUntil};
    if(!exactKeys(p,expected)||w.targetHash!==targetHash||!pos(p.sourceRunId)||!pos(p.sourcePermitId)||p.sourceRunId===runId||p.sourcePermitId===id)fail('READBACK_PERMIT');
+   if(p.kind===readbackUnknownKind&&(id!==7472689050||runNumber!==8))fail('READBACK_LEGACY_CONSUMED');
+   if(isReusableReadback(p)&&(!pos(p.approvalRecord)||!pos(p.evidenceRecord)||new Set([id,p.sourcePermitId,p.approvalRecord,p.evidenceRecord]).size!==4||p.sourceRunId===47751453628||p.sourcePermitId===7472019144))fail('READBACK_REUSABLE_SCOPE');
    const current=await get('/actions/runs/'+runId,'READBACK_RUN');
    if(!baseRun(current,runId,rbId,rev,rb)||current.run_number!==runNumber||current.status!=='in_progress'||current.conclusion!==null)fail('READBACK_RUN');
    const now=clock(),until=Date.parse(p.validUntil),created=Date.parse(c.created_at),currentCreated=Date.parse(current.created_at);
@@ -386,7 +396,20 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
     const sa=await get('/issues/comments/'+sp.approvalRecord,'SOURCE_APPROVAL'),expectedApproval=ordinaryApprovalExpected(sp,sourceScope);
     const sourceCreated=Date.parse(source.created_at),sourceEnd=Date.parse(source.updated_at),sourcePermitAt=Date.parse(sc.created_at),sourceUntil=Date.parse(sp.validUntil),approved=Date.parse(sa?.created_at);
     if(!comment(sa,sp.approvalRecord)||!exactKeys(body(sa),expectedApproval)||![sourceCreated,sourceEnd,sourcePermitAt,sourceUntil,approved].every(Number.isFinite)||new Date(sourceUntil).toISOString()!==sp.validUntil||approved>sourcePermitAt||sourcePermitAt>sourceCreated||sourceCreated>w.notBefore||w.notBefore>=sourceUntil||w.notBefore>sourceEnd||sourceEnd>created||sourceUntil-sourcePermitAt>3600000)fail('READBACK_SOURCE_WINDOW');
-    if(isUnknownReadback(p)){
+    if(isReusableReadback(p)){
+     // Only future ordinary source runs. Keep #8 and earlier historical
+     // recovery cases outside the newly approved exception.
+     if(source.run_number<=8||[p.approvalRecord,p.evidenceRecord].includes(sp.approvalRecord))fail('READBACK_REUSABLE_SOURCE');
+     const e=await get('/issues/comments/'+p.evidenceRecord,'READBACK_SOURCE_WITNESS'),a=await get('/issues/comments/'+p.approvalRecord,'READBACK_APPROVAL');
+     const evidenceAt=Date.parse(e?.created_at),approvalAt=Date.parse(a?.created_at);
+     if(!comment(e,p.evidenceRecord)||!comment(a,p.approvalRecord)||![evidenceAt,approvalAt].every(Number.isFinite)||sourceEnd>evidenceAt||evidenceAt>approvalAt||approvalAt>created)fail('READBACK_REUSABLE_WINDOW');
+     const er=body(e),ar=body(a);
+     const sourcePins={sourceRunId:p.sourceRunId,sourceRunNumber:source.run_number,sourcePermitId:p.sourcePermitId,sourceApprovalId:sp.approvalRecord};
+     const observed=verifyOrdinaryRecoveryWitness(er?.witness);
+     if(!exactKeys(er,{kind:reusableReadbackEvidenceKind,...sourcePins,soleIntentCount:1,witness:er?.witness})||!exactKeys(w,observed))fail('READBACK_REUSABLE_WITNESS');
+     const approvedScope={kind:reusableReadbackApprovalKind,revision:rev,workflowId:rbId,runNumber,...sourcePins,sourceRevision:w.revision,targetHash:w.targetHash,evidenceRecord:p.evidenceRecord,...reusableReadbackLimits};
+     if(!exactKeys(ar,approvedScope))fail('READBACK_REUSABLE_APPROVAL');
+    }else if(isUnknownReadback(p)){
      if(p.sourceRunId!==47751453628||p.sourcePermitId!==7472019144||source.run_number!==8||source.conclusion!=='failure'||!isUnknownPermit(sp))fail('READBACK_UNKNOWN_SOURCE');
      const risk=await get('/issues/comments/'+readbackUnknownPolicy.riskRecord,'READBACK_UNKNOWN_POLICY'),evidence=await get('/issues/comments/'+readbackUnknownPolicy.evidenceRecord,'READBACK_UNKNOWN_EVIDENCE');
      const riskAt=Date.parse(risk?.created_at),evidenceAt=Date.parse(evidence?.created_at);
@@ -396,7 +419,7 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
      let logged;try{logged=verifyOrdinaryRecoveryWitness(JSON.parse(blocks[0][1]))}catch{fail('READBACK_UNKNOWN_WITNESS')}
      if(!exactKeys(w,logged))fail('READBACK_UNKNOWN_WITNESS');
     }
-    pin=Object.freeze({revision:rev,witness:w,sourceRunId:p.sourceRunId,sourcePermitId:p.sourcePermitId,unknownReadbackApproved:isUnknownReadback(p)});
+    pin=Object.freeze({revision:rev,witness:w,sourceRunId:p.sourceRunId,sourcePermitId:p.sourcePermitId,unknownReadbackApproved:isUnknownReadback(p),readbackPolicy:isUnknownReadback(p)?Object.freeze(readbackPolicyFor(p)):null});
    }
    if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
    original=c.body;deadline=until;at=clock();return true;
@@ -520,7 +543,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    if(unknownQuotaApproved){
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock});
     verifyUnknownQuotaEvidence(quota,window());
-    report('ORDINARY_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',day,d1:quota.d1,worker:quota.worker,accountUpperBoundProven:false,accountQuotaVerified:quota.accountQuotaVerified,...(unknownReadbackApproved?readbackUnknownPolicy:unknownQuotaPolicy)});
+    report('ORDINARY_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',day,d1:quota.d1,worker:quota.worker,accountUpperBoundProven:false,accountQuotaVerified:quota.accountQuotaVerified,...(unknownReadbackApproved?meta.readbackPolicy:unknownQuotaPolicy)});
    }else quota=await collectQuota({account,token:analytics,fetcher:fence.read,clock});
  };
  const reader=Object.freeze({
@@ -652,7 +675,7 @@ async function prepareOrdinaryMetadata({env,authorize,proveMain,fetcher,githubFe
  const input=prepared.privateTarget,t=validateProductionTarget(input);
  if(calls!==5||!database||targetCommitment(prepared.expectedTarget)!==targetHash||prepared.expectedTarget.workerId!==workerId||t.accountId!==account||t.databaseId!==database.uuid||t.revision!==rev||!t.legacyLine||t.loginChannelId!=='2012934945'||t.messagingChannelId!=='2012596717'||t.fullLiffId!=='2012934945-MPGHJQwN'||prepared.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('METADATA');
  const proof=Object.freeze({remoteAuthorized:false});
- ordinaryMetadataProofs.set(proof,{input,workerId,authorize,fetcher,start,calls,database,used:false,unknownQuotaApproved:pin.unknownQuotaApproved===true,unknownReadbackApproved:pin.unknownReadbackApproved===true});
+ ordinaryMetadataProofs.set(proof,{input,workerId,authorize,fetcher,start,calls,database,used:false,unknownQuotaApproved:pin.unknownQuotaApproved===true,unknownReadbackApproved:pin.unknownReadbackApproved===true,readbackPolicy:pin.readbackPolicy});
  return {input,workerId,proof,token,zoneToken,analytics,window};
 }
 async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
