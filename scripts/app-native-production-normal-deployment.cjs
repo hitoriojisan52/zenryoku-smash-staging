@@ -312,4 +312,34 @@ function verifyRecoveryFor({witness,versions,deployments,version,bindings,secret
  }
  return Object.freeze({state:current.updated?'updated-state-observed':'prior-state-observed-no-retry',activeVersion:current.number,versionHash:current.versionHash,deploymentHash:current.deploymentHash,sourceRevision:w.revision,packageDigest:w.packageDigest,assetDigest:w.assetDigest,readOnly:true,rowsWritten:0,retryAllowed:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false});
 }
-module.exports={initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// GEN38: distinguish an intentional rollback observation from an unknown PUT
+// that left the prior deployment active. This is a pure, non-authorizing
+// contract: the source update must first have been verified and a subsequent
+// single deployment must select its exact retained prior version. No new
+// version, altered history, partial traffic or schema/binding drift allowed.
+// It does not prove a real rollback was approved, that the entire D1 data
+// set is unchanged, or that a subsequent deployment is authorized.
+function verifyInitialReleaseClosedRollbackObservation({before,after,rollbackNotBefore}={}){
+ const updated=verifyInitialReleaseClosedRecovery(before);
+ if(updated.state!=='updated-state-observed'||!Number.isSafeInteger(rollbackNotBefore)||rollbackNotBefore<before.now||!Number.isSafeInteger(after?.now)||after.now<rollbackNotBefore)fail('ROLLBACK_SCOPE');
+ const w=verifyInitialReleaseClosedRecoveryWitness(before.witness);
+ const vs=before.versions.result,ds=before.deployments.result.deployments;
+ const target=vs.find(x=>x.number===w.priorNumber);
+ if(!target||versionPin(target.id)!==w.priorVersionHash||ds.length>=100||!Array.isArray(after.versions?.result)||!Array.isArray(after.deployments?.result?.deployments))fail('ROLLBACK_HISTORY');
+ const next=after.deployments.result.deployments;
+ if(next.length!==ds.length+1||!eq(next.slice(1),ds)||!eq(after.versions.result,vs))fail('ROLLBACK_HISTORY');
+ for(const envelope of [after.versions,after.deployments])if(envelope?.errors!=null&&(!Array.isArray(envelope.errors)||envelope.errors.length))fail('ROLLBACK_HISTORY');
+ ordinaryPage(after.versions,vs.length);
+ inventory(after.versions,vs.length);
+ // When the provider omits deployment pagination metadata, the verified
+ // complete source inventory plus exact unchanged suffix proves this one
+ // transition. Contradictory metadata never falls back to that rule.
+ if(after.deployments.result_info!==undefined)ordinaryPage(after.deployments,next.length);
+ const checked=deployList(after.deployments,[target.id,...ds.map(x=>x.versions[0].version_id)]);
+ const at=Date.parse(checked[0].created_on);
+ if(!Number.isFinite(at)||at<rollbackNotBefore||at>after.now||at<Date.parse(checked[1].created_on))fail('ROLLBACK_HISTORY');
+ const actual=normalizeBindings(after.bindings);
+ if(after.version?.id!==target.id||after.version.number!==target.number||!Array.isArray(after.version.urls)||after.version.urls.length!==0||after.schemaDigest!==w.schemaDigest||bindingHash(actual)!==w.priorBindingsHash||bindingHash(after.settings?.bindings)!==w.priorBindingsHash||actual.find(b=>b.name===closedFlag)?.text!=='false'||actual.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION')?.text!==w.priorRevision||!Array.isArray(after.secrets)||after.secrets.some(b=>b?.type!=='secret_text')||!eq(after.secrets.map(b=>b.name).sort(),[...priorSecrets,receiptSecret].sort()))fail('ROLLBACK_BINDINGS');
+ return Object.freeze({state:'rollback-observed',activeVersion:target.number,latestVersion:updated.activeVersion,versionHash:versionPin(target.id),deploymentHash:deploymentPin(checked[0].id),sourceRevision:w.revision,activeRevision:w.priorRevision,readOnly:true,retryAllowed:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false});
+}
+module.exports={verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

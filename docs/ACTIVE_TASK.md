@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN38 #517 切戻し架空回帰候補（承認7491319701）**：基準候補422f335 CI3/3・独立保全済。更新済み証跡と旧version pinに対し、version増加なし・deployment1件追加・旧履歴完全保持・100%旧版・非公開bindings/schema照合の読取専用判定を追加。結果不明の旧版保持とは別分類。従来のactive=latest実行ゲートは維持し、切戻し後通常更新の実認可・実切戻しを実証済みとしない。CI/独立保全/独立評価未完、Draft #1020のみ。実production/本番/公開/DDL/LINE/Cron/費用/権限変更・実permit発行なし。#971停止維持。
+
 - **D-MODE GEN38 #517/#1020 本番push接続候補** — 承認7491319701、基準main430df317、親3ca82f0 CI3/3成功。既存Workflow内にsecret-free選択（単一のexact許可＋native review）、初回非公開更新だけ条件付き既存build/credentialed実行・全証跡再検証を接続。観測は資格情報なし、旧owner手動経路不変。旧許可/混在/欠落拒否、選択は認可でない、再照合の重複git precheckのみ削減（毎回full GitHub証跡＋終了時main/checkout維持）。新Workflow/権限/費用なし。候補CI・独立保全/評価・切戻し模擬回帰未完、main統合禁止。親保全は全6patch書込owner限定・Docs読戻し429、再書込なし。実production更新・本番配備・公開・DDL/LINE/Cron・旧permit流用禁止、#971停止・70/90/関連NO_DATA/60call/共有排他/非再送維持。
 
 - **D-MODE GEN38 #517/#1020 専用復旧Workflow接続候補** — 承認7491319701、基準main430df317、親0b7682b CI2/2成功・独立保全済。既存normal-readback Workflowの明示的なinitial_release_readbackフラグとCLIを候補内で接続、ordinaryと相互排他・旧許可拒否・途中失効/証跡変更時の非再送を追加回帰。新規Workflow/権限/費用なし、実起動なし。実配備push側・切戻し・GitHub負荷適正化・独立評価・候補CI/独立保全未完、main統合不可。実production更新・本番配備/公開・DDL/LINE/Cron・旧permit再用禁止、#971停止・既存70/90/関連NO_DATA/60call/共有排他維持。
