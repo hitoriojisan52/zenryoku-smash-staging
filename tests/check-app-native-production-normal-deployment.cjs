@@ -149,6 +149,8 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const priorObserved=verifyOrdinaryRecovery({...recover,versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,version:{id:vId(18),number:18},bindings:priorFull,settings:{bindings:priorFull}});
  assert.equal(priorObserved.state,'prior-state-observed-no-retry');assert.equal(priorObserved.retryAllowed,false);
  assert.equal(verifyOrdinaryRecovery({...recover,version:providerVersion}).state,'updated-state-observed');
+ assert.equal(verifyOrdinaryRecovery({...recover,deployments:deps(after)}).state,'updated-state-observed');
+ assert.equal(verifyOrdinaryRecovery({...recover,versions:ordinary.beforeVersions,deployments:deps(before),version:{id:vId(18),number:18},bindings:priorFull,settings:{bindings:priorFull}}).state,'prior-state-observed-no-retry');
  assert.equal(verifyOrdinaryRecoveryWitness(JSON.parse(JSON.stringify(witness))).packageDigest,pack.digest);
  assert.ok(!JSON.stringify(witness).includes(vId(18))&&!JSON.stringify(witness).includes('fixture-production'));
  for(const patch of [
@@ -156,13 +158,13 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   {witness:{...witness,packageDigest:'f'.repeat(64)}},{witness:{...witness,priorVersionHash:'f'.repeat(64)}},
   {witness:{...witness,deploymentHistory:'f'.repeat(64)}},{witness:{...witness,bindingsHash:'f'.repeat(64)}},
   {schemaDigest:'f'.repeat(64)},{versions:vi([19,18,17])},
-  {deployments:ordinaryDeps([after[0],before[1],before[0]])},{deployments:deps(after)},
+  {deployments:ordinaryDeps([after[0],before[1],before[0]])},{deployments:deps(after.slice(0,2))},
   {settings:{bindings:priorFull}},{secrets:priorSecretList.slice(1)},
   {version:{...ordinaryVersion,modules:[]}},{version:{...ordinaryVersion,urls:['public']}},
   {version:{...ordinaryVersion,created_on:new Date(start-1).toISOString()}},
   {version:{...ordinaryVersion,annotations:{}}}
  ])assert.throws(()=>verifyOrdinaryRecovery({...recover,...patch}));
- console.log('GEN21 recovery witness and 99→100 inventory boundary: 3 boundary pairs, 3 observed states, 16 rejections PASS');
+ console.log('GEN21 recovery witness and 99→100 inventory boundary: 3 boundary pairs, 5 observed states, 16 rejections PASS');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;
@@ -190,11 +192,23 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  console.log('GEN14 shared closed-update sequence 10/10 and non-resend PASS');
  // GEN16: explicit complete history, exact closed surface and catalog proof.
  for(const patch of [
-  {beforeDeployments:deps(before)}, {afterDeployments:deps(after)},
-  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{page:1,count:2,total_count:3,total_pages:2}}},
+  {beforeDeployments:deps(before)}, {afterDeployments:deps(after)}, {beforeDeployments:deps(before),afterDeployments:deps(after)},
   {afterVersions:{...ordinary.afterVersions,result_info:{total_count:4}}},
+  {beforeVersions:{...ordinary.beforeVersions,result_info:{page:1,count:3,total_pages:1}}},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{total_count:2}}}
+ ])assert.equal(verifyOrdinaryInventoryTransition({...ordinary,...patch}).newNumber,19);
+ for(const patch of [
+  {beforeDeployments:deps(before.slice(0,1))},{afterDeployments:deps([after[0],before[0]])},
+  {beforeDeployments:deps([before[0],before[0]])},{beforeDeployments:deps([before[1],before[0]])},
+  {beforeDeployments:deps([{...before[0],versions:[{version_id:vId(18),percentage:99}]},before[1]])},
+  {beforeVersions:vi([18,17,15]),beforeDeployments:deps(before)},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:null}},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{page:1,count:2,total_count:3,total_pages:2}}},
+  {afterVersions:{...ordinary.afterVersions,result_info:{count:4}}},
+  {afterVersions:{...ordinary.afterVersions,result_info:{total_count:4,cursor:'next'}}},
   {beforeDeployments:{...ordinary.beforeDeployments,result_info:{...ordinary.beforeDeployments.result_info,per_page:1}}}
  ])assert.throws(()=>verifyOrdinaryInventoryTransition({...ordinary,...patch}),/ORDINARY_INVENTORY_INCOMPLETE/);
+ console.log('GEN35 inventory response: 6 valid shapes, 11 incomplete/contradictory rejected PASS');
  let reviewCases=5;
  for(const [stage,patch] of [
   ['before',{worker:{...closedSurface.worker,logpush:true}}],
