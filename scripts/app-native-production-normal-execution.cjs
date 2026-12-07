@@ -905,9 +905,9 @@ function verifyProductionPushEvidence({revision,previousProductionRevision,main,
  if(!rule||rule.prevent_self_review!==false||!Array.isArray(rule.reviewers)||rule.reviewers.length!==1||rule.reviewers[0]?.type!=='User'||rule.reviewers[0].reviewer?.id!==ownerId||rule.reviewers[0].reviewer?.login!==owner)invalid();
  if(branchRules?.total_count!==2||!Array.isArray(branchRules.branch_policies)||branchRules.branch_policies.length!==2||branchRules.branch_policies.some(x=>x.type!=='branch')||!same(branchRules.branch_policies.map(x=>x.name).sort(),['main','production']))invalid();
  if(!Array.isArray(reviews)||reviews.length!==1||reviews[0]?.state!=='approved'||reviews[0].user?.id!==ownerId||reviews[0].user.login!==owner||reviews[0].user.type!=='User'||!Array.isArray(reviews[0].environments)||reviews[0].environments.length!==1||reviews[0].environments[0]?.id!==environment.id||reviews[0].environments[0].name!==name)invalid();
- if(jobs?.total_count!==2||!Array.isArray(jobs.jobs)||jobs.jobs.length!==2||new Set(jobs.jobs.map(j=>j.id)).size!==2||jobs.jobs.some(j=>!pos(j.id)||j.run_id!==run.id||j.run_attempt!==1||j.head_sha!==revision))invalid();
- const build=jobs.jobs.find(j=>j.name==='offline'),deploy=jobs.jobs.find(j=>j.name==='deploy_production_candidate');
- if(build?.status!=='completed'||build.conclusion!=='success'||deploy?.status!=='in_progress'||deploy.conclusion!==null)invalid();
+ if(jobs?.total_count!==3||!Array.isArray(jobs.jobs)||jobs.jobs.length!==3||new Set(jobs.jobs.map(j=>j.id)).size!==3||jobs.jobs.some(j=>!pos(j.id)||j.run_id!==run.id||j.run_attempt!==1||j.head_sha!==revision))invalid();
+ const build=jobs.jobs.find(j=>j.name==='offline'),legacy=jobs.jobs.find(j=>j.name==='deploy_closed'),deploy=jobs.jobs.find(j=>j.name==='deploy_production_candidate');
+ if(build?.status!=='completed'||build.conclusion!=='success'||legacy?.status!=='completed'||legacy.conclusion!=='skipped'||deploy?.status!=='in_progress'||deploy.conclusion!==null)invalid();
  return Object.freeze({revision,previousProductionRevision,runId:run.id,runNumber:run.run_number,approvalId:approval.id,permitId:permit.id,priorRevision:pins.priorRevision,priorVersionHash:pins.priorVersionHash,priorDeploymentHash:pins.priorDeploymentHash,validUntil:p.validUntil,environmentReviewObserved:true,distinctHumanReviewerProven:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
 }
 function ordinaryMode(event){
