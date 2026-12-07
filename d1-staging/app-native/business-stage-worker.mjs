@@ -13,6 +13,8 @@ import {ENTRY_MENU_CRON,entryMenuSyncEnabled} from './tournament-entry-menu-sync
 import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
+// Build-time mode only. Never derived from a request, binding or user input.
+const PRODUCTION_NORMAL_RUNTIME=false;
 const P='/d1-app/v1/';
 const UI='/d1-app/live.html';
 const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{
@@ -23,17 +25,31 @@ export async function handleBusinessStage(req,env,options={}){
   const u=new URL(req.url);
   if(u.protocol!=='https:'||!u.hostname.startsWith(NAME+'.')||
      !u.hostname.endsWith('.workers.dev')||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
-     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
+     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!==(PRODUCTION_NORMAL_RUNTIME?'true':'false')||
      env.ZS_APP_NATIVE_SYNTHETIC_ONLY==='true'||!env.APP_NATIVE_BFF_DB||
-     env.APP_NATIVE_DB||env.ZS_APP_STAGE_AUTH_ONLY!=='true')
+     env.APP_NATIVE_DB||(PRODUCTION_NORMAL_RUNTIME?
+       env.ZS_APP_STAGE_AUTH_ONLY!==undefined||env.ZS_APP_STAGE_SETUP_ONLY!==undefined||env.ZS_APP_STAGE_AUTOMATED_PROVISION!==undefined||env.APP_NATIVE_SETUP_ENABLED!=='false'||env.ZS_APP_PRODUCTION_INITIALIZATION_ENABLED!==undefined||env.ZS_APP_PRODUCTION_SETUP_MODE!==undefined||env.ZS_APP_PROD_INIT_FROM!==undefined||env.ZS_APP_PROD_INIT_UNTIL!==undefined:
+       env.ZS_APP_STAGE_AUTH_ONLY!=='true'))
    return reply(503,{ok:false,error:'unavailable'});
+  if(PRODUCTION_NORMAL_RUNTIME){
+   // The existing closed production candidate must never mount initialization or external sends.
+   if(Object.keys(env).some(k=>/^(?:ZS_APP_STAGE_CRON_ENABLED|ZS_APP_PRODUCTION_(?:MESSAGING|MENU)_ENABLED|ZS_APP_STAGE_MESSAGING_ENABLED|APP_NATIVE_NOTIFICATION_.*SEND_ENABLED|APP_NATIVE_TOURNAMENT_ENTRY.*ENABLED)$/.test(k)&&env[k]!==undefined&&env[k]!=='false'))return reply(503,{ok:false,error:'production_not_approved'});
+   if(u.pathname==='/d1-app/setup/'||u.pathname.startsWith(P+'setup/')||u.pathname===LINE_WEBHOOK_PATH)return reply(404,{ok:false,error:'not_found'});
+  }
   const marker=await env.APP_NATIVE_BFF_DB.prepare(
    'SELECT marker FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1').bind(MARK).first();
   if(marker?.marker!==MARK)return reply(503,{ok:false,error:'unavailable'});
-  const setupOnly=env.ZS_APP_STAGE_SETUP_ONLY==='true';
-  if(setupOnly&&!setupEnabled(env))return reply(503,{ok:false,error:'unavailable'});
-  if(!setupOnly&&env.ZS_APP_STAGE_SETUP_ONLY!==undefined)return reply(503,{ok:false,error:'unavailable'});
-  const scheduleOnly=setupOnly&&!!(await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first());
+  let setupOnly=false,scheduleOnly=false;
+  if(PRODUCTION_NORMAL_RUNTIME){
+   const ready=await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
+   if(ready?.generation!==2)return reply(503,{ok:false,error:'unavailable'});
+   scheduleOnly=true;
+  }else{
+   setupOnly=env.ZS_APP_STAGE_SETUP_ONLY==='true';
+   if(setupOnly&&!setupEnabled(env))return reply(503,{ok:false,error:'unavailable'});
+   if(!setupOnly&&env.ZS_APP_STAGE_SETUP_ONLY!==undefined)return reply(503,{ok:false,error:'unavailable'});
+   scheduleOnly=setupOnly&&!!(await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first());
+  }
   const devEnabled=env.APP_NATIVE_DEVELOPER_ENABLED==='true';
   const longEnabled=env.APP_NATIVE_LONG_SESSION_ENABLED==='true',pinEnabled=env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true',masterEnabled=env.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';
   if(env.APP_NATIVE_DEVELOPER_MASTER_ENABLED!==undefined&&(!masterEnabled||!pinEnabled||!devEnabled))return reply(503,{ok:false,error:'unavailable'});
@@ -42,15 +58,15 @@ export async function handleBusinessStage(req,env,options={}){
   // A missing binding after the upgrade must not silently reinterpret a
   // protected member's real team as application duty permission.
   if(devEnabled&&!pinEnabled){const p=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_pin_state'").first();if(p?.name==='app_developer_pin_state')return reply(503,{ok:false,error:'unavailable'});}
-  if(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env)))return reply(503,{ok:false,error:'unavailable'});
+  if(PRODUCTION_NORMAL_RUNTIME?(!devEnabled||!pinEnabled||!masterEnabled||!longEnabled||!scheduleOnly):(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env))))return reply(503,{ok:false,error:'unavailable'});
   if(env.APP_NATIVE_LONG_SESSION_ENABLED!==undefined&&(!longEnabled||!scheduleOnly||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.ZS_APP_STAGE_RECEIPT_ENABLED!=='true'))return reply(503,{ok:false,error:'unavailable'});
   if(u.pathname===P+'health'&&req.method==='GET'&&!u.search){
    if(longEnabled){const table=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_session_windows'").first();if(table?.name!=='app_session_windows')return reply(503,{ok:false,error:'unavailable'});}
    if(devEnabled){const tables=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_accounts','app_developer_switches')").first();if(tables?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
    if(pinEnabled){const t=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_pin_state','app_developer_pin_events')").first();if(t?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
    if(masterEnabled){const k=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_master_credentials'").first();if(k?.name!=='app_developer_master_credentials')return reply(503,{ok:false,error:'unavailable'});}
-   const lastAccess=!!(scheduleOnly&&lineLastAccessEnabled(env)&&(await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").first())?.name==='app_member_last_access');
-   return reply(200,{ok:true,...(lastAccess?{lastAccessEnabled:true}:{}),service:scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:false,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{}),...(masterEnabled?{developerMasterEnabled:true}:{})});
+   const lastAccess=!!(scheduleOnly&&(PRODUCTION_NORMAL_RUNTIME?devEnabled&&env.APP_NATIVE_LAST_ACCESS_ENABLED==='true':lineLastAccessEnabled(env))&&(await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").first())?.name==='app_member_last_access');
+   return reply(200,{ok:true,...(lastAccess?{lastAccessEnabled:true}:{}),service:PRODUCTION_NORMAL_RUNTIME?'production-normal-candidate':scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:PRODUCTION_NORMAL_RUNTIME,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{}),...(masterEnabled?{developerMasterEnabled:true}:{})});
   }
   // Initial provisioning is retired. No HTTP path to it is mounted.
   // Strip exactly the known ChatGPT attribution, only on the public GET entry.
@@ -109,7 +125,7 @@ export async function handleBusinessStage(req,env,options={}){
   const guestRoutes=['/d1-app/guest.html',P+'match/share',P+'match/share/revoke',P+'match/guest'];
   const sampleRoute=liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_SAMPLES_ENABLED==='true'&&/^\/d1-app\/liff\/smash-sample-managed-S-[a-f0-9]{16}\.jpg$/.test(u.pathname);
   if(!auth.includes(u.pathname)&&!sampleRoute&&!(scheduleOnly&&schedule.includes(u.pathname))&&!(liffOnly&&liffRoutes.includes(u.pathname))&&!(guestEnabled&&guestRoutes.includes(u.pathname))&&!(receiptEnabled&&receiptRoutes.includes(u.pathname)))return reply(404,{ok:false,error:'not_found'});
-  return await handleAppNativeWorker(req,setupOnly?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false',APP_NATIVE_MEMBER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_PARTICIPATION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_COLLECTION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_LEDGER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_MATCH_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_GUEST_ENABLED:guestEnabled?'true':'false',APP_NATIVE_RECEIPT_ENABLED:receiptEnabled?'true':'false'}:{})}:env,options);
+  return await handleAppNativeWorker(req,(PRODUCTION_NORMAL_RUNTIME||setupOnly)?{...env,ZS_APP_STAGE_AUTH_ONLY:'false',...(!PRODUCTION_NORMAL_RUNTIME?{ZS_APP_STAGE_AUTOMATED_PROVISION:'true'}:{}),...(scheduleOnly?{APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_SCHEDULE_DELETE_ENABLED:env.ZS_APP_STAGE_DELETE_ENABLED==='true'?'true':'false',APP_NATIVE_MEMBER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_PARTICIPATION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_COLLECTION_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_LEDGER_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_MATCH_ENABLED:liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'?'true':'false',APP_NATIVE_GUEST_ENABLED:guestEnabled?'true':'false',APP_NATIVE_RECEIPT_ENABLED:receiptEnabled?'true':'false'}:{})}:env,options);
  }catch{return reply(503,{ok:false,error:'unavailable'});}
 }
 // Candidate only: existing deployment has no Cron trigger or enabling binding.

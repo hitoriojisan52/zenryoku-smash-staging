@@ -15,12 +15,21 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const generated={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'member-last-access.mjs':g.lastAccess};
   for(const [p,s] of Object.entries(generated))fs.writeFileSync(path.join(dir,base,p),s);
   const mod=await import(pathToFileURL(path.join(dir,base,'production-normal.generated.mjs')).href);
+  const stage=await import(pathToFileURL(path.join(root,base,'business-stage-worker.mjs')).href);
+  assert.match(read(base+'business-stage-worker.mjs'),/const PRODUCTION_NORMAL_RUNTIME=false;/);
+  assert.match(g.worker,/const PRODUCTION_NORMAL_RUNTIME=true;/);
   let reads=0,writes=0;
   const d1={prepare(q){if(!/^SELECT\b/.test(q))throw Error('TEST_WRITE_FORBIDDEN');let args=[];return {bind(...a){args=a;return this},async first(){reads++;return db.prepare(q).get(...args)??null}}},batch(){writes++;throw Error('TEST_WRITE_FORBIDDEN')}};
   const env={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_SETUP_ENABLED:'false',APP_NATIVE_BFF_ORIGIN:input.origin,ZS_APP_PRODUCTION_REVISION:input.revision,APP_NATIVE_BFF_DB:d1,LINE_LOGIN_CHANNEL_ID:input.loginChannelId,APP_NATIVE_LINE_CHANNEL_SECRET:'l'.repeat(32),APP_NATIVE_AUTH_KEY_HEX:'a'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'b'.repeat(64),APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:input.fullLiffId,ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_STAGE_DELETE_ENABLED:'true',ZS_APP_STAGE_RECEIPT_ENABLED:'true',APP_NATIVE_LONG_SESSION_ENABLED:'true',APP_NATIVE_DEVELOPER_ENABLED:'true',APP_NATIVE_DEVELOPER_PIN_ENABLED:'true',APP_NATIVE_DEVELOPER_MASTER_ENABLED:'true',APP_NATIVE_LAST_ACCESS_ENABLED:'false'};
   const req=(p,m='GET')=>new Request(input.origin+p,{method:m});
   const call=(p,e=env,m='GET')=>mod.handleProductionBusiness(req(p,m),e);
   assert.equal((await mod.default.fetch(req('/d1-app/'),env)).status,503);
+  // Neither a binding nor a mismatched origin/revision can select the other runtime.
+  const stageOrigin='https://zenryoku-smash-app-native-business-stage.fictional.workers.dev';
+  assert.equal((await stage.handleBusinessStage(new Request(stageOrigin+'/d1-app/v1/health'),{...env,APP_NATIVE_BFF_ORIGIN:stageOrigin,PRODUCTION_NORMAL_RUNTIME:'true'})).status,503);
+  assert.equal(reads,0);
+  assert.equal((await call('/d1-app/v1/health',{...env,ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)})).status,503);
+  assert.equal(reads,0);
   assert.throws(()=>mod.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
   assert.equal((await call('/d1-app/v1/health')).status,503);
   db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,1,?)").run('M-TEST','架空','U'+'a'.repeat(32),'カクウ');
@@ -28,7 +37,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal((await call('/d1-app/v1/health')).status,503);
   db.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN-TEST','2026-12-05','初期残高',0,0,0,'opening','confirmed',1,'M-TEST')").run();
   db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at='2026-12-05T10:01:00Z' WHERE singleton_key='app'").run();
-  const health=await call('/d1-app/v1/health');assert.equal(health.status,200);const h=await health.json();assert.equal(h.scheduleEnabled,true);assert.equal(h.developerEnabled,true);assert.equal(h.developerMasterEnabled,true);assert.equal(h.lastAccessEnabled,undefined);
+  const health=await call('/d1-app/v1/health');assert.equal(health.status,200);const h=await health.json();assert.equal(h.service,'production-normal-candidate');assert.equal(h.businessEnabled,true);assert.equal(h.scheduleEnabled,true);assert.equal(h.developerEnabled,true);assert.equal(h.developerMasterEnabled,true);assert.equal(h.lastAccessEnabled,undefined);
   assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").get(),undefined);
   // The historical 59-table schema must not enable the new access flag.
   // Exercise the optional feature only after an explicit fictional DDL step.
@@ -55,6 +64,9 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const before=reads;for(const p of ['/d1-app/setup/','/d1-app/v1/setup/admin','/d1-app/v1/setup/opening','/d1-app/v1/setup/lookup','/d1-app/v1/setup/status','/d1-app/v1/line/webhook'])assert.equal((await call(p,env,'POST')).status,404);
   assert.equal(reads,before);
   for(const patch of [{APP_NATIVE_SETUP_ENABLED:'true'},{ZS_APP_STAGE_SETUP_ONLY:'true'},{ZS_APP_PRODUCTION_SETUP_MODE:'active'},{ZS_APP_PROD_INIT_FROM:'123'},{ZS_APP_STAGE_CRON_ENABLED:'true'},{ZS_APP_PRODUCTION_MESSAGING_ENABLED:'true'},{APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'}])assert.equal((await call('/d1-app/v1/health',{...env,...patch})).status,503);
+  const beforeDenied=reads;
+  for(const patch of [{ZS_APP_STAGE_AUTH_ONLY:'false'},{ZS_APP_STAGE_AUTOMATED_PROVISION:'false'},{ZS_APP_PRODUCTION_INITIALIZATION_ENABLED:'false'},{ZS_APP_PROD_INIT_UNTIL:'0'},{APP_NATIVE_BUSINESS_ENABLED:'false'}])assert.equal((await call('/d1-app/v1/health',{...env,...patch})).status,503);
+  assert.equal(reads,beforeDenied);
   assert.equal((await call('/d1-app/v1/health',{...env,PHASE39_BOOTSTRAP_KEY:'retained-but-unused',PHASE39_BOOTSTRAP_SUB_SHA256:'f'.repeat(64)})).status,200);
   assert.equal(writes,0);
   const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root),converted=prepareNormalAssets(input,read,assets);
