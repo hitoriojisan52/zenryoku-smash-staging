@@ -79,6 +79,10 @@ const unknownQuotaPolicy=Object.freeze({riskRecord:7470234276,evidenceRecord:747
 const ordinaryPermitKind='zs-prod-ordinary-closed-permit-v1',unknownPermitKind='zs-prod-ordinary-closed-unknown-quota-permit-v1';
 const ordinaryApprovalKind='zs-prod-ordinary-closed-approval-v1',unknownApprovalKind='zs-prod-ordinary-closed-unknown-quota-approval-v1';
 const isUnknownPermit=p=>p?.kind===unknownPermitKind;
+// GEN38: independent readback exception scoped to consumed #8, never a PUT.
+const readbackUnknownKind='zs-prod-ordinary-readback-unknown-quota-permit-v1';
+const readbackUnknownPolicy=Object.freeze({riskRecord:7472270251,evidenceRecord:7472167837,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:1,maxReportedRowsReadPerCall:2048,maxWorkerPuts:0,maxAssetBuckets:0});
+const isUnknownReadback=p=>p?.kind===readbackUnknownKind;
 function ordinaryPermitExpected(p,scope){
  return {kind:isUnknownPermit(p)?unknownPermitKind:ordinaryPermitKind,approvalRecord:p?.approvalRecord,...scope,...(isUnknownPermit(p)?unknownQuotaPolicy:{}),validUntil:p?.validUntil};
 }
@@ -368,7 +372,7 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'READBACK_PERMIT');if(!comment(c,id)||original!==null&&original!==c.body)fail('READBACK_PERMIT');
    const p=body(c),w=verifyOrdinaryRecoveryWitness(p?.witness);
-   const expected={kind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,validUntil:p?.validUntil};
+   const expected={kind:isUnknownReadback(p)?readbackUnknownKind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,...(isUnknownReadback(p)?readbackUnknownPolicy:{}),validUntil:p?.validUntil};
    if(!exactKeys(p,expected)||w.targetHash!==targetHash||!pos(p.sourceRunId)||!pos(p.sourcePermitId)||p.sourceRunId===runId||p.sourcePermitId===id)fail('READBACK_PERMIT');
    const current=await get('/actions/runs/'+runId,'READBACK_RUN');
    if(!baseRun(current,runId,rbId,rev,rb)||current.run_number!==runNumber||current.status!=='in_progress'||current.conclusion!==null)fail('READBACK_RUN');
@@ -382,7 +386,17 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
     const sa=await get('/issues/comments/'+sp.approvalRecord,'SOURCE_APPROVAL'),expectedApproval=ordinaryApprovalExpected(sp,sourceScope);
     const sourceCreated=Date.parse(source.created_at),sourceEnd=Date.parse(source.updated_at),sourcePermitAt=Date.parse(sc.created_at),sourceUntil=Date.parse(sp.validUntil),approved=Date.parse(sa?.created_at);
     if(!comment(sa,sp.approvalRecord)||!exactKeys(body(sa),expectedApproval)||![sourceCreated,sourceEnd,sourcePermitAt,sourceUntil,approved].every(Number.isFinite)||new Date(sourceUntil).toISOString()!==sp.validUntil||approved>sourcePermitAt||sourcePermitAt>sourceCreated||sourceCreated>w.notBefore||w.notBefore>=sourceUntil||w.notBefore>sourceEnd||sourceEnd>created||sourceUntil-sourcePermitAt>3600000)fail('READBACK_SOURCE_WINDOW');
-    pin=Object.freeze({revision:rev,witness:w,sourceRunId:p.sourceRunId,sourcePermitId:p.sourcePermitId});
+    if(isUnknownReadback(p)){
+     if(p.sourceRunId!==47751453628||p.sourcePermitId!==7472019144||source.run_number!==8||source.conclusion!=='failure'||!isUnknownPermit(sp))fail('READBACK_UNKNOWN_SOURCE');
+     const risk=await get('/issues/comments/'+readbackUnknownPolicy.riskRecord,'READBACK_UNKNOWN_POLICY'),evidence=await get('/issues/comments/'+readbackUnknownPolicy.evidenceRecord,'READBACK_UNKNOWN_EVIDENCE');
+     const riskAt=Date.parse(risk?.created_at),evidenceAt=Date.parse(evidence?.created_at);
+     if(!comment(risk,readbackUnknownPolicy.riskRecord)||!risk.body.includes('ユーザー原文「承認します。作業を継続して下さい。」')||!risk.body.includes('#8 run47751453628の読取り専用確認')||!risk.body.includes('固定catalog SELECT最大1回')||evidence?.id!==readbackUnknownPolicy.evidenceRecord||evidence.issue_url!=='https://api.github.com/repos/'+repo+'/issues/981'||evidence.author_association!=='OWNER'||evidence.user?.id!==ownerId||evidence.user?.login!==owner||evidence.user?.type!=='User'||evidence.created_at!==evidence.updated_at||evidence.minimized===true||typeof evidence.body!=='string'||evidence.body.length>8192||![riskAt,evidenceAt].every(Number.isFinite)||sourceEnd>evidenceAt||evidenceAt>riskAt||riskAt>created)fail('READBACK_UNKNOWN_POLICY');
+     const blocks=[...evidence.body.matchAll(/\x60\x60\x60json\n([^\n]+)\n\x60\x60\x60/g)];
+     if(blocks.length!==1)fail('READBACK_UNKNOWN_WITNESS');
+     let logged;try{logged=verifyOrdinaryRecoveryWitness(JSON.parse(blocks[0][1]))}catch{fail('READBACK_UNKNOWN_WITNESS')}
+     if(!exactKeys(w,logged))fail('READBACK_UNKNOWN_WITNESS');
+    }
+    pin=Object.freeze({revision:rev,witness:w,sourceRunId:p.sourceRunId,sourcePermitId:p.sourcePermitId,unknownReadbackApproved:isUnknownReadback(p)});
    }
    if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
    original=c.body;deadline=until;at=clock();return true;
@@ -399,7 +413,8 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
  const meta=metadataProof===undefined?null:ordinaryMetadataProofs.get(metadataProof);
  if(metadataProof!==undefined&&(!meta||meta.used||meta.input!==input||meta.workerId!==workerId||meta.authorize!==authorize||meta.fetcher!==fetcher))fail('ORDINARY_METADATA_PROOF');
  if(meta)meta.used=true;
- const unknownQuotaApproved=meta?.unknownQuotaApproved===true&&!recovery;
+ const unknownReadbackApproved=!!recovery&&meta?.unknownReadbackApproved===true&&ordinaryReadbackAuthorizations.has(authorize);
+ const unknownQuotaApproved=meta?.unknownQuotaApproved===true&&!recovery||unknownReadbackApproved;
  if(!(validUuid(priorId)&&priorVersionHash===undefined&&priorDeploymentHash===undefined||priorId===undefined&&hex64(priorVersionHash)&&hex64(priorDeploymentHash))||!/^[a-f0-9]{40}$/.test(priorRevision||'')||!/^[a-f0-9]{32}$/.test(workerId||'')||targetCommitment({accountId:account,workerId,databaseId})!==targetHash||![token,zoneToken,analytics].every(x=>typeof x==='string'&&/^\S{20,500}$/.test(x))||typeof authorize!=='function'||typeof authorize.assertLocal!=='function'||typeof fetcher!=='function'||typeof clock!=='function')fail('ORDINARY_READER_SCOPE');
  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',workerList=prefix+'workers/workers?page=1&per_page=100',wp='workers/workers/'+workerId,sp='workers/scripts/'+spec.worker,zone='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const start=meta?meta.start:clock(),day=new Date(start).toISOString().slice(0,10);
@@ -428,7 +443,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
   requireFresh(rate,window());return rate;
  }finally{bracket=false}};
  const schema=async(verifyBefore)=>{
-  if(reads>=3)fail('SQL_SCOPE');
+  if(reads>=(recovery?1:3))fail('SQL_SCOPE');
   await scope();const pre=await fresh();requireFresh(pre,window());if(typeof verifyBefore!=='function'||verifyBefore(lastWorker)!==true)fail('ORDINARY_SURFACE');authorize.assertLocal();
   const body=JSON.stringify({batch:[ordinarySchemaPlan().query]});reads++;
   const r=await request(prefix+'d1/database/'+databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(20000)});
@@ -505,7 +520,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    if(unknownQuotaApproved){
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock});
     verifyUnknownQuotaEvidence(quota,window());
-    report('ORDINARY_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',day,d1:quota.d1,worker:quota.worker,accountUpperBoundProven:false,accountQuotaVerified:quota.accountQuotaVerified,...unknownQuotaPolicy});
+    report('ORDINARY_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',day,d1:quota.d1,worker:quota.worker,accountUpperBoundProven:false,accountQuotaVerified:quota.accountQuotaVerified,...(unknownReadbackApproved?readbackUnknownPolicy:unknownQuotaPolicy)});
    }else quota=await collectQuota({account,token:analytics,fetcher:fence.read,clock});
  };
  const reader=Object.freeze({
@@ -529,7 +544,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    const v=await get({path:wp+'/versions?page=1&per_page=100'}),ds=await get({path:sp+'/deployments?page=1&per_page=100'}),sub=await read(sp+'/subdomain');
    const after=ordinaryRecoveryInventory({witness:recovery,versions:v,deployments:ds,now:window()});
    if(after.versionHash!==result.versionHash||after.deploymentHash!==result.deploymentHash||sub?.enabled!==false||sub?.previews_enabled!==false)fail('READBACK_CHANGED');
-   await scope();return Object.freeze({...result,apiCalls:calls,rowsRead,releaseAllowed:false});
+   await scope();return Object.freeze({...result,apiCalls:calls,rowsRead,releaseAllowed:false,...(unknownReadbackApproved?{quotaMode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false}: {})});
   }),
   stats:()=>Object.freeze({calls,catalogReads:reads,rowsRead,phase,failed,remoteAuthorized:false,...(unknownQuotaApproved&&quota?{quotaMode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false}:{})})
  });
@@ -637,7 +652,7 @@ async function prepareOrdinaryMetadata({env,authorize,proveMain,fetcher,githubFe
  const input=prepared.privateTarget,t=validateProductionTarget(input);
  if(calls!==5||!database||targetCommitment(prepared.expectedTarget)!==targetHash||prepared.expectedTarget.workerId!==workerId||t.accountId!==account||t.databaseId!==database.uuid||t.revision!==rev||!t.legacyLine||t.loginChannelId!=='2012934945'||t.messagingChannelId!=='2012596717'||t.fullLiffId!=='2012934945-MPGHJQwN'||prepared.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('METADATA');
  const proof=Object.freeze({remoteAuthorized:false});
- ordinaryMetadataProofs.set(proof,{input,workerId,authorize,fetcher,start,calls,database,used:false,unknownQuotaApproved:pin.unknownQuotaApproved===true});
+ ordinaryMetadataProofs.set(proof,{input,workerId,authorize,fetcher,start,calls,database,used:false,unknownQuotaApproved:pin.unknownQuotaApproved===true,unknownReadbackApproved:pin.unknownReadbackApproved===true});
  return {input,workerId,proof,token,zoneToken,analytics,window};
 }
 async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){

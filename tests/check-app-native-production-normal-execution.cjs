@@ -223,7 +223,7 @@ async function observeOrdinary(mode){
  const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
  let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null,witness=null,denyWrite=false;
  const authorizedMode=mode.startsWith('authorized-'),exceptionMode=mode.startsWith('authorized-exception-'),providerShape=mode==='authorized-exception-provider-shape'||mode.startsWith('runner-settings-');
- const recoveryMode=mode.startsWith('recovery-');
+ const recoveryMode=mode.startsWith('recovery-'),unknownRecovery=mode.startsWith('recovery-unknown-');
  const runnerMode=mode.startsWith('runner-')||authorizedMode||recoveryMode;const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
  const auth=async()=>{authorizations++;if(denyWrite)throw Error('fixture original write permit expired');return true};auth.assertLocal=()=>true;
  const fetcher=async(url,o)=>{
@@ -233,11 +233,15 @@ async function observeOrdinary(mode){
    const q=JSON.parse(o.body).query;
    assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
    const isD1=q.includes('EntryQuota');
+   if(unknownRecovery&&denyWrite&&mode==='recovery-unknown-denied')return response({},403);
+   if(unknownRecovery&&denyWrite&&mode==='recovery-unknown-rate')return response({},429);
+   if(unknownRecovery&&denyWrite&&mode==='recovery-unknown-malformed')return response({data:{viewer:{accounts:[]}}});
+   if(unknownRecovery&&denyWrite&&mode==='recovery-unknown-high'&&isD1)return response({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:day},sum:{rowsRead:3450000,rowsWritten:37}}]}]}}});
    if(exceptionMode&&((isD1&&mode==='authorized-exception-denied')||(!isD1&&mode==='authorized-exception-worker-denied')))return response({},403);
    if(exceptionMode&&mode==='authorized-exception-rate')return response({},429);
    if(exceptionMode&&mode==='authorized-exception-malformed')return response({data:{viewer:{accounts:[]}}});
-   const dMissing=['no-data','runner-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied','authorized-exception-provider-shape'].includes(mode);
-   const wMissing=['authorized-exception-both','authorized-exception-worker','authorized-exception-provider-shape'].includes(mode);
+   const dMissing=unknownRecovery&&denyWrite||['no-data','runner-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied','authorized-exception-provider-shape'].includes(mode);
+   const wMissing=unknownRecovery&&denyWrite||['authorized-exception-both','authorized-exception-worker','authorized-exception-provider-shape'].includes(mode);
    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:dMissing?[]:[{dimensions:{date:day},sum:{rowsRead:mode==='authorized-exception-d1-high'?3450000:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:wMissing?[]:[{sum:{requests:mode==='authorized-exception-worker-high'?69000:42}}]}]}}});
   }
   if(recoveryMode&&denyWrite&&o.method!=='GET'&&url!=='https://api.cloudflare.com/client/v4/graphql'&&url!==root+'d1/database/'+databaseId+'/query')throw Error('recovery attempted mutation');
@@ -262,7 +266,7 @@ async function observeOrdinary(mode){
   if(o.method==='POST'){
    assert.equal(url,root+'d1/database/'+databaseId+'/query');assert.deepEqual(JSON.parse(o.body),{batch:[schema.query]});assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);sql++;
    if(mode==='unknown-sql')throw Error('connection lost');
-   return response(envelope([{success:true,results:mode==='bad-schema'?schema.objects.slice(1):schema.objects,meta:{rows_read:163,rows_written:0}}]));
+   return response(envelope([{success:true,results:mode==='bad-schema'?schema.objects.slice(1):schema.objects,meta:{rows_read:unknownRecovery&&denyWrite&&mode==='recovery-unknown-rows'?2049:163,rows_written:unknownRecovery&&denyWrite&&mode==='recovery-unknown-write'?1:0}}]));
   }
   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
   if(url.includes('/zones?')){assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_ZONE_READ_TOKEN);return response(page(mode==='runner-routes-null-zone'?[{}]:[]))}
@@ -287,29 +291,49 @@ async function observeOrdinary(mode){
  if(recoveryMode){
   await assert.rejects(()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at,report:(n,x)=>{if(n==='ORDINARY_CLOSED_UPLOAD_INTENT')witness=x}}));
   assert.ok(witness);assert.equal(puts,1);assert.equal(sql,2);
-  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,rbId=442284342,runNumber=99,runId=90000901,permitId=90000902,sourceId=90000903,sourcePermit=90000904,approvalId=90000905,rb='.github/workflows/app-native-production-normal-readback.yml',wf='.github/workflows/app-native-production-normal-closed.yml';
+  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,rbId=442284342,runNumber=99,runId=90000901,permitId=90000902,sourceId=unknownRecovery?47751453628:90000903,sourcePermit=unknownRecovery?7472019144:90000904,approvalId=90000905,rb='.github/workflows/app-native-production-normal-readback.yml',wf='.github/workflows/app-native-production-normal-closed.yml';
   // Later reconciliation uses a different current revision and fresh permit.
   at=now+7200000;const rev='e'.repeat(40);
   const authEnv={...env,GITHUB_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+rb+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
   const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:rev,permit_record:String(permitId),ordinary_readback:'true'},ref:'main'};
-  const sourceScope={revision,workflowId,runNumber:50,targetHash,priorVersionHash:witness.priorVersionHash,priorDeploymentHash:witness.priorDeploymentHash,priorRevision};
+  const sourceScope={revision,workflowId,runNumber:unknownRecovery?8:50,targetHash,priorVersionHash:witness.priorVersionHash,priorDeploymentHash:witness.priorDeploymentHash,priorRevision};
   const sourceP={kind:'zs-prod-ordinary-closed-permit-v1',approvalRecord:approvalId,...sourceScope,validUntil:new Date(now+600000).toISOString()},sourceA={kind:'zs-prod-ordinary-closed-approval-v1',...sourceScope};
   const p={kind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:sourceId,sourcePermitId:sourcePermit,witness,validUntil:new Date(at+600000).toISOString()};
+  if(unknownRecovery){
+   const policy={riskRecord:7470234276,evidenceRecord:7470076631,diagnosticRun:47736571341,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6};
+   Object.assign(sourceP,{kind:'zs-prod-ordinary-closed-unknown-quota-permit-v1',...policy});Object.assign(sourceA,{kind:'zs-prod-ordinary-closed-unknown-quota-approval-v1',...policy});
+   Object.assign(p,{kind:'zs-prod-ordinary-readback-unknown-quota-permit-v1',riskRecord:7472270251,evidenceRecord:7472167837,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:1,maxReportedRowsReadPerCall:2048,maxWorkerPuts:0,maxAssetBuckets:0});
+   if(mode==='recovery-unknown-overbroad')p.maxSqlCalls=2;
+   if(mode==='recovery-unknown-witness')p.witness={...witness,packageDigest:'f'.repeat(64)};
+   if(mode==='recovery-unknown-source')p.sourceRunId++;
+   if(mode==='recovery-unknown-unapproved'){p.kind='zs-prod-ordinary-readback-permit-v1';for(const k of ['riskRecord','evidenceRecord','risk','maxSqlCalls','maxReportedRowsReadPerCall','maxWorkerPuts','maxAssetBuckets'])delete p[k]}
+  }
   if(mode==='recovery-wrong-witness')p.witness={...witness,priorVersionHash:'f'.repeat(64)};
   const comment=(id,body,time)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:new Date(time).toISOString(),updated_at:new Date(time).toISOString()});
   const record=(id,workflow_id,number,head_sha,path,time)=>({id,workflow_id,run_number:number,run_attempt:1,head_sha,head_branch:'main',event:'workflow_dispatch',path,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:new Date(time).toISOString()});
-  const current=record(runId,rbId,runNumber,rev,rb,at-10000),original={...record(sourceId,workflowId,50,revision,wf,now-10000),status:'completed',conclusion:'failure',updated_at:new Date(now+10000).toISOString()};
+  const current=record(runId,rbId,runNumber,rev,rb,at-10000),original={...record(sourceId,workflowId,unknownRecovery?8:50,revision,wf,now-10000),status:'completed',conclusion:'failure',updated_at:new Date(now+10000).toISOString()};
   const responses=new Map([['/issues/comments/'+permitId,comment(permitId,p,at-20000)],['/issues/comments/'+sourcePermit,comment(sourcePermit,sourceP,now-120000)],['/issues/comments/'+approvalId,comment(approvalId,sourceA,now-180000)],['/actions/runs/'+runId,current],['/actions/runs/'+sourceId,original]]);
+  if(unknownRecovery){
+   const policy={...comment(7472270251,'',now+30000),body:'ユーザー原文「承認します。作業を継続して下さい。」 #8 run47751453628の読取り専用確認 固定catalog SELECT最大1回'};
+   const evidence={...comment(7472167837,'',now+20000),issue_url:'https://api.github.com/repos/'+repo+'/issues/981',body:'sole witness\n\x60\x60\x60json\n'+JSON.stringify(witness)+'\n\x60\x60\x60'};
+   if(mode==='recovery-unknown-edited')policy.updated_at=new Date(now+40000).toISOString();
+   if(mode==='recovery-unknown-evidence-edited')evidence.updated_at=new Date(now+40000).toISOString();
+   responses.set('/issues/comments/7472270251',policy);responses.set('/issues/comments/7472167837',evidence);
+  }
   if(mode==='recovery-wrong-source')original.conclusion='success';
   const gf=async(url,o)=>{assert.equal(o.method,'GET');const x=responses.get(url.split(repo)[1]);return new Response(JSON.stringify(x??{}),{status:x?200:404})};
   const proveMain=async x=>x===rev,authorization=await mod.exports.ordinaryReadbackAuthorization({env:authEnv,event,proveMain,fetcher:gf,clock:()=>at});
   const end=calls;
-  if(['recovery-wrong-witness','recovery-wrong-source'].includes(mode)){await assert.rejects(authorization);assert.equal(calls,end);return}
+  if(['recovery-wrong-witness','recovery-wrong-source','recovery-unknown-overbroad','recovery-unknown-witness','recovery-unknown-source','recovery-unknown-edited','recovery-unknown-evidence-edited'].includes(mode)){await assert.rejects(authorization);assert.equal(calls,end);return}
   assert.equal(await authorization(),true);
   // The actual independently authorized wrapper uses the current revision
   // for metadata only, not for the original package witness.
   const run=()=>mod.exports.runAuthorizedOrdinaryReadback({env:authEnv,authorize:authorization,proveMain,fetcher,githubFetcher:gf,clock:()=>at});
-  const result=await run();assert.equal(result.state,post?'updated-state-observed':'prior-state-observed-no-retry');assert.equal(result.sourceRevision,revision);assert.equal(result.sourceRunId,sourceId);assert.equal(result.retryAllowed,false);assert.equal(result.deploymentAllowed,false);assert.equal(puts,1);assert.equal(sql,3);assert.equal(result.apiCalls,calls-end);assert.ok(result.apiCalls<=60);
+  if(unknownRecovery&&['recovery-unknown-denied','recovery-unknown-rate','recovery-unknown-malformed','recovery-unknown-high','recovery-unknown-unapproved','recovery-unknown-rows','recovery-unknown-write'].includes(mode)){
+   await assert.rejects(run);assert.equal(puts,1);assert.equal(sql,mode==='recovery-unknown-rows'||mode==='recovery-unknown-write'?3:2);const stop=calls;await assert.rejects(run,/READBACK_CONSUMED/);assert.equal(calls,stop);return;
+  }
+  const result=await run();if(unknownRecovery){assert.equal(result.quotaMode,'INDIVIDUALLY_APPROVED_UNKNOWN');assert.equal(result.accountQuotaVerified,false);assert.equal(result.accountUpperBoundProven,false);assert.equal(result.rowsWritten,0)}
+  assert.equal(result.state,post?'updated-state-observed':'prior-state-observed-no-retry');assert.equal(result.sourceRevision,revision);assert.equal(result.sourceRunId,sourceId);assert.equal(result.retryAllowed,false);assert.equal(result.deploymentAllowed,false);assert.equal(puts,1);assert.equal(sql,3);assert.equal(result.apiCalls,calls-end);assert.ok(result.apiCalls<=60);
   const endRecovery=calls;await assert.rejects(run,/READBACK_CONSUMED/);assert.equal(calls,endRecovery);
   await assert.rejects(()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:authorization,fetcher,clock:()=>at}),/ORDINARY_RUNNER_NOT_ACTIVE/);assert.equal(puts,1);assert.equal(calls,endRecovery);
   return;
@@ -405,6 +429,8 @@ async function observeOrdinary(mode){
  assert.ok(readbackYml.includes("'app-native-business-production'")&&readbackYml.includes("cancel-in-progress: false")&&readbackYml.includes("github.run_attempt == '1'")&&readbackYml.includes("github.event.sender.id == 357278270")&&readbackYml.includes("environment: app-native-business-production")&&readbackYml.includes("diagnose:\n    needs: offline"));
  assert.match(readbackYml,/permissions:\s+contents: read\s+actions: read\s+issues: read/);
  console.log('GEN22 separate recovery authorization and read-only transport: 5/5 PASS');
+ for(const mode of ['recovery-unknown-ok','recovery-unknown-overbroad','recovery-unknown-witness','recovery-unknown-source','recovery-unknown-edited','recovery-unknown-evidence-edited','recovery-unknown-denied','recovery-unknown-rate','recovery-unknown-malformed','recovery-unknown-high','recovery-unknown-unapproved','recovery-unknown-rows','recovery-unknown-write'])await observeOrdinary(mode);
+ console.log('GEN38 #8 separate readback permit: 13/13, strict missing evidence only, exact witness, one catalog SELECT, no mutation/replay PASS');
  for(const mode of ['ok','no-data','schema-drift','asset-unknown','put-unknown','post-drift','service-only','multi-policy','low-rate','global-low','bucket-low','partial-rate','conflict-rate','three-buckets','early-completion','last-incomplete','interim-unknown','interim-malformed'])await simulate(mode);
   const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47533653066,runId=90000001,runNumber=4,permitId=90000002,workflowId=442113753,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const now=Date.parse('2026-12-05T18:45:00Z'),created='2026-12-05T18:44:00Z';
