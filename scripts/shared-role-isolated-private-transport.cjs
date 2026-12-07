@@ -111,14 +111,14 @@ async function withPrivateTransport({getPlatformProxy,gate,proveTarget,scenario}
 }
 // Reuse the bounded response and exact scenario. No default network client,
 // live entry point, resource mutation, retry, or permit issuance here.
-async function withIsolatedHttpsTransport({fetcher,gate,origin,audience,revision,clientId,clientSecret,proveTarget,window,mode}={}){
+async function withIsolatedHttpsTransport({fetcher,gate,origin,audience,revision,clientId,clientSecret,proveTarget,window,mode,clock=Date.now}={}){
  const {fixedScenario}=require('./shared-role-isolated-scenario-core.cjs');
  if(typeof fetcher!=='function'||typeof proveTarget!=='function'||!/^https:\/\/zenryoku-smash-shared-role-isolated\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(origin||'')||!/^[a-f0-9]{40}$/.test(revision||'')||!/^[a-f0-9]{64}$/.test(gate||''))fail(mode==='access'?'ACCESS_SCOPE':'HTTPS_SCOPE');
  const access=mode==='access';
  if(access?(!/^[a-f0-9]{64}$/.test(audience||'')||!/^[A-Za-z0-9._-]{10,200}$/.test(clientId||'')||!(/^(?:[a-f0-9]{64}|cfast_[A-Za-z0-9]{48})$/).test(clientSecret||'')||clientSecret===gate||window!==undefined):(mode!=='limited'||audience!==undefined||clientId!==undefined||clientSecret!==undefined||typeof window!=='string'||!/^\d{13}:\d{13}$/.test(window)))fail(access?'ACCESS_SCOPE':'HTTPS_SCOPE');
  const [start,end]=access?[0,0]:window.split(':').map(Number);
- if(!access&&(end-start!==SESSION_MS||Date.now()<start||Date.now()>=end))fail('HTTPS_WINDOW');
- const started=performance.now(),left=()=>Math.min(SESSION_MS-(performance.now()-started),access?SESSION_MS:end-Date.now());
+ if(!access&&(typeof clock!=='function'||end-start!==SESSION_MS||clock()<start||clock()>=end))fail('HTTPS_WINDOW');
+ const started=performance.now(),left=()=>Math.min(SESSION_MS-(performance.now()-started),access?SESSION_MS:end-clock());
  const proof=()=>bounded(()=>proveTarget(access?{origin,audience,revision}:{origin,revision,window}),Math.min(START_MS,left()));
  let calls=0,stopped=false,busy=false;
  if(await proof()!==true)fail('TARGET');

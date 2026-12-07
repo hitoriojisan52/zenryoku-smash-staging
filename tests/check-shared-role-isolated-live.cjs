@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
-const {run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyRecoveryRecord,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
+const {run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyRecoveryRecord,verifyLimitedDispatch,CANDIDATE,account,workerId,databaseId}=require('../scripts/shared-role-isolated-live.cjs');
 const raw=fs.readFileSync(process.argv[2]),artifact=JSON.parse(raw),digest=crypto.createHash('sha256').update(raw).digest('hex');
 const workflowRaw=fs.readFileSync(process.argv[3]),workflowDigest=crypto.createHash('sha256').update(workflowRaw).digest('hex');
 const {NAME:workflowName,INSTANCE,REVISION,READ}=require('../scripts/shared-role-isolated-workflow-engine.cjs');
@@ -20,18 +20,28 @@ assert.throws(()=>validateWorkflowBundle(workflowRaw,workflowDigest,{digest:'0'.
 assert.throws(()=>assertExecution({}),/EXECUTION/);
 async function simulate(mode,dispatchPermit){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');if(mode==='nonempty')db.exec('CREATE TABLE unrelated(x)');
- const calls=[];let deployed=false,versionBody,proxyOpens=0,workflowStarted=false;
+ const calls=[];let deployed=false,versionBody,proxyOpens=0,workflowStarted=false,routeEnabled=false,httpsCalls=0;
+ const limited=mode.startsWith('https'),origin='https://zenryoku-smash-shared-role-isolated.fixture.workers.dev';
+ const testArtifact=limited?{...artifact,bundle:{...artifact.bundle,source:artifact.bundle.source+'\n// '+origin+' ISOLATED_HTTPS_WINDOW x-zs-isolated-https'}}:artifact;
+ if(limited)testArtifact.bundle.digest=crypto.createHash('sha256').update(testArtifact.bundle.source).digest('hex');
+ const testRaw=limited?Buffer.from(JSON.stringify(testArtifact)):raw,testDigest=limited?crypto.createHash('sha256').update(testRaw).digest('hex'):digest;
+ const statuses=[404,200,200,200,200,200,200,200,403,200,200,409,200,409,200,200,200,200,403,200,200,403,200,403,200,403,200,403,200,403,200,429,200,200];
+ const replies=[null,{challenge:'a'.repeat(32)},null,{authenticated:true,active:true,csrfToken:'c'.repeat(32)},{challenge:'a'.repeat(32)},null,{authenticated:true,active:true,csrfToken:'c'.repeat(32)},{setupAvailable:true,configured:false,role:'admin'},null,{configured:true},{},null,{role:'developer'},null,{role:'developer'},{},{role:'member'},{},null,{role:'admin'},{},null,{},null,{},null,{},null,{},null,{},null,{role:'member'},{role:'admin'}];
  const workflowMode=mode.startsWith('workflow');
  const runtime=mode.startsWith('runtime')?{getPlatformProxy:async()=>{proxyOpens++;throw Error('mock unavailable')},proveBudget:async({phase,maxCalls})=>{assert.equal(maxCalls,40);return mode!=='runtimeBudgetDenied'&&!(mode==='runtimeInvocationBudgetDenied'&&phase==='before-invocation')}}:undefined;
  const fetcher=async(url,o)=>{
   calls.push([url,o.method]);assert.equal(o.headers.authorization,'Bearer '+token);
   const res=(result,errors=[])=>Response.json({success:true,errors,result,...(url.endsWith('?page=1&per_page=100')?{result_info:{page:1,per_page:100,count:result.length,total_count:mode==='incompleteList'?result.length+1:result.length}}:{})});
-  if(url===base+'/workers/workers/'+workerId)return res(mode==='public'?{...worker,subdomain:{enabled:true,previews_enabled:false}}:deployed?{...worker,deployed_on:new Date(now).toISOString()}:worker,null);
+  if(url===base+'/workers/workers/'+workerId){
+   if(o.method==='PATCH'){assert.equal(limited,true);const b=JSON.parse(o.body);assert.deepEqual(Object.keys(b),['subdomain']);routeEnabled=b.subdomain.enabled;if(routeEnabled&&mode==='httpsLostOpen')throw Error('lost open');}
+   return res(mode==='public'?{...worker,subdomain:{enabled:true,previews_enabled:false}}:deployed?{...worker,deployed_on:new Date(now).toISOString(),subdomain:{enabled:routeEnabled,previews_enabled:false}}:worker,null);
+  }
+  if(url===base+'/workers/subdomain'){assert.equal(limited,true);return res({subdomain:mode==='httpsWrongOrigin'?'other':'fixture'},null);}
   const versions=base+'/workers/workers/'+workerId+'/versions',version='cccccccc-cccc-cccc-cccc-cccccccccccc';
   if(url===versions+'?page=1&per_page=100')return res(mode==='versionExists'?[{id:version}]:[],null);
   if(url===versions+'?deploy=true'){
    assert.equal(o.method,'POST');versionBody=JSON.parse(o.body);
-   if(workflowMode)assert.equal(crypto.createHash('sha256').update(Buffer.from(versionBody.modules[0].content_base64,'base64')).digest('hex'),JSON.parse(workflowRaw).digest);assert.equal(versionBody.bindings.length,9);assert.equal(versionBody.bindings.find(x=>x.name==='ISOLATED_DB').database_id,databaseId);assert.deepEqual(versionBody.migrations,{new_tag:'isolated-shared-role-sqlite-v1',new_sqlite_classes:['SharedCredentialObjectCandidate']});
+   if(workflowMode)assert.equal(crypto.createHash('sha256').update(Buffer.from(versionBody.modules[0].content_base64,'base64')).digest('hex'),JSON.parse(workflowRaw).digest);assert.equal(versionBody.bindings.length,limited?10:9);assert.equal(versionBody.bindings.find(x=>x.name==='ISOLATED_DB').database_id,databaseId);assert.deepEqual(versionBody.migrations,{new_tag:'isolated-shared-role-sqlite-v1',new_sqlite_classes:['SharedCredentialObjectCandidate']});
    const values=versionBody.bindings.filter(x=>x.type==='secret_text').map(x=>x.text);assert.equal(new Set(values).size,5);assert.ok(values.every(x=>/^[a-f0-9]{64}$/.test(x)&&x!==token));
    deployed=true;if(mode==='lostDeploy')throw Error('lost version ACK');return res({id:version},null);
   }
@@ -72,13 +82,22 @@ async function simulate(mode,dispatchPermit){
    assert.match(error?.message||'',/CHECK constraint failed: zs_isolated_rollback_guard/);
    return Response.json({success:false,errors:[{code:7500,message:'CHECK constraint failed: zs_isolated_rollback_guard: SQLITE_CONSTRAINT'}]},{status:400});
   }
+  if(limited&&batch.length===1&&batch[0].sql===runtimePostimageSql){assert.equal(routeEnabled,false);assert.equal(httpsCalls,34);return res([{success:true,results:[mode==='httpsBadPostimage'?{...expectedRuntimePostimage,owner:0}:expectedRuntimePostimage],meta:{rows_read:1,rows_written:0}}]);}
   if(workflowMode&&batch.length===1&&batch[0].sql===runtimePostimageSql){assert.equal(workflowStarted,true);return res([{success:true,results:[mode==='workflowPostimageBad'?{...expectedRuntimePostimage,owner:0}:expectedRuntimePostimage],meta:{rows_read:1,rows_written:0}}])}
   db.exec('BEGIN');try{for(const x of batch)result.push({success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:1,rows_written:0}});db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
   if(batch.length===artifact.fixture.statements&&mode==='lost')throw Error('lost ACK');
   if(batch.length===2&&mode==='badPost')result[1].results[0].opening=0;
   return res(result);
  };
- try{return {result:await run({artifact,raw,artifactDigest:digest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,dispatchPermit,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens}}catch(error){return {error,calls,proxyOpens}}finally{db.close()}
+ const limitedHttps=limited?{revision:CANDIDATE,origin,fetcher:async(url,o)=>{
+  assert.equal(routeEnabled,true);assert.equal(new URL(url).origin,origin);assert.equal(o.headers.get('authorization').includes(token),false);assert.equal(o.headers.has('cf-access-client-id'),false);const i=httpsCalls++;
+  if(mode==='httpsLostRequest'&&i===12)throw Error('lost response');
+  const h=new Headers({'x-zs-isolated-https':CANDIDATE});
+  if([1,4].includes(i))h.append('set-cookie','__Host-zs_app_browser='+('a'.repeat(32)));
+  if([2,5].includes(i))h.append('set-cookie','__Host-zs_app_session='+('b'.repeat(32)));
+  return new Response(JSON.stringify(i===2||i===5?{ok:true}:replies[i]===null?{}:{ok:true,data:replies[i]}),{status:statuses[i],headers:h});
+ }}:undefined;
+ try{return {result:await run({artifact:testArtifact,raw:testRaw,artifactDigest:testDigest,mainRevision,token,accountId:account,freeConfirmed:true,proveCurrent:async()=>true,runtime,dispatchPermit,limitedHttps,...(workflowMode?{workflowRaw,workflowDigest}:{}),fetcher,clock:()=>now}),calls,proxyOpens,httpsCalls,routeEnabled}}catch(error){return {error,calls,proxyOpens,httpsCalls,routeEnabled}}finally{db.close()}
 }
 (async()=>{
  const workflowPath='.github/workflows/shared-role-isolated-initialize-deploy.yml',repo='hitoriojisan52/zenryoku-smash-staging',repoId=1459765623,actorId=357278270;
@@ -143,6 +162,19 @@ async function simulate(mode,dispatchPermit){
  for(const [mode,puts,starts,deploys] of [['workflowMetricDenied',0,0,0],['workflowExists',0,0,0],['workflowLostPut',1,0,1],['workflowLostStart',1,1,1],['workflowPostimageBad',1,1,1]]){
   const x=await simulate(mode);assert.ok(x.error,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath&&c[1]==='PUT').length,puts,mode);assert.equal(x.calls.filter(c=>c[0]===wfPath+'/instances'&&c[1]==='POST').length,starts,mode);assert.equal(x.calls.filter(c=>c[0].endsWith('?deploy=true')).length,deploys,mode);
  }
+ const httpsOk=await simulate('httpsOk');assert.ifError(httpsOk.error);assert.equal(httpsOk.result.runtimeInvocationVerified,true);assert.equal(httpsOk.result.runtimeCalls,34);assert.equal(httpsOk.result.routeClosedVerified,true);assert.equal(httpsOk.routeEnabled,false);assert.equal(httpsOk.httpsCalls,34);
+ assert.equal(httpsOk.calls.filter(([u])=>u.includes('/workflows')).length,0);
+ assert.equal(httpsOk.calls.filter(([u,m])=>m==='PATCH').length,2);
+ for(const [mode,count,patches] of [['httpsWrongOrigin',0,0],['httpsLostOpen',0,2],['httpsLostRequest',13,2],['httpsBadPostimage',34,2]]){
+  const x=await simulate(mode);assert.ok(x.error,mode);assert.equal(x.routeEnabled,false,mode);assert.equal(x.httpsCalls,count,mode);assert.equal(x.calls.filter(([u,m])=>m==='PATCH').length,patches,mode);assert.equal(x.calls.filter(([u])=>u.includes('/workflows')).length,0,mode);
+ }
+ const limitedPath='.github/workflows/shared-role-isolated-limited-https.yml',candidate='a'.repeat(40),limitedEnv={...env,GITHUB_WORKFLOW_REF:repo+'/'+limitedPath+'@refs/heads/main',GITHUB_RUN_NUMBER:'1',ZS_ISOLATED_LIMITED_RECEIPT_ID:'7478415416'};
+ const limitedRecord={id:7478415416,user:{id:actorId},author_association:'OWNER',issue_url:'https://api.github.com/repos/'+repo+'/issues/517',body:'ZS_ISOLATED_LIMITED_HTTPS_V1\napproval=7478415415\nstate=BOUND\nmain='+mainRevision+'\ncandidate='+candidate+'\nrunNumber=1\nrunId=12345'};
+ const limitedHistory={total_count:1,workflow_runs:[{...runRecord,path:limitedPath,run_number:1}]};
+ const limitedFetch=(record=limitedRecord,history=limitedHistory)=>async(url,o)=>Response.json(url.includes('/issues/comments/')?record:history);
+ assert.equal((await verifyLimitedDispatch(limitedEnv,candidate,limitedFetch())).candidate,candidate);
+ for(const [e,c,f] of [[{...limitedEnv,GITHUB_RUN_ATTEMPT:'2'},candidate,limitedFetch()],[limitedEnv,candidate,limitedFetch({...limitedRecord,body:limitedRecord.body.replace('7478415415','7462365924')})],[limitedEnv,'d'.repeat(40),limitedFetch()],[limitedEnv,candidate,limitedFetch(limitedRecord,{total_count:2,workflow_runs:limitedHistory.workflow_runs})]])await assert.rejects(()=>verifyLimitedDispatch(e,c,f),/HTTPS_/);
+ console.log('GEN9 integrated fixed-ID initialization, private first upload, limited HTTPS open/test/close/postimage and new one-shot receipt PASS (mock provider)');
  console.log('GEN201 fixed Workflow live-runner wiring and artifact verification PASS; simulated provider only');
  console.log('GEN185 pinned candidate artifact + fixed ID initialization and deployment + strict metadata readback + no retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
