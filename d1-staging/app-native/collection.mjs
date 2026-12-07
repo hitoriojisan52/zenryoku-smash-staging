@@ -1,4 +1,4 @@
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySqlForDb} from './effective-role.mjs';
 /** Native collection and cash reconciliation. Candidate: routes not yet mounted.
  * Existing D1 schema, server-verified identity and session-fenced batch. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
@@ -11,7 +11,7 @@ const idOk=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
 const opOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const ver=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
-const duty=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
+const duty=db=>"(m.is_admin=1 OR "+effectiveDutySqlForDb(db)+")";
 async function actor(db,sub){
  if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
  const m=await q(db,"SELECT m.member_id,m.display_name,m.is_admin FROM members m WHERE m.line_user_id=? AND m.active=1 AND "+duty(db),sub).first();

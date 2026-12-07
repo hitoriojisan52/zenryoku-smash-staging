@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN6（共通パスフレーズ候補・#517）** — 基準main `6579905f`、GEN5 PR1004 CI6/6・独立再評価指摘0、検証配備run47778720568結果確認待ち。既存#999固定 `dc2848ac` の業務・SQL・UI・架空回帰を再利用、最新mainとの重複5ファイルを選別：auth/workerはGEN5環境識別を保持して候補差分を結合、stage workflowはブラウザ試験のみ、stage builderの旧inspect入口は採用しない、索引は最新を維持。旧本番生成物のshared-role拒否、実機能有効化・DDL・DO migration/Secrets・公開・配備は未承認のまま。Draft/offline専用、通常配備経路・実DB未変更。旧#999と隔離資源/証跡は保全。GEN6 CI・独立評価・実配備は別条件。最新は#517優先。
+
 - **D-MODE-20261207 GEN5 候補（#517/#981）** — GEN3 PR1002 検証配備47773865975成功、GEN4 PR1003 CI3/3・独立Codex指摘0・main `5efa6f1`、検証runtime変更なし。GEN5はWorker/BFF/領収書復旧/最終アクセスの固定ビルド環境識別を共通moduleへ集約。既存stage/normal/initializationの認証・origin/revision/LIFF・初期化/送信/公開/DB/無料枠境界を維持。候補CI/独立評価/保全/統合・検証配備は各証跡確認まで未完。旧候補・Version6非公開保護・本番個別承認維持。最新状態は#517優先。
 
 - **D-MODE-20261207 GEN3（#517/#981、承認済）** — D方式承認7474328880/7474335881、GEN2 PR1001 main `08b624c4`・検証run47770516095実配備/witness完了・D1 40read/3write withinReserve。GEN3 PR1002でWorker生成の個別9変換を固定build mode 1箇所へ集約、既存環境・初期化/通知/公開/権限/無料枠境界を維持する回帰追加。候補CI・独立評価・保全・統合/配備は各証跡確認まで未完。初回continuity失敗は本索引未更新のみ。#999等旧候補/GEN248診断は必要性判定まで保留。本番Version6非公開、旧permit消費済、本番ref/公開/実データ変更なし。最新状態は#517を優先。次：候補CI/独立評価、BFF環境設定化と通常配備経路分離。
