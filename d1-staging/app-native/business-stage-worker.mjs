@@ -52,7 +52,7 @@ export async function handleBusinessStage(req,env,options={}){
   }
   const devEnabled=env.APP_NATIVE_DEVELOPER_ENABLED==='true';
   const shared=env.APP_NATIVE_SHARED_ROLE_ENABLED==='true';
-  if(shared&&(!scheduleOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!sharedRuntimeBindingValid(env)||!messagingReady(env)||(await env.APP_NATIVE_BFF_DB.prepare('SELECT '+sharedLegacyReadySql+' AND '+sharedNoWitnessSql+' AS ok').first())?.ok!==1))return reply(503,{ok:false,error:'unavailable'});
+  if(shared&&(!scheduleOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!sharedRuntimeBindingValid(env)||(!PRODUCTION_NORMAL_RUNTIME&&!messagingReady(env))||(await env.APP_NATIVE_BFF_DB.prepare('SELECT '+sharedLegacyReadySql+' AND '+sharedNoWitnessSql+' AS ok').first())?.ok!==1))return reply(503,{ok:false,error:'unavailable'});
   const longEnabled=env.APP_NATIVE_LONG_SESSION_ENABLED==='true',pinEnabled=env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true',masterEnabled=env.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';
   if(env.APP_NATIVE_DEVELOPER_MASTER_ENABLED!==undefined&&(!masterEnabled||!pinEnabled||!devEnabled))return reply(503,{ok:false,error:'unavailable'});
   if(pinEnabled&&!masterEnabled){const k=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_master_credentials'").first();if(k?.name==='app_developer_master_credentials')return reply(503,{ok:false,error:'unavailable'});}
@@ -60,14 +60,14 @@ export async function handleBusinessStage(req,env,options={}){
   // A missing binding after the upgrade must not silently reinterpret a
   // protected member's real team as application duty permission.
   if(devEnabled&&!pinEnabled){const p=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_pin_state'").first();if(p?.name==='app_developer_pin_state')return reply(503,{ok:false,error:'unavailable'});}
-  if(PRODUCTION_NORMAL_RUNTIME?(!devEnabled||!pinEnabled||!masterEnabled||!longEnabled||!scheduleOnly):(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env))))return reply(503,{ok:false,error:'unavailable'});
+  if(PRODUCTION_NORMAL_RUNTIME?((!shared&&(!devEnabled||!pinEnabled||!masterEnabled))||!longEnabled||!scheduleOnly):(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env))))return reply(503,{ok:false,error:'unavailable'});
   if(env.APP_NATIVE_LONG_SESSION_ENABLED!==undefined&&(!longEnabled||!scheduleOnly||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.ZS_APP_STAGE_RECEIPT_ENABLED!=='true'))return reply(503,{ok:false,error:'unavailable'});
   if(u.pathname===P+'health'&&req.method==='GET'&&!u.search){
    if(longEnabled){const table=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_session_windows'").first();if(table?.name!=='app_session_windows')return reply(503,{ok:false,error:'unavailable'});}
    if(devEnabled){const tables=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_accounts','app_developer_switches')").first();if(tables?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
    if(pinEnabled){const t=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_pin_state','app_developer_pin_events')").first();if(t?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
    if(masterEnabled){const k=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_master_credentials'").first();if(k?.name!=='app_developer_master_credentials')return reply(503,{ok:false,error:'unavailable'});}
-   const lastAccess=!!(scheduleOnly&&(PRODUCTION_NORMAL_RUNTIME?devEnabled&&env.APP_NATIVE_LAST_ACCESS_ENABLED==='true':lineLastAccessEnabled(env))&&(await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").first())?.name==='app_member_last_access');
+   const lastAccess=!!(scheduleOnly&&(PRODUCTION_NORMAL_RUNTIME?(devEnabled||shared)&&env.APP_NATIVE_LAST_ACCESS_ENABLED==='true':lineLastAccessEnabled(env))&&(await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").first())?.name==='app_member_last_access');
    return reply(200,{ok:true,...(lastAccess?{lastAccessEnabled:true}:{}),service:PRODUCTION_NORMAL_RUNTIME?'production-normal-candidate':scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:PRODUCTION_NORMAL_RUNTIME,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled||shared?{developerEnabled:true}:{}),...(shared?{sharedRoleEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{}),...(masterEnabled?{developerMasterEnabled:true}:{})});
   }
   // Initial provisioning is retired. No HTTP path to it is mounted.

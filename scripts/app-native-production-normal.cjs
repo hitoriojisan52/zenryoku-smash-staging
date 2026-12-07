@@ -36,6 +36,16 @@ function prepareNormalSources(input,read){
  if(!worker.includes("fetch:()=>reply(503")||!worker.includes("scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED')")||auth.includes('id="bootstrapIdentity"')||auth.includes('bootstrapFingerprint:'))fail('CLOSED_CANDIDATE');
  return Object.freeze({...g,worker,auth,lastAccess,runtimeIdentity,releaseAllowed:false,deploymentAllowed:false});
 }
+// Offline-only rehearsal of the shared authority mode with the same normal
+// environment identity. The actual package builder still calls prepareNormalSources;
+// its legacy-only fence and default-closed entry remain unchanged. No runtime
+// messaging, cron, notification sends, setup, entry or deployment permission.
+function prepareSharedNormalSources(input,read){
+ const g=prepareNormalSources(input,read);
+ const worker=replace(g.worker," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')return reply(503,{ok:false,error:'unavailable'});"," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true')return reply(503,{ok:false,error:'unavailable'});");
+ const auth=replace(g.auth," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true')deny(503,'unavailable');"," if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true')deny(503,'unavailable');");
+ return Object.freeze({...g,worker,auth,sharedAuthorityCandidate:true,releaseAllowed:false,deploymentAllowed:false});
+}
 function convertNormalAssets(g,assets){
  const out={...assets};
  for(const [key,source] of [['d1-live-transport.js','live'],['d1-registration-transport.js','registration']]){
@@ -49,4 +59,4 @@ function convertNormalAssets(g,assets){
  return out;
 }
 function prepareNormalAssets(input,read,assets){return convertNormalAssets(prepareNormalSources(input,read),assets)}
-module.exports={prepareNormalSources,prepareNormalAssets,convertNormalAssets,paths,base};
+module.exports={prepareNormalSources,prepareSharedNormalSources,prepareNormalAssets,convertNormalAssets,paths,base};

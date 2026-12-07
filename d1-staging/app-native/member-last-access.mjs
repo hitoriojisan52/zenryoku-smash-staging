@@ -5,7 +5,7 @@ export const ACCESS_INTERVAL_SECONDS=300;
 import {sharedRuntimeBindingValid} from './effective-role.mjs';
 // A valid shared authority configuration replaces the retired developer flags only in staging.
 // Actual observation still comes from the ready, session-fenced BFF or signed LINE path.
-const authorityGate=env=>env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true'?(!PRODUCTION_NORMAL_RUNTIME&&sharedRuntimeBindingValid(env)):env?.APP_NATIVE_DEVELOPER_ENABLED==='true';
+const authorityGate=env=>env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true'?sharedRuntimeBindingValid(env):env?.APP_NATIVE_DEVELOPER_ENABLED==='true';
 const stageGate=env=>env?.APP_NATIVE_LAST_ACCESS_ENABLED==='true'&&env.APP_NATIVE_BFF_ENABLED==='true'&&authorityGate(env)&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeRevisionMatches(env.ZS_APP_PRODUCTION_REVISION);
 export const lastAccessEnabled=env=>stageGate(env)&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true';
 // The webhook enters BEFORE the stage BFF derives effective business flags.

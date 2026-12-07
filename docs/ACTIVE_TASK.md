@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN12（#517 通常権限共通化・offline候補）** — GEN11 CI6/6/Codex0、最新main f7529d44の変更は運用文書4件のみ、業務差分競合なし。旧権限モードを維持し、共有権限の本番identityでの認証前提・last-access・healthを共通業務ソースで整理。既存本番packageのshared拒否・公開fenceは維持、別offline生成関数のみ共有権限候補、LINE送信/cron/entry禁止。架空SQLite既存DDL移行・旧flag混在・schema不在・別版・未設定業務拒否等の回帰。現行drain No-Go、実環境/production操作なし。詳細#517 7481145886。
+
 - **D-MODE-20261207 GEN11（#517 通常検証・本番移行優先）** — 承認7480834371、GEN10-R run47812431517 success、非公開・active版確認、sessions2/configs0/roles0/監査0/ledger維持、試験全体未合格。隔離専用追加開発終了・既存資源保全・再試験禁止。PR1005固定3403486dの業務/通常stage候補59 blobを最新main143847d9へ選別再利用（基準差分競合0）、隔離専用差分12ファイル非採用、既存stageブラウザ/production offline回帰のみ追加、旧履歴/安全条件維持。新候補はdraft・offlineのみ、通常stage移行の旧実行drain/実権限/DB/DO/無料枠/個別承認が未成立、本番Version6 closed既存証跡、production ref未作成。次はCI/差分評価・通常配備不足scopeの選別、実変更なし。詳細#517 7480910347。
 
 - **D-MODE-20261207 GEN10-R（#517 途中停止後の読戻し）** — GEN10 run47810184656 版77793c95-7f72-4b58-97f9-e40519147b0f ACK・同一namespace確認・HTTPS閉鎖読戻し成功。業務試験は包括エラーで停止、回数/部分変更不明。承認7480181749消費、再実行/初期化/再配備/route開放禁止。既存read-only auditのgen10_postimage_only候補は固定閉鎖Worker/active版/D1、fresh70% reserve・固定架空fixture aggregate SELECTのみ、実データ/DO/Worker起動/変更なし。CI/評価/保全後、ユーザー起動可否確認。詳細#517 7480601375。
