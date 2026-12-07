@@ -453,7 +453,7 @@ async function observeOrdinary(mode,initialRelease=false){
   // Later reconciliation uses a different current revision and fresh permit.
   at=now+7200000;const rev='e'.repeat(40);
   const authEnv={...env,GITHUB_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+rb+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
-  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:rev,permit_record:String(permitId),ordinary_readback:'true'},ref:'main'};
+  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:rev,permit_record:String(permitId),ordinary_readback:initialRelease?'false':'true',...(initialRelease?{initial_release_readback:'true'}:{})},ref:'main'};
   const sourceScope={revision,workflowId,runNumber:unknownRecovery&&!reusableRecovery?8:50,targetHash,priorVersionHash:witness.priorVersionHash,priorDeploymentHash:witness.priorDeploymentHash,priorRevision};
   const sourceP={kind:'zs-prod-ordinary-closed-permit-v1',approvalRecord:approvalId,...sourceScope,validUntil:new Date(now+600000).toISOString()},sourceA={kind:'zs-prod-ordinary-closed-approval-v1',...sourceScope};
   const p={kind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:sourceId,sourcePermitId:sourcePermit,witness,validUntil:new Date(at+600000).toISOString()};
@@ -532,17 +532,18 @@ async function observeOrdinary(mode,initialRelease=false){
   }
   if(mode==='recovery-wrong-source')original.conclusion='success';
   let authorizedOnce=false;
-  const revokedMode=mode==='recovery-reusable-revoked-before-sql'||mode==='recovery-reusable-revoked-after-sql'||mode==='recovery-reusable-evidence-after-sql';
+  const initialRevoked=['recovery-initial-auth-revoked-before-sql','recovery-initial-auth-revoked-after-sql','recovery-initial-auth-evidence-after-sql'].includes(mode);
+  const revokedMode=initialRevoked||mode==='recovery-reusable-revoked-before-sql'||mode==='recovery-reusable-revoked-after-sql'||mode==='recovery-reusable-evidence-after-sql';
   const gf=async(url,o)=>{
    assert.equal(o.method,'GET');const key=url.split(repo)[1];let x=responses.get(key);
-   if(authorizedOnce&&mode==='recovery-reusable-revoked-before-sql'&&key==='/issues/comments/90000906'&&graph>=4&&sql===2)x={...x,updated_at:new Date(at).toISOString()};
-   if(authorizedOnce&&mode==='recovery-reusable-revoked-after-sql'&&key==='/issues/comments/90000906'&&sql===3)x=null;
-   if(authorizedOnce&&mode==='recovery-reusable-evidence-after-sql'&&key==='/issues/comments/90000907'&&sql===3)x={...x,body:'{}'};
+   if(authorizedOnce&&mode.endsWith('-revoked-before-sql')&&key==='/issues/comments/90000906'&&graph>=4&&sql===2)x={...x,updated_at:new Date(at).toISOString()};
+   if(authorizedOnce&&mode.endsWith('-revoked-after-sql')&&key==='/issues/comments/90000906'&&sql===3)x=null;
+   if(authorizedOnce&&mode.endsWith('-evidence-after-sql')&&key==='/issues/comments/90000907'&&sql===3)x={...x,body:'{}'};
    return new Response(JSON.stringify(x??{}),{status:x?200:404});
   };
   const proveMain=async x=>x===rev,authorization=await (initialRelease?mod.exports.fixtureInitialReleaseReadbackAuthorization:mod.exports.ordinaryReadbackAuthorization)({env:authEnv,event,proveMain,fetcher:gf,clock:()=>at});
   const end=calls;
-  if(initialRelease&&!['recovery-initial-auth-ok','recovery-initial-auth-prior'].includes(mode)){await assert.rejects(authorization);assert.equal(calls,end);return}
+  if(initialRelease&&!initialRevoked&&!['recovery-initial-auth-ok','recovery-initial-auth-prior'].includes(mode)){await assert.rejects(authorization);assert.equal(calls,end);return}
   if(['recovery-wrong-witness','recovery-wrong-source','recovery-unknown-overbroad','recovery-unknown-witness','recovery-unknown-source','recovery-unknown-edited','recovery-unknown-evidence-edited'].includes(mode)||reusableRecovery&&!revokedMode&&!['recovery-reusable-ok','recovery-reusable-measured','recovery-reusable-worker-missing','recovery-reusable-d1-missing'].includes(mode)){await assert.rejects(authorization);assert.equal(calls,end);return}
   assert.equal(await authorization(),true);authorizedOnce=true;
   // The actual independently authorized wrapper uses the current revision
@@ -550,7 +551,7 @@ async function observeOrdinary(mode,initialRelease=false){
   const run=()=>(initialRelease?mod.exports.fixtureAuthorizedInitialReleaseReadback:mod.exports.runAuthorizedOrdinaryReadback)({env:authEnv,authorize:authorization,proveMain,fetcher,githubFetcher:gf,clock:()=>at});
   if(revokedMode){
    await assert.rejects(run,/READBACK_REUSABLE_REVOKED|GITHUB_READ/);assert.equal(puts,1);
-   assert.equal(sql,mode==='recovery-reusable-revoked-before-sql'?2:3);
+   assert.equal(sql,mode.endsWith('-revoked-before-sql')?2:3);
    const stop=calls;await assert.rejects(run,/TERMINAL/);assert.equal(calls,stop);return;
   }
   if(unknownRecovery&&['recovery-unknown-denied','recovery-unknown-rate','recovery-unknown-malformed','recovery-unknown-high','recovery-unknown-unapproved','recovery-unknown-rows','recovery-unknown-write'].includes(mode)){
@@ -707,13 +708,21 @@ async function observeOrdinary(mode,initialRelease=false){
  for(const mode of ['recovery-unknown','recovery-expired','recovery-prior','recovery-wrong-witness','recovery-wrong-source'])await observeOrdinary(mode);
  const readbackYml=fs.readFileSync(path.join(__dirname,'../.github/workflows/app-native-production-normal-readback.yml'),'utf8');
  assert.match(readbackYml,/ordinary_readback:[\s\S]*?type: boolean\s+default: false/);
+ assert.match(readbackYml,/initial_release_readback:[\s\S]*?type: boolean\s+default: false/);
+ assert.ok(readbackYml.includes('!(inputs.ordinary_readback && inputs.initial_release_readback)'));
  assert.ok(readbackYml.includes("'app-native-business-production'")&&readbackYml.includes("cancel-in-progress: false")&&readbackYml.includes("github.run_attempt == '1'")&&readbackYml.includes("github.event.sender.id == 357278270")&&readbackYml.includes("environment: app-native-business-production")&&readbackYml.includes("diagnose:\n    needs: offline"));
  assert.match(readbackYml,/permissions:\s+contents: read\s+actions: read\s+issues: read/);
  console.log('GEN22 separate recovery authorization and read-only transport: 5/5 PASS');
  for(const mode of ['recovery-initial-updated','recovery-initial-prior','recovery-initial-no-data','recovery-initial-code-drift'])await observeOrdinary(mode,true);
  console.log('GEN38 initial-release read-only recovery: updated/prior, NO_DATA, code drift, cross-kind/pin refusal, no mutation or retry PASS');
- for(const mode of ['ok','prior','wrong-source','old-permit','wrong-intent','overbroad'])await observeOrdinary('recovery-initial-auth-'+mode,true);
- console.log('GEN38 private initial-release readback authorization: exact source/approval/permit/witness, updated/prior, wrong source/kind/intent/scope refusal PASS');
+ for(const mode of ['ok','prior','wrong-source','old-permit','wrong-intent','overbroad','revoked-before-sql','revoked-after-sql','evidence-after-sql'])await observeOrdinary('recovery-initial-auth-'+mode,true);
+ console.log('GEN38 initial-release readback: separate source authorization, mid-run revocation, no repeat PASS');
+ const readbackMode=mod.exports.normalReadbackMode;
+ for(const [inputs,expected] of [[{},'legacy'],[{ordinary_readback:'true'},'ordinary'],[{initial_release_readback:'true',ordinary_readback:'false'},'initial-release'],[{ordinary_readback:'false',initial_release_readback:'false'},'legacy']])assert.equal(readbackMode({inputs}),expected);
+ for(const inputs of [{ordinary_readback:'true',initial_release_readback:'true'},{initial_release_readback:true},{initial_release_readback:'yes'},{ordinary_readback:null}])assert.throws(()=>readbackMode({inputs}),/READBACK_MODE/);
+ const readbackCli=fs.readFileSync(path.join(__dirname,'../scripts/app-native-production-normal-readback.cjs'),'utf8');
+ assert.ok(readbackCli.includes('candidate.normalReadbackMode(event)')&&readbackCli.includes('[candidate.initialReleaseReadbackAuthorization,candidate.runAuthorizedInitialReleaseReadback]'));
+ console.log('GEN38 existing readback CLI explicit exclusive selection PASS');
  for(const mode of ['recovery-unknown-ok','recovery-unknown-overbroad','recovery-unknown-witness','recovery-unknown-source','recovery-unknown-edited','recovery-unknown-evidence-edited','recovery-unknown-denied','recovery-unknown-rate','recovery-unknown-malformed','recovery-unknown-high','recovery-unknown-unapproved','recovery-unknown-rows','recovery-unknown-write'])await observeOrdinary(mode);
  console.log('GEN38 #8 separate readback permit: 13/13, strict missing evidence only, exact witness, one catalog SELECT, no mutation/replay PASS');
  for(const mode of ['ok','measured','worker-missing','d1-missing','old-source','alias','overbroad','no-approval','tampered-permit','wrong-approval','wrong-source-approval','wrong-evidence','multiple-intents','tampered-evidence','edited','evidence-edited','stale-approval','nonowner','cross-issue','source-success'])await observeOrdinary('recovery-reusable-'+mode);

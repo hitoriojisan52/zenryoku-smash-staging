@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE GEN38 #517/#1020 専用復旧Workflow接続候補** — 承認7491319701、基準main430df317、親0b7682b CI2/2成功・独立保全済。既存normal-readback Workflowの明示的なinitial_release_readbackフラグとCLIを候補内で接続、ordinaryと相互排他・旧許可拒否・途中失効/証跡変更時の非再送を追加回帰。新規Workflow/権限/費用なし、実起動なし。実配備push側・切戻し・GitHub負荷適正化・独立評価・候補CI/独立保全未完、main統合不可。実production更新・本番配備/公開・DDL/LINE/Cron・旧permit再用禁止、#971停止・既存70/90/関連NO_DATA/60call/共有排他維持。
+
 - **D-MODE-20261208 GEN38 専用readback認可候補（#517/#1020）** — be180f9 CI2/2成功。既存readback認可の共用に専用kind・source push run/前後版・owner承認/permit・単一authorized intent digestを追加、旧権限/特例UNKNOWN/書込との分離、別の単回claim・既存metadata/実測quota/60call read-only接続候補、架空6ケース追加。privateのみ、CLI/Workflow未接続。最新CI・独立評価・独立保全未確定、統合禁止。残：切戻し契約、負荷適正化、排他的Workflow接続、独立評価・保全。実本番は別承認、#971停止・非再送維持。
 
 - **D-MODE-20261208 GEN38 readback候補（#517/#1020）** — 01023ee CI2/2・前回Drive保全済。初回非公開更新専用witnessのinventory/read-only reader共用、旧kind・pin不一致拒否、更新済/旧版保持/NO_DATA/コード相違の架空回帰追加。旧版保持は再送許可ではない。実認可/CLI/Workflow接続は未完、CI/独立評価/独立保全未確認、統合禁止。次：専用source-run/approval/permit認可と旧版切戻し契約、排他的Workflow接続、GitHub負荷適正化。既存安全条件・#971停止・実本番別承認維持。
