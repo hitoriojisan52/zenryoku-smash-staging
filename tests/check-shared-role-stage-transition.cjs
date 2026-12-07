@@ -46,6 +46,21 @@ async function legacyInFlight(db){
  }};
 }
 (async()=>{
+ // Use the actual earlier schema and notification tables, before installing
+ // the receipt overlay. This is only a local historical-predicate rehearsal,
+ // not an admissible migration preimage for the current validation target.
+ const {DatabaseSync}=require('node:sqlite'),stage=require('../scripts/app-native-business-stage.cjs');
+ const {productionAdditionalSchemas}=require('../scripts/app-native-production-target.cjs');
+ const historical=new DatabaseSync(':memory:');
+ try{
+  historical.exec('PRAGMA foreign_keys=ON');historical.exec(stage.schemaText());
+  for(const f of productionAdditionalSchemas)historical.exec(fs.readFileSync(path.join(root,f),'utf8'));
+  seed(historical,0);
+  assert.equal(historical.prepare(maintenanceSql(false)).get().receipt_free,1);
+  const payload={terminalId:'RA-HIST',requestHash:'a'.repeat(64)};
+  historical.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('HIST-CLAIM','receipt.claim','M-s','2026-12-06T00:01:00.000Z','OPEN-STAGE',?)").run(JSON.stringify(payload));
+  assert.equal(historical.prepare(maintenanceSql(false)).get().receipt_free,0);
+ }finally{historical.close()}
  for(const n of [0,1]){
   const db=await stageReference(root,{entry:true});try{
    seed(db,n);const inv=snapshot(db),p=await stageMigrationPlan(root,inv);
@@ -79,12 +94,11 @@ async function legacyInFlight(db){
    db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('LATE','test.late','M-s',?,'app','{}')").run(end);
    assert.throws(()=>apply(db,mb),/malformed JSON/i);assert.equal(state().state,'preimage_present');
    db.exec('ROLLBACK TO test_late; RELEASE test_late');
-   // Verify actual receipt claim blocks independently; never delete immutable audit.
-   db.exec('SAVEPOINT test_pending');
-   db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('PENDING','receipt.claim','M-s',?,'OPEN-STAGE','{}')").run(end);
-   assert.equal(db.prepare(maintenanceSql(true)).get().receipt_free,0);
-   assert.throws(()=>apply(db,mb),/malformed JSON/i);assert.equal(state().state,'preimage_present');
-   db.exec('ROLLBACK TO test_pending; RELEASE test_pending');
+   // A new legacy claim is intentionally impossible after the optional receipt
+   // overlay. Keep that real protection covered, and verify historical claims
+   // in a separate pre-overlay reference below; do not drop any trigger.
+   assert.throws(()=>db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('PENDING','receipt.claim','M-s',?,'OPEN-STAGE','{}')").run(end),/OPTIONAL_RECEIPT_IMMUTABLE/);
+   assert.equal(db.prepare(maintenanceSql(true)).get().receipt_free,1);
    // The business claim/result and schedule notice are independent send paths.
    for(const outcome of [null,'unknown','accepted','failed','skipped']){
     db.exec('SAVEPOINT business_notice_fixture');
