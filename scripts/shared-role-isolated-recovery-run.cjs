@@ -4,7 +4,7 @@
 const {createHash,randomBytes}=require('node:crypto');
 const {execFileSync}=require('node:child_process');
 const path=require('node:path');
-const {prepare,verifyUpdated,verifyReferences}=require('./shared-role-isolated-recovery-plan.cjs');
+const {prepare,verifyUpdated,activeMatches}=require('./shared-role-isolated-recovery-plan.cjs');
 const {createLimitedHttpsRoute,referencesMatch}=require('./shared-role-isolated-recovery-route.cjs');
 const {summarize}=require('./shared-role-isolated-reference-audit.cjs');
 const {checkQuota}=require('./d1-quota-preflight.cjs');
@@ -129,12 +129,11 @@ async function execute({permit,token,current,load,fetcher=fetch,clock=Date.now,e
   await checkCurrent();fresh();
   const worker=await read(W),s=summarize(worker);
   if(!s.otherTargetChecks||!referencesMatch(worker,plan.namespace)||worker.subdomain?.enabled!==enabled||worker.subdomain?.previews_enabled!==false)stop('TARGET_STATE');
-  const a=await read(A),vs=a?.deployments;
-  if(!Array.isArray(vs)||vs.length!==1||!Array.isArray(vs[0]?.versions)||vs[0].versions.length!==1||vs[0].versions[0]?.version_id!==id||vs[0].versions[0]?.percentage!==100)stop('ACTIVE_VERSION');
+  if(!activeMatches(await read(A),id))stop('ACTIVE_VERSION');
   return true;
  };
  emit({kind:'RECOVERY_VERSION_VERIFIED',version:id,namespaceUnchanged:true});
- const route=createLimitedHttpsRoute({namespace:plan.namespace,clock,emit,request:async(method,url,body)=>(await p.req(method,url,body)).result,proveActive:async()=>{await checkCurrent();fresh();const a=await read(A),vs=a?.deployments;return Array.isArray(vs)&&vs.length===1&&Array.isArray(vs[0]?.versions)&&vs[0].versions.length===1&&vs[0].versions[0]?.version_id===id&&vs[0].versions[0]?.percentage===100}});
+ const route=createLimitedHttpsRoute({namespace:plan.namespace,clock,emit,request:async(method,url,body)=>(await p.req(method,url,body)).result,proveActive:async()=>{await checkCurrent();fresh();return activeMatches(await read(A),id)}});
  const result=await route({window:plan.window,run:()=>transport.withLimitedHttpsTransport({origin,revision:REV,gate,window:plan.window,clock,fetcher,proveTarget:()=>active(true)})});
  if(result.routeClosedVerified!==true||result.calls!==34||result.checks?.length!==11||!same(result.counters,{200:23,403:7,404:1,409:2,429:1})||await active(false)!==true)stop('RUNTIME_RESULT');
  const post=await query({batch:[{sql:scenario.runtimePostimageSql,params:[]}]});
