@@ -52,7 +52,7 @@ mod.require=p=>{
  if(p==='./app-native-production-metadata.cjs')return {...r,supplyVersionInputs:async({env:metaEnv,fetcher})=>{
   for(const p of ['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100',wp])await fetcher(root+p,o);
   return {privateTarget:metaEnv.GITHUB_SHA===revision?input:{...input,revision:metaEnv.GITHUB_SHA},expectedTarget:target,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false}}};
- if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187})};
+ if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187}),materializeInitialReleaseBundle:()=>({...pack,main:r.initialReleaseModuleName,modules:{[r.initialReleaseModuleName]:source},assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
 };mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;',filename);
@@ -138,10 +138,10 @@ async function simulate(mode){
  }finally{db.close()}
 }
 // GEN32: offline evidence only, no real review or permission granted.
-async function productionPushFixture(){
+async function productionPushFixture({runner=false,faultAfter=()=>false}={}){
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=70,runId=91000001,workflow='.github/workflows/app-native-production-normal-closed.yml',previousProductionRevision='e'.repeat(40),environmentId=12345;
  const who={id:ownerId,login:owner,type:'User'},repository={id:repositoryId,full_name:repo};
- const pins={revision,previousProductionRevision,workflowId,runNumber,targetHash,priorVersionHash:'b'.repeat(64),priorDeploymentHash:'c'.repeat(64),priorRevision:'d'.repeat(40)};
+ const pins={revision,previousProductionRevision,workflowId,runNumber,targetHash,priorVersionHash:runner?versionHash(id(4)):'b'.repeat(64),priorDeploymentHash:runner?deploymentCommitment(old[0].id):'c'.repeat(64),priorRevision:runner?'c'.repeat(40):'d'.repeat(40)};
  const comment=(id,body,at)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:who,created_at:at,updated_at:at});
  const a=comment(91000002,{kind:'zs-prod-production-push-closed-approval-v1',...pins},new Date(now-180000).toISOString());
  const p=comment(91000003,{kind:'zs-prod-production-push-closed-permit-v1',approvalRecord:a.id,...pins,validUntil:new Date(now+600000).toISOString()},new Date(now-120000).toISOString());
@@ -180,6 +180,19 @@ async function productionPushFixture(){
  const since=encodeURIComponent(new Date(Date.parse(args.run.created_at)-3600000).toISOString());
  const paths=['/actions/runs/'+runId,'/issues/517/comments?since='+since+'&per_page=100','/issues/comments/'+a.id,'/branches/main','/branches/production','/rules/branches/production?per_page=100&page=1','/environments/app-native-business-production','/environments/app-native-business-production/deployment-branch-policies?per_page=100','/actions/runs/'+runId+'/approvals','/actions/runs/'+runId+'/attempts/1/jobs?per_page=100'];
  const values=[args.run,[{body:'unrelated'},a,p],a,args.main,args.production,effectiveRules,args.environment,args.branchRules,args.reviews,args.jobs];
+ if(runner){
+  const proofValues=[args.run,[{body:'unrelated'},initialApproval,initialPermit],initialApproval,...values.slice(3)];
+  let githubCalls=0;
+  const githubFetcher=async(url,o)=>{
+   const n=paths.findIndex(x=>url==='https://api.github.com/repos/'+repo+x);githubCalls++;
+   assert.ok(n>=0);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
+   if(n===1&&faultAfter())return new Response('{}',{status:403});
+   return new Response(JSON.stringify(proofValues[n]));
+  };
+  const proveMain=async rev=>rev===revision;
+  const auth=await mod.exports.fixtureInitialReleasePushAuthorization({env:authEnv,event:args.event,proveMain,fetcher:githubFetcher,clock:()=>now});
+  return {auth,authEnv,githubFetcher,proveMain,pins,getGithubCalls:()=>githubCalls,runId,approvalId:initialApproval.id,permitId:initialPermit.id};
+ }
  for(const mode of ['ok','bad-context','old-run','ambiguous','full-page','wrong-approval','unprotected','missing-rules','missing-bypass','no-review','403','429','retry-after','rate-zero','transport','redirect','json']){
   const calls=[],diagnostics=[],read=async(url,o)=>{
    const n=calls.length;calls.push(url);
@@ -365,7 +378,7 @@ async function observeOrdinary(mode,initialRelease=false){
    if(exceptionMode&&((isD1&&mode==='authorized-exception-denied')||(!isD1&&mode==='authorized-exception-worker-denied')))return response({},403);
    if(exceptionMode&&mode==='authorized-exception-rate')return response({},429);
    if(exceptionMode&&mode==='authorized-exception-malformed')return response({data:{viewer:{accounts:[]}}});
-   const dMissing=unknownRecovery&&denyWrite&&mode!=='recovery-reusable-measured'&&mode!=='recovery-reusable-worker-missing'||['no-data','runner-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied','authorized-exception-provider-shape'].includes(mode);
+   const dMissing=unknownRecovery&&denyWrite&&mode!=='recovery-reusable-measured'&&mode!=='recovery-reusable-worker-missing'||['no-data','runner-no-data','authorized-initial-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied','authorized-exception-provider-shape'].includes(mode);
    const wMissing=unknownRecovery&&denyWrite&&mode!=='recovery-reusable-measured'&&mode!=='recovery-reusable-d1-missing'||['authorized-exception-both','authorized-exception-worker','authorized-exception-provider-shape'].includes(mode);
    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:dMissing?[]:[{dimensions:{date:day},sum:{rowsRead:mode==='authorized-exception-d1-high'?3450000:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:wMissing?[]:[{sum:{requests:mode==='authorized-exception-worker-high'?69000:42}}]}]}}});
   }
@@ -386,7 +399,7 @@ async function observeOrdinary(mode,initialRelease=false){
    assert.equal(meta.main_module,selectedPack.main);assert.equal(meta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED').text,'false');
    ordinaryVersion={id:id(5),number:5,urls:[],created_on:date,main_module:selectedPack.main,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:meta.annotations,modules:[{name:selectedPack.main,content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')}],assets:{config:pdfConfig},bindings:expected(revision)};
    post=mode!=='recovery-prior';if(recoveryMode){denyWrite=true;if(mode!=='recovery-expired')throw Error('connection lost');}
-   if(mode==='runner-put-unknown')throw Error('connection lost');
+   if(['runner-put-unknown','authorized-initial-put-unknown'].includes(mode))throw Error('connection lost');
    return response(envelope({id:spec.worker,has_assets:true,cache_options:{enabled:false}}));
   }
   if(o.method==='POST'){
@@ -406,7 +419,7 @@ async function observeOrdinary(mode,initialRelease=false){
   if(p===sp+'/schedules')return response(envelope({schedules:[]}));
   if(p==='workers/scripts')return response(envelope([{id:spec.worker,...(mode==='runner-routes-omitted'?{}:{routes:(mode.includes('routes-null')||providerShape)?null:mode==='runner-routes-present'?[{}]:mode==='runner-routes-malformed'?false:[]})}]));
   if(p==='pages/projects?page=1&per_page=10')return response(page(mode==='runner-routes-null-pages'?[{}]:[]));
-  if(p===wp+'/versions?page=1&per_page=100'){const v=post?inv([5,4,3,2]):mode==='authorized-prior-drift'?inv([5,3,2]):beforeV;return response(providerShape?{...v,result_info:{page:1,count:v.result.length,total_count:v.result.length,per_page:100}}:mode==='runner-inventory-provider-shape'?{...v,result_info:{total_count:v.result.length}}:v)}
+  if(p===wp+'/versions?page=1&per_page=100'){const v=post?inv([5,4,3,2]):['authorized-prior-drift','authorized-initial-prior-drift'].includes(mode)?inv([5,3,2]):beforeV;return response(providerShape?{...v,result_info:{page:1,count:v.result.length,total_count:v.result.length,per_page:100}}:mode==='runner-inventory-provider-shape'?{...v,result_info:{total_count:v.result.length}}:v)}
   if(p===sp+'/deployments?page=1&per_page=100')return response(mode==='missing-page'?envelope({deployments:old.slice(0,1)}):mode==='runner-inventory-provider-shape'?envelope({deployments:post?next:old}):ds(post?next:old));
   if(p===sp+'/versions/'+(post?id(5):priorId)){versionReads++;const runtime={compatibility_date:mode==='runner-settings-runtime-date'?'2026-11-25':'2026-11-24',...(mode==='runner-settings-runtime-cache-missing'?{}:{cache_options:{enabled:mode==='runner-settings-runtime-cache-enabled'}}),...(mode==='runner-settings-runtime-flags'?{compatibility_flags:['nodejs_compat']}:mode==='runner-settings-runtime-flags-null'?{compatibility_flags:null}:{})};return response(envelope({id:post?id(5):priorId,number:post?5:4,resources:{bindings,...(providerShape?{script_runtime:runtime}:{})}}))}
   if(p===wp+'/versions/'+id(5)+'?include=modules'){versionReads++;if(runnerMode){const v=mode==='runner-post-drift'?{...ordinaryVersion,modules:[]}:ordinaryVersion;return response(envelope(v))}return response(envelope({id:id(5),number:5,modules:[],...(mode==='alternative'?{}:{bindings})}))}
@@ -510,6 +523,29 @@ async function observeOrdinary(mode,initialRelease=false){
   await assert.rejects(()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:authorization,fetcher,clock:()=>at}),/ORDINARY_RUNNER_NOT_ACTIVE/);assert.equal(puts,1);assert.equal(calls,endRecovery);
   return;
  }
+ if(authorizedMode&&initialRelease){
+  const reports=[];
+  const f=await productionPushFixture({runner:true,faultAfter:()=>mode==='authorized-initial-post-github-read'&&post});
+  const run=()=>mod.exports.fixtureAuthorizedInitialReleasePushCandidate({env:f.authEnv,authorize:f.auth,proveMain:f.proveMain,fetcher,githubFetcher:f.githubFetcher,clock:()=>at,report:(n,x)=>reports.push([n,x])});
+  // The new authority never works with the old ordinary runner.
+  await assert.rejects(()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:f.auth,fetcher,clock:()=>at}),/ORDINARY_RUNNER_NOT_ACTIVE/);assert.equal(calls,0);
+  if(['authorized-initial-ok','authorized-initial-repeat'].includes(mode)){
+   const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.ok(calls<=60);assert.equal(result.rowsWritten,0);assert.equal(result.publicationAllowed,false);assert.equal(result.releaseAllowed,false);assert.equal(puts,1);assert.equal(sql,3);
+  }else if(mode==='authorized-initial-no-data'){await assert.rejects(run,/NO_DATA/);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0);}
+  else if(mode==='authorized-initial-prior-drift'){await assert.rejects(run,/ORDINARY_PRIOR_PIN/);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0);}
+  else if(mode==='authorized-initial-put-unknown'){await assert.rejects(run,/UPLOAD_RESULT_UNKNOWN_NO_RETRY/);assert.equal(puts,1);assert.equal(sql,2);}
+  else if(mode==='authorized-initial-post-github-read'){await assert.rejects(run,/GITHUB_READ/);assert.equal(puts,1);assert.equal(sql,2);}
+  else throw Error('unknown initial-release fixture');
+  const intents=reports.filter(x=>x[0]==='INITIAL_RELEASE_CLOSED_UPLOAD_INTENT'),bound=reports.filter(x=>x[0]==='INITIAL_RELEASE_CLOSED_UPLOAD_AUTHORIZED_INTENT');
+  assert.equal(intents.length,puts);assert.equal(bound.length,puts);assert.equal(reports.filter(x=>x[0]==='ORDINARY_CLOSED_UPLOAD_INTENT').length,0);
+  if(puts){
+   const witness=intents[0][1];assert.equal(witness.kind,'zs-initial-candidate-closed-put-witness-v1');
+   assert.deepEqual(bound[0][1],{kind:'zs-prod-initial-release-authorized-intent-v1',sourceRunId:f.runId,sourceRunNumber:f.pins.runNumber,sourcePermitId:f.permitId,sourceApprovalId:f.approvalId,sourceRevision:revision,targetHash,witnessDigest:hash(JSON.stringify(witness))});
+   assert.ok(reports.indexOf(bound[0])<reports.indexOf(intents[0]));
+  }
+  const end=calls;await assert.rejects(run,/INITIAL_RELEASE_PUSH_(CONSUMED|TERMINAL)/);assert.equal(calls,end);assert.ok(calls<=60);
+  return;
+ }
  if(authorizedMode){
   const reports=[];
   const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture(exceptionMode?'runner-exception':'runner',{faultAfter:()=>mode==='authorized-post-github-read'&&post,report:(n,d)=>reports.push([n,d])});
@@ -595,6 +631,8 @@ async function observeOrdinary(mode,initialRelease=false){
  console.log('GEN18 complete ordinary candidate: 7/7, unified 60-call budget, exact PUT/readback and non-resend PASS');
  for(const mode of ['runner-ok','runner-five-buckets','runner-six-buckets','runner-no-data','runner-asset-unknown','runner-put-unknown','runner-post-drift'])await observeOrdinary(mode,true);
  console.log('GEN33 initial-release closed transport fixture 7/7: existing measured quota, same 60-call budget, distinct intent and no retry PASS');
+ for(const mode of ['authorized-initial-ok','authorized-initial-repeat','authorized-initial-no-data','authorized-initial-prior-drift','authorized-initial-put-unknown','authorized-initial-post-github-read'])await observeOrdinary(mode,true);
+ console.log('GEN38 authenticated private initial-release wrapper: six fictional lifecycle paths, distinct intent, measured quota, prior drift and terminal no retry PASS');
  for(const mode of ['runner-routes-null','runner-routes-omitted','runner-routes-null-zone','runner-routes-null-pages','runner-routes-present','runner-routes-malformed'])await observeOrdinary(mode);
  console.log('GEN32 ordinary route shape: 6/6, independent empty zones/pages and no mutation on drift PASS');
  await observeOrdinary('runner-inventory-provider-shape');
