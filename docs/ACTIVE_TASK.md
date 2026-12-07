@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **D-MODE-20261207 GEN9（#517 限定HTTPS初回実行準備）** — 承認7478415415、DO初回7477924470、既存隔離資源のみ、カード/Access/Workflows/追加費用なし。PR1005候補833aed09、mainには実行入口のみ別PR（業務runtime/DB/既存配備trigger変更なし）。新receipt7478733998 PREPARED（未許可・未消費）。候補CI/独立評価・入口CI/評価・最新main/実行許可予約・既存Free/全namespace空/未使用/D1/Worker70%reserve/排他確認後、一度だけowner main dispatchを対象。旧許可/旧run再送禁止。実行前に必要なユーザー操作可否確認。実配備・機能有効化・本番変更なし。詳細#517。
+- **D-MODE-20261207 GEN9（#517 限定HTTPS初回実行準備）** — 承認7478415415、DO初回7477924470、既存隔離資源のみ、カード/Access/Workflows/追加費用なし。PR1005候補0521d616、mainには実行入口のみ別PR（業務runtime/DB/既存配備trigger変更なし）。新receipt7478733998 PREPARED（未許可・未消費）。候補CI/独立評価・入口CI/評価・最新main/実行許可予約・既存Free/全namespace空/未使用/D1/Worker70%reserve/排他確認後、一度だけowner main dispatchを対象。旧許可/旧run再送禁止。実行前に必要なユーザー操作可否確認。実配備・機能有効化・本番変更なし。詳細#517。
 
 - **D-MODE-20261207 GEN5 候補（#517/#981）** — GEN3 PR1002 検証配備47773865975成功、GEN4 PR1003 CI3/3・独立Codex指摘0・main `5efa6f1`、検証runtime変更なし。GEN5はWorker/BFF/領収書復旧/最終アクセスの固定ビルド環境識別を共通moduleへ集約。既存stage/normal/initializationの認証・origin/revision/LIFF・初期化/送信/公開/DB/無料枠境界を維持。候補CI/独立評価/保全/統合・検証配備は各証跡確認まで未完。旧候補・Version6非公開保護・本番個別承認維持。最新状態は#517優先。
 
