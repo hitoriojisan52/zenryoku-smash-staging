@@ -211,12 +211,12 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  }
  console.log('GEN14 shared closed-update sequence 10/10 and non-resend PASS');
  for(const mode of ['ok','prior-drift','put-unknown','post-drift']){
-  let reads=0,puts=0,transfers=0;
-  const seq=createInitialReleaseClosedSequence({input,workerId,pack:releasePack,prior:priorProof,clock:()=>start,
+  let reads=0,puts=0,transfers=0,at=start;
+  const seq=createInitialReleaseClosedSequence({input,workerId,pack:releasePack,prior:priorProof,clock:()=>at,
    readPrior:async()=>{reads++;return mode==='prior-drift'?{...beforeState,bindings:[]}:beforeState},
    transfer:async()=>{transfers++;return token},
    put:async u=>{puts++;assert.equal(u.publicationAllowed,false);if(mode==='put-unknown')throw Error('unknown');return start},
-   readAfter:async()=>({...afterState,version:{...releaseVersion,created_on:new Date(start).toISOString()},bindings:releaseUpload.expected,settings:{...safeSettings,bindings:mode==='post-drift'?[]:releaseUpload.expected}})
+   readAfter:async()=>{at=now;return {...afterState,version:releaseVersion,bindings:releaseUpload.expected,settings:{...safeSettings,bindings:mode==='post-drift'?[]:releaseUpload.expected}}}
   });
   if(mode==='ok'){const result=await seq();assert.equal(result.newNumber,19);assert.equal(result.releaseAllowed,false)}else await assert.rejects(seq);
   assert.equal(puts,mode==='prior-drift'?0:1);assert.equal(transfers,mode==='prior-drift'?0:1);
