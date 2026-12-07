@@ -4,7 +4,7 @@
 // target and owner permit, then use this exact request/readback contract.
 const crypto=require('node:crypto'),path=require('node:path');
 const {spec}=require('./app-native-production-target.cjs');
-const {publicBindingPlan,bindingPlan,pdfPlan,pdfConfig,assetBinding,expectedRetained,closedFlag,moduleName}=require('./app-native-production-normal-package.cjs');
+const {publicBindingPlan,bindingPlan,pdfPlan,pdfConfig,assetBinding,expectedRetained,closedFlag,moduleName,initialReleaseModuleName}=require('./app-native-production-normal-package.cjs');
 const {verifyStandardDeploymentList}=require('./app-native-production-initialization-transport.cjs');
 const fail=c=>{throw Error('PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_'+c)};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
@@ -21,14 +21,16 @@ function verifyPriorSecrets(bindings){
  if(!Array.isArray(bindings)||bindings.length!==priorSecrets.length||bindings.some(b=>b?.type!=='secret_text')||!eq(bindings.map(b=>b.name).sort(),priorSecrets))fail('PRIOR_SECRETS');
  return true;
 }
-function verifyPack(pack){
- if(pack?.main!==moduleName||!plainObject(pack.modules)||Object.keys(pack.modules).length!==1||typeof pack.modules[moduleName]!=='string'||Buffer.byteLength(pack.modules[moduleName])!==pack.bytes||pack.bytes<1||pack.bytes>64*1024*1024||hash(pack.modules[moduleName])!==pack.digest||pack.releaseAllowed!==false||pack.deploymentAllowed!==false||!eq(pack.pdf?.config,pdfConfig)||pack.pdf?.uploadAllowed!==false||!plainObject(pack.pdf.manifest)||pack.pdf.count!==Object.keys(pack.pdf.manifest).length||pack.pdf.count<100||pack.pdf.count>1000||hash(JSON.stringify(Object.entries(pack.pdf.manifest).sort()))!==pack.pdf.digest)fail('PACKAGE');
+function verifyPack(pack,expectedModule=moduleName){
+ if(pack?.main!==expectedModule||!plainObject(pack.modules)||Object.keys(pack.modules).length!==1||typeof pack.modules[expectedModule]!=='string'||Buffer.byteLength(pack.modules[expectedModule])!==pack.bytes||pack.bytes<1||pack.bytes>64*1024*1024||hash(pack.modules[expectedModule])!==pack.digest||pack.releaseAllowed!==false||pack.deploymentAllowed!==false||!eq(pack.pdf?.config,pdfConfig)||pack.pdf?.uploadAllowed!==false||!plainObject(pack.pdf.manifest)||pack.pdf.count!==Object.keys(pack.pdf.manifest).length||pack.pdf.count<100||pack.pdf.count>1000||hash(JSON.stringify(Object.entries(pack.pdf.manifest).sort()))!==pack.pdf.digest)fail('PACKAGE');
  return true;
 }
 // Provider gets only the path/hash/size manifest; MIME is checked locally and
 // supplied on each file part, not included in the session request.
-function prepareAssets(pack,assets){
- verifyPack(pack);
+function prepareAssets(pack,assets){return prepareAssetsFor(pack,assets,moduleName)}
+function prepareInitialReleaseClosedAssets(pack,assets){return prepareAssetsFor(pack,assets,initialReleaseModuleName)}
+function prepareAssetsFor(pack,assets,expectedModule){
+ verifyPack(pack,expectedModule);
  const current=pdfPlan(assets);
  if(current.digest!==pack.pdf.digest||!eq(current.manifest,pack.pdf.manifest))fail('ASSET_DRIFT');
  const manifest={},byHash=new Map();
@@ -110,8 +112,8 @@ function ordinaryModulesMatch(m,cfg,pack){
  if(extra.length===0)return cfg?._headers===pdfConfig._headers;
  return extra.length===1&&extra[0]?.name==='_headers'&&extra[0].content_type==='text/plain'&&extra[0].content_base64===Buffer.from(pdfConfig._headers,'utf8').toString('base64');
 }
-function verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now}={},expectedNumber,ordinary=false){
- verifyPack(pack);
+function verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now}={},expectedNumber,ordinary=false,expectedModule=moduleName){
+ verifyPack(pack,expectedModule);
  const v=version,m=v?.modules,at=Date.parse(v?.created_on),cfg=v?.assets?.config;
  if(!uuid(id)||id===upload?.priorVersionId||v?.id!==id||v.number!==expectedNumber||!Array.isArray(v.urls)||v.urls.length!==0||!Number.isFinite(notBefore)||!Number.isFinite(now)||!Number.isFinite(at)||at<notBefore||at>now||v.main_module!==pack.main||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==upload.tag||(ordinary?!ordinaryModulesMatch(m,cfg,pack):(!Array.isArray(m)||m.length!==1||m[0].name!==pack.main||m[0].content_type!=='application/javascript+module'||m[0].content_base64!==Buffer.from(pack.modules[pack.main]).toString('base64')))||!cfg||!(cfg.run_worker_first===true||eq(cfg.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('VERSION_READBACK');
  if(upload.packageDigest!==pack.digest||upload.assetDigest!==pack.pdf.digest)fail('PACKAGE_DRIFT');
@@ -185,7 +187,7 @@ function verifyOrdinaryInventoryTransition({beforeVersions,beforeDeployments,aft
 // Ordinary closed code-only updates retain every existing secret, including
 // the receipt key. No secret derivation, readback of values, or secret rotation.
 const ordinaryPriorProofs=new WeakMap();
-const ordinaryUploads=new WeakMap();
+const ordinaryUploads=new WeakMap(),initialReleaseClosedUploads=new WeakMap();
 function verifyOrdinaryInventoryObservation({versions,deployments,priorId,priorRevision,now}={}){
  const n=versions?.result?.length,d=deployments?.result?.deployments?.length;
  if(!Number.isSafeInteger(n)||n<1||n>100||!Number.isSafeInteger(d)||d<1||d>100||!uuid(priorId)||typeof priorRevision!=='string'||!/^[a-f0-9]{40}$/.test(priorRevision)||!Number.isFinite(now))fail('ORDINARY_SCOPE');
@@ -224,26 +226,32 @@ function ordinaryBindingPlan({input,prior,priorBindings,priorSecretList,lastAcce
  verifyBindings({expected:expectedBefore},priorBindings,priorSecretList);
  return {plain,allSecrets,expected};
 }
-function prepareOrdinaryClosedUpload({input,pack,prior,priorBindings,priorSecretList,assetJwt,lastAccessSchemaVerified}={}){
- verifyPack(pack);
+function prepareOrdinaryClosedUpload(options){return prepareOrdinaryUpload(options,false)}
+// Separate offline contract: stage the initial-release-capable code without
+// enabling any public binding or changing the existing database/secret set.
+function prepareInitialReleaseClosedUpload(options){return prepareOrdinaryUpload(options,true)}
+function prepareOrdinaryUpload({input,pack,prior,priorBindings,priorSecretList,assetJwt,lastAccessSchemaVerified}={},initialRelease){
+ verifyPack(pack,initialRelease?initialReleaseModuleName:moduleName);
  if(!jwt(assetJwt))fail('ORDINARY_UPLOAD_SCOPE');
  const {plain,allSecrets,expected}=ordinaryBindingPlan({input,prior,priorBindings,priorSecretList,lastAccessSchemaVerified});
  const bindings=plain.concat(allSecrets.map(name=>({name,type:'inherit',old_name:name})));
  if(bindings.some(b=>b.type==='secret_text')||bindings.filter(b=>b.name===closedFlag&&b.type==='plain_text'&&b.text==='false').length!==1||new Set(bindings.map(b=>b.name)).size!==bindings.length)fail('ORDINARY_UPLOAD_SCOPE');
- const tag='zs-normal-closed-'+hash(pack.digest+'\n'+pack.pdf.digest).slice(0,40);
+ const tag=(initialRelease?'zs-initial-candidate-closed-':'zs-normal-closed-')+hash(pack.digest+'\n'+pack.pdf.digest).slice(0,40);
  const metadata={main_module:pack.main,compatibility_date:'2026-11-24',compatibility_flags:[],observability:{enabled:false},logpush:false,cache_options:{enabled:false},bindings,assets:{jwt:assetJwt,config:pdfConfig},annotations:{'workers/tag':tag}};
  const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');
  form.append(pack.main,new Blob([pack.modules[pack.main]],{type:'application/javascript+module'}),pack.main);
  const upload=Object.freeze({path:'workers/scripts/'+spec.worker+'?bindings_inherit=strict',form,expected:Object.freeze(expected.map(b=>Object.freeze(b))),tag,priorVersionId:prior.priorId,packageDigest:pack.digest,assetDigest:pack.pdf.digest,publicationAllowed:false,deploymentAllowed:false});
- ordinaryUploads.set(upload,prior);
+ (initialRelease?initialReleaseClosedUploads:ordinaryUploads).set(upload,prior);
  return upload;
 }
-function verifyOrdinaryClosedReadback({upload,pack,version,id,bindings,secrets,afterVersions,afterDeployments,notBefore,now}={}){
- const prior=ordinaryUploads.get(upload),p=ordinaryPriorProofs.get(prior);
+function verifyOrdinaryClosedReadback(options){return verifyOrdinaryReadback(options,false)}
+function verifyInitialReleaseClosedReadback(options){return verifyOrdinaryReadback(options,true)}
+function verifyOrdinaryReadback({upload,pack,version,id,bindings,secrets,afterVersions,afterDeployments,notBefore,now}={},initialRelease){
+ const prior=(initialRelease?initialReleaseClosedUploads:ordinaryUploads).get(upload),p=ordinaryPriorProofs.get(prior);
  if(!p||!Number.isFinite(notBefore)||notBefore<p.observedAt||!Number.isFinite(now)||now<notBefore)fail('ORDINARY_READBACK_SCOPE');
  const transition=verifyOrdinaryInventoryTransition({beforeVersions:p.versions,beforeDeployments:p.deployments,afterVersions,afterDeployments,priorId:prior.priorId,newId:id,notBefore,now});
  if(transition.priorNumber!==prior.priorNumber)fail('ORDINARY_READBACK_SCOPE');
- verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now},transition.newNumber,true);
+ verifyVersionAtNumber({upload,pack,version,id,bindings,secrets,notBefore,now},transition.newNumber,true,initialRelease?initialReleaseModuleName:moduleName);
  return transition;
 }
 // Durable, privacy-minimised evidence emitted BEFORE the sole PUT. Only
@@ -294,4 +302,4 @@ function verifyOrdinaryRecovery({witness,versions,deployments,version,bindings,s
  }
  return Object.freeze({state:current.updated?'updated-state-observed':'prior-state-observed-no-retry',activeVersion:current.number,versionHash:current.versionHash,deploymentHash:current.deploymentHash,sourceRevision:w.revision,packageDigest:w.packageDigest,assetDigest:w.assetDigest,readOnly:true,rowsWritten:0,retryAllowed:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false});
 }
-module.exports={verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

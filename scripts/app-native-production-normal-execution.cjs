@@ -16,7 +16,7 @@ const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle}=require('./app-native-production-normal-package.cjs');
-const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -326,7 +326,10 @@ function verifyOrdinaryClosedMetadata({input,workerId,observation}={}){
  return true;
 }
 function verifyOrdinaryClosedSurface(options){verifyOrdinaryClosedMetadata(options);return verifyOrdinarySchema(options.observation.schema)}
-function createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior,transfer,put,readAfter,clock=Date.now}={}){
+function createOrdinaryClosedUpdateSequence(options){return createOrdinarySequence(options,false)}
+// Offline candidate only: no credentialed runner selects this path.
+function createInitialReleaseClosedSequence(options){return createOrdinarySequence(options,true)}
+function createOrdinarySequence({input,workerId,pack,prior,readPrior,transfer,put,readAfter,clock=Date.now}={},initialRelease){
  if([readPrior,transfer,put,readAfter,clock].some(x=>typeof x!=='function'))fail('ORDINARY_SEQUENCE_SCOPE');
  let schemaDigest=null;
  const check=async()=>{
@@ -343,14 +346,14 @@ function createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior
  return createClosedUpdateSequence({
   beforeTransfer:async()=>{await check();return true},
   transfer,
-  prepare:async assetJwt=>prepareOrdinaryClosedUpload({...await check(),pack,assetJwt}),
+  prepare:async assetJwt=>(initialRelease?prepareInitialReleaseClosedUpload:prepareOrdinaryClosedUpload)({...await check(),pack,assetJwt}),
   put:upload=>put(upload,schemaDigest),
   verify:async(upload,notBefore)=>{
    const x=await readAfter(),now=clock();
    const schema=verifyOrdinaryClosedSurface({input,workerId,observation:x});
    if(schema.catalogDigest!==schemaDigest)fail('ORDINARY_SCHEMA_CHANGED');
    const id=x?.afterVersions?.result?.find(v=>v.number===prior.priorNumber+1)?.id;
-   const result=verifyOrdinaryClosedReadback({upload,pack,version:x?.version,id,bindings:x?.bindings,secrets:x?.secrets,afterVersions:x?.afterVersions,afterDeployments:x?.afterDeployments,notBefore,now});
+   const result=(initialRelease?verifyInitialReleaseClosedReadback:verifyOrdinaryClosedReadback)({upload,pack,version:x?.version,id,bindings:x?.bindings,secrets:x?.secrets,afterVersions:x?.afterVersions,afterDeployments:x?.afterDeployments,notBefore,now});
    // The closed-surface check above already proves the runtime settings
    // using the fixed version and script evidence, including all conflicts.
    verifyBindings(upload,x.settings.bindings,x.secrets);
@@ -877,6 +880,36 @@ async function run({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,cl
 // Existing shared production workflow/job remains the only candidate entry.
 // No credential is added and no new permit is issued here. Ordinary mode is
 // explicit, never inferred from an error, old permit, or prior run.
+// Offline-only validation of production-push evidence. Keep the two
+// existing per-run owner records and require a separate Environment review.
+// A same-owner review is NOT evidence of a distinct human reviewer.
+// The current CLI/Workflow does not select this contract.
+function verifyProductionPushEvidence({revision,previousProductionRevision,main,production,protection,environment,branchRules,run,jobs,reviews,event,approval,permit,now}={}){
+ const invalid=()=>fail('PRODUCTION_PUSH_EVIDENCE');
+ const scope={revision,previousProductionRevision,workflowId:ordinaryWorkflowId,runNumber:run?.run_number,targetHash};
+ const ownerRecord=c=>c&&pos(c.id)&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=2048;
+ if(!sha40(revision)||!sha40(previousProductionRevision)||revision===previousProductionRevision||!Number.isFinite(now)||main?.name!=='main'||main.commit?.sha!==revision||production?.name!=='production'||production.commit?.sha!==revision||production.protected!==true)invalid();
+ if(protection?.allow_force_pushes?.enabled!==false||protection?.allow_deletions?.enabled!==false||protection?.enforce_admins?.enabled!==true)invalid();
+ if(event?.repository?.id!==repositoryId||event.repository.full_name!==repo||event.sender?.id!==ownerId||event.sender.login!==owner||event.ref!=='refs/heads/production'||event.before!==previousProductionRevision||event.after!==revision||event.created!==false||event.deleted!==false||event.forced!==false)invalid();
+ if(!pos(run?.id)||!pos(run.run_number)||run.run_number<=4||run.workflow_id!==ordinaryWorkflowId||run.run_attempt!==1||run.head_sha!==revision||run.head_branch!=='production'||run.event!=='push'||![workflow,workflow+'@production',workflow+'@refs/heads/production'].includes(run.path)||run.status!=='in_progress'||run.conclusion!==null||run.actor?.id!==ownerId||run.triggering_actor?.id!==ownerId||run.repository?.id!==repositoryId||run.repository.full_name!==repo||run.head_repository?.id!==repositoryId)invalid();
+ if(!ownerRecord(approval)||!ownerRecord(permit)||approval.id===permit.id)invalid();
+ let a,p;try{a=JSON.parse(approval.body);p=JSON.parse(permit.body)}catch{invalid()}
+ const pins={...scope,priorVersionHash:p?.priorVersionHash,priorDeploymentHash:p?.priorDeploymentHash,priorRevision:p?.priorRevision};
+ if(!hex64(pins.priorVersionHash)||!hex64(pins.priorDeploymentHash)||!sha40(pins.priorRevision)||pins.priorRevision===revision)invalid();
+ if(!exactKeys(a,{...ordinaryApprovalExpected(p,pins),kind:'zs-prod-production-push-closed-approval-v1'})||!exactKeys(p,{...ordinaryPermitExpected(p,pins),kind:'zs-prod-production-push-closed-permit-v1',approvalRecord:approval.id}))invalid();
+ const approved=Date.parse(approval.created_at),created=Date.parse(permit.created_at),started=Date.parse(run.created_at),until=Date.parse(p.validUntil);
+ if(![approved,created,started,until].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved>created||created>started||started>now||until<=now||until-created>3600000)invalid();
+ const name='app-native-business-production',rules=environment?.protection_rules;
+ if(environment?.name!==name||!pos(environment.id)||environment.can_admins_bypass!==false||environment.deployment_branch_policy?.protected_branches!==false||environment.deployment_branch_policy?.custom_branch_policies!==true||!Array.isArray(rules)||rules.length!==2||rules.filter(x=>x.type==='branch_policy').length!==1)invalid();
+ const rule=rules.find(x=>x.type==='required_reviewers');
+ if(!rule||rule.prevent_self_review!==false||!Array.isArray(rule.reviewers)||rule.reviewers.length!==1||rule.reviewers[0]?.type!=='User'||rule.reviewers[0].reviewer?.id!==ownerId||rule.reviewers[0].reviewer?.login!==owner)invalid();
+ if(branchRules?.total_count!==2||!Array.isArray(branchRules.branch_policies)||branchRules.branch_policies.length!==2||branchRules.branch_policies.some(x=>x.type!=='branch')||!same(branchRules.branch_policies.map(x=>x.name).sort(),['main','production']))invalid();
+ if(!Array.isArray(reviews)||reviews.length!==1||reviews[0]?.state!=='approved'||reviews[0].user?.id!==ownerId||reviews[0].user.login!==owner||reviews[0].user.type!=='User'||!Array.isArray(reviews[0].environments)||reviews[0].environments.length!==1||reviews[0].environments[0]?.id!==environment.id||reviews[0].environments[0].name!==name)invalid();
+ if(jobs?.total_count!==2||!Array.isArray(jobs.jobs)||jobs.jobs.length!==2||new Set(jobs.jobs.map(j=>j.id)).size!==2||jobs.jobs.some(j=>!pos(j.id)||j.run_id!==run.id||j.run_attempt!==1||j.head_sha!==revision))invalid();
+ const build=jobs.jobs.find(j=>j.name==='offline'),deploy=jobs.jobs.find(j=>j.name==='deploy_production_candidate');
+ if(build?.status!=='completed'||build.conclusion!=='success'||deploy?.status!=='in_progress'||deploy.conclusion!==null)invalid();
+ return Object.freeze({revision,previousProductionRevision,runId:run.id,runNumber:run.run_number,approvalId:approval.id,permitId:permit.id,priorRevision:pins.priorRevision,priorVersionHash:pins.priorVersionHash,priorDeploymentHash:pins.priorDeploymentHash,validUntil:p.validUntil,environmentReviewObserved:true,distinctHumanReviewerProven:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
+}
 function ordinaryMode(event){
  const v=event?.inputs?.ordinary_closed_update;
  if(v===undefined||v==='false')return false;
@@ -893,4 +926,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={verifyProductionPushEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};

@@ -89,4 +89,4 @@ function materializeBundle(options){return buildBundle(options,false);}
  const main=initialRelease?initialReleaseModuleName:moduleName;
  return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={publicBindingPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,assetBinding,pdfConfig};
