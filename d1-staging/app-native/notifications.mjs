@@ -2,6 +2,7 @@
 import {appNativeNowJst,appNativeCurrentAdmin,appNativeHashRequest,appNativeLookupOperation,ScheduleWriteError} from './schedule-add.mjs';
 import {messagingReady,issueMessagingToken,readMessageQuota} from './line-messaging.mjs';
 import {registeredGroup,registeredGroupName} from './notification-group-binding.mjs';
+import {PRODUCTION_NORMAL_RUNTIME,runtimeProductionNotificationIdentityMatches,runtimeProductionFollowScope} from './runtime-identity.mjs';
 const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const q=(db,s,...args)=>db.prepare(s).bind(...args);
 const guard=(db,s,...args)=>q(db,"SELECT CASE WHEN "+s+" THEN 1 ELSE json_extract('NOTIFICATION_GUARD','$.ok') END AS authorized",...args);
@@ -14,17 +15,17 @@ const clean=(x,max)=>typeof x==='string'&&x.length>0&&x.length<=max&&!/[\u0000-\
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2)";
 const adminGuard=(db,actor,subject)=>guard(db,ready+" AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)",actor,subject);
 export const notificationEnabled=env=>env.APP_NATIVE_NOTIFICATION_ENABLED==='true';
-export const notificationSendEnabled=env=>notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED===undefined&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
+export const notificationSendEnabled=env=>!PRODUCTION_NORMAL_RUNTIME&&notificationEnabled(env)&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED===undefined&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED==='true'&&messagingReady(env);
 const VALIDATION_DAY='2026-11-28',VALIDATION_DATE='2026-12-01',VALIDATION_PRACTICE='PR-SYN-notify-20261128-v1',VALIDATION_OP='SYN-NOTIFY-20261128-V1';
 const validationMode=env=>env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==undefined;
 // Independent private follow-up on the dedicated validation environment only.
 // The existing dated fixture and general/group send flag cannot be combined.
 // No deployment binding or Cron activation is authorized by this source change.
 const privateFollowOnly=env=>env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true'&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED===undefined&&!validationMode(env)&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_CRON_ENABLED==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'&&(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='false'||env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true')&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5';
-export const notificationFollowSendEnabled=env=>notificationSendEnabled(env)||notificationEnabled(env)&&messagingReady(env)&&privateFollowOnly(env);
+export const notificationFollowSendEnabled=env=>PRODUCTION_NORMAL_RUNTIME?runtimeProductionFollowScope(env)&&messagingReady(env):notificationSendEnabled(env)||notificationEnabled(env)&&messagingReady(env)&&privateFollowOnly(env);
 // Dedicated approved stage only; no scheduled or group send is enabled by this binding.
-export const applicationNotificationSendEnabled=env=>!validationMode(env)&&notificationEnabled(env)&&messagingReady(env)&&(notificationSendEnabled(env)||env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined);
-const groupConfigured=env=>!validationMode(env)&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED===undefined&&gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
+export const applicationNotificationSendEnabled=env=>PRODUCTION_NORMAL_RUNTIME?runtimeProductionNotificationIdentityMatches(env)&&env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED==='true'&&messagingReady(env):!validationMode(env)&&notificationEnabled(env)&&messagingReady(env)&&(notificationSendEnabled(env)||env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined);
+const groupConfigured=env=>!PRODUCTION_NORMAL_RUNTIME&&!validationMode(env)&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED===undefined&&gid(env.APP_NATIVE_NOTIFICATION_GROUP_ID);
 export async function notificationGroupTarget(env,db){return groupConfigured(env)?env.APP_NATIVE_NOTIFICATION_GROUP_ID:await registeredGroup(db,env);}
 // Dedicated, one-day private test only. No group, no application send, no
 // newly registered recipient. This binding is not provisioned by this change.

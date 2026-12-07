@@ -22,3 +22,12 @@ export function runtimeMySmashIdentityMatches(env){
 export function runtimeProductionLineIdentityMatches(env){
  return PRODUCTION_NORMAL_RUNTIME&&env?.ZS_APP_PRODUCTION_RELEASE_ENABLED==='true'&&env.ZS_APP_PRODUCTION_MESSAGING_ENABLED==='true'&&env.APP_NATIVE_LIFF_ENABLED==='true'&&env.APP_NATIVE_BFF_ENABLED==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeRevisionMatches(env.ZS_APP_PRODUCTION_REVISION)&&env.APP_NATIVE_LIFF_ID===NORMAL_TARGET.fullLiffId&&env.APP_NATIVE_MESSAGING_CHANNEL_ID===NORMAL_TARGET.messagingChannelId&&env.APP_NATIVE_PARTICIPANT_TALL_LIFF_ID===undefined;
 }
+
+// Future ordinary production notification scope. Keep dated validation and
+// unverified direct group destinations outside it; no flag is provisioned here.
+export function runtimeProductionNotificationIdentityMatches(env){
+ return runtimeProductionLineIdentityMatches(env)&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_SETUP_ENABLED==='false'&&env.ZS_APP_STAGE_AUTH_ONLY===undefined&&env.ZS_APP_STAGE_SETUP_ONLY===undefined&&env.ZS_APP_STAGE_AUTOMATED_PROVISION===undefined&&env.APP_NATIVE_NOTIFICATION_ENABLED==='true'&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED===undefined&&env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY===undefined&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined&&env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'&&/^U[0-9a-f]{32}$/i.test(env.APP_NATIVE_MESSAGING_BOT_ID||'')&&/^[a-f0-9]{32}$/i.test(env.APP_NATIVE_MESSAGING_SECRET||'')&&env.APP_NATIVE_MESSAGING_SECRET!==env.APP_NATIVE_LINE_CHANNEL_SECRET;
+}
+export function runtimeProductionFollowScope(env){
+ return runtimeProductionNotificationIdentityMatches(env)&&env.ZS_APP_PRODUCTION_CRON_ENABLED==='true'&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true';
+}

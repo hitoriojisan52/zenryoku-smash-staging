@@ -4,6 +4,7 @@
  * Persist the binding with the ordinary versioned setting receipt atomically.
  */
 import {appNativeHashRequest,ScheduleWriteError} from './schedule-add.mjs';
+import {PRODUCTION_NORMAL_RUNTIME,runtimeProductionFollowScope} from './runtime-identity.mjs';
 const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validName=x=>typeof x==='string'&&x.length>=1&&x.length<=100&&x===x.trim()&&!/[\u0000-\u001f\u007f\u2028\u2029]/.test(x);
 const validOp=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{12,80}$/.test(x);
@@ -16,6 +17,7 @@ const bindingRows="SELECT operation_id,actor_member_id,result_json FROM operatio
 const q=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const guard=(db,sql,...args)=>q(db,"SELECT CASE WHEN "+sql+" THEN 1 ELSE json_extract('GROUP_REGISTRATION_GUARD','$.ok') END AS authorized",...args);
 export function approvedGroupScope(env){
+ if(PRODUCTION_NORMAL_RUNTIME)return runtimeProductionFollowScope(env)&&typeof env.APP_NATIVE_AUDIT_HMAC_KEY==='string'&&env.APP_NATIVE_AUDIT_HMAC_KEY.length>=32;
  return env.APP_NATIVE_NOTIFICATION_ENABLED==='true'&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true'&&env.APP_NATIVE_NOTIFICATION_SEND_ENABLED===undefined&&env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY===undefined&&env.APP_NATIVE_NOTIFICATION_GROUP_ID===undefined&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_CRON_ENABLED==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'&&(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='false'||env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true')&&env.LINE_LOGIN_CHANNEL_ID==='2012771887'&&env.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&typeof env.APP_NATIVE_AUDIT_HMAC_KEY==='string'&&env.APP_NATIVE_AUDIT_HMAC_KEY.length>=32;
 }
 const configRows="SELECT operation_id,actor_member_id,result_json FROM operation_audit WHERE operation='notification.setting' AND target_id='notifications' AND json_type(result_json,'$.groupConfig') IS NOT NULL";

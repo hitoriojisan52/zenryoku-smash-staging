@@ -34,7 +34,10 @@ function prepareNormalSources(input,read){
  auth=replace(auth,bootIf,'');
  auth=cut(auth,'document.getElementById("copyFingerprint").addEventListener','logout.addEventListener','');
  if(!worker.includes("fetch:()=>reply(503")||!worker.includes("scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED')")||auth.includes('id="bootstrapIdentity"')||auth.includes('bootstrapFingerprint:'))fail('CLOSED_CANDIDATE');
- return Object.freeze({...g,worker,auth,lastAccess,runtimeIdentity,releaseAllowed:false,deploymentAllowed:false});
+ // All common modules importing the original path must use the SAME generated
+ // production module instance as the Worker and BFF. No stage source rewrite.
+ const messagingAlias="export * from './production-line-messaging.generated.mjs';\n";
+ return Object.freeze({...g,worker,auth,lastAccess,runtimeIdentity,messagingAlias,releaseAllowed:false,deploymentAllowed:false});
 }
 function convertNormalAssets(g,assets){
  const out={...assets};

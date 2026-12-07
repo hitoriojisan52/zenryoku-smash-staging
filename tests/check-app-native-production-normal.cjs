@@ -12,7 +12,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  try{
   for(const x of buildPlan().batch)db.prepare(x.sql).all(...x.params);
   fs.cpSync(path.join(root,'d1-staging'),path.join(dir,'d1-staging'),{recursive:true});
-  const generated={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'runtime-identity.mjs':g.runtimeIdentity};
+  const generated={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'line-messaging.mjs':g.messagingAlias,'runtime-identity.mjs':g.runtimeIdentity};
   for(const [p,s] of Object.entries(generated))fs.writeFileSync(path.join(dir,base,p),s);
   const mod=await import(pathToFileURL(path.join(dir,base,'production-normal.generated.mjs')).href);
   const stage=await import(pathToFileURL(path.join(root,base,'business-stage-worker.mjs')).href);
@@ -73,6 +73,42 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal(prodFriend.friendshipObservationEnabled({...friendEnv,APP_NATIVE_TOURNAMENT_ENTRY_FRIENDSHIP_BOT_ID:bot}),false);
   assert.equal(prodFriend.friendshipObservationEnabled({...friendEnv,...stageSmashEnv}),false);
   assert.equal(await prodFriend.entryFollowerConfirmed(friendEnv,'U'+'a'.repeat(32)),false);
+  const prodLine=await import(pathToFileURL(path.join(dir,base,'production-line-messaging.generated.mjs')).href);
+  const aliasLine=await import(pathToFileURL(path.join(dir,base,'line-messaging.mjs')).href);
+  const stageLine=await import(pathToFileURL(path.join(root,base,'line-messaging.mjs')).href);
+  assert.equal(aliasLine.messagingReady,prodLine.messagingReady);
+  assert.equal(aliasLine.handleLineWebhook,prodLine.handleLineWebhook);
+  assert.equal(aliasLine.issueMessagingToken,prodLine.issueMessagingToken);
+  assert.notEqual(stageLine.messagingReady,prodLine.messagingReady);
+  const prodNotice=await import(pathToFileURL(path.join(dir,base,'notifications.mjs')).href);
+  const prodGroup=await import(pathToFileURL(path.join(dir,base,'notification-group-binding.mjs')).href);
+  const noticeEnv={...friendEnv,APP_NATIVE_MESSAGING_SECRET:'c'.repeat(32),APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true',ZS_APP_PRODUCTION_CRON_ENABLED:'true'};
+  assert.equal(prodLine.messagingReady(noticeEnv),true);
+  assert.equal(stageLine.messagingReady(noticeEnv),false);
+  assert.equal(prodNotice.notificationSendEnabled(noticeEnv),false);
+  assert.equal(prodNotice.notificationFollowSendEnabled(noticeEnv),true);
+  assert.equal(prodNotice.applicationNotificationSendEnabled(noticeEnv),true);
+  assert.equal(prodGroup.approvedGroupScope(noticeEnv),true);
+  for(const key of ['ZS_APP_PRODUCTION_RELEASE_ENABLED','ZS_APP_PRODUCTION_MESSAGING_ENABLED','APP_NATIVE_LIFF_ENABLED','APP_NATIVE_BFF_ENABLED','APP_NATIVE_BUSINESS_ENABLED','LINE_LOGIN_CHANNEL_ID','APP_NATIVE_BFF_ORIGIN','ZS_APP_PRODUCTION_REVISION','APP_NATIVE_LIFF_ID','APP_NATIVE_MESSAGING_CHANNEL_ID','ZS_APP_STAGE_MEMBER_ENABLED','APP_NATIVE_SETUP_ENABLED','APP_NATIVE_NOTIFICATION_ENABLED','APP_NATIVE_MESSAGING_BOT_ID','APP_NATIVE_MESSAGING_SECRET']){
+   assert.equal(prodNotice.notificationFollowSendEnabled({...noticeEnv,[key]:undefined}),false,key);
+   assert.equal(prodNotice.applicationNotificationSendEnabled({...noticeEnv,[key]:undefined}),false,key);
+   assert.equal(prodGroup.approvedGroupScope({...noticeEnv,[key]:undefined}),false,key);
+  }
+  for(const patch of [{APP_NATIVE_NOTIFICATION_VALIDATION_DAY:'2026-11-28'},{APP_NATIVE_NOTIFICATION_GROUP_ID:'C'+'a'.repeat(32)},{APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true'},{ZS_APP_STAGE_SETUP_ONLY:'true'},{ZS_APP_STAGE_AUTH_ONLY:'true'},{ZS_APP_STAGE_AUTOMATED_PROVISION:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'},{APP_NATIVE_MESSAGING_SECRET:noticeEnv.APP_NATIVE_LINE_CHANNEL_SECRET}]){
+   const wrong={...noticeEnv,...patch};
+   assert.equal(prodNotice.notificationSendEnabled(wrong),false);
+   assert.equal(prodNotice.notificationFollowSendEnabled(wrong),false);
+   assert.equal(prodNotice.applicationNotificationSendEnabled(wrong),false);
+   assert.equal(prodGroup.approvedGroupScope(wrong),false);
+   assert.equal(await prodNotice.notificationGroupTarget(wrong,d1),null);
+  }
+  const noCron={...noticeEnv,ZS_APP_PRODUCTION_CRON_ENABLED:undefined};
+  assert.equal(prodNotice.notificationFollowSendEnabled(noCron),false);
+  assert.equal(prodGroup.approvedGroupScope(noCron),false);
+  assert.equal(prodNotice.applicationNotificationSendEnabled(noCron),true);
+  assert.equal(prodNotice.applicationNotificationSendEnabled({...noticeEnv,APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:undefined}),false);
+  assert.equal(prodNotice.notificationFollowSendEnabled({...noticeEnv,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined}),false);
+  assert.equal(reads,0);assert.equal(writes,0);
   assert.equal((await call('/d1-app/v1/health',{...env,ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)})).status,503);
   assert.equal(reads,0);
   assert.throws(()=>mod.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
@@ -122,6 +158,9 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal(access.lastAccessEnabled({...effective,APP_NATIVE_BFF_ORIGIN:stageOrigin}),false);
   assert.equal(access.lastAccessEnabled({...effective,ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)}),false);
   assert.equal(access.lineLastAccessEnabled(effective),false);
+  const lineAccessEnv={...noticeEnv,APP_NATIVE_LAST_ACCESS_ENABLED:'true'};
+  assert.equal(access.lineLastAccessEnabled(lineAccessEnv),true);
+  for(const patch of [{ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},{ZS_APP_PRODUCTION_MESSAGING_ENABLED:'false'},{APP_NATIVE_LAST_ACCESS_ENABLED:'false'},{LINE_LOGIN_CHANNEL_ID:'wrong'},{APP_NATIVE_BFF_ORIGIN:stageOrigin},{ZS_APP_STAGE_SETUP_ONLY:'true'},{ZS_APP_STAGE_MEMBER_ENABLED:'false'}])assert.equal(access.lineLastAccessEnabled({...lineAccessEnv,...patch}),false);
   assert.equal(access.lineLastAccessEnabled({...effective,ZS_APP_STAGE_AUTH_ONLY:'true',ZS_APP_STAGE_SETUP_ONLY:'true',APP_NATIVE_BUSINESS_ENABLED:'false'}),false);
   const stageAccess=await import(pathToFileURL(path.join(root,base,'member-last-access.mjs')).href);
   const stageEffective={...effective,LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_BFF_ORIGIN:stageOrigin};
