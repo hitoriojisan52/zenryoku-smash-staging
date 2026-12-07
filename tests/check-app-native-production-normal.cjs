@@ -7,6 +7,20 @@ const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 (async()=>{
+ // The existing workflow may build on production pushes, but must never
+ // expose the historic credentialed job to them. Keep this explicit fence.
+ const workflow=read('.github/workflows/app-native-production-normal-closed.yml');
+ const [offlineYaml,deployYaml]=workflow.split('\n  deploy_closed:\n');
+ assert.ok(deployYaml);
+ assert.match(offlineYaml,/push:\s*\n\s*branches: \[production\]/);
+ assert.match(offlineYaml,/github\.event\.after == github\.sha && github\.run_attempt == '1'/);
+ assert.match(offlineYaml,/ref: \$\{\{ github\.sha \}\}/);
+ assert.doesNotMatch(offlineYaml,/\bsecrets\.|\benvironment:|normal-execution\.cjs\s*$/m);
+ assert.match(deployYaml,/github\.event_name == 'workflow_dispatch'/);
+ assert.match(deployYaml,/github\.ref == 'refs\/heads\/main'/);
+ assert.match(deployYaml,/github\.actor_id == '357278270'/);
+ assert.match(deployYaml,/inputs\.expected_sha == github\.sha/);
+ assert.match(deployYaml,/environment: app-native-business-production/);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{
