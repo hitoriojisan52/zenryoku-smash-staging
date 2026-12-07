@@ -12,6 +12,29 @@ const STEP_QUERY='query WorkflowReadiness($accountTag:string!,$start:Time!,$end:
 // Read-only provider metadata. Never print provider messages or treat
 // a disabled dataset as zero usage; the existing live gate stays closed.
 const SETTINGS_QUERY='query WorkflowDatasetAvailability($accountTag:string!) { viewer { accounts(filter:{accountTag:$accountTag}) { settings { workflowsAdaptiveGroups { enabled } } } } }';
+// GEN248: discover the actual dataset entitlement and query limits first.
+// This is diagnostic evidence only; it never supplies a first-use permit.
+const LIMITS_QUERY='query WorkflowDatasetLimits($accountTag:string!) { viewer { accounts(filter:{accountTag:$accountTag}) { settings { workflowsAdaptiveGroups { enabled availableFields maxDuration maxNumberOfFields maxPageSize notOlderThan } } } } }';
+function datasetLimits(b,seconds){
+ if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))return {state:'GRAPHQL_ERROR'};
+ const a=b?.data?.viewer?.accounts,x=a?.[0]?.settings?.workflowsAdaptiveGroups;
+ if(!Array.isArray(a)||a.length!==1||typeof x?.enabled!=='boolean')return {state:'UNKNOWN'};
+ if(!x.enabled)return {state:'DISABLED'};
+ const keys=['maxDuration','maxNumberOfFields','maxPageSize','notOlderThan'];
+ if(keys.some(k=>!uint(x[k]))||!Array.isArray(x.availableFields)||x.availableFields.length>2048||x.availableFields.some(k=>typeof k!=='string'||k.length>256))return {state:'UNKNOWN'};
+ const countAvailable=x.availableFields.includes('count');
+ const withinDuration=seconds<=x.maxDuration,withinRetention=seconds<=x.notOlderThan;
+ const selectionAllowed=x.maxNumberOfFields>=1&&x.maxPageSize>=1&&countAvailable;
+ return {state:'ENABLED',countAvailable,withinDuration,withinRetention,selectionAllowed,requestedSeconds:seconds,maxDuration:x.maxDuration,maxNumberOfFields:x.maxNumberOfFields,maxPageSize:x.maxPageSize,notOlderThan:x.notOlderThan,queryEligible:withinDuration&&withinRetention&&selectionAllowed};
+}
+// Fixed enums only, no provider text/code values, account IDs or credentials.
+function diagnosticCodeShape(b){
+ if(!Array.isArray(b?.errors)||b.errors.length!==1||!b.errors[0]||typeof b.errors[0]!=='object')return {state:'NOT_SINGLE_ERROR'};
+ const e=b.errors[0],top=e.code,ext=e.extensions?.code;
+ const shape=x=>x==null?'ABSENT':typeof x==='number'?'NUMBER':typeof x==='string'?'STRING':'OTHER';
+ const known=new Set([500,503,'500','503','INTERNAL_SERVER_ERROR','SERVICE_UNAVAILABLE']);
+ return {state:'SINGLE_ERROR',topShape:shape(top),extensionShape:shape(ext),topKnown:top!=null&&known.has(top),extensionKnown:ext!=null&&known.has(ext),agreement:top==null||ext==null?'NOT_APPLICABLE':(typeof top==='number'||typeof top==='string')&&(typeof ext==='number'||typeof ext==='string')?String(top)===String(ext)?'SAME':'DIFFERENT':'UNKNOWN'};
+}
 function errorCause(e){
  const m=e.message.trim().toLowerCase(),p=e.path,code=e.extensions?.code??e.code;
  const target=Array.isArray(p)&&p.length===4&&p[0]==='viewer'&&p[1]==='accounts'&&(p[2]===0||p[2]==='0')&&p[3]==='workflowsAdaptiveGroups';
@@ -98,8 +121,8 @@ function parseBilling(b,day){
  }
  return {state:'METERED_RECORDS',metrics,currentStorageProven:false};
 }
-async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,firstUseServiceUnavailable=false,reconcileOnly=false,recoveryFirstUse=false}={}){
- if(account!==ACCOUNT||typeof token!=='string'||!/^\S{20,500}$/.test(token)||reconcileOnly===true&&firstUseServiceUnavailable===true||recoveryFirstUse===true&&firstUseServiceUnavailable!==true)stop('CONFIG');
+async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,firstUseServiceUnavailable=false,reconcileOnly=false,recoveryFirstUse=false,settingsDiagnosticOnly=false}={}){
+ if(account!==ACCOUNT||typeof token!=='string'||!/^\S{20,500}$/.test(token)||reconcileOnly===true&&firstUseServiceUnavailable===true||recoveryFirstUse===true&&firstUseServiceUnavailable!==true||settingsDiagnosticOnly===true&&(firstUseServiceUnavailable||recoveryFirstUse||reconcileOnly))stop('CONFIG');
  const now=clock();if(!uint(now)||now>8640000000000000)stop('CLOCK');
  const end=new Date(now).toISOString(),day=end.slice(0,10),start=day+'T00:00:00.000Z';
  const request=async(path,query)=>{
@@ -112,6 +135,19 @@ async function observeWorkflow({account,token,fetcher=fetch,clock=Date.now,first
   try{b=await r.json()}catch{return {state:'INVALID_RESPONSE'}}
   return {state:'OK',body:b,httpStatus:r.status};
  };
+ if(settingsDiagnosticOnly===true){
+  const seconds=Math.ceil((now-Date.parse(start))/1000);
+  const r=await request('/graphql',{query:LIMITS_QUERY,variables:{accountTag:account}});
+  const limits=r.state==='OK'?datasetLimits(r.body,seconds):{state:r.state};
+  const result={day,observedAt:end,diagnostic:'DATASET_LIMITS_FIRST',limits,graphQLCalls:1,readOnly:true,usageZeroProven:false,accountUpperBoundProven:false,deploymentAllowed:false,retryAllowed:false};
+  const fresh=()=>{const t=clock();return uint(t)&&t>=now&&t-now<=120000&&new Date(t).toISOString().slice(0,10)===day};
+  if(!fresh())return {...result,state:'STALE'};
+  if(limits.queryEligible!==true)return {...result,state:'SETTINGS_STOP'};
+  const a=await request('/graphql',{query:STEP_QUERY,variables:{accountTag:account,start,end}});
+  if(!fresh())return {...result,graphQLCalls:2,state:'STALE'};
+  const steps=a.state==='OK'?{...parseSteps(a.body),httpStatus:a.httpStatus}:a;
+  return {...result,graphQLCalls:2,state:'OBSERVED',steps,...(a.state==='OK'&&steps.state==='GRAPHQL_ERROR'?{recoveryMeasurementDiagnostic:recoveryMeasurementReason(a.body,a.httpStatus),codeShape:diagnosticCodeShape(a.body)}:{})};
+ }
  async function list(path,kind){
   const r=await request('/accounts/'+account+path+'?page=1&per_page=100');
   if(r.state!=='OK')return {state:r.state};
@@ -221,14 +257,67 @@ if(require.main===module){
     if(mode==='graphError'){assert.deepEqual(x.steps,{state:'GRAPHQL_ERROR',errorCount:1,providerCodes:[],causes:['DATASET_ACCESS_PATH'],approvedCauseVerified:false,httpStatus:200});assert.equal(x.datasetAvailability.state,'DISABLED');assert.ok(!JSON.stringify(x).includes('private value'));}
     if(mode==='overReserve')assert.equal(x.steps.withinReserve,false);
    }
+   // GEN248: only the fixed settings query, then at most one unchanged
+   // whole-day STEP_START query, never inventory, Billing or D1.
+   const limits={enabled:true,availableFields:['count','private-field-not-logged'],maxDuration:86400,maxNumberOfFields:1,maxPageSize:1,notOlderThan:2678400};
+   const settings=x=>body({data:{viewer:{accounts:[{settings:{workflowsAdaptiveGroups:x}}]}}});
+   for(const mode of ['measured','disabled','duration','retention','no-count','page','fields','malformed','settings-error','denied','rate','network','stale','step-no-data','step-code','step-conflict','step-partial','step-denied','step-rate','step-stale']){
+    const calls=[];let ticks=0;
+    const clock=()=>mode==='stale'&&ticks++>0||mode==='step-stale'&&ticks++>1?now+86400000:now;
+    const fetcher=async(url,o)=>{
+     assert.equal(url,BASE+'/graphql');assert.equal(o.method,'POST');const q=JSON.parse(o.body);calls.push(q.query);
+     if(q.query===LIMITS_QUERY){
+      if(mode==='denied')return new Response(null,{status:403});
+      if(mode==='rate')return new Response(null,{status:429});
+      if(mode==='network')throw Error('private secret');
+      if(mode==='settings-error')return body({errors:[{message:'private message'}]});
+      const x={...limits};
+      if(mode==='disabled')x.enabled=false;
+      if(mode==='duration')x.maxDuration=1;
+      if(mode==='retention')x.notOlderThan=1;
+      if(mode==='no-count')x.availableFields=['private-field-not-logged'];
+      if(mode==='page')x.maxPageSize=0;
+      if(mode==='fields')x.maxNumberOfFields=0;
+      if(mode==='malformed')x.maxDuration='86400';
+      return settings(x);
+     }
+     assert.equal(q.query,STEP_QUERY);assert.equal(q.variables.start,day+'T00:00:00.000Z');assert.equal(q.variables.end,new Date(now).toISOString());
+     if(mode==='step-denied')return new Response(null,{status:403});
+     if(mode==='step-rate')return new Response(null,{status:429});
+     if(mode==='step-code')return body({data:null,errors:[{message:'service unavailable',extensions:{code:'private-code-not-logged'}}]});
+     if(mode==='step-conflict')return body({data:null,errors:[{message:'service unavailable',code:503,extensions:{code:500}}]});
+     if(mode==='step-partial')return body({data:{viewer:{}},errors:[{message:'private message'}]});
+     return graph(mode==='step-no-data'?[]:[{count:12}]);
+    };
+    const x=await observeWorkflow({account:ACCOUNT,token,clock,fetcher,settingsDiagnosticOnly:true});
+    const twice=['measured','step-no-data','step-code','step-conflict','step-partial','step-denied','step-rate','step-stale'].includes(mode);
+    assert.equal(calls.length,twice?2:1);assert.equal(x.graphQLCalls,calls.length);assert.equal(x.deploymentAllowed,false);assert.equal(x.retryAllowed,false);assert.equal(x.usageZeroProven,false);assert.equal(x.accountUpperBoundProven,false);
+    assert.ok(!/private|firstUseApproval|measurementMissingAccepted/.test(JSON.stringify(x)));
+    if(mode==='step-code'){assert.equal(x.recoveryMeasurementDiagnostic,'CODE');assert.equal(x.codeShape.extensionShape,'STRING');assert.equal(x.codeShape.extensionKnown,false)}
+    if(mode==='step-conflict')assert.equal(x.codeShape.agreement,'DIFFERENT');
+    if(mode==='disabled')assert.equal(x.limits.state,'DISABLED');
+    if(mode==='duration')assert.equal(x.limits.withinDuration,false);
+    if(mode==='retention')assert.equal(x.limits.withinRetention,false);
+    if(mode==='measured')assert.equal(x.steps.stepStarts,12);
+    if(mode==='stale'||mode==='step-stale')assert.equal(x.state,'STALE');
+   }
+   await assert.rejects(observeWorkflow({account:ACCOUNT,token,clock:()=>now,settingsDiagnosticOnly:true,reconcileOnly:true,fetcher:()=>{throw Error('unexpected')} }),/CONFIG/);
+   await assert.rejects(observeWorkflow({account:ACCOUNT,token,clock:()=>now,settingsDiagnosticOnly:true,firstUseServiceUnavailable:true,fetcher:()=>{throw Error('unexpected')} }),/CONFIG/);
+   console.log('GEN248 dataset limits first: 22/22 read-only diagnostics, no authorization PASS');
    console.log('GEN203 Workflow readiness read-only mock PASS');
   })().catch(()=>{console.error('GEN198_WORKFLOW_READINESS_TEST_FAILED');process.exitCode=1});
  }else{
   (async()=>{
    const e=process.env;assertExecution(e);
    const options={account:e.ZS_ISOLATED_ACCOUNT_ID,token:e.ZS_ISOLATED_PROVISION_TOKEN};
-   const baseline=await audit(options);console.log('ISOLATED_RUNTIME_AUDIT_RESULT '+JSON.stringify(baseline));
    const reconcile=e.ZS_ISOLATED_RECONCILE==='true';
+   const settingsDiagnosticOnly=e.ZS_ISOLATED_SETTINGS_DIAGNOSTIC==='true';
+   if(settingsDiagnosticOnly){
+    if(reconcile)stop('CONFIG');
+    const x=await observeWorkflow({...options,settingsDiagnosticOnly:true});
+    console.log('ISOLATED_DATASET_LIMITS_RESULT '+JSON.stringify(x));return;
+   }
+   const baseline=await audit(options);console.log('ISOLATED_RUNTIME_AUDIT_RESULT '+JSON.stringify(baseline));
    const x=await observeWorkflow({...options,reconcileOnly:reconcile});console.log('ISOLATED_WORKFLOW_READINESS_RESULT '+JSON.stringify(x));
    if(reconcile){
     const {reconcileUnusedTarget}=require('./shared-role-isolated-reconcile-readonly.cjs');
