@@ -47,6 +47,22 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   assert.equal(release.assets,pack.assets);
   assert.equal(release.releaseAllowed,false);assert.equal(release.deploymentAllowed,false);
   assert.throws(()=>require('../scripts/app-native-production-normal-deployment.cjs').prepareOrdinaryClosedUpload({pack:release}),/PACKAGE/);
+  // Exercise the new closed-only contract with the actual Wrangler artifact,
+  // not only the miniature source used in the inventory unit fixtures.
+  const d=require('../scripts/app-native-production-normal-deployment.cjs'),{publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
+  const previous='c'.repeat(40),priorId='11111111-aaaa-aaaa-aaaa-aaaaaaaaaaaa',oldId='22222222-aaaa-aaaa-aaaa-aaaaaaaaaaaa',deploymentId='33333333-aaaa-aaaa-aaaa-aaaaaaaaaaaa',t=Date.parse('2026-12-05T00:00:00Z'),priorTime=t-1000;
+  const page=result=>({success:true,result,result_info:{page:1,count:result.length,total_count:result.length,total_pages:1}});
+  const previousVersions=page([{id:priorId,number:6,urls:[]}]),previousDeployments={success:true,result:{deployments:[{id:oldId,strategy:'percentage',versions:[{version_id:priorId,percentage:100}],created_on:new Date(priorTime-1000).toISOString()}]},result_info:{page:1,count:1,total_count:1,total_pages:1}};
+  const prior=d.verifyOrdinaryPrior({versions:previousVersions,deployments:previousDeployments,priorId,priorRevision:previous,now:priorTime});
+  const secretNames=[...d.priorSecrets,'APP_NATIVE_RECEIPT_GAS_KEY'].map(name=>({name,type:'secret_text'})),previousBindings=publicBindingPlan({...input,revision:previous},{lastAccessSchemaVerified:true}).bindings.concat(secretNames);
+  const up=d.prepareInitialReleaseClosedUpload({input,pack:release,prior,priorBindings:previousBindings,priorSecretList:secretNames,assetJwt:'fixture.session.token',lastAccessSchemaVerified:true});
+  const metadata2=JSON.parse(await up.form.get('metadata').text());assert.equal(metadata2.bindings.find(b=>b.name===closedFlag).text,'false');assert.equal(metadata2.bindings.filter(b=>b.type==='inherit').length,6);assert.equal(await up.form.get(release.main).text(),release.modules[release.main]);
+  const newId='44444444-aaaa-aaaa-aaaa-aaaaaaaaaaaa',afterVersions=page([{id:newId,number:7,urls:[]},...previousVersions.result]),afterDeployments={success:true,result:{deployments:[{id:deploymentId,strategy:'percentage',versions:[{version_id:newId,percentage:100}],created_on:new Date(t).toISOString()},...previousDeployments.result.deployments]},result_info:{page:1,count:2,total_count:2,total_pages:1}};
+  const version={id:newId,number:7,urls:[],created_on:new Date(t).toISOString(),main_module:release.main,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':up.tag},modules:[{name:release.main,content_type:'application/javascript+module',content_base64:Buffer.from(release.modules[release.main]).toString('base64')}],assets:{config:release.pdf.config}};
+  assert.equal(d.verifyInitialReleaseClosedReadback({upload:up,pack:release,version,id:newId,bindings:up.expected,secrets:secretNames,afterVersions,afterDeployments,notBefore:priorTime,now:t}).newNumber,7);
+  const intent=d.initialReleaseClosedRecoveryWitness({upload:up,pack:release,targetHash:'a'.repeat(64),revision:input.revision,schemaDigest:'b'.repeat(64),notBefore:priorTime});
+  assert.equal(d.verifyInitialReleaseClosedRecovery({witness:intent,versions:afterVersions,deployments:afterDeployments,version,bindings:up.expected,secrets:secretNames,settings:{bindings:up.expected},schemaDigest:'b'.repeat(64),now:t}).retryAllowed,false);
+  console.log('GEN32 actual initial candidate bundle: closed multipart, exact readback and recovery PASS');
   const releaseFile=path.join(releaseDir,release.main);fs.mkdirSync(path.dirname(releaseFile),{recursive:true});fs.writeFileSync(releaseFile,release.modules[release.main]);
   const candidate=(await import(require('node:url').pathToFileURL(releaseFile).href)).default;
   const trap={prepare(){throw Error('UNEXPECTED_DB')}};

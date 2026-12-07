@@ -109,3 +109,38 @@ jobs:
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
         run: node scripts/app-native-production-normal-execution.cjs
+  # GEN35: same workflow, native human review, GitHub-only observation.
+  # No Cloudflare/GAS/LINE secrets, deployment calls or live authorization.
+  # A separately approved production promotion is required to exercise this.
+  deploy_production_candidate:
+    name: deploy_production_candidate
+    needs: offline
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/production' &&
+      github.run_attempt == '1' &&
+      !github.event.created && !github.event.deleted && !github.event.forced &&
+      github.event.after == github.sha && github.event.before != github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: app-native-business-production
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Observe approval evidence only (no deployment credentials)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/app-native-production-normal-execution.cjs --observe-production-push

@@ -10,7 +10,8 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  // The existing workflow may build on production pushes, but must never
  // expose the historic credentialed job to them. Keep this explicit fence.
  const workflow=read('.github/workflows/app-native-production-normal-closed.yml');
- const [offlineYaml,deployYaml]=workflow.split('\n  deploy_closed:\n');
+ const [offlineYaml,restYaml]=workflow.split('\n  deploy_closed:\n');
+ const [deployYaml,observerYaml]=restYaml.split('\n  deploy_production_candidate:\n');
  assert.ok(deployYaml);
  assert.match(offlineYaml,/push:\s*\n\s*branches: \[production\]/);
  assert.match(offlineYaml,/github\.event\.after == github\.sha && github\.run_attempt == '1'/);
@@ -21,6 +22,18 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.match(deployYaml,/github\.actor_id == '357278270'/);
  assert.match(deployYaml,/inputs\.expected_sha == github\.sha/);
  assert.match(deployYaml,/environment: app-native-business-production/);
+ assert.ok(observerYaml);
+ assert.match(observerYaml,/github\.event_name == 'push'/);
+ assert.match(observerYaml,/github\.ref == 'refs\/heads\/production'/);
+ assert.match(observerYaml,/github\.actor_id == '357278270'/);
+ assert.match(observerYaml,/!github\.event\.created && !github\.event\.deleted && !github\.event\.forced/);
+ assert.match(observerYaml,/github\.run_attempt == '1'/);
+ assert.match(observerYaml,/github\.event\.after == github\.sha && github\.event\.before != github\.sha/);
+ assert.match(observerYaml,/environment: app-native-business-production/);
+ assert.match(observerYaml,/--observe-production-push/);
+ assert.doesNotMatch(observerYaml,/\bsecrets\.|\bvars\.|ZS_APP_PROD_|\bwrite\b|wrangler|clasp/);
+ assert.equal((observerYaml.match(/^\s+run:/gm)||[]).length,1);
+ assert.match(observerYaml,/persist-credentials: false/);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{

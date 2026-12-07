@@ -1,8 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
-const {pdfPlan,pdfConfig,moduleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
-const {createOrdinaryClosedUpdateSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
+const {pdfPlan,pdfConfig,moduleName,initialReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
+const {initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {createOrdinaryClosedUpdateSequence,createInitialReleaseClosedSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -102,6 +102,26 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const ordinaryVersion={...version,id:vId(19),number:19,annotations:{'workers/tag':ordinaryUpload.tag}};
  const readback={upload:ordinaryUpload,pack,version:ordinaryVersion,id:vId(19),bindings:ordinaryUpload.expected,secrets:priorSecretList,afterVersions:ordinary.afterVersions,afterDeployments:ordinary.afterDeployments,notBefore:start,now};
  assert.equal(verifyOrdinaryClosedReadback(readback).newNumber,19);
+ const releasePack={...pack,main:initialReleaseModuleName,modules:{[initialReleaseModuleName]:source}};
+ assert.deepEqual(prepareInitialReleaseClosedAssets(releasePack,assets).body,a.body);
+ assert.throws(()=>prepareAssets(releasePack,assets),/PACKAGE/);
+ assert.throws(()=>prepareOrdinaryClosedUpload({...ordinaryArgs,pack:releasePack}),/PACKAGE/);
+ assert.throws(()=>prepareInitialReleaseClosedUpload(ordinaryArgs),/PACKAGE/);
+ const releaseUpload=prepareInitialReleaseClosedUpload({...ordinaryArgs,pack:releasePack});
+ const releaseMeta=JSON.parse(await releaseUpload.form.get('metadata').text());
+ assert.equal(releaseUpload.publicationAllowed,false);assert.equal(releaseUpload.deploymentAllowed,false);
+ assert.equal(releaseMeta.main_module,initialReleaseModuleName);
+ assert.deepEqual(releaseMeta.bindings,ordinaryMeta.bindings);
+ assert.equal(releaseMeta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED').text,'false');
+ const releaseVersion={...ordinaryVersion,main_module:initialReleaseModuleName,annotations:{'workers/tag':releaseUpload.tag},modules:[{...ordinaryVersion.modules[0],name:initialReleaseModuleName}]};
+ const releaseReadback={...readback,upload:releaseUpload,pack:releasePack,version:releaseVersion,bindings:releaseUpload.expected};
+ assert.equal(verifyInitialReleaseClosedReadback(releaseReadback).newNumber,19);
+ assert.throws(()=>verifyOrdinaryClosedReadback(releaseReadback),/READBACK_SCOPE/);
+ assert.throws(()=>verifyInitialReleaseClosedReadback(readback),/READBACK_SCOPE/);
+ assert.throws(()=>ordinaryRecoveryWitness({upload:releaseUpload,pack:releasePack}),/PACKAGE/);
+ for(const patch of [{priorBindings:priorFull.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{priorBindings:priorFull.concat({name:'APP_NATIVE_NOTIFICATION_SEND_ENABLED',type:'plain_text',text:'true'})},{priorSecretList:priorSecretList.slice(1)},{lastAccessSchemaVerified:false}])assert.throws(()=>prepareInitialReleaseClosedUpload({...ordinaryArgs,pack:releasePack,...patch}));
+ for(const patch of [{version:{...releaseVersion,urls:['https://fixture.invalid']}},{version:{...releaseVersion,modules:[{...releaseVersion.modules[0],content_base64:'YQ=='}]}},{bindings:releaseUpload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{afterVersions:ordinary.beforeVersions}])assert.throws(()=>verifyInitialReleaseClosedReadback({...releaseReadback,...patch}));
+ console.log('GEN32 initial-release code-only closed upload/readback contract PASS');
  assert.throws(()=>verifyNewVersion({...readback,version:ordinaryVersion}),/VERSION_READBACK/);
  let rejectedOrdinary=0;
  for(const patch of [{prior:{...priorProof}},{priorBindings:priorFull.slice(1)},{priorSecretList:priorSecretList.slice(1)},{lastAccessSchemaVerified:false},{priorBindings:priorFull.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{priorBindings:priorFull.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:input.revision}:b)}]){
@@ -165,6 +185,17 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   {version:{...ordinaryVersion,annotations:{}}}
  ])assert.throws(()=>verifyOrdinaryRecovery({...recover,...patch}));
  console.log('GEN21 recovery witness and 99→100 inventory boundary: 3 boundary pairs, 5 observed states, 16 rejections PASS');
+ const releaseWitness=initialReleaseClosedRecoveryWitness({upload:releaseUpload,pack:releasePack,targetHash:'a'.repeat(64),revision:input.revision,schemaDigest:'b'.repeat(64),notBefore:start});
+ assert.equal(verifyInitialReleaseClosedRecoveryWitness(JSON.parse(JSON.stringify(releaseWitness))).kind,'zs-initial-candidate-closed-put-witness-v1');
+ assert.throws(()=>verifyOrdinaryRecoveryWitness(releaseWitness),/RECOVERY_WITNESS/);
+ assert.throws(()=>verifyInitialReleaseClosedRecoveryWitness(witness),/RECOVERY_WITNESS/);
+ const releaseRecover={...recover,witness:releaseWitness,version:releaseVersion,bindings:releaseUpload.expected,settings:{bindings:releaseUpload.expected}};
+ const recovered=verifyInitialReleaseClosedRecovery(releaseRecover);assert.equal(recovered.state,'updated-state-observed');assert.equal(recovered.retryAllowed,false);
+ const unrecovered=verifyInitialReleaseClosedRecovery({...releaseRecover,versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,version:{id:vId(18),number:18},bindings:priorFull,settings:{bindings:priorFull}});
+ assert.equal(unrecovered.state,'prior-state-observed-no-retry');assert.equal(unrecovered.retryAllowed,false);
+ assert.throws(()=>verifyOrdinaryRecovery(releaseRecover),/RECOVERY_WITNESS/);
+ for(const patch of [{version:ordinaryVersion},{version:{...releaseVersion,annotations:{'workers/tag':ordinaryUpload.tag}}},{version:{...releaseVersion,urls:['public']}},{schemaDigest:'f'.repeat(64)},{bindings:releaseUpload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)},{versions:ordinary.beforeVersions}])assert.throws(()=>verifyInitialReleaseClosedRecovery({...releaseRecover,...patch}));
+ console.log('GEN32 candidate closed recovery: exact module/digest, prior state no retry, old witness rejected PASS');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;
@@ -190,6 +221,19 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   const count=order.length;await assert.rejects(sequence,/REPEAT_NO_RETRY/);assert.equal(order.length,count,mode);
  }
  console.log('GEN14 shared closed-update sequence 10/10 and non-resend PASS');
+ for(const mode of ['ok','prior-drift','put-unknown','post-drift']){
+  let reads=0,puts=0,transfers=0,at=start;
+  const seq=createInitialReleaseClosedSequence({input,workerId,pack:releasePack,prior:priorProof,clock:()=>at,
+   readPrior:async()=>{reads++;return mode==='prior-drift'?{...beforeState,bindings:[]}:beforeState},
+   transfer:async()=>{transfers++;return token},
+   put:async u=>{puts++;assert.equal(u.publicationAllowed,false);if(mode==='put-unknown')throw Error('unknown');return start},
+   readAfter:async()=>{at=now;return {...afterState,version:releaseVersion,bindings:releaseUpload.expected,settings:{...safeSettings,bindings:mode==='post-drift'?[]:releaseUpload.expected}}}
+  });
+  if(mode==='ok'){const result=await seq();assert.equal(result.newNumber,19);assert.equal(result.releaseAllowed,false)}else await assert.rejects(seq);
+  assert.equal(puts,mode==='prior-drift'?0:1);assert.equal(transfers,mode==='prior-drift'?0:1);
+  const counts=[reads,puts,transfers];await assert.rejects(seq,/REPEAT_NO_RETRY/);assert.deepEqual([reads,puts,transfers],counts);
+ }
+ console.log('GEN32 release candidate shared sequence 4/4 non-resend PASS');
  // GEN16: explicit complete history, exact closed surface and catalog proof.
  for(const patch of [
   {beforeDeployments:deps(before)}, {afterDeployments:deps(after)}, {beforeDeployments:deps(before),afterDeployments:deps(after)},
