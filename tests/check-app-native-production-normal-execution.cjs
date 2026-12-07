@@ -136,7 +136,7 @@ async function simulate(mode){
  }finally{db.close()}
 }
 // GEN32: offline evidence only, no real review or permission granted.
-function productionPushFixture(){
+async function productionPushFixture(){
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=70,runId=91000001,workflow='.github/workflows/app-native-production-normal-closed.yml',previousProductionRevision='e'.repeat(40),environmentId=12345;
  const who={id:ownerId,login:owner,type:'User'},repository={id:repositoryId,full_name:repo};
  const pins={revision,previousProductionRevision,workflowId,runNumber,targetHash,priorVersionHash:'b'.repeat(64),priorDeploymentHash:'c'.repeat(64),priorRevision:'d'.repeat(40)};
@@ -153,8 +153,44 @@ function productionPushFixture(){
  ];
  for(const patch of cases)assert.throws(()=>verify({...args,...patch}),/PRODUCTION_PUSH_EVIDENCE/);
  console.log('GEN32 production push evidence fixture: 1 accepted, '+cases.length+' rejected; no live authorization');
+ const effectiveRules=['deletion','non_fast_forward'].map(type=>({type,ruleset_id:222,ruleset_source_type:'Repository',ruleset_source:repo}));
+ const native=verify({...args,protection:undefined,effectiveRules});
+ assert.equal(native.nativeRulesObserved,true);assert.equal(native.branchProtectionDetailsVerified,false);assert.equal(native.bypassConfigurationVerified,false);assert.equal(native.remoteAuthorized,false);
+ for(const rules of [[],effectiveRules.slice(0,1),effectiveRules.map(r=>({...r,ruleset_source:'other/repo'})),[{...effectiveRules[0],ruleset_id:333},effectiveRules[1]]])assert.throws(()=>verify({...args,protection:undefined,effectiveRules:rules}),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.throws(()=>verify({...args,effectiveRules}),/PRODUCTION_PUSH_EVIDENCE/);
+ const authEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/production',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_production_candidate',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/production',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
+ const since=encodeURIComponent(new Date(Date.parse(args.run.created_at)-3600000).toISOString());
+ const paths=['/actions/runs/'+runId,'/issues/517/comments?since='+since+'&per_page=100','/issues/comments/'+a.id,'/branches/main','/branches/production','/rules/branches/production?per_page=100&page=1','/environments/app-native-business-production','/environments/app-native-business-production/deployment-branch-policies?per_page=100','/actions/runs/'+runId+'/approvals','/actions/runs/'+runId+'/attempts/1/jobs?per_page=100'];
+ const values=[args.run,[{body:'unrelated'},a,p],a,args.main,args.production,effectiveRules,args.environment,args.branchRules,args.reviews,args.jobs];
+ for(const mode of ['ok','bad-context','old-run','ambiguous','full-page','wrong-approval','unprotected','missing-rules','missing-bypass','no-review','403','429','retry-after','rate-zero','transport','redirect','json']){
+  const calls=[],diagnostics=[],read=async(url,o)=>{
+   const n=calls.length;calls.push(url);
+   assert.equal(url,'https://api.github.com/repos/'+repo+paths[n]);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+authEnv.GITHUB_TOKEN);assert.equal(o.body,undefined);
+   let value=values[n];
+   if(n===0&&mode==='old-run')value={...value,created_at:new Date(now-3600000).toISOString()};
+   if(n===1&&mode==='ambiguous')value=[a,p,{...p,id:p.id+1}];
+   if(n===1&&mode==='full-page')value=Array(100).fill(p);
+   if(n===2&&mode==='wrong-approval')value={...a,id:a.id+1};
+   if(n===4&&mode==='unprotected')value={...args.production,protected:false};
+   if(n===5&&mode==='missing-rules')value=effectiveRules.slice(0,1);
+   if(n===6&&mode==='missing-bypass')value={...args.environment,can_admins_bypass:undefined};
+   if(n===8&&mode==='no-review')value=[];
+   if(n===2&&mode==='403')return new Response('not allowed',{status:403});
+   if(n===2&&mode==='429')return new Response('limit',{status:429});
+   if(n===2&&mode==='retry-after')return new Response(JSON.stringify(value),{headers:{'retry-after':'30'}});
+   if(n===2&&mode==='rate-zero')return new Response(JSON.stringify(value),{headers:{'x-ratelimit-remaining':'0'}});
+   if(n===2&&mode==='transport')throw Error('untrusted network error');
+   if(n===2&&mode==='redirect')return {ok:true,redirected:true,status:200};
+   if(n===2&&mode==='json')return new Response('not json');
+   return new Response(JSON.stringify(value));
+  };
+  const invoke=()=>mod.exports.observeProductionPushEvidence({env:mode==='bad-context'?{...authEnv,GITHUB_RUN_ATTEMPT:'2'}:authEnv,event:args.event,fetcher:read,clock:()=>now,report:(name,data)=>diagnostics.push([name,data])});
+  if(mode==='ok'){const result=await invoke();assert.equal(result.nativeRulesObserved,true);assert.equal(result.bypassConfigurationVerified,false);assert.equal(result.remoteAuthorized,false);assert.equal(result.permitId,p.id);assert.equal(calls.length,10)}
+  else{await assert.rejects(invoke,/PRODUCTION_NORMAL_EXECUTION_NO_GO_/);assert.equal(calls.length,mode==='bad-context'?0:mode==='old-run'?1:['ambiguous','full-page'].includes(mode)?2:mode==='unprotected'?5:['missing-rules','missing-bypass','no-review'].includes(mode)?10:3,mode)}
+  assert.doesNotMatch(JSON.stringify(diagnostics),/fixture\.session\.token|untrusted network error/);
+ }
+ console.log('GEN34 production read-only evidence: 1 observed, 16 refused; setup bypass unverified, no authorization');
 }
-productionPushFixture();
 // GEN17: actual read adapter against fictional provider. No live I/O.
 // GEN19: exact immutable per-run approval, real GitHub response shape.
 async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={}){
@@ -463,6 +499,7 @@ async function observeOrdinary(mode,initialRelease=false){
  }
 }
 (async()=>{
+ await productionPushFixture();
  // D-mode measured quota is a single implementation, not an initialization exception.
  {
   const shared=require('../scripts/app-native-production-measured-quota.cjs');
