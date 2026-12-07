@@ -26,3 +26,29 @@ export function createAccessHandler(revision,{origin,audience}={}){
   }catch{return closed();}
  },scheduled(){}});
 }
+
+// GEN9: independent short-lived HTTPS adapter; never falls back to Access or
+// a normal application. The absolute window is version-bound at first upload;
+// absent, malformed, early or expired configuration is closed before D1/DO.
+export function createLimitedHttpsHandler(revision,{origin}={}){
+ if(!host.test(origin||''))throw Error('ISOLATED_HTTPS_CONFIG');
+ const inner=createIsolatedHandler(revision);
+ return Object.freeze({async fetch(req,env){
+  try{
+   const u=new URL(req.url),window=env?.ISOLATED_HTTPS_WINDOW;
+   if(typeof window!=='string'||!/^\d{13}:\d{13}$/.test(window))return closed();
+   const [start,end]=window.split(':').map(Number),now=Date.now();
+   if(end-start!==120000||now<start||now>=end||u.origin!==origin||u.search||u.hash||!['POST','GET'].includes(req.method)||req.headers.get('origin')!==origin)return closed();
+   // Inner handler checks exact environment, route and constant-time gate
+   // before its first D1 read. Only the one additional binding is stripped.
+   const {ISOLATED_HTTPS_WINDOW,...fixtureEnv}=env;
+   const headers=new Headers();
+   for(const name of allowed){const v=req.headers.get(name);if(v!==null)headers.set(name,v);}
+   headers.set('origin',internalOrigin);
+   const r=await inner.fetch(new Request(internalOrigin+u.pathname,{method:req.method,headers,...(req.method==='POST'?{body:req.body,duplex:'half'}:{})}),fixtureEnv);
+   const responseHeaders=new Headers(r.headers);
+   responseHeaders.set('x-zs-isolated-https',revision);
+   return new Response(r.body,{status:r.status,headers:responseHeaders});
+  }catch{return closed();}
+ },scheduled(){}});
+}

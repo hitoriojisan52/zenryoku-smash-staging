@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN9（カード不要の限定HTTPS隔離検証・#517）** — 承認7478415415、提案7478366958、DO初回限定7477924470未消費。GEN8固定cb5f54e7を保全、既存gate/fixture/DO/34call・bounded transport再利用。固定origin、version-bound絶対120秒window、期限/認証前D1/DO非接続、Access credentialなし、dry-run閉鎖。初回実行器・route開閉/readback・現況Free/全namespace空/対象未使用/D1・Worker70%reserve/排他・実Workflow非消費の成立まで実操作禁止。旧Access/Workflow成果は履歴保全、実起動禁止。追加費用/カード/新契約/本番/実データ/既存環境変更禁止。詳細#517。
+
 - **D-MODE-20261207 GEN8（Access隔離検証・#517）** — ユーザー明示承認7477924470、具体条件7477793952。GEN7固定490d8b33から既存隔離BFF/DO/fixture/34call scenario/40call・120秒・15秒 transport上限を再利用、Access ctx.aud+限定origin+既存gate、内部origin変換、edge拒否とfixture応答区別を追加するoffline候補。実環境・初回DO欠測許可は未消費/未実行。標準AccessのFree契約・既存専用資源・正常権限・排他・全namespace空・D1/Worker70%reserve・全経路Workflow非消費を実確認前は設定/配備/試験禁止。旧run/permit/旧in-place No-Go維持。旧GEN7 CI/評価は再利用、GEN8差分評価別。実接続/実行器は未接続、ユーザー作業不可欠なら事前可否確認。詳細#517。
 
 - **D-MODE-20261207 GEN7（通常更新ビルド候補・#517）** — GEN6 PR1005 fixed `fdf2ff96` CI6/6・Codex指摘0、未統合/未有効化。候補専用の別descendant。既存shared-role-stage-packageの資産生成をGEN2共通buildへ接続、DO初回登録と登録後通常コード更新のdry-run configを分離。初回tag/class登録は既存のまま、通常buildは同じDO class/bindingを保持しmigrationを再要求しない。通常版生成自体は実配備許可ではない。既存upload契約は初回migration必須のまま、実CLI/配備/承認/DB/DO/Secrets/無料枠/権限変更なし。2build回帰候補。既存GEN6を変更せず、CIは次の統合可能条件確定後に実施。詳細#517。

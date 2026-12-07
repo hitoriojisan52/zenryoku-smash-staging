@@ -4,7 +4,7 @@ const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated
 (async()=>{
  const {createIsolatedHandler,isolatedProvider,origin,scope}=await import('../d1-staging/app-native/shared-role-isolated-worker.mjs');
  const {createCredential,verifyCredential}=await import('../d1-staging/app-native/shared-role-credential-candidate.mjs');
- const {createAccessHandler}=await import('../d1-staging/app-native/shared-role-isolated-access.mjs');
+ const {createAccessHandler,createLimitedHttpsHandler}=await import('../d1-staging/app-native/shared-role-isolated-access.mjs');
  const revision='a'.repeat(40),p=await buildIsolatedFixture(path.resolve(__dirname,'..'),{revision});let db=new DatabaseSync(':memory:');
  db.exec('PRAGMA foreign_keys=ON');localBatch(db,p.batch);
  const prior=global.fetch;global.fetch=async()=>{throw Error('TEST_NETWORK_FORBIDDEN')};
@@ -33,7 +33,7 @@ const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated
   const ok=await status(accessCall(ctx,{'cf-access-client-id':'fictional','cf-access-client-secret':'fictional'}),200);assert.equal(ok.headers.get('x-zs-isolated-access'),revision);assert.ok(ok.headers.getSetCookie().length);assert.ok((await ok.json()).data.challenge);
   assert.equal(aw.scheduled(),undefined);
   assert.throws(()=>createAccessHandler(revision,{origin:'https://other.example',audience}),/ACCESS_CONFIG/);
-  const {withAccessTransport}=require('../scripts/shared-role-isolated-private-transport.cjs');
+  const {withAccessTransport,withLimitedHttpsTransport}=require('../scripts/shared-role-isolated-private-transport.cjs');
   const transport={gate:env.ISOLATED_GATE_KEY,origin:accessOrigin,audience,revision,clientId:'fictional.access',clientSecret:'f'.repeat(64),proveTarget:async()=>true};
   let calls=0;
   await assert.rejects(()=>withAccessTransport({...transport,fetcher:async(url,o)=>{calls++;assert.equal(url,accessOrigin+'/d1-app/v1/auth/liff/challenge');assert.equal(o.redirect,'manual');assert.equal(o.headers.get('cf-access-client-secret'),transport.clientSecret);return new Response(null,{status:403});}}),/RECONCILE/);assert.equal(calls,1);
@@ -88,5 +88,29 @@ const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated
   assert.equal(result.calls,34);assert.equal(accessRequests,34);assert.equal(proofs,2);assert.equal(result.scenarioCompleted,true);
   assert.equal(verifyRuntimePostimage(db.prepare(runtimePostimageSql).get()),true);
   console.log('GEN8 complete fixed 34-call Access scenario and exact fictional postimage PASS (mock Access context/DO, no remote access)');
+  db.close();db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');localBatch(db,p.batch);failures.clear();
+  const hw=createLimitedHttpsHandler(revision,{origin:accessOrigin});
+  const start=Date.now(),window=start+':'+(start+120000),he={...env,ISOLATED_HTTPS_WINDOW:window};
+  const hcall=(e,extra={},url=accessOrigin+'/d1-app/v1/auth/liff/challenge')=>hw.fetch(new Request(url,{method:'POST',headers:{...base,origin:accessOrigin,...extra},body:'{}'}),e);
+  const beforeReads=reads,beforeRpc=rpc;
+  for(const e of [env,{...he,ISOLATED_HTTPS_WINDOW:'closed'},{...he,ISOLATED_HTTPS_WINDOW:(start-120001)+':'+(start-1)},{...he,ISOLATED_HTTPS_WINDOW:(start+10000)+':'+(start+130000)},{...he,ISOLATED_HTTPS_WINDOW:start+':'+(start+120001)}]){
+   const r=await status(hcall(e),404);assert.equal(r.headers.has('x-zs-isolated-https'),false);
+  }
+  await status(hcall(he,{authorization:'Bearer wrong'}),404);
+  await status(hcall(he,{},'https://other.example/d1-app/v1/auth/liff/challenge'),404);
+  await status(hcall(he,{},accessOrigin+'/d1-app/v1/line/webhook'),404);
+  await status(hcall({...he,APP_NATIVE_BFF_DB:adapter}),404);
+  assert.equal(reads,beforeReads);assert.equal(rpc,beforeRpc);
+  let count=0,checks=0;
+  const opts={gate:env.ISOLATED_GATE_KEY,origin:accessOrigin,revision,window,proveTarget:async target=>{checks++;assert.deepEqual(target,{origin:accessOrigin,revision,window});return true;}};
+  const final=await withLimitedHttpsTransport({...opts,fetcher:async(url,o)=>{
+   count++;assert.equal(o.headers.has('cf-access-client-id'),false);assert.equal(o.headers.has('cf-access-client-secret'),false);assert.equal(o.redirect,'manual');
+   return hw.fetch(new Request(url,o),he);
+  }});
+  assert.equal(final.calls,34);assert.equal(count,34);assert.equal(checks,2);assert.equal(verifyRuntimePostimage(db.prepare(runtimePostimageSql).get()),true);
+  await assert.rejects(()=>withLimitedHttpsTransport({...opts,window:(start-120001)+':'+(start-1),fetcher:async()=>{count++;}}),/HTTPS_WINDOW/);
+  await assert.rejects(()=>withLimitedHttpsTransport({...opts,clientSecret:'f'.repeat(64),fetcher:async()=>{count++;}}),/HTTPS_SCOPE/);assert.equal(count,34);
+  assert.equal(hw.scheduled(),undefined);
+  console.log('GEN9 limited HTTPS: closed/early/expired/wrong origin/foreign binding/gate refusal before D1 or DO; exact 34-call fixture and postimage PASS (mock DO, no remote)');
  }finally{global.fetch=prior;db.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -29,6 +29,17 @@ const {inventorySql,inventoryDigest}=require('../scripts/shared-role-stage-packa
    assert.equal(Object.hasOwn(candidate.config,'workflows'),false);
    console.log('GEN8 Access-only bundle dry-run, existing isolated bindings, no Workflow binding PASS');
   }finally{fs.rmSync(accessDir,{recursive:true,force:true});}
+  const httpsDir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-isolated-https-build-'));
+  try{
+   const origin='https://zenryoku-smash-shared-role-isolated.fixture.workers.dev';
+   const candidate=materializeIsolatedBundle({root,dir:httpsDir,runtimeDir,revision,httpsOrigin:origin});
+   assert.equal(candidate.limitedHttpsCandidate,true);assert.equal(candidate.accessProtectedCandidate,false);assert.equal(candidate.deploymentAllowed,false);
+   assert.equal(candidate.config.workers_dev,false);assert.equal(candidate.config.preview_urls,false);assert.equal(candidate.config.vars.ISOLATED_HTTPS_WINDOW,'closed');
+   assert.equal(candidate.source.includes('x-zs-isolated-https'),true);
+   assert.deepEqual(candidate.config.d1_databases,art.config.d1_databases);assert.deepEqual(candidate.config.durable_objects,art.config.durable_objects);
+   assert.equal(Object.hasOwn(candidate.config,'workflows'),false);
+   console.log('GEN9 limited HTTPS bundle dry-run, closed window, no Workflow binding PASS');
+  }finally{fs.rmSync(httpsDir,{recursive:true,force:true});}
   const fixture=await buildIsolatedFixture(root,{revision});
   const start=async()=>{
    // The pinned Wrangler includes Miniflare v5: use the official converter,
