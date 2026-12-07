@@ -69,14 +69,25 @@ async function getActive(c,fetcher){
 async function observeWorker(c,fetcher){
  assertTarget(c);
  let r,b;
- try{
-  r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/workers?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});
-  b=await r.json();
- }catch{stop('BETA_WORKER_UNKNOWN')}
- const list=b?.result,info=b?.result_info;
- if(r?.ok!==true||r.redirected!==false||b?.success!==true||!Array.isArray(list)||!list.length||list.length>100||info?.page!==1||info?.per_page!==100||info?.total_pages!==1||info?.count!==list.length||info?.total_count!==list.length||list.some(x=>typeof x?.name!=='string'||!/^[a-f0-9]{32}$/.test(x?.id||''))||new Set(list.map(x=>x.id)).size!==list.length)stop('BETA_WORKER_UNKNOWN');
+ try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/workers?page=1&per_page=100',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});}
+ catch(e){
+  // Preserve only fixed, trusted transport stop classifications; never log provider text.
+  if(['SHARED_INSPECT_PROVIDER_STOP','SHARED_INSPECT_PROVIDER_UNKNOWN'].includes(e?.message))throw e;
+  stop('BETA_WORKER_UNKNOWN_TRANSPORT');
+ }
+ if(r?.status===401||r?.status===403)stop('BETA_WORKER_UNKNOWN_ACCESS_DENIED');
+ if(r?.status===429||r?.headers?.get('retry-after')!=null)stop('BETA_WORKER_UNKNOWN_RATE_LIMIT');
+ if(r?.ok!==true||r.redirected!==false)stop('BETA_WORKER_UNKNOWN_HTTP');
+ try{b=await r.json();}catch{stop('BETA_WORKER_UNKNOWN_JSON');}
+ if(b?.success!==true||(b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length!==0)))stop('BETA_WORKER_UNKNOWN_ENVELOPE');
+ const list=b.result,info=b.result_info;
+ // Cloudflare documents total_pages as optional. If absent, completeness is
+ // still proven by the exact page, requested size and both matching counts.
+ // Explicit null, conflicting values and incomplete lists remain a hard stop.
+ if(!Array.isArray(list)||!list.length||list.length>100||info?.page!==1||info.per_page!==100||info.count!==list.length||info.total_count!==list.length||(Object.hasOwn(info,'total_pages')&&info.total_pages!==1))stop('BETA_WORKER_UNKNOWN_PAGINATION');
+ if(list.some(x=>typeof x?.name!=='string'||!x.name||!/^[a-f0-9]{32}$/.test(x?.id||''))||new Set(list.map(x=>x.id)).size!==list.length)stop('BETA_WORKER_UNKNOWN_ID');
  const matches=list.filter(x=>x.name===stage.NAME);
- if(matches.length!==1)stop('BETA_WORKER_IDENTITY');
+ if(matches.length!==1||new Set(list.map(x=>x.name)).size!==list.length)stop('BETA_WORKER_IDENTITY');
  const w=matches[0],sub=w.subdomain,refs=w.references;
  if(sub?.url!==c.origin||sub.enabled!==true||typeof sub.previews_enabled!=='boolean'||typeof w.observability?.enabled!=='boolean')stop('BETA_WORKER_SURFACE');
  const keys=['dispatch_namespace_outbounds','domains','durable_objects','queues','workers'];
