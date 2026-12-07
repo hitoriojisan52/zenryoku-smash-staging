@@ -22,6 +22,8 @@ on:
       - 'tests/check-app-native-production-normal-workerd.cjs'
       - 'scripts/app-native-production-normal-deployment.cjs'
       - 'scripts/app-native-production-normal-execution.cjs'
+      - 'scripts/app-native-production-proxy-candidate.cjs'
+      - 'tests/check-app-native-production-proxy-candidate.cjs'
       - 'scripts/app-native-production-measured-quota.cjs'
       - 'scripts/app-native-production-initialization-preflight.cjs'
       - 'scripts/app-native-production-initialization-package.cjs'
@@ -55,6 +57,7 @@ jobs:
           node tests/check-app-native-production-developer.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
+          node tests/check-app-native-production-proxy-candidate.cjs
           node tests/check-app-native-production-initialization-preflight.cjs
           node tests/check-app-native-production-last-access-schema.cjs
           node scripts/shared-quota-continuity.cjs --self-test
