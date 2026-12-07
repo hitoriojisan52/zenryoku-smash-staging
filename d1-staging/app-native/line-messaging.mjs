@@ -12,6 +12,7 @@ import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
 import {reconcileEntryMenus,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
+import {sharedLegacyReadySql,sharedNoWitnessSql,sharedRuntimeBindingValid,sharedRuntimeReady,sharedRuntimeDb} from './effective-role.mjs';
 import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
 import {registerApprovedGroupEvent,GROUP_REGISTER_COMMAND} from './notification-group-binding.mjs';
 const SUBJECT=/^U[0-9a-f]{32}$/i;
@@ -89,14 +90,17 @@ export async function readMessageQuota(env,{fetchImpl=fetch,clock=()=>new Date()
 export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=false}={}){
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
+  if(env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'&&!await sharedRuntimeReady(env))return;
+  const db=sharedRuntimeDb(env);
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,new Date()):null});
+  await syncMenu(token,db,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,new Date()):null});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
 
 // Bounded reconciliation uses the same validated bot, role and menu definitions.
-export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+export async function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+ if(env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'){if(!await sharedRuntimeReady(env))return {ok:true,skipped:true};env={...env,APP_NATIVE_BFF_DB:sharedRuntimeDb(env)};}
  return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,syncUser:(token,db,sub,fetcher,state)=>syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true})});
 }
 export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
@@ -110,8 +114,9 @@ export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),wai
 export async function sendVisitorNotification(env,notice,{fetchImpl=fetch,deliver}={}){
  if(!messagingReady(env))return 'unconfirmed';
  try{
+  if(env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'&&!await sharedRuntimeReady(env))return 'unconfirmed';
   if(!notice||!['request','decision'].includes(notice.kind)||typeof notice.ownerMemberId!=='string'||!dateOk(notice.date))return 'unconfirmed';
-  const db=env.APP_NATIVE_BFF_DB;
+  const db=sharedRuntimeDb(env);
   const owner=await db.prepare('SELECT line_user_id,display_name FROM members WHERE member_id=? AND active=1').bind(notice.ownerMemberId).first();
   if(!owner||!SUBJECT.test(owner.line_user_id||''))return 'unconfirmed';
   const name=clean(notice.name,60),kana=clean(notice.kana,100),memo=clean(notice.memo,200),place=clean(notice.place,100),applicant=clean(owner.display_name,80);
@@ -161,7 +166,18 @@ async function readBody(req){
  finally{reader.releaseLock();}
  const out=new Uint8Array(size);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.byteLength;}return out;
 }
+// Called only after the existing signature/destination and individual event guards.
+export async function sharedRoleCommandReply(env,e,now){
+ if(env?.APP_NATIVE_SHARED_ROLE_ENABLED!=='true'||!messagingReady(env)||env.APP_NATIVE_LIFF_ENABLED!=='true'||!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID||'')||!env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')||['APP_NATIVE_DEVELOPER_ENABLED','APP_NATIVE_DEVELOPER_PIN_ENABLED','APP_NATIVE_DEVELOPER_MASTER_ENABLED'].some(k=>env[k]==='true'))return null;
+ if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||''))||!(/^(?:権限切替|権限切替 (?:メンバー|当番担当|管理者|開発者))$/.test(e.message.text||'')))return null;
+ const db=env.APP_NATIVE_BFF_DB;
+ const prepared=await db.prepare('SELECT '+sharedLegacyReadySql+' AND '+sharedNoWitnessSql+' AS ok').first();if(prepared?.ok!==1)return {text:ERROR,changed:false};
+ const m=await db.prepare('SELECT active FROM members WHERE line_user_id=? AND active=1').bind(e.source.userId).first();if(m?.active!==1)return {text:DENIED,changed:false};
+ return {text:'🔐 権限切替\n以下のリンクから権限切替画面を開いてください。\nhttps://liff.line.me/'+env.APP_NATIVE_LIFF_ID+'?entry=sharedRole',changed:false};
+}
 export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
+ const shared=env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true';
+ if(shared&&!sharedRuntimeBindingValid(env))return response(503);
  if(!messagingReady(env))return response(404);
  const u=new URL(req.url);
  if(u.pathname!==LINE_WEBHOOK_PATH||u.search||req.method!=='POST'||req.headers.has('cookie')||req.headers.has('origin'))return response(404);
@@ -173,23 +189,28 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
  }catch{return response(400);}
  if(data?.destination!==env.APP_NATIVE_MESSAGING_BOT_ID||!Array.isArray(data.events)||data.events.length>100)return response(403);
  const now=clock();if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return response(503);
+ let sharedReady=true;
+ if(shared){try{sharedReady=await sharedRuntimeReady(env);env={...env,APP_NATIVE_BFF_DB:sharedRuntimeDb(env)};}catch{return response(503);}}
  const used=new Set(),menuUsers=new Set(),tabUsers=new Set();let token;
  for(const e of data.events){
   // Already authenticated by the existing signature and destination checks.
-  if(friendshipObservationEnabled(env))try{await observeEntryWebhook(env,e,now);}catch{/* preserve existing webhook behavior */}
+  if(sharedReady&&friendshipObservationEnabled(env))try{await observeEntryWebhook(env,e,now);}catch{/* preserve existing webhook behavior */}
   if(e?.source?.type==='group'&&e?.type==='message'&&e.message?.type==='text'&&e.message.text===GROUP_REGISTER_COMMAND){
+   if(!sharedReady)continue;
    try{await registerApprovedGroupEvent(env,e,now,{getToken:async()=>token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl)),fetchImpl});}catch{}
    continue;
   }
-  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v(?:[789]|10|11|12):(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
-  if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
+  if(sharedReady&&menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v(?:[789]|10|11|12):(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
+  if(sharedReady&&menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
-  const entry=entryReplyText(env,e.message.text);
+  let dev=null;
+  if(shared){try{dev=await sharedRoleCommandReply(env,e,now);}catch{return response(503);}}
+  if(!sharedReady&&!dev)continue;
+  const entry=sharedReady?entryReplyText(env,e.message.text):null;
   const normal=['日程確認','参加者一覧','参加予定'].includes(e.message.text);
   const smash=env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&typeof e.message.text==='string'&&['マイ☆スマッシュ','マイ★スマッシュ','マイスマッシュ','まいすまっしゅ','ガチャ'].includes(e.message.text.trim());
   if(smash&&!await mayDiscoverMySmash(env.APP_NATIVE_BFF_DB,e.source.userId,mySmashMemberPublicEnabled(env)))continue;
-  let dev=null;
-  if(!normal&&!smash&&!entry&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
+  if(!shared&&!normal&&!smash&&!entry&&developerEnabled(env)){try{dev=await handleDeveloperCommand(env,e,now);}catch{}}
   if(!normal&&!dev&&!smash&&!entry)continue;
   if(dev?.changed)menuUsers.add(e.source.userId);
   used.add(e.replyToken);
@@ -206,7 +227,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
     const m=await env.APP_NATIVE_BFF_DB.prepare('SELECT active FROM members WHERE line_user_id=? AND active=1').bind(sub).first();if(!m)throw Error('forbidden');text='👥 参加者一覧はこちら\nhttps://liff.line.me/'+(participantTallId(env)||'2012771887-50YzlwL5?entry=participants');
    }else text=await readLineParticipants(env.APP_NATIVE_BFF_DB,sub,now);
    if(!validText(text))text=ERROR;
-   else if((normal||smash||entry||dev)&&text!==ERROR&&text!==DENIED)queueLastAccess(env,{db:env.APP_NATIVE_BFF_DB,subject:sub,memberBinding:null,now,waitUntil,line:true});
+   else if(sharedReady&&(normal||smash||entry||dev)&&text!==ERROR&&text!==DENIED)queueLastAccess(env,{db:env.APP_NATIVE_BFF_DB,subject:sub,memberBinding:null,now,waitUntil,line:true});
   }catch(err){text=['forbidden','schedule_read_forbidden','schedule_read_unauthenticated'].includes(err?.code||err?.message)?DENIED:ERROR;}
   // A provider reply token is single-use. Never retry an ambiguous send or
   // fall back to push. Unknown/expired deliveries can be requested again by user.

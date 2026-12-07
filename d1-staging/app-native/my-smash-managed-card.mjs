@@ -2,6 +2,7 @@
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {sanitizeCardJpeg,cardImageHash} from './my-smash-image.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
+import {developerSubjectSqlForDb,formalAdminSqlForDb} from './effective-role.mjs';
 import {validSample,sampleSelectionFence} from './my-smash-samples.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=(code,detail)=>{throw Object.assign(Error(code),{code,...(detail?{detail}:{})});};
@@ -17,12 +18,12 @@ const config="SELECT version FROM app_smash_admin_control WHERE singleton_key='s
 const cardQuery="SELECT c.card_id,c.rarity,c.owner_member_id,c.enabled,f.display_name AS fixed_name,f.art_key AS fixed_art,a.display_name,a.art_key,a.effect,a.version,a.sha256 FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id) LEFT JOIN app_smash_managed_card_content a USING(card_id) WHERE c.card_id=?";
 const receipt=(db,op)=>q(db,'SELECT kind,actor_member_id,request_hash,response_json FROM app_smash_admin_operations WHERE operation_id=?',op);
 async function rows(db,ss){const r=await db.batch(ss);if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');return r.map(x=>x.results);}
-function roleSql(mode){return mode==='ur'?admin:developer;}
+function roleSql(mode,db){return mode==='ur'?(db.sharedAuthorityEnabled===true?"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND "+formalAdminSqlForDb(db)+")":admin):developerSubjectSqlForDb(db,developer);}
 const receiptKind=mode=>mode==='ur'?'managedUr':mode==='urAll'?'managedUrAll':mode==='sr'?'managedSr':'managedFixed';
 async function roleContext(args,mode){
  const {db:raw,session:s,auditHmacKey}=args;
  if(!['ur','fixed','urAll','sr','all'].includes(mode)||!idOk(s?.memberBinding)||s.source!=='liff'||!/^U[0-9a-f]{32}$/i.test(s.sub||''))fail('forbidden');
- await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding,sql=roleSql(mode);
+ await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding,sql=roleSql(mode,db);
  const [a]=await rows(db,[q(db,'SELECT '+sql+' AS authorized',id,s.sub)]);if(a[0]?.authorized!==1)fail('forbidden');
  return {db,s,id,sql,fence:()=>guard(db,sql,id,s.sub)};
 }

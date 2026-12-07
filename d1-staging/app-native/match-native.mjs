@@ -1,4 +1,4 @@
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySqlForDb} from './effective-role.mjs';
 /** App-native match domain using the existing MatchEngine. No legacy data import.
  * All state versions, pointer, roster fence and audits commit in one D1 batch. */
 import Core from './match-engine.mjs';
@@ -34,7 +34,7 @@ const opOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const personOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 const ver=x=>Number.isSafeInteger(x)&&x>=1&&x<Number.MAX_SAFE_INTEGER;
 const exact=(b,keys)=>{if(!b||Array.isArray(b)||Object.keys(b).length!==keys.length||keys.some(k=>!Object.hasOwn(b,k)))fail('invalid_input');};
-const duty=db=>"(m.is_admin=1 OR "+effectiveDutySql(db.pinAuthorityEnabled===true)+")";
+const duty=db=>"(m.is_admin=1 OR "+effectiveDutySqlForDb(db)+")";
 async function actor(db,sub,write=false){
  if(typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
  const m=await q(db,"SELECT m.member_id,m.display_name,m.is_admin,CASE WHEN "+duty(db)+" THEN 1 ELSE 0 END AS can_manage FROM members m WHERE m.line_user_id=? AND m.active=1",sub).first();

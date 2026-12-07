@@ -4,6 +4,7 @@
  * Persist the binding with the ordinary versioned setting receipt atomically.
  */
 import {appNativeHashRequest,ScheduleWriteError} from './schedule-add.mjs';
+import {developerSubjectSqlForDb,sharedDeveloperSql} from './effective-role.mjs';
 const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validName=x=>typeof x==='string'&&x.length>=1&&x.length<=100&&x===x.trim()&&!/[\u0000-\u001f\u007f\u2028\u2029]/.test(x);
 const validOp=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{12,80}$/.test(x);
@@ -54,6 +55,8 @@ export async function changeGroupConfig({db,env,subject:sub,actor,body:b,now}){
  if(!approvedGroupScope(env))fail('not_found');
  if(!b||Object.keys(b).length!==3||!validOp(b.operationId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)fail('invalid_input');
  if(!validName(b.name))fail('invalid_input','NOTICE_GROUP_NAME');
+ const currentAuthority=developerSubjectSqlForDb(db,admin);
+ if(db.sharedAuthorityEnabled===true&&(await q(db,'SELECT '+currentAuthority+' AS authorized',actor,sub).first())?.authorized!==1)fail('forbidden');
  const version=b.expectedVersion+1,requestHash=await appNativeHashRequest(env.APP_NATIVE_AUDIT_HMAC_KEY,configHash(actor,b.operationId,b.name,version));
  const prior=await q(db,"SELECT operation,actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?",b.operationId).first();
  if(prior){const v=JSON.parse(prior.result_json);if(prior.operation!=='notification.setting'||prior.actor_member_id!==actor||prior.target_id!=='notifications'||v.requestHash!==requestHash||v.groupConfig?.name!==b.name)fail('conflict');return readGroupConfig(db,env);}
@@ -62,7 +65,7 @@ export async function changeGroupConfig({db,env,subject:sub,actor,body:b,now}){
  if(current.name===b.name)return current;
  const receipt={requestHash,response:{operationId:b.operationId,kind:'group',memberId:null,enabled:false,version},groupConfig:{name:b.name}};
  try{
- const result=await db.batch([guard(db,setup+' AND '+admin,actor,sub),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND version=?)",b.operationId,b.expectedVersion),q(db,"UPDATE app_notification_settings SET group_enabled=0,version=version+1 WHERE singleton_key='notifications' AND version=?",b.expectedVersion),guard(db,'changes()=1'),q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'notification.setting',?,?,'notifications',?)",b.operationId,actor,now.toISOString(),JSON.stringify(receipt))]);
+ const result=await db.batch([guard(db,setup+' AND '+developerSubjectSqlForDb(db,admin),actor,sub),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?) AND EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND version=?)",b.operationId,b.expectedVersion),q(db,"UPDATE app_notification_settings SET group_enabled=0,version=version+1 WHERE singleton_key='notifications' AND version=?",b.expectedVersion),guard(db,'changes()=1'),q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'notification.setting',?,?,'notifications',?)",b.operationId,actor,now.toISOString(),JSON.stringify(receipt))]);
  if(!Array.isArray(result)||result.length!==5||result.some(x=>x?.success!==true))fail('result_unknown');
  }catch{const saved=await q(db,"SELECT result_json FROM operation_audit WHERE operation_id=? AND actor_member_id=? AND operation='notification.setting'",b.operationId,actor).first();if(!saved||saved.result_json!==JSON.stringify(receipt))fail('result_unknown');}
  return readGroupConfig(db,env);
@@ -72,7 +75,7 @@ export async function registerApprovedGroupEvent(env,event,now,{getToken,fetchIm
  if(!approvedGroupScope(env)||event?.type!=='message'||event.mode!=='active'||event.source?.type!=='group'||!gid(event.source.groupId)||!subject(event.source.userId)||event.message?.type!=='text'||event.message.text!==GROUP_REGISTER_COMMAND||event.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(event.timestamp)||Math.abs(now.getTime()-event.timestamp)>120000)return false;
  const db=env.APP_NATIVE_BFF_DB,groupId=event.source.groupId,sub=event.source.userId;
  const config=await readConfig(db,env);if(!config||await bindingFor(db,env,config))return false; // no automatic replacement/re-enable
- const member=await q(db,"SELECT m.member_id FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL",sub).first();
+ const member=await q(db,db.sharedAuthorityEnabled===true?"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND "+sharedDeveloperSql(db):"SELECT m.member_id FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL",sub).first();
  if(!member?.member_id)return false;
  const token=await getToken();
  const get=async suffix=>{const res=await fetchImpl('https://api.line.me/v2/bot/group/'+groupId+'/'+suffix,{method:'GET',redirect:'manual',cache:'no-store',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});if(res.redirected||res.status!==200)throw Error('group_unavailable');return res.json();};
@@ -85,7 +88,7 @@ export async function registerApprovedGroupEvent(env,event,now,{getToken,fetchIm
  const receipt={requestHash,response:{operationId,kind:'group',memberId:null,enabled:true,version},groupBinding:{groupId,name:config.name,configVersion:config.version}};
  try{
   const result=await db.batch([
-   guard(db,setup+' AND '+admin,actor,sub),
+   guard(db,setup+' AND '+developerSubjectSqlForDb(db,admin),actor,sub),
    guard(db,"NOT EXISTS("+bindingRows+" AND json_extract(result_json,'$.groupBinding.configVersion')=?) AND ("+configRows.replace('SELECT operation_id,actor_member_id,result_json','SELECT operation_id')+" ORDER BY rowid DESC LIMIT 1)=? AND EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND group_enabled=0 AND version=?)",config.version,config.operationId,current.version),
    q(db,"UPDATE app_notification_settings SET group_enabled=1,version=version+1 WHERE singleton_key='notifications' AND group_enabled=0 AND version=?",current.version),
    guard(db,'changes()=1'),

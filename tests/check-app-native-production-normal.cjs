@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
 const {DatabaseSync}=require('node:sqlite');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {prepareNormalSources,prepareNormalAssets,convertNormalAssets,base}=require('../scripts/app-native-production-normal.cjs');
+const {prepareNormalSources,prepareSharedNormalSources,prepareNormalAssets,convertNormalAssets,base}=require('../scripts/app-native-production-normal.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -96,6 +96,31 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   for(const patch of [{ZS_APP_STAGE_AUTH_ONLY:'false'},{ZS_APP_STAGE_AUTOMATED_PROVISION:'false'},{ZS_APP_PRODUCTION_INITIALIZATION_ENABLED:'false'},{ZS_APP_PROD_INIT_UNTIL:'0'},{APP_NATIVE_BUSINESS_ENABLED:'false'}])assert.equal((await call('/d1-app/v1/health',{...env,...patch})).status,503);
   assert.equal(reads,beforeDenied);
   assert.equal((await call('/d1-app/v1/health',{...env,PHASE39_BOOTSTRAP_KEY:'retained-but-unused',PHASE39_BOOTSTRAP_SUB_SHA256:'f'.repeat(64)})).status,200);
+  // Rehearse the same business sources with the new authority in production
+  // identity, without enabling the existing production package or any sends.
+  const shared=prepareSharedNormalSources(input,read),sharedDir=path.join(dir,'shared');
+  assert.equal(shared.releaseAllowed,false);assert.equal(shared.deploymentAllowed,false);
+  fs.cpSync(path.join(root,'d1-staging'),path.join(sharedDir,'d1-staging'),{recursive:true});
+  for(const [p,s] of Object.entries({...generated,'production-normal.generated.mjs':shared.worker,'production-auth.generated.mjs':shared.auth}))fs.writeFileSync(path.join(sharedDir,base,p),s);
+  const sm=await import(pathToFileURL(path.join(sharedDir,base,'production-normal.generated.mjs')).href);
+  const sharedEnv={...env,APP_NATIVE_SHARED_ROLE_ENABLED:'true',SHARED_CREDENTIAL_SCOPE:'zs-fictional-prod',SHARED_ROLE_SERVICE_KEY:'c'.repeat(64),SHARED_CREDENTIAL_OBJECT:{idFromName(){throw Error('NO_DO_INVOCATION')},get(){throw Error('NO_DO_INVOCATION')}}};
+  for(const k of ['APP_NATIVE_DEVELOPER_ENABLED','APP_NATIVE_DEVELOPER_PIN_ENABLED','APP_NATIVE_DEVELOPER_MASTER_ENABLED'])delete sharedEnv[k];
+  const sc=(p,e=sharedEnv,m='GET')=>sm.handleProductionBusiness(req(p,m),e);
+  assert.equal((await call('/d1-app/v1/health',sharedEnv)).status,503);
+  assert.equal((await sm.default.fetch(req('/d1-app/'),sharedEnv)).status,503);
+  assert.throws(()=>sm.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
+  assert.equal((await sc('/d1-app/v1/health',env)).status,503);
+  assert.equal((await sc('/d1-app/v1/health')).status,503); // no shared schema yet
+  const migration=require('../scripts/shared-role-stage-package.cjs').migrationPlan(db,root);
+  db.exec('BEGIN');try{for(const b of migration.batch)db.prepare(b.sql).all(...b.params);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
+  const sh=await sc('/d1-app/v1/health',{...sharedEnv,APP_NATIVE_LAST_ACCESS_ENABLED:'true'});
+  assert.equal(sh.status,200);const sj=await sh.json();assert.equal(sj.sharedRoleEnabled,true);assert.equal(sj.lastAccessEnabled,true);
+  assert.equal(sj.developerMasterEnabled,undefined);
+  assert.equal((await sc('/d1-app/liff/')).status,200);
+  assert.equal((await sc('/d1-app/v1/shared-role/status',sharedEnv,'POST')).status,403);
+  assert.equal((await sc('/d1-app/v1/developer/enroll',sharedEnv,'POST')).status,404);
+  assert.equal((await sc('/d1-app/liff/live.html')).status,503); // setup still required
+  for(const patch of [{APP_NATIVE_DEVELOPER_ENABLED:'true'},{APP_NATIVE_DEVELOPER_PIN_ENABLED:'true'},{APP_NATIVE_DEVELOPER_MASTER_ENABLED:'true'},{SHARED_CREDENTIAL_OBJECT:null},{SHARED_ROLE_SERVICE_KEY:env.APP_NATIVE_AUTH_KEY_HEX},{ZS_APP_PRODUCTION_MESSAGING_ENABLED:'true'},{ZS_APP_STAGE_CRON_ENABLED:'true'},{APP_NATIVE_NOTIFICATION_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)}])assert.equal((await sc('/d1-app/v1/health',{...sharedEnv,...patch})).status,503);
   assert.equal(writes,0);
   const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root),converted=prepareNormalAssets(input,read,assets);
   for(const k of ['d1-live-transport.js','d1-registration-transport.js']){assert.ok(converted[k].includes('location.origin!=='+JSON.stringify(input.origin)));assert.ok(!converted[k].includes(spec.stageWorker));}

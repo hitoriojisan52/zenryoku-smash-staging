@@ -2,7 +2,11 @@
  * source. No token, subject, screen name or request data is stored. */
 import {PRODUCTION_NORMAL_RUNTIME,runtimeIdentityMatches,runtimeRevisionMatches} from './runtime-identity.mjs';
 export const ACCESS_INTERVAL_SECONDS=300;
-const stageGate=env=>env?.APP_NATIVE_LAST_ACCESS_ENABLED==='true'&&env.APP_NATIVE_BFF_ENABLED==='true'&&env.APP_NATIVE_DEVELOPER_ENABLED==='true'&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeRevisionMatches(env.ZS_APP_PRODUCTION_REVISION);
+import {sharedRuntimeBindingValid} from './effective-role.mjs';
+// A valid shared authority configuration replaces the retired developer flags only in staging.
+// Actual observation still comes from the ready, session-fenced BFF or signed LINE path.
+const authorityGate=env=>env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true'?sharedRuntimeBindingValid(env):env?.APP_NATIVE_DEVELOPER_ENABLED==='true';
+const stageGate=env=>env?.APP_NATIVE_LAST_ACCESS_ENABLED==='true'&&env.APP_NATIVE_BFF_ENABLED==='true'&&authorityGate(env)&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeRevisionMatches(env.ZS_APP_PRODUCTION_REVISION);
 export const lastAccessEnabled=env=>stageGate(env)&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true';
 // The webhook enters BEFORE the stage BFF derives effective business flags.
 export const lineLastAccessEnabled=env=>!PRODUCTION_NORMAL_RUNTIME&&stageGate(env)&&env.ZS_APP_STAGE_AUTH_ONLY==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_LIFF_ENABLED==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='false';
@@ -14,7 +18,7 @@ export function accessStatement(db,subject,memberBinding,now){
 // BFF supplies its existing session-fenced DB; the LINE caller supplies a
 // verified, fresh signed user event and the DB. Failure must not affect reply.
 export function queueLastAccess(env,{db,subject,memberBinding,now,waitUntil,line=false}){
- if(!(line===true?lineLastAccessEnabled(env)&&memberBinding===null:lastAccessEnabled(env)&&typeof memberBinding==='string')||typeof waitUntil!=='function')return;
+ if(!(line===true?lineLastAccessEnabled(env)&&memberBinding===null:lastAccessEnabled(env)&&typeof memberBinding==='string')||typeof waitUntil!=='function'||env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'&&db?.sharedAuthorityEnabled!==true)return;
  try{const q=accessStatement(db,subject,memberBinding,now);if(q)waitUntil(Promise.resolve().then(()=>db.batch([q])).catch(()=>null));}catch{}
 }
 export function combineLastAccess(operation,accessSeconds){

@@ -3,6 +3,30 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'd1-staging/app-native/shared-role-legacy-retirement-candidate.sql'
+      - 'tests/check-shared-role-legacy-retirement.cjs'
+      - 'd1-staging/app-native/shared-role-screen-candidate.mjs'
+      - 'tests/check-shared-role-screen-candidate.cjs'
+      - 'tests/check-shared-role-line-candidate.cjs'
+      - 'd1-staging/app-native/line-messaging.mjs'
+      - 'd1-staging/app-native/shared-role-state-candidate.sql'
+      - 'tests/check-shared-role-state-candidate.cjs'
+      - 'd1-staging/app-native/shared-role-credential-candidate.mjs'
+      - 'tests/check-shared-role-credential-candidate.cjs'
+      - 'tests/check-shared-role-credential-workerd.cjs'
+      - 'd1-staging/app-native/shared-role-credential-object-candidate.mjs'
+      - 'tests/check-shared-role-credential-object.cjs'
+      - 'scripts/shared-role-stage-package.cjs'
+      - 'tests/check-shared-role-stage-package.cjs'
+      - 'scripts/shared-role-stage-inspect.cjs'
+      - 'scripts/shared-role-stage-bindings.cjs'
+      - 'tests/check-shared-role-stage-inspect.cjs'
+      - 'scripts/shared-role-stage-transition.cjs'
+      - 'tests/check-shared-role-stage-transition.cjs'
+      - 'd1-staging/app-native/shared-role-config-candidate.sql'
+      - 'd1-staging/app-native/shared-role-last-admin-candidate.sql'
+      - 'd1-staging/app-native/shared-role-service-candidate.mjs'
+      - 'tests/check-shared-role-service-candidate.cjs'
       - 'scripts/app-native-production-developer.cjs'
       - 'scripts/app-native-production-developer-package.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
@@ -25,6 +49,12 @@ jobs:
           node-version: '22'
       - name: Isolated owner enrollment and existing production protections
         run: |
+          node tests/check-shared-role-state-candidate.cjs
+          node tests/check-shared-role-legacy-retirement.cjs
+          node tests/check-shared-role-service-candidate.cjs
+          node tests/check-shared-role-screen-candidate.cjs
+          node tests/check-shared-role-line-candidate.cjs
+          node tests/check-shared-role-credential-candidate.cjs
           node tests/check-app-native-production-developer.cjs
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-target.cjs
@@ -36,3 +66,23 @@ jobs:
         env:
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
         run: node tests/check-app-native-production-developer-package.cjs
+      - name: Local credential runtime capability (not deployment approval)
+        env:
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
+        run: node tests/check-shared-role-credential-workerd.cjs
+      - name: Local private SQLite Durable Object binding and persisted attempt budget
+        env:
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
+        run: node tests/check-shared-role-credential-object.cjs
+      - name: Pinned artwork encoder for exact stage package
+        run: |
+          python3 -m venv "$RUNNER_TEMP/shared-role-art"
+          "$RUNNER_TEMP/shared-role-art/bin/python" -m pip install --disable-pip-version-check --only-binary=:all --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/shared-role-art/bin/python" >> "$GITHUB_ENV"
+      - name: Offline exact stage bundle and atomic migration plan
+        env:
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-dev-offline-runtime
+        run: |
+          node tests/check-shared-role-stage-package.cjs
+          node tests/check-shared-role-stage-inspect.cjs
+          node tests/check-shared-role-stage-transition.cjs

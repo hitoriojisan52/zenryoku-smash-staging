@@ -2,6 +2,7 @@
 import {appNativeNowJst,appNativeCurrentAdmin,appNativeHashRequest,appNativeLookupOperation,ScheduleWriteError} from './schedule-add.mjs';
 import {messagingReady,issueMessagingToken,readMessageQuota} from './line-messaging.mjs';
 import {registeredGroup,registeredGroupName} from './notification-group-binding.mjs';
+import {sharedRuntimeReady,sharedRuntimeDb} from './effective-role.mjs';
 const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const q=(db,s,...args)=>db.prepare(s).bind(...args);
 const guard=(db,s,...args)=>q(db,"SELECT CASE WHEN "+s+" THEN 1 ELSE json_extract('NOTIFICATION_GUARD','$.ok') END AS authorized",...args);
@@ -30,6 +31,7 @@ export async function notificationGroupTarget(env,db){return groupConfigured(env
 // newly registered recipient. This binding is not provisioned by this change.
 async function validationSubject(db,env,day){
  if(!validationMode(env))return undefined;
+ if(env.APP_NATIVE_SHARED_ROLE_ENABLED==='true')return null;
  if(day!==VALIDATION_DAY||env.APP_NATIVE_NOTIFICATION_VALIDATION_DAY!==day||env.LINE_LOGIN_CHANNEL_ID!=='2012771887'||env.APP_NATIVE_MESSAGING_CHANNEL_ID!=='2012782629'||env.APP_NATIVE_LIFF_ID!=='2012771887-50YzlwL5'||env.APP_NATIVE_NOTIFICATION_GROUP_ID!==undefined)return null;
  const v=await q(db,"SELECT m.member_id FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL AND (SELECT COUNT(*) FROM members WHERE active=1)=1 AND EXISTS(SELECT 1 FROM app_notification_settings WHERE singleton_key='notifications' AND group_enabled=0) AND EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=? AND a.operation='stage.fixture.notification.v1' AND a.actor_member_id IS NULL AND a.target_id=? AND json_extract(a.result_json,'$.response.memberId')=m.member_id AND json_extract(a.result_json,'$.response.date')=? AND json_extract(a.result_json,'$.response.practiceId')=?) LIMIT 2",VALIDATION_OP,VALIDATION_PRACTICE,VALIDATION_DATE,VALIDATION_PRACTICE).all();
  const ms=rows(v);return ms.length===1&&id(ms[0].member_id)?ms[0].member_id:null;
@@ -248,7 +250,8 @@ export async function sendMemberApplicationNotification(env,notice,options={}){
 }
 export async function sendCommittedBusinessNotice(env,notice,delivery,{fetchImpl=fetch,clock=()=>new Date()}={}){
  if(!notificationEnabled(env)||!notice||!id(notice.operationId)||!id(notice.requestId)||!Object.hasOwn(BUSINESS_OPERATIONS,notice.kind)||!clean(notice.name,100))return 'unconfirmed';
- const db=env.APP_NATIVE_BFF_DB,kind=notice.kind,source=BUSINESS_OPERATIONS[kind],op=notice.operationId,claimId='NCLAIM-'+op,resultId='NRESULT-'+op;
+ if(env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'){try{if(!await sharedRuntimeReady(env))return 'unconfirmed';}catch{return 'unconfirmed';}}
+ const db=sharedRuntimeDb(env),kind=notice.kind,source=BUSINESS_OPERATIONS[kind],op=notice.operationId,claimId='NCLAIM-'+op,resultId='NRESULT-'+op;
  let claimed=false,entry={kind,subjectName:notice.name,dates:kind==='application'?[]:[notice.date.replace(/-/g,'/')+' '+notice.place],names:[],count:0,estimated:0,status:'processing',reason:'送信処理中'};
  const at=()=>clock().toISOString(),deadline=AbortSignal.timeout(6500),bounded=(u,o)=>fetchImpl(u,{...o,signal:deadline});
  async function claim(status,reason,people=[]){
@@ -346,7 +349,8 @@ async function continueFollow(db,day,controller,env,{clock,fetchImpl,token=null,
 export async function runNotifications(controller,env,{clock=()=>new Date(),fetchImpl=fetch}={}){
  const now=clock(),day=notificationDay(controller,now);
  if(!day||!notificationFollowSendEnabled(env))return {ok:true,skipped:true};
- const db=env.APP_NATIVE_BFF_DB;
+ if(env.APP_NATIVE_SHARED_ROLE_ENABLED==='true'){if(validationMode(env)||!await sharedRuntimeReady(env))return {ok:true,skipped:true};}
+ const db=sharedRuntimeDb(env);
  const validationMember=await validationSubject(db,env,day);
  if(validationMember===null)return {ok:true,skipped:true};
  const claim=await q(db,"INSERT OR IGNORE INTO app_notification_runs(run_date,started_at,state,entries_json) SELECT ?,?,'running','[]' WHERE "+ready,day,now.toISOString()).run();
