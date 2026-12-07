@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **CHAT-ONLY-OPERATIONS-20261207 GEN2（#789/#517）** — 承認7481480307。通常production非force pushの認可境界をoffline候補で検証。実run/対象SHA・前ref/祖先・同版stage job成功・受入/個別承認/新permit・前稼働版witness・期限・run番号を照合、結果は常にdeploymentAllowed=false。既存本番実行器・owner手動/単回/必須独立承認・無料枠/排他・非再送は変更しない。架空45ケース成功、候補CI・独立評価・保全待ち。実Environment/保護・GitHub実読取・単回/既存実行器統合は未証明、PR1010と重複改修しない。本番ref/実配備/権限/費用は別承認。詳細#789。
+- **CHAT-ONLY-OPERATIONS-20261207 GEN2（#789/#517）** — 承認7481480307。通常production非force pushの認可境界をoffline候補で検証。実run/対象SHA・前ref/祖先・同版stage job成功・受入/個別承認/新permit・前稼働版witness・期限・run番号を照合、結果は常にdeploymentAllowed=false。既存本番実行器・owner手動/単回/必須独立承認・無料枠/排他・非再送は変更しない。初回架空45ケース・CI2/2成功、Codex P2×3（stage実配備証跡、compare実REST、nullable minimized）。実stage run47778720568/job146492969072の既存ログ形状に基づく厳格な通常更新upload/ACK/完了証跡と受入digest、照会SHA分離・nullable回帰を追加。再CI・差分独立評価・独立保全待ち。実Environment/保護・GitHub実読取・単回/既存実行器統合は未証明、PR1010と重複改修しない。本番ref/実配備/権限/費用は別承認。詳細#789。
 
 - **D-MODE-20261207 GEN10-R（#517 途中停止後の読戻し）** — GEN10 run47810184656 版77793c95-7f72-4b58-97f9-e40519147b0f ACK・同一namespace確認・HTTPS閉鎖読戻し成功。業務試験は包括エラーで停止、回数/部分変更不明。承認7480181749消費、再実行/初期化/再配備/route開放禁止。既存read-only auditのgen10_postimage_only候補は固定閉鎖Worker/active版/D1、fresh70% reserve・固定架空fixture aggregate SELECTのみ、実データ/DO/Worker起動/変更なし。CI/評価/保全後、ユーザー起動可否確認。詳細#517 7480601375。
 
