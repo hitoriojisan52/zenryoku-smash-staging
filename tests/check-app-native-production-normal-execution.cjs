@@ -198,7 +198,7 @@ async function observeOrdinary(mode){
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
  let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null,witness=null,denyWrite=false;
- const authorizedMode=mode.startsWith('authorized-'),exceptionMode=mode.startsWith('authorized-exception-');
+ const authorizedMode=mode.startsWith('authorized-'),exceptionMode=mode.startsWith('authorized-exception-'),providerShape=mode==='authorized-exception-provider-shape'||mode.startsWith('runner-settings-');
  const recoveryMode=mode.startsWith('recovery-');
  const runnerMode=mode.startsWith('runner-')||authorizedMode||recoveryMode;const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
  const auth=async()=>{authorizations++;if(denyWrite)throw Error('fixture original write permit expired');return true};auth.assertLocal=()=>true;
@@ -212,8 +212,8 @@ async function observeOrdinary(mode){
    if(exceptionMode&&((isD1&&mode==='authorized-exception-denied')||(!isD1&&mode==='authorized-exception-worker-denied')))return response({},403);
    if(exceptionMode&&mode==='authorized-exception-rate')return response({},429);
    if(exceptionMode&&mode==='authorized-exception-malformed')return response({data:{viewer:{accounts:[]}}});
-   const dMissing=['no-data','runner-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied'].includes(mode);
-   const wMissing=['authorized-exception-both','authorized-exception-worker'].includes(mode);
+   const dMissing=['no-data','runner-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied','authorized-exception-provider-shape'].includes(mode);
+   const wMissing=['authorized-exception-both','authorized-exception-worker','authorized-exception-provider-shape'].includes(mode);
    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:dMissing?[]:[{dimensions:{date:day},sum:{rowsRead:mode==='authorized-exception-d1-high'?3450000:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:wMissing?[]:[{sum:{requests:mode==='authorized-exception-worker-high'?69000:42}}]}]}}});
   }
   if(recoveryMode&&denyWrite&&o.method!=='GET'&&url!=='https://api.cloudflare.com/client/v4/graphql'&&url!==root+'d1/database/'+databaseId+'/query')throw Error('recovery attempted mutation');
@@ -250,13 +250,13 @@ async function observeOrdinary(mode){
   if(p===sp+'/subdomain')return response(envelope(w.subdomain));
   if(p==='workers/domains?service='+encodeURIComponent(spec.worker))return response(envelope([]));
   if(p===sp+'/schedules')return response(envelope({schedules:[]}));
-  if(p==='workers/scripts')return response(envelope([{id:spec.worker,...(mode==='runner-routes-omitted'?{}:{routes:mode.includes('routes-null')?null:mode==='runner-routes-present'?[{}]:mode==='runner-routes-malformed'?false:[]})}]));
+  if(p==='workers/scripts')return response(envelope([{id:spec.worker,...(mode==='runner-routes-omitted'?{}:{routes:(mode.includes('routes-null')||providerShape)?null:mode==='runner-routes-present'?[{}]:mode==='runner-routes-malformed'?false:[]})}]));
   if(p==='pages/projects?page=1&per_page=10')return response(page(mode==='runner-routes-null-pages'?[{}]:[]));
-  if(p===wp+'/versions?page=1&per_page=100'){const v=post?inv([5,4,3,2]):mode==='authorized-prior-drift'?inv([5,3,2]):beforeV;return response(mode==='runner-inventory-provider-shape'?{...v,result_info:{total_count:v.result.length}}:v)}
+  if(p===wp+'/versions?page=1&per_page=100'){const v=post?inv([5,4,3,2]):mode==='authorized-prior-drift'?inv([5,3,2]):beforeV;return response(providerShape?{...v,result_info:{page:1,count:v.result.length,total_count:v.result.length,per_page:100}}:mode==='runner-inventory-provider-shape'?{...v,result_info:{total_count:v.result.length}}:v)}
   if(p===sp+'/deployments?page=1&per_page=100')return response(mode==='missing-page'?envelope({deployments:old.slice(0,1)}):mode==='runner-inventory-provider-shape'?envelope({deployments:post?next:old}):ds(post?next:old));
-  if(p===sp+'/versions/'+(post?id(5):priorId)){versionReads++;return response(envelope({id:post?id(5):priorId,number:post?5:4,resources:{bindings}}))}
+  if(p===sp+'/versions/'+(post?id(5):priorId)){versionReads++;const runtime={compatibility_date:mode==='runner-settings-runtime-date'?'2026-11-25':'2026-11-24',...(mode==='runner-settings-runtime-cache-missing'?{}:{cache_options:{enabled:mode==='runner-settings-runtime-cache-enabled'}}),...(mode==='runner-settings-runtime-flags'?{compatibility_flags:['nodejs_compat']}:mode==='runner-settings-runtime-flags-null'?{compatibility_flags:null}:{})};return response(envelope({id:post?id(5):priorId,number:post?5:4,resources:{bindings,...(providerShape?{script_runtime:runtime}:{})}}))}
   if(p===wp+'/versions/'+id(5)+'?include=modules'){versionReads++;if(runnerMode){const v=mode==='runner-post-drift'?{...ordinaryVersion,modules:[]}:ordinaryVersion;return response(envelope(v))}return response(envelope({id:id(5),number:5,modules:[],...(mode==='alternative'?{}:{bindings})}))}
-  if(p===sp+'/settings')return response(envelope({compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false,bindings}));
+  if(p===sp+'/settings'){const settings={compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false,bindings};if(providerShape){delete settings.compatibility_flags;delete settings.cache_options;if(mode==='runner-settings-worker-source'){delete settings.observability;delete settings.logpush;delete settings.compatibility_date}if(mode==='runner-settings-explicit-cache')settings.cache_options={enabled:true};if(mode==='runner-settings-explicit-flags')settings.compatibility_flags=['nodejs_compat'];if(mode==='runner-settings-explicit-observability')settings.observability={enabled:true};if(mode==='runner-settings-explicit-logpush')settings.logpush=true;if(mode==='runner-settings-null')settings.cache_options=null}return response(envelope(settings))}
   if(p===sp+'/secrets')return response(envelope(bindings.filter(b=>b.type==='secret_text')));
   throw Error('unexpected read');
  };
@@ -294,7 +294,7 @@ async function observeOrdinary(mode){
   const {auth:verified,authEnv,githubFetcher,proveMain}=await ordinaryAuthFixture(exceptionMode?'runner-exception':'runner');
   const reports=[];
   const run=()=>mod.exports.runAuthorizedOrdinaryCandidate({env:authEnv,authorize:verified,proveMain,fetcher,githubFetcher,clock:()=>at,report:(n,d)=>reports.push([n,d])});
-  if(['authorized-ok','authorized-repeat','authorized-exception-both','authorized-exception-d1','authorized-exception-worker','authorized-exception-measured'].includes(mode)){
+  if(['authorized-ok','authorized-repeat','authorized-exception-both','authorized-exception-d1','authorized-exception-worker','authorized-exception-measured','authorized-exception-provider-shape'].includes(mode)){
    const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.equal(result.rowsWritten,0);assert.equal(puts,1);assert.equal(sql,3);assert.ok(calls<=60);
    if(exceptionMode){const measured=mode==='authorized-exception-measured';assert.equal(result.accountQuotaVerified,measured);assert.equal(result.accountUpperBoundProven,false);assert.equal(result.quotaMode,measured?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN');const e=reports.find(x=>x[0]==='ORDINARY_QUOTA_EVIDENCE')?.[1];assert.equal(e.accountQuotaVerified,measured);if(e.d1.state==='NO_DATA')assert.ok(!Object.hasOwn(e.d1,'rowsRead'));if(e.worker.state==='NO_DATA')assert.ok(!Object.hasOwn(e.worker,'requests'));assert.equal(graph,2);const end=calls;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls,end)}
    if(mode==='authorized-repeat'){const end=calls;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls,end)}
@@ -303,8 +303,10 @@ async function observeOrdinary(mode){
  }
  if(runnerMode){
   const run=()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at});
-  if(['runner-ok','runner-five-buckets','runner-routes-null','runner-routes-omitted','runner-inventory-provider-shape'].includes(mode)){
+  if(['runner-ok','runner-five-buckets','runner-routes-null','runner-routes-omitted','runner-inventory-provider-shape','runner-settings-provider','runner-settings-worker-source'].includes(mode)){
    const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.equal(result.rowsRead,489);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);assert.equal(result.releaseAllowed,false);assert.equal(sessions,1);assert.equal(bucketCalls,bucketPlan);assert.equal(puts,1);assert.equal(sql,3);assert.ok(calls<=60);
+  }else if(mode.startsWith('runner-settings-')){
+   await assert.rejects(run,/ORDINARY_SETTINGS/);assert.equal(sql,0);assert.equal(sessions,0);assert.equal(bucketCalls,0);assert.equal(puts,0);assert.ok(calls<=60);
   }else if(mode.startsWith('runner-routes-')){
    await assert.rejects(run);assert.equal(sessions,0);assert.equal(bucketCalls,0);assert.equal(puts,0);assert.ok(calls<=60);
   }else{
@@ -340,6 +342,8 @@ async function observeOrdinary(mode){
  console.log('GEN32 ordinary route shape: 6/6, independent empty zones/pages and no mutation on drift PASS');
  await observeOrdinary('runner-inventory-provider-shape');
  console.log('GEN35 full runner: provider optional metadata, exact history and pre/post verification PASS');
+ for(const mode of ['runner-settings-provider','runner-settings-worker-source','runner-settings-runtime-date','runner-settings-runtime-cache-missing','runner-settings-runtime-cache-enabled','runner-settings-runtime-flags','runner-settings-runtime-flags-null','runner-settings-explicit-cache','runner-settings-explicit-flags','runner-settings-explicit-observability','runner-settings-explicit-logpush','runner-settings-null','authorized-exception-provider-shape'])await observeOrdinary(mode);
+ console.log('GEN36 combined provider shapes: 3 valid incl actual authorization with both NO_DATA, 10 fail-before-SQL conflicts or incomplete evidence PASS');
  for(const mode of ['ok','edited','prior-drift','number','wrong-target','revision','expiry','extra','old-permit','approval-edited','approval-missing','replay','other-run','other-workflow','other-actor','run-before-permit','wrong-repo','old-main','no-mode','changed-after-proof','local-stale','main-changed'])await ordinaryAuthFixture(mode);
  for(const mode of ['authorized-ok','authorized-repeat','authorized-prior-drift','authorized-metadata-drift'])await observeOrdinary(mode);
  console.log('GEN19 ordinary per-run approval/metadata: 26/26, immutable run scope, prior pins, shared 60-call budget and no replay PASS');

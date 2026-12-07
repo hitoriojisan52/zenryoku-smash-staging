@@ -258,11 +258,46 @@ function createClosedUpdateSequence({beforeTransfer,transfer,prepare,put,verify}
 // scripts.list routes is nullable/optional (GEN32 live shape NULL). The
 // complete empty zones, custom domains, Pages and schedules proofs remain
 // mandatory independently, as in the existing post-deployment verifier.
+// GEN36: the fixed version's runtime fields and script settings are
+// different provider response contracts. Never fabricate a setting or
+// substitute for an explicit contradictory value. Omitted flags in the
+// version runtime mean zero explicitly set flags (Cloudflare Version GET).
+function ordinarySettingsEvidence(settings,worker,runtimeVersions=[]){
+ const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+ const owns=(x,k)=>object(x)&&Object.hasOwn(x,k);
+ const field=(x,k,ok)=>!owns(x,k)?'OMITTED':ok(x[k])?'MATCH':'MISMATCH';
+ const date=x=>x==='2026-11-24',flags=x=>empty(x),cache=x=>object(x)&&x.enabled===false,obs=x=>object(x)&&x.enabled===false,off=x=>x===false;
+ const definitions=[['compatibility_date',date],['compatibility_flags',flags],['cache_options',cache]];
+ const out={settings:Object.fromEntries([...definitions,['observability',obs],['logpush',off]].map(([k,ok])=>[k,field(settings,k,ok)])),runtime:[],worker:{observability:field(worker,'observability',obs),logpush:field(worker,'logpush',off)}};
+ let invalid=!object(settings)||!Array.isArray(runtimeVersions);
+ const sources=[];
+ for(const version of Array.isArray(runtimeVersions)?runtimeVersions:[]){
+  if(!object(version)){invalid=true;continue}
+  if(owns(version,'resources')&&!object(version.resources)){invalid=true;continue}
+  if(owns(version.resources,'script_runtime')){
+   if(!object(version.resources.script_runtime)){invalid=true;continue}
+   sources.push({kind:'SCRIPT_VERSION_RUNTIME',value:version.resources.script_runtime});
+  }
+  if(definitions.some(([k])=>owns(version,k)))sources.push({kind:'VERSION_FIELDS',value:version});
+ }
+ for(const {kind,value} of sources){
+  const row={kind,...Object.fromEntries(definitions.map(([k,ok])=>[k,field(value,k,ok)]))};
+  // The documented empty-flags omission is only useful in a runtime
+  // observation that positively supplies its date and disabled cache.
+  if(row.compatibility_flags==='OMITTED'&&row.compatibility_date==='MATCH'&&row.cache_options==='MATCH')row.compatibility_flags='EMPTY_BY_VERSION_CONTRACT';
+  out.runtime.push(row);
+ }
+ const matches=k=>out.settings[k]==='MATCH'||out.settings[k]==='OMITTED'&&out.runtime.some(r=>r[k]==='MATCH'||k==='compatibility_flags'&&r[k]==='EMPTY_BY_VERSION_CONTRACT');
+ const noConflict=Object.values(out.settings).every(x=>x!=='MISMATCH')&&out.runtime.every(r=>Object.values(r).every(x=>x!=='MISMATCH'));
+ // The same fixed Worker listing must independently prove both disabled.
+ const workerProof=['observability','logpush'].every(k=>out.worker[k]==='MATCH'&&(out.settings[k]==='MATCH'||out.settings[k]==='OMITTED'));
+ return {valid:!invalid&&noConflict&&definitions.every(([k])=>matches(k))&&workerProof,shape:out};
+}
 function verifyOrdinaryClosedMetadata({input,workerId,observation}={}){
  const target=validateProductionTarget(input),x=observation,w=x?.worker,s=x?.subdomain,settings=x?.settings;
  if(!/^[a-f0-9]{32}$/.test(workerId||'')||x?.accountId!==target.accountId||x?.database?.uuid!==target.databaseId||x.database.name!==spec.database||w?.id!==workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on)))fail('ORDINARY_TARGET');
  if(w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||w.observability?.enabled!==false||w.logpush!==false||s?.enabled!==false||s?.previews_enabled!==false||!empty(x.domains)||!empty(x.schedules)||!empty(x.zones)||!empty(x.pages)||!Array.isArray(x.scripts)||x.scripts.length!==1||x.scripts[0]?.id!==spec.worker||x.scripts[0].routes!=null&&!empty(x.scripts[0].routes))fail('ORDINARY_SURFACE');
- if(settings?.compatibility_date!=='2026-11-24'||!empty(settings.compatibility_flags)||settings.cache_options?.enabled!==false||settings.observability?.enabled!==false||settings.logpush!==false)fail('ORDINARY_SETTINGS');
+ if(!ordinarySettingsEvidence(settings,w,x.runtimeVersions).valid)fail('ORDINARY_SETTINGS');
  return true;
 }
 function verifyOrdinaryClosedSurface(options){verifyOrdinaryClosedMetadata(options);return verifyOrdinarySchema(options.observation.schema)}
@@ -291,7 +326,8 @@ function createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior
    if(schema.catalogDigest!==schemaDigest)fail('ORDINARY_SCHEMA_CHANGED');
    const id=x?.afterVersions?.result?.find(v=>v.number===prior.priorNumber+1)?.id;
    const result=verifyOrdinaryClosedReadback({upload,pack,version:x?.version,id,bindings:x?.bindings,secrets:x?.secrets,afterVersions:x?.afterVersions,afterDeployments:x?.afterDeployments,notBefore,now});
-   if(x?.settings?.compatibility_date!=='2026-11-24')fail('SETTINGS');
+   // The closed-surface check above already proves the runtime settings
+   // using the fixed version and script evidence, including all conflicts.
    verifyBindings(upload,x.settings.bindings,x.secrets);
    return Object.freeze({...result,publicationAllowed:false,releaseAllowed:false});
   }
@@ -422,22 +458,23 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
   const moduleRead=recovered?recovered.updated:post;
   const version=moduleRead?await read(wp+'/versions/'+nextId+'?include=modules'):await read(sp+'/versions/'+nextId);
   if(version?.id!==nextId||version.number!==proof.priorNumber)fail('ORDINARY_VERSION');
+  const runtimeVersions=[version];
   let bindings=moduleRead?version.bindings:version.resources?.bindings;
   if(moduleRead&&!Object.hasOwn(version,'bindings')){
    const alternative=await read(sp+'/versions/'+nextId);
    if(alternative?.id!==nextId||alternative.number!==proof.priorNumber)fail('ORDINARY_VERSION');
-   bindings=alternative.resources?.bindings;
+   bindings=alternative.resources?.bindings;runtimeVersions.push(alternative);
   }
   if(!Array.isArray(bindings))fail('VERSION_BINDINGS');
   const subdomain=await read(sp+'/subdomain'),domains=await read('workers/domains?service='+encodeURIComponent(spec.worker)),schedules=(await read(sp+'/schedules'))?.schedules,scripts=await read('workers/scripts');
   const zones=complete(await get({path:zone,zone:true}),0),pages=complete(await get({path:'pages/projects?page=1&per_page=10'}),0);
   const settings=await read(sp+'/settings'),secrets=await read(sp+'/secrets');
-  const surface={accountId:account,database,subdomain,domains,schedules,scripts,zones,pages,settings};
-  const catalog=await schema(worker=>verifyOrdinaryClosedMetadata({input,workerId,observation:{...surface,worker}}));
+  const surface={accountId:account,database,subdomain,domains,schedules,scripts,zones,pages,settings,runtimeVersions};
+  const catalog=await schema(worker=>{const evidence=ordinarySettingsEvidence(settings,worker,runtimeVersions);report('ORDINARY_SETTINGS_SHAPE',{post,recovery:!!recovery,...evidence.shape,valid:evidence.valid});return verifyOrdinaryClosedMetadata({input,workerId,observation:{...surface,worker}})});
   // The complete Workers list and detail endpoint return the same Worker
   // fields (official List Workers API). Reuse the fresh post-SQL observation
   // rather than a duplicate detail GET; verify every required field.
-  const x={accountId:account,database,worker:catalog.worker,subdomain,domains,schedules,scripts,zones,pages,settings,secrets,bindings,schema:catalog.body,...((post||recovery)?{version,afterVersions:versions,afterDeployments:deployments}:{versions,deployments})};
+  const x={...surface,worker:catalog.worker,secrets,bindings,schema:catalog.body,...((post||recovery)?{version,afterVersions:versions,afterDeployments:deployments}:{versions,deployments})};
   verifyOrdinaryClosedSurface({input,workerId,observation:x});await scope();
   return {x,proof};
  };

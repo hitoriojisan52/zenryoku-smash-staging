@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **WORKFLOW-QUOTA-RECOVERY-20261207 GEN36（#981/#517）** — 通常非公開run47746226720/#7/permit7471291837消費済。実INDIVIDUALLY_APPROVED_UNKNOWN・履歴通過、versions total_pages省略/total_count4・deployments3完全を実証。固定版/閉鎖面通過後ORDINARY_SETTINGS、SQL/asset/PUT前停止。過去GEN133/136実ログで固定版runtime date/cache・settings date/bindings・worker obs/logpush確認。公式version runtimeでempty flags省略、script settingsは異なる契約。固定同版runtimeとscript settings/workerの明示証拠を照合し、未記載のみ代替、明示矛盾/null/不明拒否、cache false/date必須・obs/logpush独立worker false維持。設定shape固定分類をログ、同じ実応答形（履歴・routes・両NO_DATA）複合回帰追加、API追加なし。旧run再送禁止、実環境未更新、新個別承認/permitなし。CI/保全待ち。
+
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN35（#981/#517）** — 本番通常非公開更新run47742786259/#6/permit7470494249消費済。実INDIVIDUALLY_APPROVED_UNKNOWN通過、D1/Worker NO_DATA、固定prior pin通過後ORDINARY_INVENTORY_INCOMPLETE、SQL/asset/PUT前停止。公式deployment一覧は非page API、旧GEN136確認の同契約を再利用。version正の完全性（total_count一致またはpage/count/total_pages）必須、deployment省略metadataは独立完全versionに連続1対1の既存履歴suffix（最古保持版除外）を証明する場合のみ、明示矛盾/欠落/複数traffic拒否。既存pin/前後履歴/閉鎖等維持。停止時shape数値のみログ、CI/保全待ち、旧run再送禁止、新規個別承認/ユーザー可否確認まで本番実行なし。
 
 - **WORKFLOW-QUOTA-RECOVERY-20261207 GEN33（#981/#517）** — ユーザー上界未証明時の報告・個別承認方式指示 #517 comment7470234276。GEN32 run47736571341両NO_DATA/閉鎖証拠。#989のbounded raw512 catalog・推定advisory・回帰を最新mainに再利用。通常閉鎖更新に独立kindの固定run・未編集approval/permit・リスク記録/診断証拠を検証する限定経路を追加。厳密NO_DATAだけを明示UNKNOWNとして扱い、実測70%/reserve、その他エラー停止、固定3 SQL/報告rows<=2048各/書込0、1 PUT/6 asset buckets/60 API、閉鎖と独立空面をSQL前後に確認、公開・権限・費用・業務変更なし。通常・読戻し実測gate不変。上界未証明の絶対70%保証なし、実行前に個別リスク承認・独立評価・ユーザー作業可否確認。新permit/実環境操作なし。CI待ち。
