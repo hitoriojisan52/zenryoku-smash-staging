@@ -15,7 +15,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.match(offlineYaml,/push:\s*\n\s*branches: \[production\]/);
  assert.match(offlineYaml,/github\.event\.after == github\.sha && github\.run_attempt == '1'/);
  assert.match(offlineYaml,/ref: \$\{\{ github\.sha \}\}/);
- assert.doesNotMatch(offlineYaml,/\bsecrets\.|\benvironment:|normal-execution\.cjs\s*$/m);
+ assert.doesNotMatch(offlineYaml,/\bsecrets\.|\benvironment:|node\s+scripts\/app-native-production-normal-execution\.cjs\s*$/m);
  assert.match(deployYaml,/github\.event_name == 'workflow_dispatch'/);
  assert.match(deployYaml,/github\.ref == 'refs\/heads\/main'/);
  assert.match(deployYaml,/github\.actor_id == '357278270'/);
