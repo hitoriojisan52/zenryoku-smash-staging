@@ -16,7 +16,7 @@ const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle}=require('./app-native-production-normal-package.cjs');
-const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -231,9 +231,10 @@ function confirmBracket(pre,post,report=()=>{}){
 }
 // Pure orchestration: fixed one-shot asset session, exact server-requested
 // buckets, closed PUT, no fallback mutation. Never expose JWT or body.
-function createAssetTransfer({account,token,target,pack,assets,request,assertScope,reserve,report=()=>{}}){
+function createAssetTransfer(options){return createAssetTransferFor(options,false)}
+function createAssetTransferFor({account,token,target,pack,assets,request,assertScope,reserve,report=()=>{}},initialRelease){
  if(!/^[a-f0-9]{32}$/.test(account||'')||target?.accountId!==account||!/^\S{20,500}$/.test(token||'')||[request,assertScope,reserve].some(v=>typeof v!=='function'))fail('ASSET_CONFIG');
- const a=prepareAssets(pack,assets),root='https://api.cloudflare.com/client/v4/accounts/'+account+'/';
+ const a=(initialRelease?prepareInitialReleaseClosedAssets:prepareAssets)(pack,assets),root='https://api.cloudflare.com/client/v4/accounts/'+account+'/';
  let attempted=false;
  return async()=>{
   if(attempted)fail('REPEAT_NO_RETRY');attempted=true;
@@ -594,9 +595,14 @@ function createOrdinaryObservationReader(options){return createOrdinaryContext(o
 // future real entry must bind authorize to a durable per-run approval and
 // shared exclusion. Explicit transport required, so importing this module
 // cannot accidentally start a live deployment.
-async function runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock=Date.now,report=()=>{}}={}){
- if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize))fail('ORDINARY_RUNNER_NOT_ACTIVE');
- prepareAssets(pack,assets);
+async function runOrdinaryClosedCandidate(options){return runOrdinaryUpdateCandidate(options,false)}
+// New bundle mode is private; exercised only by the injected module fixture.
+// No credentialed CLI/authorized wrapper selects it. Existing authority
+// tokens are deliberately refused for this unapproved transport contract.
+async function runOrdinaryUpdateCandidate({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock=Date.now,report=()=>{}}={},initialRelease){
+ if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize)||initialRelease&&(metadataProof!==undefined||ordinaryAuthorizations.has(authorize)))fail('ORDINARY_RUNNER_NOT_ACTIVE');
+ const assetPlan=initialRelease?prepareInitialReleaseClosedAssets:prepareAssets;
+ assetPlan(pack,assets);
  const ctx=createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,token,zoneToken,analytics,authorize,fetcher,clock,report}),reader=ctx.reader;
  const prior=await reader.prepare(),account=input.accountId,root='https://api.cloudflare.com/client/v4/accounts/'+account+'/',sp='workers/scripts/'+spec.worker;
  // Maximum remaining observations: 14 GET/SQL calls pre-PUT, 15 post-PUT
@@ -628,21 +634,21 @@ async function runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,
   const v=await parse(r,'ASSET',kind==='asset-bucket');
   if(kind==='asset-session'){
    if(v.status!==200)fail('ASSET_SESSION_ACK');
-   const n=prepareAssets(pack,assets).batches(v.body.result).forms.length;
+   const n=assetPlan(pack,assets).batches(v.body.result).forms.length;
    service=serviceBudget(n,report);mutationRate(r.headers,preAsset,report,service.remaining(),items=>service.observe(items));
    confirmBracket(preAsset,await ctx.fresh(),report);credential=v.body.result?.jwt;
   }else mutationRate(r.headers,preAsset,report,service.remaining(),items=>service.observe(items));
   return v;
  };
- const transfer=createAssetTransfer({account,token,target:{accountId:account},pack,assets,request:assetRequest,assertScope,reserve,report});
- const sequence=createOrdinaryClosedUpdateSequence({input,workerId,pack,prior,readPrior:reader.readPrior,readAfter:reader.readAfter,clock,
+ const transfer=createAssetTransferFor({account,token,target:{accountId:account},pack,assets,request:assetRequest,assertScope,reserve,report},initialRelease);
+ const sequence=(initialRelease?createInitialReleaseClosedSequence:createOrdinaryClosedUpdateSequence)({input,workerId,pack,prior,readPrior:reader.readPrior,readAfter:reader.readAfter,clock,
   transfer:async()=>{const jwt=await transfer();confirmBracket(preAsset,await ctx.fresh(),report);return jwt},
   put:async(upload,schemaDigest)=>{
    if(ctx.phase()!==3||!sessionSent||putSent||!service||upload.path!==sp+'?bindings_inherit=strict'||!(upload.form instanceof FormData))fail('UPLOAD_SCOPE');
    room(1,1+1+postRead);
    const pre=await bracket();room(1,1+postRead);service.consume('worker-put');authorize.assertLocal();
-   const at=ctx.window();const witness=ordinaryRecoveryWitness({upload,pack,targetHash,revision:input.revision,schemaDigest,notBefore:at});
-   report('ORDINARY_CLOSED_UPLOAD_INTENT',witness);putSent=true;
+   const at=ctx.window();const witness=(initialRelease?initialReleaseClosedRecoveryWitness:ordinaryRecoveryWitness)({upload,pack,targetHash,revision:input.revision,schemaDigest,notBefore:at});
+   report(initialRelease?'INITIAL_RELEASE_CLOSED_UPLOAD_INTENT':'ORDINARY_CLOSED_UPLOAD_INTENT',witness);putSent=true;
    const r=await ctx.request(root+upload.path,{method:'PUT',redirect:'manual',headers:{authorization:'Bearer '+token},body:upload.form,signal:AbortSignal.timeout(60000)},'UPLOAD');
    const ack=await parse(r,'UPLOAD');
    if(r.status!==200||ack.body.result?.id!==spec.worker||ack.body.result?.has_assets!==true||ack.body.result?.cache_options?.enabled!==false)fail('UPLOAD_ACK_UNVERIFIED_NO_RETRY');
