@@ -63,19 +63,33 @@ const settings={bindings},secrets=bindings.filter(x=>x.type==='secret_text'),wor
    return Response.json({success:true,result:{subdomain:opts.originWrong?'wrong':'fixture'},errors:opts.originErrors});
   }
   if(url.endsWith('/workers/workers/'+workerId+'/versions/'+version)){assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_STAGE_WORKER_TOKEN);return ok({id:version,bindings,urls:[],...opts.versionPatch});}
-  if(url.endsWith('/workers/durable_objects/namespaces?page=1&per_page=100')){namespaceReads++;assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_STAGE_WORKER_TOKEN);const rows=opts.namespaceExisting||opts.namespaceLate&&namespaceReads>1?[{id:'fictional-namespace',script:d.NAME,class:'SharedCredentialObjectCandidate'}]:opts.unrelatedNamespace?[{id:'fictional-other',script:'other-worker',class:'OtherClass'}]:[];return Response.json({success:true,result:rows,result_info:{page:1,per_page:100,count:rows.length,total_count:rows.length,total_pages:opts.namespacePartial?2:rows.length?1:0}});}
+  if(url.endsWith('/workers/durable_objects/namespaces?page=1&per_page=100')){
+   namespaceReads++;assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_STAGE_WORKER_TOKEN);
+   const rows=opts.namespaceExisting||opts.namespaceLate&&namespaceReads>1?[{id:'fictional-namespace',script:d.NAME,class:'SharedCredentialObjectCandidate'}]:opts.unrelatedNamespace?[{id:'fictional-other',script:'other-worker',class:'OtherClass'}]:[];
+   const info={page:1,per_page:100,count:rows.length,total_count:rows.length,total_pages:opts.namespacePartial?2:rows.length?1:0,...opts.namespaceInfoPatch};
+   if(opts.namespaceOptionalPages)delete info.total_pages;
+   if(opts.namespaceMissingTotal)delete info.total_count;
+   return Response.json({success:true,result:rows,result_info:info,errors:opts.namespaceErrors});
+  }
   if(url.endsWith('/settings'))return ok(opts.settings||settings);
   if(url.endsWith('/secrets'))return ok(secrets);
   if(url.endsWith('/schedules'))return ok({schedules:[{cron:d.CRON}]});
   if(url.endsWith('/subdomain'))return ok({enabled:true,previews_enabled:false});
-  if(url.includes('/workers/domains?'))return ok([]);
-  if(url.endsWith('/workers/scripts'))return ok([{id:d.NAME,routes:[]}]);
+  if(url.includes('/workers/domains?'))throw Error('UNNECESSARY_DOMAIN_LIST');
+  if(url.endsWith('/workers/scripts')){
+   assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_STAGE_WORKER_TOKEN);
+   if(opts.routeProviderStop)throw Error('SHARED_INSPECT_PROVIDER_STOP');
+   if(opts.routeHttp)return new Response('{}',{status:opts.routeHttp});
+   if(opts.routeRetryAfter)return new Response('{}',{headers:{'retry-after':'60'}});
+   const routeRow={id:d.NAME,tag:workerId,routes:[],...opts.routePatch};
+   return Response.json({success:true,result:opts.routeDuplicate?[routeRow,routeRow]:[routeRow],errors:opts.routeErrors});
+  }
   if(url.endsWith('/deployments')){deploys++;return ok({deployments:[{id:deployment,versions:[{version_id:opts.changed&&deploys>1?id:version,percentage:100}]}]});}
   throw Error('unexpected request');
  };
  return {fetcher,clock:()=>now,assertMain:()=>{main++;if(opts.stale&&main>1)throw Error('MAIN_CHANGED')},log:s=>logs.push(s),calls,logs,reads:()=>reads};
  };
- let f=mock();const result=await runInspect(env,MODE,f);assert.equal(result.deploymentAllowed,false);assert.equal(result.closureVerified,false);assert.equal(result.bindingPlanDigest,plan.digest);assert.equal(result.workerIdentityDigest,require('node:crypto').createHash('sha256').update(workerId).digest('hex'));assert.equal(result.versionUrlsEnabled,false);assert.equal(result.observabilityEnabled,false);assert.deepEqual(result.legacyDo,{activeVersion:version,namespaceAbsent:true,migrationAbsent:true,versionUrlCount:0,drainProven:false});assert.deepEqual(result.referenceCounts,{dispatch_namespace_outbounds:0,domains:0,durable_objects:0,queues:0,workers:0});assert.equal(result.preservedBindings,plan.preserved.length);assert.equal(result.addedBindings,plan.added.length);assert.equal(result.legacyAccounts,3);assert.equal(result.entry,true);assert.equal(f.reads(),1);assert.equal(f.logs.length,1);const positions=f.calls.map(x=>x.url.split('/').pop());assert.ok(positions.indexOf('deployments')<positions.indexOf('settings'));assert.ok(positions.lastIndexOf('deployments')>positions.indexOf('query'));assert.ok(!f.logs[0].includes('CREATE TABLE'));assert.ok(!f.logs[0].includes(env.ZS_APP_STAGE_D1_TOKEN));assert.ok(result.schemaDigest!==result.plannedSchemaDigest);
+ let f=mock();const result=await runInspect(env,MODE,f);assert.equal(result.deploymentAllowed,false);assert.equal(result.closureVerified,false);assert.equal(result.bindingPlanDigest,plan.digest);assert.equal(result.workerIdentityDigest,require('node:crypto').createHash('sha256').update(workerId).digest('hex'));assert.equal(result.versionUrlsEnabled,false);assert.equal(result.observabilityEnabled,false);assert.deepEqual(result.legacyDo,{activeVersion:version,namespaceAbsent:true,migrationAbsent:true,versionUrlCount:0,drainProven:false});assert.deepEqual(result.referenceCounts,{dispatch_namespace_outbounds:0,domains:0,durable_objects:0,queues:0,workers:0});assert.equal(result.preservedBindings,plan.preserved.length);assert.equal(result.addedBindings,plan.added.length);assert.equal(result.legacyAccounts,3);assert.equal(result.entry,true);assert.equal(f.reads(),1);assert.equal(f.logs.length,1);const positions=f.calls.map(x=>x.url.split('/').pop());assert.ok(positions.indexOf('deployments')<positions.indexOf('settings'));assert.ok(positions.lastIndexOf('deployments')>positions.indexOf('query'));assert.ok(!f.logs[0].includes('CREATE TABLE'));assert.ok(!f.logs[0].includes(env.ZS_APP_STAGE_D1_TOKEN));assert.ok(result.schemaDigest!==result.plannedSchemaDigest);assert.equal(f.calls.some(x=>x.url.includes('/workers/domains?')),false);assert.equal(f.calls.filter(x=>x.url.endsWith('/workers/scripts')).length,1);
  for(const [opts,pattern,reads] of [[{duplicate:true},/REQUEST_REUSED_OR_BUSY/,0],[{busy:true},/REQUEST_REUSED_OR_BUSY/,0],[{badRun:true},/RUN_SCOPE/,0],[{noData:true},/NO_DATA/,0],[{over:true},/QUOTA_RESERVE/,0],[{wrongDb:true},/DB_NAME_UUID_MISMATCH/,0],[{workerArray:true},/BETA_WORKER_IDENTITY/,0],[{workerPatch:{name:'other-worker'}},/BETA_WORKER_IDENTITY/,0],[{workerPatch:{subdomain:{url:'https://wrong.invalid',enabled:true,previews_enabled:false}}},/BETA_WORKER_SURFACE/,0],[{workerPatch:{references:{domains:[]}}},/BETA_WORKER_REFERENCES/,0],[{workerPatch:{references:{...workerRow.references,workers:[{id:'f'.repeat(32),name:'other'}]}}},/BETA_WORKER_EXTERNAL_REFERENCE/,0],[{versionPatch:{migration_tag:'prior'}},/DO_VERSION_EXISTING/,0],[{versionPatch:{id}},/DO_VERSION_UNKNOWN/,0],[{versionPatch:{bindings:undefined}},/DO_VERSION_UNKNOWN/,0],[{versionPatch:{urls:['https://old.example.invalid']}},/DO_VERSION_URL_CONFLICT/,0],[{versionPatch:{exports:{Other:{type:'durable-object'}}}},/DO_VERSION_EXISTING/,0],[{namespaceExisting:true},/DO_NAMESPACE_EXISTING/,0],[{namespacePartial:true},/DO_NAMESPACE_UNKNOWN/,0],[{namespaceLate:true},/DO_NAMESPACE_EXISTING/,1],[{workerChanged:true},/BETA_WORKER_CHANGED/,1],[{settings:{bindings:[]}},/LEGACY_SURFACE/,0],[{tamper:true},/STAGE_PREIMAGE/,1],[{writes:true},/READ_METRICS/,1],[{readFailure:true},/READ_UNKNOWN_NO_RETRY/,1],[{changed:true},/VERSION_CHANGED/,1],[{stale:true},/MAIN_CHANGED/,1],[{counts:{legacy:1001}},/TARGET_STATE/,1]]){
   f=mock(opts);await assert.rejects(()=>runInspect(env,MODE,f),pattern);assert.equal(f.reads(),reads);assert.equal(f.logs.length,0);
  }
@@ -90,6 +104,18 @@ const settings={bindings},secrets=bindings.filter(x=>x.type==='secret_text'),wor
  }
  for(const [opts,pattern] of [[{workerPatch:{id:'invalid'}},/BETA_WORKER_IDENTITY/],[{workerPatch:{subdomain:{url:null,enabled:true,previews_enabled:false}}},/BETA_WORKER_SURFACE/],[{workerPatch:{subdomain:{enabled:false,previews_enabled:false}}},/BETA_WORKER_SURFACE/],[{workerErrors:[{code:1000}]},/BETA_WORKER_UNKNOWN_ENVELOPE/],[{workerEnvelopeFailure:true},/BETA_WORKER_UNKNOWN_ENVELOPE/],[{workerHttp:403},/BETA_WORKER_UNKNOWN_ACCESS_DENIED/],[{workerHttp:401},/BETA_WORKER_UNKNOWN_ACCESS_DENIED/],[{workerHttp:429},/BETA_WORKER_UNKNOWN_RATE_LIMIT/],[{workerHttp:500},/BETA_WORKER_UNKNOWN_HTTP/],[{workerRetryAfter:true},/BETA_WORKER_UNKNOWN_RATE_LIMIT/],[{workerBadJson:true},/BETA_WORKER_UNKNOWN_JSON/],[{workerTransport:true},/BETA_WORKER_UNKNOWN_TRANSPORT/],[{workerProviderStop:true},/SHARED_INSPECT_PROVIDER_STOP/],[{workerOptionalUrl:true,originWrong:true},/BETA_WORKER_ORIGIN_UNKNOWN/],[{workerOptionalUrl:true,originHttp:403},/BETA_WORKER_ORIGIN_UNKNOWN/],[{workerOptionalUrl:true,originErrors:[{code:1000}]},/BETA_WORKER_ORIGIN_UNKNOWN/]]){
   f=mock(opts);await assert.rejects(()=>runInspect(env,MODE,f),pattern);assert.equal(f.reads(),0);assert.equal(f.logs.length,0);assert.equal(f.calls.filter(x=>x.url.endsWith('/workers/workers/'+d.NAME)).length,1);assert.ok(f.calls.at(-1).url.endsWith('/workers/workers/'+d.NAME)||f.calls.at(-1).url.endsWith('/workers/subdomain'));assert.equal(f.calls.some(x=>x.url.includes('/workers/workers?page=')),false);
+ }
+ // No broader domains call in the exact inspection path. Nonempty domain
+ // references must still stop before any route or fixed SQL read.
+ f=mock({workerPatch:{references:{...workerRow.references,domains:[{id:'fictional-domain'}]}}});await assert.rejects(()=>runInspect(env,MODE,f),/BETA_WORKER_EXTERNAL_REFERENCE/);assert.equal(f.reads(),0);assert.ok(!f.calls.some(x=>x.url.includes('/workers/domains?')||x.url.endsWith('/workers/scripts')));
+ for(const [opts,pattern] of [[{routeProviderStop:true},/SHARED_INSPECT_PROVIDER_STOP/],[{routeHttp:403},/ROUTE_INVENTORY_UNKNOWN/],[{routeHttp:429},/ROUTE_INVENTORY_UNKNOWN/],[{routeRetryAfter:true},/ROUTE_INVENTORY_UNKNOWN/],[{routeErrors:[{code:1000}]},/ROUTE_INVENTORY_UNKNOWN/],[{routePatch:{routes:undefined}},/ROUTE_INVENTORY_UNKNOWN/],[{routePatch:{routes:null}},/ROUTE_INVENTORY_UNKNOWN/],[{routePatch:{id:'other'}},/ROUTE_IDENTITY/],[{routePatch:{tag:'f'.repeat(32)}},/ROUTE_IDENTITY/],[{routeDuplicate:true},/ROUTE_IDENTITY/],[{routePatch:{routes:[{pattern:'fixture.invalid/*'}]}},/ROUTES_NOT_EMPTY/]]){
+  f=mock(opts);await assert.rejects(()=>runInspect(env,MODE,f),pattern);assert.equal(f.reads(),0);assert.equal(f.logs.length,0);assert.ok(f.calls.at(-1).url.endsWith('/workers/scripts'));assert.ok(!f.calls.some(x=>x.url.includes('/workers/domains?')));
+ }
+ for(const opts of [{namespaceOptionalPages:true},{namespaceOptionalPages:true,unrelatedNamespace:true}]){
+  f=mock(opts);assert.equal((await runInspect(env,MODE,f)).legacyDo.namespaceAbsent,true);
+ }
+ for(const opts of [{namespaceOptionalPages:true,namespaceMissingTotal:true},{namespaceInfoPatch:{total_pages:null}},{namespaceInfoPatch:{total_count:2}},{namespaceInfoPatch:{count:2}},{namespaceErrors:[{code:1000}]}]){
+  f=mock(opts);await assert.rejects(()=>runInspect(env,MODE,f),/DO_NAMESPACE_UNKNOWN/);assert.equal(f.reads(),0);assert.equal(f.logs.length,0);
  }
  f=mock({unrelatedNamespace:true});assert.equal((await runInspect(env,MODE,f)).legacyDo.namespaceAbsent,true);assert.ok(!f.logs[0].includes('fictional-other'));
  f=mock({counts:{locked:1}});assert.equal((await runInspect(env,MODE,f)).legacyLocked,true);

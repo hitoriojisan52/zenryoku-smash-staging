@@ -104,6 +104,21 @@ async function observeWorker(c,fetcher){
  }
  return {id:w.id,versionUrlsEnabled:sub.previews_enabled,observabilityEnabled:w.observability.enabled,referenceCounts:Object.fromEntries(keys.map(k=>[k,refs[k].length]))};
 }
+// Domain references are not route references. Keep the established route
+// observation, with explicit current evidence and no fallback after refusal.
+async function observeRoutes(c,worker,fetcher){
+ assertTarget(c);
+ let r,b;
+ try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/scripts',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});}
+ catch(e){if(['SHARED_INSPECT_PROVIDER_STOP','SHARED_INSPECT_PROVIDER_UNKNOWN'].includes(e?.message))throw e;stop('ROUTE_INVENTORY_UNKNOWN');}
+ if(r?.ok!==true||r.redirected!==false||[401,403,429].includes(r.status)||r.headers?.get('retry-after')!=null||r.headers?.get('link')!=null)stop('ROUTE_INVENTORY_UNKNOWN');
+ try{b=await r.json();}catch{stop('ROUTE_INVENTORY_UNKNOWN');}
+ if(b?.success!==true||(b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length!==0))||!Array.isArray(b.result))stop('ROUTE_INVENTORY_UNKNOWN');
+ const own=b.result.filter(x=>x?.id===stage.NAME);
+ if(own.length!==1||(Object.hasOwn(own[0],'tag')&&own[0].tag!==worker.id))stop('ROUTE_IDENTITY');
+ if(!Array.isArray(own[0].routes))stop('ROUTE_INVENTORY_UNKNOWN');
+ if(own[0].routes.length!==0)stop('ROUTES_NOT_EMPTY');
+}
 // Read-only check of exact active version and account namespace inventory.
 // A missing tag on an unrelated or undeployed version proves nothing. A
 // partial/unknown list cannot prove that the target has no existing class.
@@ -114,7 +129,7 @@ async function observeLegacyDo(c,worker,active,fetcher){
   try{
    const r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},signal:AbortSignal.timeout(15000)});
    if(r?.ok!==true||r.redirected!==false)stop(code);
-   const b=await r.json();if(b?.success!==true)stop(code);return b;
+   const b=await r.json();if(b?.success!==true||(b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length!==0)))stop(code);return b;
   }catch{stop(code)}
  };
  if(!/^[a-f0-9]{32}$/.test(worker?.id||'')||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(active?.version||'')))stop('DO_TARGET');
@@ -123,7 +138,7 @@ async function observeLegacyDo(c,worker,active,fetcher){
  if(v.migration_tag!=null||v.migrations!=null||v.bindings.some(b=>b.type==='durable_object_namespace')||(v.exports!=null&&(typeof v.exports!=='object'||Array.isArray(v.exports)||Object.keys(v.exports).length!==0)))stop('DO_VERSION_EXISTING');
  if(!worker.versionUrlsEnabled&&v.urls.length)stop('DO_VERSION_URL_CONFLICT');
  const ns=await get('/workers/durable_objects/namespaces?page=1&per_page=100','DO_NAMESPACE_UNKNOWN'),rows=ns.result,i=ns.result_info;
- if(!Array.isArray(rows)||rows.length>100||i?.page!==1||i.per_page!==100||i.count!==rows.length||i.total_count!==rows.length||!(i.total_pages===1||(!rows.length&&i.total_pages===0))||rows.some(x=>typeof x?.id!=='string'||!x.id||typeof x.script!=='string'||!x.script||typeof x.class!=='string'||!x.class)||new Set(rows.map(x=>x.id)).size!==rows.length)stop('DO_NAMESPACE_UNKNOWN');
+ if(!Array.isArray(rows)||rows.length>100||i?.page!==1||i.per_page!==100||i.count!==rows.length||i.total_count!==rows.length||(Object.hasOwn(i,'total_pages')&&!(i.total_pages===1||(!rows.length&&i.total_pages===0)))||rows.some(x=>typeof x?.id!=='string'||!x.id||typeof x.script!=='string'||!x.script||typeof x.class!=='string'||!x.class)||new Set(rows.map(x=>x.id)).size!==rows.length)stop('DO_NAMESPACE_UNKNOWN');
  if(rows.some(x=>x.script===stage.NAME))stop('DO_NAMESPACE_EXISTING');
  return {activeVersion:active.version,namespaceAbsent:true,migrationAbsent:true,versionUrlCount:v.urls.length,drainProven:false};
 }
@@ -140,9 +155,12 @@ async function runInspect(env,mode,{fetcher=fetch,clock=Date.now,assertMain=()=>
  // Bind the settings read to the same active version as the schema read.
  const before=await getActive(c,fetcher);
  const workerBefore=await observeWorker(c,fetcher);
- // Preserve the established route/domain checks; the legacy scripts read is
- // not redundant identity proof because beta references do not include routes.
- const surface=await stage.proveWorker(c,{fresh:false,allowCron:true,fetcher});
+ // The successful exact Worker detail already proves references.domains
+ // empty. Do not request the broader domain API, which requires a different
+ // permission. Route inventory is distinct; retain its check and stop on a
+ // protected response instead of allowing the legacy optional-read catch.
+ const surface=await stage.readWorkerSurface(c,{fresh:false,allowCron:true,fetcher});
+ await observeRoutes(c,workerBefore,fetcher);
  const bindingPlan=planStageBindings(c,surface,stage.parseSetupApproval(env.ZS_APP_STAGE_SETUP_APPROVAL),before.version,env.GITHUB_SHA,workerBefore.id);
  const doBefore=await observeLegacyDo(c,workerBefore,before,fetcher);
  const observed=await fixedInventory(c,fetcher,budget);
