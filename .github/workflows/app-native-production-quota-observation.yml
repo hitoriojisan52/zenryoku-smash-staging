@@ -1,0 +1,100 @@
+name: Production quota observation (no SQL)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/app-native-production-quota-observation.yml'
+      - 'scripts/app-native-production-quota-observation.cjs'
+      - 'tests/check-app-native-production-quota-observation.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      permit_record:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tests/check-app-native-production-quota-observation.cjs
+          node tests/check-app-native-production-initialization-inspect.cjs
+          node tests/check-app-native-production-initialization-preflight.cjs
+          node tests/check-app-native-production-normal-execution.cjs
+          node tests/check-d1-phase38-route-contract.cjs
+  authorize:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify owner and immutable run permit without production secrets
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/app-native-production-quota-observation.cjs
+  observe:
+    needs: [offline, authorize]
+    if: >-
+      needs.authorize.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed target and account analytics only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-quota-observation.cjs
