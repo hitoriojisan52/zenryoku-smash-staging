@@ -14,6 +14,10 @@ on:
       - 'tests/check-app-native-production-normal-workerd.cjs'
       - 'scripts/app-native-production-normal-deployment.cjs'
       - 'scripts/app-native-production-normal-execution.cjs'
+      - 'scripts/app-native-production-measured-quota.cjs'
+      - 'scripts/app-native-production-initialization-preflight.cjs'
+      - 'scripts/app-native-production-initialization-package.cjs'
+      - 'tests/check-app-native-production-initialization-preflight.cjs'
       - 'tests/check-app-native-production-normal-execution.cjs'
       - '.github/workflows/app-native-production-normal-closed.yml'
       - 'tests/check-app-native-production-normal-deployment.cjs'
@@ -42,6 +46,7 @@ jobs:
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
+          node tests/check-app-native-production-initialization-preflight.cjs
           node tests/check-app-native-production-last-access-schema.cjs
           node scripts/shared-quota-continuity.cjs --self-test
           node tests/check-app-native-production-target.cjs
