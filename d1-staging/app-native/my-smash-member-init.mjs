@@ -2,6 +2,7 @@
  * member/admin transaction. No direct route, deployment, or schema mutation. */
 import {appNativeHashRequest} from './schedule-add.mjs';
 import {currentSample} from './my-smash-samples.mjs';
+import {formalAdminSqlForDb} from './effective-role.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_MEMBER_INIT_GUARD','$.ok') END AS authorized",...v);
 const memberName="substr(COALESCE(NULLIF(m.name_kana,''),m.display_name),1,40)";
@@ -27,6 +28,7 @@ export const autoMemberPendingSql=`WITH pending AS (
  CASE WHEN (p.member_id IS NULL OR p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0) AND ${activeProgram} AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=m.member_id AND j.kind='first_card') THEN 1 ELSE 0 END AS reward
  FROM members m LEFT JOIN app_smash_profiles p USING(member_id) WHERE m.active=1
 ) SELECT * FROM pending WHERE profile=1 OR sr=1 OR ur=1 OR reward=1 ORDER BY member_id LIMIT 1001`;
+export const autoMemberPendingSqlForDb=db=>db.sharedAuthorityEnabled===true?autoMemberPendingSql.replace('m.member_id,m.is_admin,','m.member_id,CASE WHEN '+formalAdminSqlForDb(db)+' THEN 1 ELSE 0 END AS is_admin,').replace('CASE WHEN m.is_admin=1 AND NOT EXISTS','CASE WHEN '+formalAdminSqlForDb(db)+' AND NOT EXISTS'):autoMemberPendingSql;
 export async function autoMemberCards(db,{memberId,actor,at,auditHmacKey,admin=false,samples=false}){
  const stable=await appNativeHashRequest(auditHmacKey,['my-smash.card.v1',memberId]);
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash.auto-member.v1',memberId,actor,at,admin]);
@@ -39,7 +41,7 @@ export async function autoMemberCards(db,{memberId,actor,at,auditHmacKey,admin=f
  q(db,"INSERT INTO app_smash_cards SELECT ?,'SR',p.member_id,1 FROM app_smash_profiles p WHERE p.member_id=? AND p.consent='accepted' ON CONFLICT(owner_member_id,rarity) WHERE owner_member_id IS NOT NULL DO NOTHING",'SR-'+stable,memberId),
  ...autoFirstCardReward(db,{memberId,at,requestHash:hash})];
  if(admin){
-  ss.push(guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND active=1 AND is_admin=1)",memberId),
+  ss.push(guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.active=1 AND "+(db.sharedAuthorityEnabled===true?formalAdminSqlForDb(db):'m.is_admin=1')+")",memberId),
    q(db,"INSERT INTO app_smash_cards VALUES(?,'UR',?,1) ON CONFLICT(owner_member_id,rarity) WHERE owner_member_id IS NOT NULL DO NOTHING",'UR-'+stable,memberId),
    q(db,"INSERT INTO app_smash_admin_operations SELECT ?,?,?,'managedUrAuto',?,json_object('source','memberLifecycle'),json_object('detail',json_object('cardId',c.card_id,'ownerMemberId',c.owner_member_id,'cardVersion',1,'name',"+memberName+",'artKey',"+sample+",'effect','none','imageHash',NULL,'source','memberLifecycle')),json_object('operationId',?,'action','managedUrAuto','version',a.version+1,'cardId',c.card_id,'cardVersion',1) FROM app_smash_cards c JOIN members m ON m.member_id=c.owner_member_id CROSS JOIN app_smash_admin_control a WHERE c.owner_member_id=? AND c.rarity='UR' AND a.singleton_key='smash' AND NOT EXISTS(SELECT 1 FROM app_smash_managed_card_content f WHERE f.card_id=c.card_id)",urOp,actor,hash,at,urOp,memberId),
    q(db,"UPDATE app_smash_admin_control SET version=version+1 WHERE singleton_key='smash' AND changes()=1"),
