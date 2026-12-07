@@ -28,6 +28,8 @@ on:
       - 'tests/check-shared-role-isolated-initialize.cjs'
       - 'tests/check-shared-role-isolated-fixture.cjs'
       - 'd1-staging/app-native/shared-role-isolated-worker.mjs'
+      - 'd1-staging/app-native/shared-role-isolated-access.mjs'
+      - 'scripts/shared-role-isolated-private-transport.cjs'
       - 'tests/check-shared-role-isolated-worker.cjs'
       - 'scripts/shared-role-isolated-package.cjs'
       - 'tests/check-shared-role-isolated-runtime.cjs'

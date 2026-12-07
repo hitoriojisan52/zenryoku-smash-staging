@@ -109,7 +109,41 @@ async function withPrivateTransport({getPlatformProxy,gate,proveTarget,scenario}
   if(failed) fail('RECONCILE');
   return {...result,proxyDisposed:true};
 }
-module.exports={config,withPrivateTransport,TARGET,ORIGIN,MAX_CALLS};
+// Reuse the bounded response and exact scenario. No default network client,
+// live entry point, resource mutation, retry, or permit issuance here.
+async function withAccessTransport({fetcher,gate,origin,audience,revision,clientId,clientSecret,proveTarget}={}){
+ const {fixedScenario}=require('./shared-role-isolated-scenario-core.cjs');
+ if(typeof fetcher!=='function'||typeof proveTarget!=='function'||!/^https:\/\/zenryoku-smash-shared-role-isolated\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(origin||'')||!/^[a-f0-9]{64}$/.test(audience||'')||!/^[a-f0-9]{40}$/.test(revision||'')||!/^[a-f0-9]{64}$/.test(gate||'')||!/^[A-Za-z0-9._-]{10,200}$/.test(clientId||'')||!(/^(?:[a-f0-9]{64}|cfast_[A-Za-z0-9]{48})$/).test(clientSecret||'')||clientSecret===gate)fail('ACCESS_SCOPE');
+ const started=performance.now(),left=()=>SESSION_MS-(performance.now()-started);
+ const proof=()=>bounded(()=>proveTarget({origin,audience,revision}),Math.min(START_MS,left()));
+ let calls=0,stopped=false,busy=false;
+ if(await proof()!==true)fail('TARGET');
+ const call=async(route,{body,headers={},wrongGate=false}={})=>{
+  if(stopped||busy||!ROUTES.has(route)||calls>=MAX_CALLS||left()<=0)fail('REQUEST_SCOPE');
+  const method=ROUTES.get(route),h=new Headers(headers);
+  if(method==='GET'&&body!==undefined||[...h.keys()].some(k=>!['cookie','x-csrf-token'].includes(k))||[...h.values()].some(v=>Buffer.byteLength(v)>2048))fail('REQUEST_SCOPE');
+  h.set('authorization','Bearer '+(wrongGate?(gate[0]==='0'?'1':'0')+gate.slice(1):gate));
+  h.set('CF-Access-Client-Id',clientId);h.set('CF-Access-Client-Secret',clientSecret);
+  h.set('origin',origin);h.set('sec-fetch-site','same-origin');h.set('x-zs-request','1');
+  let encoded;
+  if(method==='POST'){encoded=JSON.stringify(body??{});if(typeof encoded!=='string'||Buffer.byteLength(encoded)>8192)fail('BODY_SCOPE');h.set('content-type','application/json');}
+  calls++;busy=true;
+  try{
+   return await bounded(async()=>{
+    const r=await fetcher(origin+'/d1-app/v1/'+route,{method,headers:h,redirect:'manual',signal:AbortSignal.timeout(Math.max(1,Math.floor(Math.min(CALL_MS,left())))),...(method==='POST'?{body:encoded}:{})});
+    if(r?.redirected!==false||r.headers?.get('x-zs-isolated-access')!==revision)fail('ACCESS_RESPONSE');
+    return captureResponse(r);
+   },Math.min(CALL_MS,left()));
+  }catch{stopped=true;fail('RECONCILE');}finally{busy=false;}
+ };
+ try{
+  const result=await bounded(()=>fixedScenario(call),left());
+  stopped=true;
+  if(busy||calls!==34||await proof()!==true)fail('TARGET');
+  return {calls,scenarioCompleted:true,checks:result.checks,counters:result.counters};
+ }catch{stopped=true;fail('RECONCILE');}
+}
+module.exports={config,withPrivateTransport,withAccessTransport,TARGET,ORIGIN,MAX_CALLS};
 // Offline-only mock, never loads Wrangler or makes a network request.
 if(require.main===module){(async()=>{
   const assert=require('node:assert/strict');

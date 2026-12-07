@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN8（Access隔離検証・#517）** — ユーザー明示承認7477924470、具体条件7477793952。GEN7固定490d8b33から既存隔離BFF/DO/fixture/34call scenario/40call・120秒・15秒 transport上限を再利用、Access ctx.aud+限定origin+既存gate、内部origin変換、edge拒否とfixture応答区別を追加するoffline候補。実環境・初回DO欠測許可は未消費/未実行。標準AccessのFree契約・既存専用資源・正常権限・排他・全namespace空・D1/Worker70%reserve・全経路Workflow非消費を実確認前は設定/配備/試験禁止。旧run/permit/旧in-place No-Go維持。旧GEN7 CI/評価は再利用、GEN8差分評価別。実接続/実行器は未接続、ユーザー作業不可欠なら事前可否確認。詳細#517。
+
 - **D-MODE-20261207 GEN7（通常更新ビルド候補・#517）** — GEN6 PR1005 fixed `fdf2ff96` CI6/6・Codex指摘0、未統合/未有効化。候補専用の別descendant。既存shared-role-stage-packageの資産生成をGEN2共通buildへ接続、DO初回登録と登録後通常コード更新のdry-run configを分離。初回tag/class登録は既存のまま、通常buildは同じDO class/bindingを保持しmigrationを再要求しない。通常版生成自体は実配備許可ではない。既存upload契約は初回migration必須のまま、実CLI/配備/承認/DB/DO/Secrets/無料枠/権限変更なし。2build回帰候補。既存GEN6を変更せず、CIは次の統合可能条件確定後に実施。詳細#517。
 
 - **D-MODE-20261207 GEN6（共通パスフレーズ候補・#517）** — 基準main `6579905f`、GEN5 PR1004 CI6/6・独立再評価指摘0、検証配備run47778720568結果確認待ち。既存#999固定 `dc2848ac` の業務・SQL・UI・架空回帰を再利用、最新mainとの重複5ファイルを選別：auth/workerはGEN5環境識別を保持して候補差分を結合、stage workflowはブラウザ試験のみ、stage builderの旧inspect入口は採用しない、索引は最新を維持。旧本番生成物のshared-role拒否、実機能有効化・DDL・DO migration/Secrets・公開・配備は未承認のまま。Draft/offline専用、通常配備経路・実DB未変更。旧#999と隔離資源/証跡は保全。GEN6 CI・独立評価・実配備は別条件。最新は#517優先。

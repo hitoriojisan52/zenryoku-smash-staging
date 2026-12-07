@@ -4,6 +4,7 @@ const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated
 (async()=>{
  const {createIsolatedHandler,isolatedProvider,origin,scope}=await import('../d1-staging/app-native/shared-role-isolated-worker.mjs');
  const {createCredential,verifyCredential}=await import('../d1-staging/app-native/shared-role-credential-candidate.mjs');
+ const {createAccessHandler}=await import('../d1-staging/app-native/shared-role-isolated-access.mjs');
  const revision='a'.repeat(40),p=await buildIsolatedFixture(path.resolve(__dirname,'..'),{revision}),db=new DatabaseSync(':memory:');
  db.exec('PRAGMA foreign_keys=ON');localBatch(db,p.batch);
  const prior=global.fetch;global.fetch=async()=>{throw Error('TEST_NETWORK_FORBIDDEN')};
@@ -23,6 +24,22 @@ const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated
   await status(call('auth/liff/challenge',{}, {},{...env,ISOLATED_REVISION:'b'.repeat(40)}),404);
   await status(call('auth/start'),404);await status(call('line/webhook'),404);
   await status(call('receipt/upload'),404);assert.equal(reads,0);assert.equal(rpc,0);
+  const accessOrigin='https://zenryoku-smash-shared-role-isolated.fixture.workers.dev',audience='a'.repeat(64),ctx={access:{aud:audience}},aw=createAccessHandler(revision,{origin:accessOrigin,audience});
+  const accessCall=(context,extra={},url=accessOrigin+'/d1-app/v1/auth/liff/challenge')=>aw.fetch(new Request(url,{method:'POST',headers:{...base,origin:accessOrigin,...extra},body:'{}'}),env,context);
+  for(const [context,extra,url] of [[{},{}],[{access:{aud:'b'.repeat(64)}},{}],[{}, {'cf-access-jwt-assertion':'forged'}],[ctx,{origin}],[ctx,{},'https://other.example/d1-app/v1/auth/liff/challenge'],[ctx,{},accessOrigin+'/d1-app/v1/auth/liff/challenge?x=1']]){
+   const denied=await status(accessCall(context,extra,url),404);assert.equal(denied.headers.has('x-zs-isolated-access'),false);
+  }
+  const wrong=await status(accessCall(ctx,{authorization:'Bearer wrong'}),404);assert.equal(wrong.headers.get('x-zs-isolated-access'),revision);assert.equal(reads,0);
+  const ok=await status(accessCall(ctx,{'cf-access-client-id':'fictional','cf-access-client-secret':'fictional'}),200);assert.equal(ok.headers.get('x-zs-isolated-access'),revision);assert.ok(ok.headers.getSetCookie().length);assert.ok((await ok.json()).data.challenge);
+  assert.equal(aw.scheduled(),undefined);
+  assert.throws(()=>createAccessHandler(revision,{origin:'https://other.example',audience}),/ACCESS_CONFIG/);
+  const {withAccessTransport}=require('../scripts/shared-role-isolated-private-transport.cjs');
+  const transport={gate:env.ISOLATED_GATE_KEY,origin:accessOrigin,audience,revision,clientId:'fictional.access',clientSecret:'f'.repeat(64),proveTarget:async()=>true};
+  let calls=0;
+  await assert.rejects(()=>withAccessTransport({...transport,fetcher:async(url,o)=>{calls++;assert.equal(url,accessOrigin+'/d1-app/v1/auth/liff/challenge');assert.equal(o.redirect,'manual');assert.equal(o.headers.get('cf-access-client-secret'),transport.clientSecret);return new Response(null,{status:403});}}),/RECONCILE/);assert.equal(calls,1);
+  await assert.rejects(()=>withAccessTransport({...transport,proveTarget:async()=>false,fetcher:async()=>{calls++;}}),/TARGET/);assert.equal(calls,1);
+  await assert.rejects(()=>withAccessTransport({...transport,origin:'https://other.example',fetcher:async()=>{calls++;}}),/ACCESS_SCOPE/);assert.equal(calls,1);
+  console.log('GEN8 Access context/audience/origin, independent gate, fixture response witness, edge denial/redirect non-retry PASS (simulated Access)');
   assert.equal((await isolatedProvider('https://api.line.me/v2/bot/message/push',{method:'POST',redirect:'manual'})).status,401);
   assert.equal((await isolatedProvider('https://example.com',{method:'GET',redirect:'manual'})).status,401);
   db.exec('CREATE TABLE zs_app_business_stage_guard(x)');
