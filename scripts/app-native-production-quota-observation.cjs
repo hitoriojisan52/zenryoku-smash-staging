@@ -90,16 +90,31 @@ async function runObservation({env,auth,fetcher,clock=Date.now,report=()=>{},dep
   if(r?.headers?.get('retry-after')!=null&&r.status!==429)fail('RETRY_AFTER');
   return r;
  };
- const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock});
+ const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock,report:n=>{if(/^REST_[A-Z0-9_]+$/.test(n))report('REST_PHASE',{code:n})}});
  const closed=w=>w?.name===spec.worker&&typeof w.id==='string'&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false&&w.observability?.enabled===false&&w.logpush===false&&Number.isFinite(Date.parse(w.deployed_on));
  const w=complete(await get({path:'workers/workers?page=1&per_page=100'}),1)[0],d=complete(await get({path:'d1/database?page=1&per_page=100'}),1)[0];
  if(!closed(w)||d?.name!==spec.database||targetCommitment({accountId:account,workerId:w.id,databaseId:d.uuid})!==targetHash)fail('TARGET');
- const s=(await get({path:sp+'/subdomain'})).result,domains=(await get({path:'workers/domains?service='+encodeURIComponent(spec.worker)})).result,schedules=(await get({path:sp+'/schedules'})).result?.schedules,scripts=(await get({path:'workers/scripts'})).result;
- if(s?.enabled!==false||s?.previews_enabled!==false||!empty(domains)||!empty(schedules)||!Array.isArray(scripts)||scripts.length!==1||scripts[0]?.id!==spec.worker||!empty(scripts[0].routes))fail('CLOSURE');
- complete(await get({path:zone.slice(root.length),zone:true}),0);
- complete(await get({path:'pages/projects?page=1&per_page=10'}),0);
+ report('TARGET_MATCHED',{matched:true});
+ const s=(await get({path:sp+'/subdomain'})).result;
+ if(s?.enabled!==false||s?.previews_enabled!==false)fail('CLOSURE_SUBDOMAIN');
+ const domains=(await get({path:'workers/domains?service='+encodeURIComponent(spec.worker)})).result;
+ if(!empty(domains))fail('CLOSURE_DOMAINS');
+ const schedules=(await get({path:sp+'/schedules'})).result?.schedules;
+ if(!empty(schedules))fail('CLOSURE_SCHEDULES');
+ const scripts=(await get({path:'workers/scripts'})).result;
+ if(!Array.isArray(scripts)||scripts.length!==1||scripts[0]?.id!==spec.worker)fail('CLOSURE_SCRIPTS');
+ // Cloudflare's scripts.list routes field is optional and nullable. Neither
+ // absence nor null proves no route. Require independent complete empty zones
+ // (routes are zone-scoped), no custom domains, no Pages, and closed Worker.
+ // Keep the ordinary deployment gate unchanged; this is observation only.
+ const routes=scripts[0].routes,routeShape=routes===undefined&&!Object.hasOwn(scripts[0],'routes')?'OMITTED':routes===null?'NULL':empty(routes)?'EMPTY':'INVALID_OR_PRESENT';
+ report('SCRIPT_ROUTES_SHAPE',{state:routeShape});
+ if(routeShape==='INVALID_OR_PRESENT')fail('CLOSURE_ROUTES');
+ try{complete(await get({path:zone.slice(root.length),zone:true}),0)}catch(e){if(e?.message==='PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_INVENTORY')fail('CLOSURE_ZONES');throw e}
+ try{complete(await get({path:'pages/projects?page=1&per_page=10'}),0)}catch(e){if(e?.message==='PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_INVENTORY')fail('CLOSURE_PAGES');throw e}
  const latest=complete(await get({path:'workers/workers?page=1&per_page=100'}),1)[0];
- if(!closed(latest)||latest.id!==w.id)fail('CLOSURE');
+ if(!closed(latest)||latest.id!==w.id)fail('CLOSURE_RECHECK');
+ report('CLOSURE_CONFIRMED',{routeShape,emptyZones:true,emptyPages:true,publicEnabled:false,previewEnabled:false,deploymentAllowed:false});
  if(await auth.refresh()!==true)fail('AUTH');
  stage='ANALYTICS';
  const fence=createReadOnlyFetch(account,transport,buildPlan()).read;
@@ -126,7 +141,7 @@ async function runObservation({env,auth,fetcher,clock=Date.now,report=()=>{},dep
  const worker=await observe('worker',checkWorkerQuota,'PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA');
  stage='DONE';window();if(await auth.refresh()!==true)fail('AUTH');window();
  if(analyticsCalls!==2)fail('ANALYTICS_INCOMPLETE');
- const common={day,revision:env.GITHUB_SHA,targetHash,calls,analyticsCalls,sqlCalls:0,closureObserved:true,versionVerified:false,accountCoverageComplete:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
+ const common={day,revision:env.GITHUB_SHA,targetHash,calls,analyticsCalls,sqlCalls:0,closureObserved:true,routeShape,versionVerified:false,accountCoverageComplete:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
  const state=d1.state==='NO_DATA'?'D1_NO_DATA':worker.state==='NO_DATA'?'WORKER_NO_DATA':d1.withinReserve&&worker.withinReserve?'MEASURED':'INSUFFICIENT_RESERVE';
  const result={...common,state,d1,worker};
  report('RESULT',result);
