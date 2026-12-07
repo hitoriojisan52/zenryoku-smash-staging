@@ -190,11 +190,23 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  console.log('GEN14 shared closed-update sequence 10/10 and non-resend PASS');
  // GEN16: explicit complete history, exact closed surface and catalog proof.
  for(const patch of [
-  {beforeDeployments:deps(before)}, {afterDeployments:deps(after)},
-  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{page:1,count:2,total_count:3,total_pages:2}}},
+  {beforeDeployments:deps(before)}, {afterDeployments:deps(after)}, {beforeDeployments:deps(before),afterDeployments:deps(after)},
   {afterVersions:{...ordinary.afterVersions,result_info:{total_count:4}}},
+  {beforeVersions:{...ordinary.beforeVersions,result_info:{page:1,count:3,total_pages:1}}},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{total_count:2}}}
+ ])assert.equal(verifyOrdinaryInventoryTransition({...ordinary,...patch}).newNumber,19);
+ for(const patch of [
+  {beforeDeployments:deps(before.slice(0,1))},{afterDeployments:deps([after[0],before[0]])},
+  {beforeDeployments:deps([before[0],before[0]])},{beforeDeployments:deps([before[1],before[0]])},
+  {beforeDeployments:deps([{...before[0],versions:[{version_id:vId(18),percentage:99}]},before[1]])},
+  {beforeVersions:vi([18,17,15]),beforeDeployments:deps(before)},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:null}},
+  {beforeDeployments:{...ordinary.beforeDeployments,result_info:{page:1,count:2,total_count:3,total_pages:2}}},
+  {afterVersions:{...ordinary.afterVersions,result_info:{count:4}}},
+  {afterVersions:{...ordinary.afterVersions,result_info:{total_count:4,cursor:'next'}}},
   {beforeDeployments:{...ordinary.beforeDeployments,result_info:{...ordinary.beforeDeployments.result_info,per_page:1}}}
  ])assert.throws(()=>verifyOrdinaryInventoryTransition({...ordinary,...patch}),/ORDINARY_INVENTORY_INCOMPLETE/);
+ console.log('GEN35 inventory response: 6 valid shapes, 11 incomplete/contradictory rejected PASS');
  let reviewCases=5;
  for(const [stage,patch] of [
   ['before',{worker:{...closedSurface.worker,logpush:true}}],

@@ -252,8 +252,8 @@ async function observeOrdinary(mode){
   if(p===sp+'/schedules')return response(envelope({schedules:[]}));
   if(p==='workers/scripts')return response(envelope([{id:spec.worker,...(mode==='runner-routes-omitted'?{}:{routes:mode.includes('routes-null')?null:mode==='runner-routes-present'?[{}]:mode==='runner-routes-malformed'?false:[]})}]));
   if(p==='pages/projects?page=1&per_page=10')return response(page(mode==='runner-routes-null-pages'?[{}]:[]));
-  if(p===wp+'/versions?page=1&per_page=100')return response(post?inv([5,4,3,2]):mode==='authorized-prior-drift'?inv([5,3,2]):beforeV);
-  if(p===sp+'/deployments?page=1&per_page=100')return response(mode==='missing-page'?envelope({deployments:old}):ds(post?next:old));
+  if(p===wp+'/versions?page=1&per_page=100'){const v=post?inv([5,4,3,2]):mode==='authorized-prior-drift'?inv([5,3,2]):beforeV;return response(mode==='runner-inventory-provider-shape'?{...v,result_info:{total_count:v.result.length}}:v)}
+  if(p===sp+'/deployments?page=1&per_page=100')return response(mode==='missing-page'?envelope({deployments:old.slice(0,1)}):mode==='runner-inventory-provider-shape'?envelope({deployments:post?next:old}):ds(post?next:old));
   if(p===sp+'/versions/'+(post?id(5):priorId)){versionReads++;return response(envelope({id:post?id(5):priorId,number:post?5:4,resources:{bindings}}))}
   if(p===wp+'/versions/'+id(5)+'?include=modules'){versionReads++;if(runnerMode){const v=mode==='runner-post-drift'?{...ordinaryVersion,modules:[]}:ordinaryVersion;return response(envelope(v))}return response(envelope({id:id(5),number:5,modules:[],...(mode==='alternative'?{}:{bindings})}))}
   if(p===sp+'/settings')return response(envelope({compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false,bindings}));
@@ -303,7 +303,7 @@ async function observeOrdinary(mode){
  }
  if(runnerMode){
   const run=()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:auth,fetcher,clock:()=>at});
-  if(['runner-ok','runner-five-buckets','runner-routes-null','runner-routes-omitted'].includes(mode)){
+  if(['runner-ok','runner-five-buckets','runner-routes-null','runner-routes-omitted','runner-inventory-provider-shape'].includes(mode)){
    const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.equal(result.rowsRead,489);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);assert.equal(result.releaseAllowed,false);assert.equal(sessions,1);assert.equal(bucketCalls,bucketPlan);assert.equal(puts,1);assert.equal(sql,3);assert.ok(calls<=60);
   }else if(mode.startsWith('runner-routes-')){
    await assert.rejects(run);assert.equal(sessions,0);assert.equal(bucketCalls,0);assert.equal(puts,0);assert.ok(calls<=60);
@@ -338,6 +338,8 @@ async function observeOrdinary(mode){
  console.log('GEN18 complete ordinary candidate: 7/7, unified 60-call budget, exact PUT/readback and non-resend PASS');
  for(const mode of ['runner-routes-null','runner-routes-omitted','runner-routes-null-zone','runner-routes-null-pages','runner-routes-present','runner-routes-malformed'])await observeOrdinary(mode);
  console.log('GEN32 ordinary route shape: 6/6, independent empty zones/pages and no mutation on drift PASS');
+ await observeOrdinary('runner-inventory-provider-shape');
+ console.log('GEN35 full runner: provider optional metadata, exact history and pre/post verification PASS');
  for(const mode of ['ok','edited','prior-drift','number','wrong-target','revision','expiry','extra','old-permit','approval-edited','approval-missing','replay','other-run','other-workflow','other-actor','run-before-permit','wrong-repo','old-main','no-mode','changed-after-proof','local-stale','main-changed'])await ordinaryAuthFixture(mode);
  for(const mode of ['authorized-ok','authorized-repeat','authorized-prior-drift','authorized-metadata-drift'])await observeOrdinary(mode);
  console.log('GEN19 ordinary per-run approval/metadata: 26/26, immutable run scope, prior pins, shared 60-call budget and no replay PASS');

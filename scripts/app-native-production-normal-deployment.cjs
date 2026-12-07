@@ -140,13 +140,23 @@ function verifyInventoryTransition({beforeVersions,beforeDeployments,afterVersio
 // The caller must separately prove current main, exact account/target, shared
 // exclusion, approval, quota and code/bindings/surface readback.
 // Keep the historical first construction verifyInventoryTransition unchanged.
-// Ordinary updates require positive completeness evidence for BOTH lists.
-// The historical #4→#5 contract deliberately retains its existing pins.
-// Cloudflare documents optional result_info on the deployment list; an
-// omitted envelope is not proof of completeness.
-function ordinaryPage(b,n){
+// Require positive completeness evidence, not a particular optional field
+// combination. Versions is paginated. Deployments is documented as a single
+// list with active deployment first (no pagination query parameters).
+// GEN35: match the existing proven initial inventory contract. If the
+// deployment envelope is omitted, additionally prove the complete linear
+// deployment suffix against the independently complete version inventory.
+// No fallback for contradictory metadata, gaps, repeats, or mixed traffic.
+function ordinaryPage(b,n,versions){
  const i=b?.result_info;
- if(!plainObject(i)||i.page!==1||i.count!==n||i.total_count!==n||i.total_pages!==1||i.per_page!==undefined&&(!Number.isSafeInteger(i.per_page)||i.per_page<n||i.per_page>100))fail('ORDINARY_INVENTORY_INCOMPLETE');
+ if(versions!==undefined&&i===undefined){
+  const v=versions?.result,ds=b?.result?.deployments;
+  if(!Array.isArray(v)||!Array.isArray(ds)||v.length<2||n!==v.length-1)fail('ORDINARY_INVENTORY_INCOMPLETE');
+  const ordered=[...v].sort((a,b)=>b.number-a.number);
+  if(ordered.some((x,j)=>!Number.isSafeInteger(x.number)||x.number<1||j>0&&x.number!==ordered[j-1].number-1)||ds.some((x,j)=>x?.strategy!=='percentage'||!Array.isArray(x.versions)||x.versions.length!==1||x.versions[0]?.percentage!==100||x.versions[0]?.version_id!==ordered[j].id))fail('ORDINARY_INVENTORY_INCOMPLETE');
+  return;
+ }
+ if(!plainObject(i)||!(i.total_count===n||i.page===1&&i.count===n&&i.total_pages===1)||Object.hasOwn(i,'page')&&i.page!==1||Object.hasOwn(i,'count')&&i.count!==n||Object.hasOwn(i,'total_count')&&i.total_count!==n||Object.hasOwn(i,'total_pages')&&i.total_pages!==1||Object.hasOwn(i,'per_page')&&(!Number.isSafeInteger(i.per_page)||i.per_page<n||i.per_page>100)||i.cursor!=null&&i.cursor!=='')fail('ORDINARY_INVENTORY_INCOMPLETE');
 }
 function verifyOrdinaryInventoryTransition({beforeVersions,beforeDeployments,afterVersions,afterDeployments,priorId,newId,notBefore,now}={}){
  const n=beforeVersions?.result?.length,d=beforeDeployments?.result?.deployments?.length;
@@ -156,7 +166,7 @@ function verifyOrdinaryInventoryTransition({beforeVersions,beforeDeployments,aft
  for(const b of [beforeVersions,afterVersions,beforeDeployments,afterDeployments]){
   if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('ORDINARY_RESPONSE');
  }
- ordinaryPage(beforeVersions,n);ordinaryPage(afterVersions,n+1);ordinaryPage(beforeDeployments,d);ordinaryPage(afterDeployments,d+1);
+ ordinaryPage(beforeVersions,n);ordinaryPage(afterVersions,n+1);ordinaryPage(beforeDeployments,d,beforeVersions);ordinaryPage(afterDeployments,d+1,afterVersions);
  const old=inventory(beforeVersions,n),next=inventory(afterVersions,n+1);
  if(old.some(v=>v.number<1)||next.some(v=>v.number<1))fail('ORDINARY_VERSION_HISTORY');
  const latest=old.reduce((a,b)=>a.number>b.number?a:b);
@@ -180,7 +190,7 @@ function verifyOrdinaryInventoryObservation({versions,deployments,priorId,priorR
  const n=versions?.result?.length,d=deployments?.result?.deployments?.length;
  if(!Number.isSafeInteger(n)||n<1||n>100||!Number.isSafeInteger(d)||d<1||d>100||!uuid(priorId)||typeof priorRevision!=='string'||!/^[a-f0-9]{40}$/.test(priorRevision)||!Number.isFinite(now))fail('ORDINARY_SCOPE');
  for(const b of [versions,deployments])if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('ORDINARY_RESPONSE');
- ordinaryPage(versions,n);ordinaryPage(deployments,d);
+ ordinaryPage(versions,n);ordinaryPage(deployments,d,versions);
  const v=inventory(versions,n);
  if(v.some(x=>x.number<1))fail('ORDINARY_VERSION_HISTORY');
  const latest=v.reduce((a,b)=>a.number>b.number?a:b);

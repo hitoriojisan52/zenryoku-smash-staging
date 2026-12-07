@@ -403,6 +403,11 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    if(database?.uuid!==databaseId||database.name!==spec.database)fail('ORDINARY_TARGET');
   }
   const versions=await get({path:wp+'/versions?page=1&per_page=100'}),deployments=await get({path:sp+'/deployments?page=1&per_page=100'});
+  const shape=(b,items)=>{
+   const i=b?.result_info;
+   return {items:Array.isArray(items)?items.length:null,metadata:i===undefined?'OMITTED':i===null?'NULL':typeof i==='object'&&!Array.isArray(i)?'OBJECT':'INVALID',...Object.fromEntries(['page','count','total_count','total_pages','per_page'].map(k=>[k,i&&Object.hasOwn(i,k)?Number.isSafeInteger(i[k])?i[k]:'INVALID':'OMITTED'])),cursor:i?.cursor==null||i.cursor===''?'ABSENT':'PRESENT'};
+  };
+  report('ORDINARY_INVENTORY_SHAPE',{post,recovery:!!recovery,versions:shape(versions,versions?.result),deployments:shape(deployments,deployments?.result?.deployments)});
   if(!recovery&&!post&&priorVersionHash!==undefined){
    const matches=versions.result?.filter(v=>validUuid(v?.id)&&versionHash(v.id)===priorVersionHash);
    const deployment=deployments.result?.deployments?.[0];
