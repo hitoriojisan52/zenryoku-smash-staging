@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261208 GEN38 専用readback認可候補（#517/#1020）** — be180f9 CI2/2成功。既存readback認可の共用に専用kind・source push run/前後版・owner承認/permit・単一authorized intent digestを追加、旧権限/特例UNKNOWN/書込との分離、別の単回claim・既存metadata/実測quota/60call read-only接続候補、架空6ケース追加。privateのみ、CLI/Workflow未接続。最新CI・独立評価・独立保全未確定、統合禁止。残：切戻し契約、負荷適正化、排他的Workflow接続、独立評価・保全。実本番は別承認、#971停止・非再送維持。
+
 - **D-MODE-20261208 GEN38 readback候補（#517/#1020）** — 01023ee CI2/2・前回Drive保全済。初回非公開更新専用witnessのinventory/read-only reader共用、旧kind・pin不一致拒否、更新済/旧版保持/NO_DATA/コード相違の架空回帰追加。旧版保持は再送許可ではない。実認可/CLI/Workflow接続は未完、CI/独立評価/独立保全未確認、統合禁止。次：専用source-run/approval/permit認可と旧版切戻し契約、排他的Workflow接続、GitHub負荷適正化。既存安全条件・#971停止・実本番別承認維持。
 
 - **D-MODE-20261208 GEN38（#517 通常本番配備接続候補）** — 承認7491319701、基準430df317、GEN37観測run47882498921成功・観測permit消費済。既存GitHub証跡関数を初回非公開更新専用の別kindに再利用、観測/実行候補の混在・旧permit・期限・追加項目拒否の架空回帰を追加。両関数ともremoteAuthorized=false・deploymentAllowed=false、実CLI/Workflow/旧実行器は未変更。前候補9d808e0 CI2/2成功・Drive実patch3/3一致。新候補はprivate単回実行認可（毎回全証跡・固定版再照合・terminal停止）と既存metadata/60call/非公開実行器の接続、専用認可intentを追加。a6fb6f1 CI2/2成功・Drive実patch3/3一致。実行ラッパー全体の架空回帰6件（成功/再送拒否/NO_DATA/旧版ずれ/PUT不明/配備後GitHub拒否）を追加、最新版CI・独立評価/保全は未確認、統合不可。次：GitHub再照合負荷適正化・専用readback/切戻し・排他的Workflow接続。CLI/Workflow未接続。実production更新・本番配備・公開・DDL/LINE/Cron/権限/費用は別承認、#971停止・70/90/NO_DATA/排他/非再送維持。詳細#517。

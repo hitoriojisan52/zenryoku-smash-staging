@@ -70,7 +70,7 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
 const ordinaryAuthorizations=new WeakMap(),ordinaryReadbackAuthorizations=new WeakMap();
 const ordinaryMetadataProofs=new WeakMap();
 // Distinct candidate authority; never accepted by the historical ordinary runner.
-const initialReleasePushAuthorizations=new WeakMap();
+const initialReleasePushAuthorizations=new WeakMap(),initialReleaseReadbackAuthorizations=new WeakMap();
 const ordinaryWorkflowId=442113753;
 const hex64=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const sha40=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
@@ -375,22 +375,28 @@ function createOrdinarySequence({input,workerId,pack,prior,readPrior,transfer,pu
 // copied from the terminal source run log by the operator; this module checks
 // its provenance pins, not the archived log bytes. The result is observation
 // only even if the source request might still be processed later.
-async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
+async function ordinaryReadbackAuthorization(options){return readbackAuthorizationFor(options,false)}
+// GEN38: separate, private initial-release reconciliation. No CLI selection.
+async function initialReleaseReadbackAuthorization(options){return readbackAuthorizationFor(options,true)}
+async function readbackAuthorizationFor({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={},initialRelease){
+ const initialKinds={permit:'zs-prod-initial-release-readback-permit-v1',approval:'zs-prod-initial-release-readback-approval-v1',evidence:'zs-prod-initial-release-readback-source-witness-v1'};
+ const validateWitness=initialRelease?verifyInitialReleaseClosedRecoveryWitness:verifyOrdinaryRecoveryWitness;
  const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
  const rb='.github/workflows/app-native-production-normal-readback.yml',rbId=442284342;
  if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='diagnose'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+rb+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!sha40(rev)||env.ZS_APP_PROD_EXPECTED_SHA!==rev||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==rev||event.inputs?.ordinary_readback!=='true'||!['main','refs/heads/main'].includes(event.ref)||!pos(id)||!pos(runId)||!pos(runNumber)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof proveMain!=='function')fail('READBACK_AUTHORIZATION');
- let at=null,deadline=null,original=null,pin=null,failed=false,claimed=false,readbackRecords=null;
- const get=(p,stage)=>ordinaryGithubEvidenceRead({fetcher,token:env.GITHUB_TOKEN,p,stage,report});
+ let at=null,deadline=null,original=null,pin=null,failed=false,claimed=false,readbackRecords=null,busy=false;
+ const get=(p,stage)=>ordinaryGithubEvidenceRead({fetcher,token:env.GITHUB_TOKEN,p,stage,report,stopOnLimit:initialRelease});
  const comment=(c,n)=>c?.id===n&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  const body=c=>{try{return JSON.parse(c.body)}catch{fail('READBACK_PERMIT')}};
  const baseRun=(r,id,workflowId,revision,file)=>r?.id===id&&r.workflow_id===workflowId&&r.run_attempt===1&&r.head_sha===revision&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[file,file+'@main',file+'@refs/heads/main'].includes(r.path)&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repositoryId&&r.repository?.full_name===repo&&r.head_repository?.id===repositoryId;
  const authorize=async()=>{
-  at=null;if(failed)fail('READBACK_AUTHORIZATION_TERMINAL');
+  at=null;if(failed||busy){failed=true;fail('READBACK_AUTHORIZATION_TERMINAL')}busy=true;
   try{
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'READBACK_PERMIT');if(!comment(c,id)||original!==null&&original!==c.body)fail('READBACK_PERMIT');
-   const p=body(c),w=verifyOrdinaryRecoveryWitness(p?.witness);
-   const expected={kind:isReusableReadback(p)?reusableReadbackKind:isUnknownReadback(p)?readbackUnknownKind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,...(isUnknownReadback(p)?readbackPolicyFor(p):{}),validUntil:p?.validUntil};
+   const p=body(c),w=validateWitness(p?.witness);
+   const expected={kind:initialRelease?initialKinds.permit:isReusableReadback(p)?reusableReadbackKind:isUnknownReadback(p)?readbackUnknownKind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,...(initialRelease?{approvalRecord:p?.approvalRecord,evidenceRecord:p?.evidenceRecord}:isUnknownReadback(p)?readbackPolicyFor(p):{}),validUntil:p?.validUntil};
+   if(initialRelease&&(!pos(p.approvalRecord)||!pos(p.evidenceRecord)||new Set([id,p.sourcePermitId,p.approvalRecord,p.evidenceRecord]).size!==4))fail('INITIAL_RELEASE_READBACK_SCOPE');
    if(!exactKeys(p,expected)||w.targetHash!==targetHash||!pos(p.sourceRunId)||!pos(p.sourcePermitId)||p.sourceRunId===runId||p.sourcePermitId===id)fail('READBACK_PERMIT');
    if(p.kind===readbackUnknownKind&&(id!==7472689050||runNumber!==8))fail('READBACK_LEGACY_CONSUMED');
    if(isReusableReadback(p)&&(!pos(p.approvalRecord)||!pos(p.evidenceRecord)||new Set([id,p.sourcePermitId,p.approvalRecord,p.evidenceRecord]).size!==4||p.sourceRunId===47751453628||p.sourcePermitId===7472019144))fail('READBACK_REUSABLE_SCOPE');
@@ -400,13 +406,25 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
    if(![now,until,created,currentCreated].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||created>currentCreated||currentCreated>now||until<=now||until-created>3600000)fail('READBACK_WINDOW');
    if(!pin){
     const source=await get('/actions/runs/'+p.sourceRunId,'SOURCE_RUN'),sc=await get('/issues/comments/'+p.sourcePermitId,'SOURCE_PERMIT');
-    if(!baseRun(source,p.sourceRunId,ordinaryWorkflowId,w.revision,workflow)||source.status!=='completed'||!['failure','cancelled','timed_out'].includes(source.conclusion)||!pos(source.run_number)||source.run_number<=4||!comment(sc,p.sourcePermitId))fail('READBACK_SOURCE');
-    const sp=body(sc),sourceScope={revision:w.revision,workflowId:ordinaryWorkflowId,runNumber:source.run_number,targetHash,priorVersionHash:w.priorVersionHash,priorDeploymentHash:w.priorDeploymentHash,priorRevision:w.priorRevision},expectedSource=ordinaryPermitExpected(sp,sourceScope);
+    const sourceIdentity=initialRelease?source?.id===p.sourceRunId&&source.workflow_id===ordinaryWorkflowId&&source.run_attempt===1&&source.head_sha===w.revision&&source.head_branch==='production'&&source.event==='push'&&[workflow,workflow+'@production',workflow+'@refs/heads/production'].includes(source.path)&&source.actor?.id===ownerId&&source.triggering_actor?.id===ownerId&&source.repository?.id===repositoryId&&source.repository?.full_name===repo&&source.head_repository?.id===repositoryId:baseRun(source,p.sourceRunId,ordinaryWorkflowId,w.revision,workflow);
+    if(!sourceIdentity||source.status!=='completed'||!['failure','cancelled','timed_out'].includes(source.conclusion)||!pos(source.run_number)||source.run_number<=4||!comment(sc,p.sourcePermitId))fail('READBACK_SOURCE');
+    const sp=body(sc),sourceScope={revision:w.revision,workflowId:ordinaryWorkflowId,runNumber:source.run_number,targetHash,priorVersionHash:w.priorVersionHash,priorDeploymentHash:w.priorDeploymentHash,priorRevision:w.priorRevision,...(initialRelease?{previousProductionRevision:sp?.previousProductionRevision}:{})},expectedSource=initialRelease?{...ordinaryPermitExpected(sp,sourceScope),kind:productionPushInitialReleaseKinds.permit}:ordinaryPermitExpected(sp,sourceScope);
+    if(initialRelease&&(!sha40(sp.previousProductionRevision)||sp.previousProductionRevision===w.revision||source.run_number<=10||[p.approvalRecord,p.evidenceRecord].includes(sp.approvalRecord)))fail('INITIAL_RELEASE_READBACK_SOURCE');
     if(!exactKeys(sp,expectedSource)||!pos(sp.approvalRecord)||[id,p.sourcePermitId].includes(sp.approvalRecord))fail('READBACK_SOURCE_PERMIT');
-    const sa=await get('/issues/comments/'+sp.approvalRecord,'SOURCE_APPROVAL'),expectedApproval=ordinaryApprovalExpected(sp,sourceScope);
+    const sa=await get('/issues/comments/'+sp.approvalRecord,'SOURCE_APPROVAL'),expectedApproval=initialRelease?{...ordinaryApprovalExpected(sp,sourceScope),kind:productionPushInitialReleaseKinds.approval}:ordinaryApprovalExpected(sp,sourceScope);
     const sourceCreated=Date.parse(source.created_at),sourceEnd=Date.parse(source.updated_at),sourcePermitAt=Date.parse(sc.created_at),sourceUntil=Date.parse(sp.validUntil),approved=Date.parse(sa?.created_at);
     if(!comment(sa,sp.approvalRecord)||!exactKeys(body(sa),expectedApproval)||![sourceCreated,sourceEnd,sourcePermitAt,sourceUntil,approved].every(Number.isFinite)||new Date(sourceUntil).toISOString()!==sp.validUntil||approved>sourcePermitAt||sourcePermitAt>sourceCreated||sourceCreated>w.notBefore||w.notBefore>=sourceUntil||w.notBefore>sourceEnd||sourceEnd>created||sourceUntil-sourcePermitAt>3600000)fail('READBACK_SOURCE_WINDOW');
-    if(isReusableReadback(p)){
+    if(initialRelease){
+     const e=await get('/issues/comments/'+p.evidenceRecord,'INITIAL_RELEASE_SOURCE_WITNESS'),a=await get('/issues/comments/'+p.approvalRecord,'INITIAL_RELEASE_READBACK_APPROVAL');
+     const evidenceAt=Date.parse(e?.created_at),approvalAt=Date.parse(a?.created_at);
+     if(!comment(e,p.evidenceRecord)||!comment(a,p.approvalRecord)||![evidenceAt,approvalAt].every(Number.isFinite)||sourceEnd>evidenceAt||evidenceAt>approvalAt||approvalAt>created)fail('INITIAL_RELEASE_READBACK_WINDOW');
+     const er=body(e),ar=body(a),pins={sourceRunId:p.sourceRunId,sourceRunNumber:source.run_number,sourcePermitId:p.sourcePermitId,sourceApprovalId:sp.approvalRecord};
+     const observed=validateWitness(er?.witness);
+     const intent={kind:'zs-prod-initial-release-authorized-intent-v1',...pins,sourceRevision:w.revision,targetHash,witnessDigest:require('node:crypto').createHash('sha256').update(JSON.stringify(w)).digest('hex')};
+     if(!exactKeys(er,{kind:initialKinds.evidence,...pins,soleIntentCount:1,authorizedIntentCount:1,witness:er?.witness,authorizationIntent:er?.authorizationIntent})||!exactKeys(w,observed)||!exactKeys(er.authorizationIntent,intent))fail('INITIAL_RELEASE_READBACK_WITNESS');
+     if(!exactKeys(ar,{kind:initialKinds.approval,revision:rev,workflowId:rbId,runNumber,...pins,sourceRevision:w.revision,targetHash,evidenceRecord:p.evidenceRecord}))fail('INITIAL_RELEASE_READBACK_APPROVAL');
+     readbackRecords=Object.freeze([{id:p.evidenceRecord,stage:'INITIAL_RELEASE_SOURCE_WITNESS',body:e.body,created:e.created_at},{id:p.approvalRecord,stage:'INITIAL_RELEASE_READBACK_APPROVAL',body:a.body,created:a.created_at}].map(Object.freeze));
+    }else if(isReusableReadback(p)){
      // Only future ordinary source runs. Keep #8 and earlier historical
      // recovery cases outside the newly approved exception.
      if(source.run_number<=8||[p.approvalRecord,p.evidenceRecord].includes(sp.approvalRecord))fail('READBACK_REUSABLE_SOURCE');
@@ -431,7 +449,7 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
      if(!exactKeys(w,logged))fail('READBACK_UNKNOWN_WITNESS');
     }
     pin=Object.freeze({revision:rev,witness:w,sourceRunId:p.sourceRunId,sourcePermitId:p.sourcePermitId,unknownReadbackApproved:isUnknownReadback(p),readbackPolicy:isUnknownReadback(p)?Object.freeze(readbackPolicyFor(p)):null});
-   }else if(isReusableReadback(p)){
+   }else if(initialRelease||isReusableReadback(p)){
     // Revalidate both live authorization records at every existing scope
     // checkpoint, including before catalog SELECT and final confirmation.
     // Only two GitHub reads per checkpoint; no new Cloudflare requests.
@@ -442,18 +460,19 @@ async function ordinaryReadbackAuthorization({env,event,proveMain,fetcher=fetch,
     }
    }
    if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
-   original=c.body;deadline=until;at=clock();return true;
-  }catch(e){failed=true;throw e}
+   if(failed)fail('READBACK_AUTHORIZATION_TERMINAL');original=c.body;deadline=until;at=clock();return true;
+  }catch(e){failed=true;throw e}finally{busy=false}
  };
- authorize.assertLocal=()=>{const n=clock();if(failed||!Number.isFinite(at)||n<at||n-at>15000||n>=deadline)fail('LOCAL_PROOF');return true};
- ordinaryReadbackAuthorizations.set(authorize,{claim:()=>{authorize.assertLocal();if(claimed||!pin)fail('READBACK_CONSUMED');claimed=true;return pin}});
+ authorize.assertLocal=()=>{const n=clock();if(failed||busy||!Number.isFinite(at)||n<at||n-at>15000||n>=deadline)fail('LOCAL_PROOF');return true};
+ (initialRelease?initialReleaseReadbackAuthorizations:ordinaryReadbackAuthorizations).set(authorize,{claim:()=>{authorize.assertLocal();if(claimed||!pin)fail('READBACK_CONSUMED');claimed=true;return pin}});
  return authorize;
 }
 function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,recoveryWitness,token,zoneToken,analytics,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={},initialReleaseRecovery=false){
  // Initial-release reconciliation is a distinct read-only contract. Until
  // separate source-run/permit authorization is connected, only the private
  // injected fixture may select it; no ordinary or write grant is accepted.
- if(initialReleaseRecovery&&(recoveryWitness===undefined||metadataProof!==undefined||ordinaryAuthorizations.has(authorize)||ordinaryReadbackAuthorizations.has(authorize)||initialReleasePushAuthorizations.has(authorize)))fail('INITIAL_RELEASE_READBACK_SCOPE');
+ const initialReadAuth=initialReleaseReadbackAuthorizations.has(authorize);
+ if(initialReadAuth&&!initialReleaseRecovery||initialReleaseRecovery&&(recoveryWitness===undefined||initialReadAuth!==(metadataProof!==undefined)||ordinaryAuthorizations.has(authorize)||ordinaryReadbackAuthorizations.has(authorize)||initialReleasePushAuthorizations.has(authorize)))fail('INITIAL_RELEASE_READBACK_SCOPE');
  const recovery=recoveryWitness===undefined?null:(initialReleaseRecovery?verifyInitialReleaseClosedRecoveryWitness:verifyOrdinaryRecoveryWitness)(recoveryWitness);
  const recoveryInventory=initialReleaseRecovery?initialReleaseClosedRecoveryInventory:ordinaryRecoveryInventory;
  const verifyRecovery=initialReleaseRecovery?verifyInitialReleaseClosedRecovery:verifyOrdinaryRecovery;
@@ -613,7 +632,7 @@ async function runOrdinaryClosedCandidate(options){return runOrdinaryUpdateCandi
 // tokens are deliberately refused for this unapproved transport contract.
 async function runOrdinaryUpdateCandidate({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock=Date.now,report=()=>{}}={},initialRelease){
  const pushAuth=initialReleasePushAuthorizations.has(authorize);
- if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize)||pushAuth&&!initialRelease||initialRelease&&(ordinaryAuthorizations.has(authorize)||pushAuth!==(metadataProof!==undefined)))fail('ORDINARY_RUNNER_NOT_ACTIVE');
+ if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize)||initialReleaseReadbackAuthorizations.has(authorize)||pushAuth&&!initialRelease||initialRelease&&(ordinaryAuthorizations.has(authorize)||pushAuth!==(metadataProof!==undefined)))fail('ORDINARY_RUNNER_NOT_ACTIVE');
  const assetPlan=initialRelease?prepareInitialReleaseClosedAssets:prepareAssets;
  assetPlan(pack,assets);
  const ctx=createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,token,zoneToken,analytics,authorize,fetcher,clock,report}),reader=ctx.reader;
@@ -755,12 +774,14 @@ async function runAuthorizedInitialReleasePushCandidate({env,authorize,proveMain
   return await runOrdinaryUpdateCandidate({input,workerId,priorRevision:pin.priorRevision,priorVersionHash:pin.priorVersionHash,priorDeploymentHash:pin.priorDeploymentHash,metadataProof:proof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock,report:boundReport},true);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
-async function runAuthorizedOrdinaryReadback({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..')}={}){
- const auth=ordinaryReadbackAuthorizations.get(authorize);
+async function runAuthorizedOrdinaryReadback(options){return runAuthorizedReadbackFor(options,false)}
+async function runAuthorizedInitialReleaseReadback(options){return runAuthorizedReadbackFor(options,true)}
+async function runAuthorizedReadbackFor({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..')}={},initialRelease){
+ const auth=(initialRelease?initialReleaseReadbackAuthorizations:ordinaryReadbackAuthorizations).get(authorize);
  if(!auth||typeof fetcher!=='function'||typeof proveMain!=='function'||await authorize()!==true)fail('READBACK_SCOPE');
  const pin=auth.claim(),{input,workerId,proof,token,zoneToken,analytics}=await prepareOrdinaryMetadata({env,authorize,proveMain,fetcher,githubFetcher,clock,report,root,pin});
  const w=pin.witness;
- const reader=createOrdinaryObservationReader({input,workerId,priorRevision:w.priorRevision,priorVersionHash:w.priorVersionHash,priorDeploymentHash:w.priorDeploymentHash,metadataProof:proof,recoveryWitness:w,token,zoneToken,analytics,authorize,fetcher,clock,report});
+ const reader=(initialRelease?createInitialReleaseRecoveryReader:createOrdinaryObservationReader)({input,workerId,priorRevision:w.priorRevision,priorVersionHash:w.priorVersionHash,priorDeploymentHash:w.priorDeploymentHash,metadataProof:proof,recoveryWitness:w,token,zoneToken,analytics,authorize,fetcher,clock,report});
  const result=await reader.recover();
  return Object.freeze({...result,sourceRunId:pin.sourceRunId,sourcePermitId:pin.sourcePermitId});
 }
