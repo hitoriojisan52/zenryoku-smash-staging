@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN16（#517 通常検証現況確認の応答適正化）** — 承認7482738910、旧run47823937588はBETA_WORKER_UNKNOWNで停止・旧request再送禁止。PR1010 draft head0802a68933e34b095c3a84b010531aee14d304ce、差分2path・限定単体28/28・独立Codex7482820599主要指摘なし。候補CI記録なしのため既存stage Workflowの固定SHA更新PRで同候補の実回帰を追加確認。main基準61e0b511・固定差分のみ通常配備skip、owner/main/attempt1/共有排他/無料枠/非再送維持。新規Workflow/隔離/業務候補統合/実環境変更なし。CI・接続差分評価・保存・統合確認後にユーザー作業可否を事前確認。#1012は本番移行後。詳細#517 7482857469。
+
 - **D-MODE-20261207 GEN14（#517 通常検証の現況確認）** — 最新方針7482157355：#1012は本番移行後、依存・統合なし。GEN13 PR1010 ca21e4c CI6/6/Codex0・独立保存済。既存通常stage Workflowに固定候補のread-only inspect-shared-roleを接続、owner/main/attempt1・既存共有排他・D1 70%reserve・実対象照合・明示401/403/429停止・結果不明非再送。業務候補のmain統合や通常配備はしない。今回の接続だけの固定main差分は配備skip、将来の通常pushは従来通り。追加隔離/新規Workflow/本番・DB変更なし。CI・独立評価・保全・統合確認後にユーザー作業可否を事前確認。
 
 - **D-MODE-20261207 GEN10-R（#517 途中停止後の読戻し）** — GEN10 run47810184656 版77793c95-7f72-4b58-97f9-e40519147b0f ACK・同一namespace確認・HTTPS閉鎖読戻し成功。業務試験は包括エラーで停止、回数/部分変更不明。承認7480181749消費、再実行/初期化/再配備/route開放禁止。既存read-only auditのgen10_postimage_only候補は固定閉鎖Worker/active版/D1、fresh70% reserve・固定架空fixture aggregate SELECTのみ、実データ/DO/Worker起動/変更なし。CI/評価/保全後、ユーザー起動可否確認。詳細#517 7480601375。

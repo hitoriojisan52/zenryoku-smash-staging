@@ -213,8 +213,21 @@ jobs:
           PREVIOUS: ${{ github.event.before }}
         run: |
           only=false
-          if [ "$PREVIOUS" = 'f7529d446ecb2002a36b6ad55ffbd944f7aecea3' ] && [ "$(git rev-parse HEAD^1)" = "$PREVIOUS" ] && [ "$(git diff --name-only --no-renames "$PREVIOUS" "$GITHUB_SHA")" = "$(printf '%s\n%s' .github/workflows/app-native-business-stage.yml docs/ACTIVE_TASK.md)" ]; then only=true; fi
+          if [ "$PREVIOUS" = '61e0b5119c2db267c43b5697e6fa9c82e5ae0bd8' ] && [ "$(git rev-parse HEAD^1)" = "$PREVIOUS" ] && [ "$(git diff --name-only --no-renames "$PREVIOUS" "$GITHUB_SHA")" = "$(printf '%s\n%s' .github/workflows/app-native-business-stage.yml docs/ACTIVE_TASK.md)" ]; then only=true; fi
           echo "only=$only" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'task/517-gen16-inspect-pin'
+        with:
+          ref: 0802a68933e34b095c3a84b010531aee14d304ce
+          path: shared-role-inspection-candidate
+          persist-credentials: false
+      - name: Offline regression of the exact updated inspection candidate
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'task/517-gen16-inspect-pin'
+        working-directory: shared-role-inspection-candidate
+        run: |
+          test "$(git rev-parse HEAD)" = '0802a68933e34b095c3a84b010531aee14d304ce'
+          node --check scripts/shared-role-stage-inspect.cjs
+          node tests/check-shared-role-stage-inspect.cjs
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
@@ -559,7 +572,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ca21e4c8c3e6c0dd9b8789502f315298b947e247
+          ref: 0802a68933e34b095c3a84b010531aee14d304ce
           path: shared-role-inspection-candidate
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -571,7 +584,7 @@ jobs:
           const {execFileSync}=require('node:child_process');
           const path=require('node:path');
           const candidate=path.join(process.env.GITHUB_WORKSPACE,'shared-role-inspection-candidate');
-          const sha='ca21e4c8c3e6c0dd9b8789502f315298b947e247';
+          const sha='0802a68933e34b095c3a84b010531aee14d304ce';
           const git=(cwd,args)=>execFileSync('git',args,{cwd,encoding:'utf8',timeout:15000,maxBuffer:65536}).trim();
           let stopped=false;
           const assertMain=()=>{
