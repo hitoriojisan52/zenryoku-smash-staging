@@ -149,7 +149,52 @@ async function withIsolatedHttpsTransport({fetcher,gate,origin,audience,revision
 }
 const withAccessTransport=options=>withIsolatedHttpsTransport({...options,mode:'access'});
 const withLimitedHttpsTransport=options=>withIsolatedHttpsTransport({...options,mode:'limited'});
-module.exports={config,withPrivateTransport,withAccessTransport,withLimitedHttpsTransport,TARGET,ORIGIN,MAX_CALLS};
+// Only the immutable pre-created isolated Worker, not a name-addressed write.
+// Provider request/active-version proof and the approved first-use permit
+// belong to the existing live executor. This module is deliberately not a CLI.
+const HTTPS_WORKER_ID='5d5a776ed15e45bdbff8d7c4ad6d5ca7';
+const HTTPS_WORKER_URL='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT+'/workers/workers/'+HTTPS_WORKER_ID;
+function createLimitedHttpsRoute({request,proveActive,emit=()=>{},clock=Date.now}={}){
+ if(typeof request!=='function'||typeof proveActive!=='function'||typeof emit!=='function'||typeof clock!=='function')fail('HTTPS_ROUTE_SCOPE');
+ let used=false;
+ const read=async()=>{
+  const w=await request('GET',HTTPS_WORKER_URL,null);
+  const refs=w?.references;
+  if(w?.id!==HTTPS_WORKER_ID||w.name!==TARGET||!Number.isFinite(Date.parse(w.deployed_on))||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206'])||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||!refs||Object.keys(refs).sort().join(',')!=='dispatch_namespace_outbounds,domains,durable_objects,queues,workers'||Object.values(refs).some(v=>!Array.isArray(v)||v.length)||typeof w.subdomain?.enabled!=='boolean'||w.subdomain?.previews_enabled!==false)fail('HTTPS_ROUTE_TARGET');
+  return w.subdomain.enabled;
+ };
+ const set=async enabled=>{
+  emit({kind:enabled?'HTTPS_OPEN_INTENT':'HTTPS_CLOSE_INTENT'});
+  const w=await request('PATCH',HTTPS_WORKER_URL,{subdomain:{enabled,previews_enabled:false}});
+  if(w?.id!==HTTPS_WORKER_ID||w.name!==TARGET||w.subdomain?.enabled!==enabled||w.subdomain?.previews_enabled!==false)fail('HTTPS_ROUTE_ACK');
+  if(await read()!==enabled)fail('HTTPS_ROUTE_READBACK');
+  emit({kind:enabled?'HTTPS_OPEN_VERIFIED':'HTTPS_CLOSE_VERIFIED'});
+ };
+ return async({window,run}={})=>{
+  if(used)fail('HTTPS_ROUTE_REUSE');used=true;
+  if(typeof run!=='function'||typeof window!=='string'||!/^\d{13}:\d{13}$/.test(window))fail('HTTPS_ROUTE_SCOPE');
+  const [start,end]=window.split(':').map(Number),fresh=()=>end-start===SESSION_MS&&clock()>=start&&clock()<end;
+  if(!fresh()||await read()!==false||await proveActive({window})!==true||!fresh())fail('HTTPS_ROUTE_PRECHECK');
+  let result,failed=false,closeFailed=false;
+  try{
+   await set(true);
+   if(!fresh()||await proveActive({window})!==true||!fresh())fail('HTTPS_ROUTE_PRECHECK');
+   result=await run();
+   if(result?.calls!==34||result.scenarioCompleted!==true)fail('HTTPS_ROUTE_RESULT');
+  }catch{failed=true;}
+  // An uncertain open is reconciled by readback, never re-opened. Closing is
+  // a distinct protective operation, not a retry of the open/test. A lost
+  // close acknowledgment never triggers a second PATCH.
+  try{
+   if(await read()===true)await set(false);
+   else emit({kind:'HTTPS_ALREADY_CLOSED_VERIFIED'});
+  }catch{closeFailed=true;}
+  if(closeFailed)fail('HTTPS_CLOSE_RECONCILE');
+  if(failed)fail('HTTPS_ROUTE_RECONCILE');
+  return {...result,routeClosedVerified:true};
+ };
+}
+module.exports={config,withPrivateTransport,withAccessTransport,withLimitedHttpsTransport,createLimitedHttpsRoute,TARGET,ORIGIN,MAX_CALLS};
 // Offline-only mock, never loads Wrangler or makes a network request.
 if(require.main===module){(async()=>{
   const assert=require('node:assert/strict');
@@ -205,5 +250,28 @@ if(require.main===module){(async()=>{
     await assert.rejects(call('auth/session'),/REQUEST_SCOPE/);
   }}),/RECONCILE/);
   assert.equal(oversizedCalls,1);assert.equal(oversizedDispose,1);
+  const t=Date.now(),window=t+':'+(t+120000);
+  for(const mode of ['ok','lostOpen','lostClose','testError','wrongTarget','alreadyOpen','expired','proofRejected']){
+   let enabled=mode==='alreadyOpen',opens=0,closes=0,runs=0;
+   const w=()=>({id:mode==='wrongTarget'?'other':HTTPS_WORKER_ID,name:TARGET,deployed_on:new Date(t).toISOString(),logpush:false,observability:{enabled:false,logs:{enabled:false},traces:{enabled:false}},tags:['zs-shared-role-isolated-20261206'],tail_consumers:[],references:{dispatch_namespace_outbounds:[],domains:[],durable_objects:[],queues:[],workers:[]},subdomain:{enabled,previews_enabled:false}});
+   const driver=createLimitedHttpsRoute({clock:()=>mode==='expired'?t+120000:t,proveActive:async()=>mode!=='proofRejected',request:async(method,url,body)=>{
+    assert.equal(url,HTTPS_WORKER_URL);
+    if(method==='GET'){assert.equal(body,null);return w();}
+    assert.equal(method,'PATCH');assert.deepEqual(Object.keys(body),['subdomain']);assert.equal(body.subdomain.previews_enabled,false);
+    enabled=body.subdomain.enabled;
+    if(enabled){opens++;if(mode==='lostOpen')throw Error('lost');}
+    else{closes++;if(mode==='lostClose')throw Error('lost');}
+    return w();
+   }});
+   const execute=()=>driver({window,run:async()=>{runs++;if(mode==='testError')throw Error('lost test');return {calls:34,scenarioCompleted:true};}});
+   if(mode==='ok'){assert.equal((await execute()).routeClosedVerified,true);assert.deepEqual([opens,closes,runs,enabled],[1,1,1,false]);}
+   else{
+    await assert.rejects(execute,/ISOLATED_PRIVATE_HTTPS/);
+    if(['wrongTarget','alreadyOpen','expired','proofRejected'].includes(mode))assert.deepEqual([opens,closes,runs],[0,0,0]);
+    else assert.deepEqual([opens,closes,runs,enabled],[1,1,mode==='lostOpen'?0:1,false]);
+   }
+   await assert.rejects(execute,/HTTPS_ROUTE_REUSE/);
+  }
+  console.log('GEN9 immutable ID route: single open/close, precondition denial, lost acknowledgment reconciliation, no resend PASS (mock provider)');
   console.log('GEN194 bounded transport: startup/call/body/dispose, no resend, cookie preservation PASS (no remote calls)');
 })().catch(()=>{console.error('GEN186 private transport mock FAIL');process.exitCode=1;});}
