@@ -5,7 +5,7 @@ const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated
  const {createIsolatedHandler,isolatedProvider,origin,scope}=await import('../d1-staging/app-native/shared-role-isolated-worker.mjs');
  const {createCredential,verifyCredential}=await import('../d1-staging/app-native/shared-role-credential-candidate.mjs');
  const {createAccessHandler}=await import('../d1-staging/app-native/shared-role-isolated-access.mjs');
- const revision='a'.repeat(40),p=await buildIsolatedFixture(path.resolve(__dirname,'..'),{revision}),db=new DatabaseSync(':memory:');
+ const revision='a'.repeat(40),p=await buildIsolatedFixture(path.resolve(__dirname,'..'),{revision});let db=new DatabaseSync(':memory:');
  db.exec('PRAGMA foreign_keys=ON');localBatch(db,p.batch);
  const prior=global.fetch;global.fetch=async()=>{throw Error('TEST_NETWORK_FORBIDDEN')};
  let reads=0,rpc=0;
@@ -67,5 +67,26 @@ const {buildIsolatedFixture,localBatch}=require('../scripts/shared-role-isolated
   assert.equal(worker.scheduled(),undefined);
   assert.equal(db.prepare('SELECT balance_yen FROM ledger_rows').get().balance_yen,0);
   console.log('GEN174 private isolated BFF: gate/marker/foreign binding refusal, real LIFF challenge+exchange via fake provider, CSRF and shared setup/switch/replay PASS (mock DO)');
+  // A fresh fictional fixture exercises the unchanged fixed 34-call scenario
+  // through both new Access adapters. Context and credential object are mocks;
+  // the existing local workerd test separately covers real SQLite DO locking.
+  db.close();db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');localBatch(db,p.batch);
+  const failures=new Map(),originalVerify=verifier.verify;
+  verifier.verify=async v=>{
+   if((failures.get(v.actor)||0)>=5)return {state:'person_locked'};
+   const result=await originalVerify(v);
+   if(result.state==='rejected')failures.set(v.actor,(failures.get(v.actor)||0)+1);
+   else if(result.state==='verified')failures.delete(v.actor);
+   return result;
+  };
+  let accessRequests=0,proofs=0;
+  const result=await withAccessTransport({...transport,proveTarget:async target=>{proofs++;assert.deepEqual(target,{origin:accessOrigin,audience,revision});return true;},fetcher:async(url,o)=>{
+   accessRequests++;assert.equal(new URL(url).origin,accessOrigin);assert.equal(o.redirect,'manual');assert.equal(o.headers.get('cf-access-client-id'),transport.clientId);assert.equal(o.headers.get('cf-access-client-secret'),transport.clientSecret);
+   return aw.fetch(new Request(url,o),env,ctx);
+  }});
+  const {runtimePostimageSql,verifyRuntimePostimage}=require('../scripts/shared-role-isolated-scenario-core.cjs');
+  assert.equal(result.calls,34);assert.equal(accessRequests,34);assert.equal(proofs,2);assert.equal(result.scenarioCompleted,true);
+  assert.equal(verifyRuntimePostimage(db.prepare(runtimePostimageSql).get()),true);
+  console.log('GEN8 complete fixed 34-call Access scenario and exact fictional postimage PASS (mock Access context/DO, no remote access)');
  }finally{global.fetch=prior;db.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

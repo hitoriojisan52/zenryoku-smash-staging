@@ -16,6 +16,19 @@ const {inventorySql,inventoryDigest}=require('../scripts/shared-role-stage-packa
   const art=materializeIsolatedBundle({root,dir,runtimeDir,revision});
   assert.equal(art.deploymentAllowed,false);assert.equal(art.config.workers_dev,false);assert.equal(art.config.preview_urls,false);assert.equal(art.config.d1_databases[0].database_id,dummyDb);
   assert.deepEqual(art.config.migrations,[{tag:'isolated-shared-role-sqlite-v1',new_sqlite_classes:[cls]}]);
+  const accessDir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-isolated-access-build-'));
+  try{
+   const origin='https://zenryoku-smash-shared-role-isolated.fixture.workers.dev',audience='a'.repeat(64);
+   const candidate=materializeIsolatedBundle({root,dir:accessDir,runtimeDir,revision,access:{origin,audience}});
+   assert.equal(candidate.accessProtectedCandidate,true);assert.equal(candidate.deploymentAllowed,false);
+   assert.equal(candidate.config.workers_dev,false);assert.equal(candidate.config.preview_urls,false);
+   assert.equal(candidate.source.includes(origin),true);assert.equal(candidate.source.includes(audience),true);
+   assert.equal(candidate.source.includes('x-zs-isolated-access'),true);
+   assert.deepEqual(candidate.config.d1_databases,art.config.d1_databases);
+   assert.deepEqual(candidate.config.durable_objects,art.config.durable_objects);
+   assert.equal(Object.hasOwn(candidate.config,'workflows'),false);
+   console.log('GEN8 Access-only bundle dry-run, existing isolated bindings, no Workflow binding PASS');
+  }finally{fs.rmSync(accessDir,{recursive:true,force:true});}
   const fixture=await buildIsolatedFixture(root,{revision});
   const start=async()=>{
    // The pinned Wrangler includes Miniflare v5: use the official converter,
