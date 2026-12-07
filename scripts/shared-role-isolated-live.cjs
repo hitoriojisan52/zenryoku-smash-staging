@@ -13,7 +13,7 @@ const {checkWorkerAnalytics}=require('./shared-worker-analytics.cjs');
 const account='5817f07a73dbb56011012074ce1b11c5',workerId='5d5a776ed15e45bdbff8d7c4ad6d5ca7',databaseId='d8155e91-46bc-4399-9a40-4a4b01065df8';
 const endpoint='https://api.cloudflare.com/client/v4/accounts/'+account;
 const stop=x=>{throw Error('ISOLATED_INIT_'+x)};
-const dispatchPermits=new WeakSet();
+const dispatchPermits=new WeakSet(),limitedPermits=new WeakSet();
 const RECOVERY_APPROVAL='7462365924',FAILED_RUN=47680486976,FAILED_REVISION='1866ed1a1b3159f938e9d3450c69bb5f6fd63b73';
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const ident=x=>{if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(x))stop('IDENTIFIER');return '"'+x+'"'};
@@ -32,10 +32,11 @@ const snapshot=db=>db.prepare(inventorySql).all().map(x=>({...x}));
 const emptyGuard="SELECT CASE WHEN (NOT EXISTS(SELECT 1 FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND name<>'_cf_KV')) THEN 1 ELSE json_extract('SHARED_ISOLATED_GUARD','$.x') END AS authorized";
 const cls='SharedCredentialObjectCandidate',tag='isolated-shared-role-sqlite-v1',scope='zs-shared-isolated-v1';
 const secretNames=Object.freeze(['ISOLATED_GATE_KEY','ISOLATED_AUTH_KEY','ISOLATED_AUDIT_KEY','SHARED_ROLE_SERVICE_KEY','SHARED_CREDENTIAL_PEPPER']);
-function validateArtifact(a,expectedFileDigest,raw){
- if(!Buffer.isBuffer(raw)||raw.length>6*1024*1024||!hex64(expectedFileDigest)||sha(raw)!==expectedFileDigest||!exact(a,'revision,fixture,bundle')||a.revision!==CANDIDATE)stop('ARTIFACT');
+function validateArtifact(a,expectedFileDigest,raw,candidate=CANDIDATE,httpsOrigin=null){
+ if(!/^[a-f0-9]{40}$/.test(candidate)||httpsOrigin!==null&&(!/^https:\/\/zenryoku-smash-shared-role-isolated\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(httpsOrigin)))stop('ARTIFACT_SCOPE');
+ if(!Buffer.isBuffer(raw)||raw.length>6*1024*1024||!hex64(expectedFileDigest)||sha(raw)!==expectedFileDigest||!exact(a,'revision,fixture,bundle')||a.revision!==candidate)stop('ARTIFACT');
  const p=a.fixture,b=a.bundle;
- if(!exact(p,'body,bodyDigest,inventoryDigest,statements,counts,state,revision')||p.revision!==CANDIDATE||!hex64(p.inventoryDigest)||!exact(p.body,'batch')||!Array.isArray(p.body.batch)||p.statements!==p.body.batch.length||p.statements<2||p.statements>1000||Buffer.byteLength(JSON.stringify(p.body))>900000||hash(p.body)!==p.bodyDigest||!Array.isArray(p.counts)||!exact(p.state,'sql,params')||p.state.sql!==stateSql||JSON.stringify(p.state.params)!==JSON.stringify([MARK,CANDIDATE]))stop('FIXTURE');
+ if(!exact(p,'body,bodyDigest,inventoryDigest,statements,counts,state,revision')||p.revision!==candidate||!hex64(p.inventoryDigest)||!exact(p.body,'batch')||!Array.isArray(p.body.batch)||p.statements!==p.body.batch.length||p.statements<2||p.statements>1000||Buffer.byteLength(JSON.stringify(p.body))>900000||hash(p.body)!==p.bodyDigest||!Array.isArray(p.counts)||!exact(p.state,'sql,params')||p.state.sql!==stateSql||JSON.stringify(p.state.params)!==JSON.stringify([MARK,candidate]))stop('FIXTURE');
  if(p.body.batch[0]?.sql!==emptyGuard||p.body.batch[0]?.params?.length!==0||p.body.batch.some(x=>!exact(x,'sql,params')||typeof x.sql!=='string'||Buffer.byteLength(x.sql)>100000||!Array.isArray(x.params)||x.params.length>100||x.params.some(v=>typeof v!=='string')||! /^(CREATE (?:TABLE|INDEX|UNIQUE INDEX|TRIGGER|VIEW) |INSERT INTO |UPDATE app_setup_state |SELECT CASE WHEN )/.test(x.sql)))stop('SQL_SCOPE');
  // Re-run only on a fresh in-memory SQLite database. No attached databases,
  // provider data, extensions or dynamic SQL. Candidate SHA is fixed in main.
@@ -47,7 +48,8 @@ function validateArtifact(a,expectedFileDigest,raw){
   const objects=snapshot(db),counts=objects.filter(x=>x.type==='table').map(x=>[x.name,db.prepare('SELECT COUNT(*) n FROM '+ident(x.name)).get().n]);
   if(inventoryDigest(objects)!==p.inventoryDigest||JSON.stringify(counts)!==JSON.stringify(p.counts)||objects.some(x=>['zs_app_business_stage_guard','zs_app_production_guard','zs_app_native_integration_guard'].includes(x.name))||!sameState(db.prepare(stateSql).get(...p.state.params))||db.prepare('PRAGMA foreign_key_check').all().length)stop('FIXTURE_REPLAY');
  }finally{db.close()}
- if(!exact(b,'source,digest,revision')||b.revision!==CANDIDATE||typeof b.source!=='string'||!b.source.includes(CANDIDATE)||!b.source.includes(cls)||!b.source.includes(MARK)||sha(b.source)!==b.digest||require('node:zlib').gzipSync(b.source).length>=3*1024*1024)stop('BUNDLE');
+ if(!exact(b,'source,digest,revision')||b.revision!==candidate||typeof b.source!=='string'||!b.source.includes(candidate)||!b.source.includes(cls)||!b.source.includes(MARK)||sha(b.source)!==b.digest||require('node:zlib').gzipSync(b.source).length>=3*1024*1024)stop('BUNDLE');
+ if(httpsOrigin!==null&&(!b.source.includes(httpsOrigin)||!b.source.includes('ISOLATED_HTTPS_WINDOW')||!b.source.includes('x-zs-isolated-https')||b.source.includes('SharedRoleIsolatedWorkflow')))stop('HTTPS_ARTIFACT');
  return a;
 }
 // Only the reproducible GEN197/200 Workflow bundle is eligible for live use.
@@ -59,8 +61,8 @@ function validateWorkflowBundle(raw,digest,original){
  if(!exact(b,'revision,originalDigest,source,digest')||b.revision!==CANDIDATE||b.originalDigest!==original.digest||b.digest!==WORKFLOW_DIGEST||typeof b.source!=='string'||sha(b.source)!==b.digest||!b.source.includes(CANDIDATE)||!b.source.includes('SharedRoleIsolatedWorkflow')||!b.source.includes(cls)||require('node:zlib').gzipSync(b.source).length>=3*1024*1024)stop('WORKFLOW_ARTIFACT');
  return {source:b.source,digest:b.digest,revision:b.revision};
 }
-function verifyTarget(w,d,deployed=false){
- if(w?.id!==workerId||w.name!==NAME||(deployed?!Number.isFinite(Date.parse(w.deployed_on)):w.deployed_on!==null)||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||w.subdomain?.enabled!==false||w.subdomain?.previews_enabled!==false||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206']))stop('WORKER_TARGET');
+function verifyTarget(w,d,deployed=false,routeEnabled=false){
+ if(w?.id!==workerId||w.name!==NAME||(deployed?!Number.isFinite(Date.parse(w.deployed_on)):w.deployed_on!==null)||w.logpush!==false||w.observability?.enabled!==false||w.observability?.logs?.enabled!==false||w.observability?.traces?.enabled!==false||w.subdomain?.enabled!==routeEnabled||w.subdomain?.previews_enabled!==false||!Array.isArray(w.tail_consumers)||w.tail_consumers.length||JSON.stringify(w.tags)!==JSON.stringify(['zs-shared-role-isolated-20261206']))stop('WORKER_TARGET');
  const refs=w.references;if(!refs||Object.keys(refs).sort().join(',')!=='dispatch_namespace_outbounds,domains,durable_objects,queues,workers'||Object.values(refs).some(x=>!Array.isArray(x)||x.length))stop('WORKER_REFERENCES');
  if(d?.uuid!==databaseId||d.name!==DBNAME)stop('D1_TARGET');
 }
@@ -70,18 +72,20 @@ const dbUrl=endpoint+'/d1/database/'+databaseId;
 const deploymentUrl=endpoint+'/workers/scripts/'+NAME+'/deployments';
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
 const namespaceOk=x=>typeof x==='string'&&(/^[a-f0-9]{32}$/.test(x)||uuid(x));
-function makeVersion(bundle,secrets){
+function makeVersion(bundle,secrets,{revision=CANDIDATE,window=null}={}){
  if(!exact(secrets,secretNames.join(','))||secretNames.some(k=>!hex64(secrets[k]))||new Set(Object.values(secrets)).size!==secretNames.length)stop('SECRET_SCOPE');
- return {main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':'isolated-'+CANDIDATE,'workers/message':'Private fictional role validation '+CANDIDATE},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(bundle.source,'utf8').toString('base64')}],bindings:[{name:'ISOLATED_DB',type:'d1',database_id:databaseId},{name:'ISOLATED_REVISION',type:'plain_text',text:CANDIDATE},{name:'SHARED_CREDENTIAL_SCOPE',type:'plain_text',text:scope},{name:'SHARED_CREDENTIAL_OBJECT',type:'durable_object_namespace',class_name:cls},...secretNames.map(name=>({name,type:'secret_text',text:secrets[name]}))],migrations:{new_tag:tag,new_sqlite_classes:[cls]}};
+ if(!/^[a-f0-9]{40}$/.test(revision)||window!==null&&(typeof window!=='string'||!/^\d{13}:\d{13}$/.test(window)||Number(window.slice(14))-Number(window.slice(0,13))!==120000))stop('HTTPS_VERSION_SCOPE');
+ return {main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':'isolated-'+revision,'workers/message':'Private fictional role validation '+revision},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(bundle.source,'utf8').toString('base64')}],bindings:[{name:'ISOLATED_DB',type:'d1',database_id:databaseId},{name:'ISOLATED_REVISION',type:'plain_text',text:revision},{name:'SHARED_CREDENTIAL_SCOPE',type:'plain_text',text:scope},{name:'SHARED_CREDENTIAL_OBJECT',type:'durable_object_namespace',class_name:cls},...secretNames.map(name=>({name,type:'secret_text',text:secrets[name]})),...(window===null?[]:[{name:'ISOLATED_HTTPS_WINDOW',type:'plain_text',text:window}])],migrations:{new_tag:tag,new_sqlite_classes:[cls]}};
 }
-function verifyVersion(v,id,bundle){
+function verifyVersion(v,id,bundle,{revision=CANDIDATE,window=null}={}){
  if(!uuid(id)||v?.id!==id||v.number!==1||v.main_module!=='worker.mjs'||v.compatibility_date!=='2026-11-24'||v.migration_tag!==tag||!Array.isArray(v.urls)||v.urls.length||v.assets!=null||v.containers!=null&&(!Array.isArray(v.containers)||v.containers.length)||!Array.isArray(v.modules)||v.modules.length!==1||v.modules[0]?.name!=='worker.mjs'||v.modules[0]?.content_type!=='application/javascript+module'||v.modules[0]?.content_base64!==Buffer.from(bundle.source,'utf8').toString('base64'))stop('VERSION_READBACK_RECONCILE');
  const b=v.bindings;
- const names=['ISOLATED_DB','ISOLATED_REVISION','SHARED_CREDENTIAL_SCOPE','SHARED_CREDENTIAL_OBJECT',...secretNames];
+ const names=['ISOLATED_DB','ISOLATED_REVISION','SHARED_CREDENTIAL_SCOPE','SHARED_CREDENTIAL_OBJECT',...secretNames,...(window===null?[]:['ISOLATED_HTTPS_WINDOW'])];
  if(!Array.isArray(b)||b.length!==names.length||new Set(b.map(x=>x?.name)).size!==names.length||names.some(n=>!b.some(x=>x?.name===n)))stop('BINDINGS_RECONCILE');
  for(const x of b){
   if(x.name==='ISOLATED_DB'){if(x.type!=='d1'||x.database_id!==databaseId||(x.id!=null&&x.id!==databaseId))stop('D1_BINDING_RECONCILE');}
-  else if(x.name==='ISOLATED_REVISION'||x.name==='SHARED_CREDENTIAL_SCOPE'){if(x.type!=='plain_text'||x.text!==(x.name==='ISOLATED_REVISION'?CANDIDATE:scope))stop('TEXT_BINDING_RECONCILE');}
+  else if(x.name==='ISOLATED_REVISION'||x.name==='SHARED_CREDENTIAL_SCOPE'){if(x.type!=='plain_text'||x.text!==(x.name==='ISOLATED_REVISION'?revision:scope))stop('TEXT_BINDING_RECONCILE');}
+  else if(x.name==='ISOLATED_HTTPS_WINDOW'){if(window===null||x.type!=='plain_text'||x.text!==window)stop('HTTPS_WINDOW_RECONCILE');}
   else if(x.name==='SHARED_CREDENTIAL_OBJECT'){if(x.type!=='durable_object_namespace'||x.class_name!==cls||x.script_name!=null&&x.script_name!==NAME||x.environment!=null||x.dispatch_namespace!=null)stop('DO_BINDING_RECONCILE');}
   else if(x.type!=='secret_text')stop('SECRET_BINDING_RECONCILE');
  }
@@ -98,26 +102,30 @@ function verifyNamespace(rows){
  if(own.length!==1||own[0].class!==cls||own[0].use_sqlite!==true||!namespaceOk(own[0].id))stop('DO_NAMESPACE_RECONCILE');
  return own[0].id;
 }
-async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,runtime,workflowRaw,workflowDigest,dispatchPermit,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
+async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,freeConfirmed,proveCurrent,runtime,workflowRaw,workflowDigest,dispatchPermit,limitedHttps,limitedPermit,fetcher=fetch,clock=Date.now,emit=()=>{}}={}){
  if(accountId!==account||freeConfirmed!==true||typeof proveCurrent!=='function'||!/^[a-f0-9]{40}$/.test(mainRevision||'')||!/^\S{20,500}$/.test(token||''))stop('SCOPE');
  // The CLI must not perform initialization/deployment alone. A trusted
  // reviewed same-run remote driver and a positive resource-budget proof
  // are required for real transport. Existing offline mocks may omit them.
- const workflowMode=workflowRaw!==undefined;
- if((!workflowMode||runtime)&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
+ const workflowMode=workflowRaw!==undefined,limited=limitedHttps!==undefined;
+ if((!workflowMode&&!limited||runtime)&&fetcher===fetch)stop('RUNTIME_UNAVAILABLE');
+ if(limited&&(runtime||workflowMode||!exact(limitedHttps,'revision,origin,fetcher')||!/^[a-f0-9]{40}$/.test(limitedHttps.revision||'')||!/^https:\/\/zenryoku-smash-shared-role-isolated\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(limitedHttps.origin||'')||typeof limitedHttps.fetcher!=='function'))stop('HTTPS_SCOPE');
+ const approvedLimited=limited&&limitedPermit&&limitedPermits.delete(limitedPermit)&&limitedPermit.approval==='7478415415'&&limitedPermit.mainRevision===mainRevision&&limitedPermit.candidate===limitedHttps.revision;
+ if(limited&&fetcher===fetch&&(!approvedLimited||limitedHttps.fetcher!==fetch))stop('HTTPS_DISPATCH_PROOF');
  const recoveryFirstUse=!!dispatchPermit&&dispatchPermits.delete(dispatchPermit)&&dispatchPermit.recoveryApproval===RECOVERY_APPROVAL&&dispatchPermit.revision===mainRevision;
- if(fetcher===fetch&&!recoveryFirstUse)stop('DISPATCH_PROOF');
+ if(fetcher===fetch&&!recoveryFirstUse&&!approvedLimited)stop('DISPATCH_PROOF');
  if(workflowMode&&runtime)stop('RUNTIME_SCOPE');
  if(runtime&&(!exact(runtime,'getPlatformProxy,proveBudget')||typeof runtime.getPlatformProxy!=='function'||typeof runtime.proveBudget!=='function'))stop('RUNTIME_SCOPE');
  const budget=async phase=>{if(runtime&&await runtime.proveBudget({phase,account,workerId,databaseId,maxCalls:40})!==true)stop('RUNTIME_BUDGET');};
  const {observe:observeDo,createFence}=require('./shared-role-isolated-first-use.cjs');
- const firstUse=runtime||workflowMode?createFence({clock}):null;
- const {fixture:p,bundle:originalBundle}=validateArtifact(artifact,artifactDigest,raw),revision=CANDIDATE;
+ const firstUse=runtime||workflowMode||limited?createFence({clock}):null;
+ const revision=limited?limitedHttps.revision:CANDIDATE;
+ const {fixture:p,bundle:originalBundle}=validateArtifact(artifact,artifactDigest,raw,revision,limited?limitedHttps.origin:null);
  const bundle=workflowMode?validateWorkflowBundle(workflowRaw,workflowDigest,originalBundle):originalBundle;
  let baseline,permit;
  const current=async()=>{if(await proveCurrent(mainRevision)!==true)stop('MAIN_CHANGED')};
  const request=async(method,url,body,kind)=>{
-  let r,b;try{r=await fetcher(url,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});if(r?.ok!==true||r.redirected!==false)stop('HTTP');b=await r.json()}catch{stop(kind+'_RECONCILE')}
+  let r,b;try{r=await fetcher(url,{method,redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});if(limited&&(r?.status===429||r?.headers?.get('retry-after')!=null))stop('HTTPS_RATE_LIMIT');if(limited&&[401,403].includes(r?.status))stop('HTTPS_ACCESS_DENIED');if(r?.ok!==true||r.redirected!==false)stop('HTTP');b=await r.json()}catch(e){if(limited&&['ISOLATED_INIT_HTTPS_RATE_LIMIT','ISOLATED_INIT_HTTPS_ACCESS_DENIED'].includes(e?.message))throw e;stop(kind+'_RECONCILE')}
   if(b?.success!==true||(b.errors!==undefined&&!(kind==='WORKER'&&b.errors===null)&&(!Array.isArray(b.errors)||b.errors.length)))stop(kind+'_RECONCILE');
   if(url.endsWith('?page=1&per_page=100')){
    const i=b.result_info;
@@ -153,6 +161,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  const w=await request('GET',workerUrl,null,'WORKER'),d=await request('GET',dbUrl,null,'D1');verifyTarget(w,d);
  const versions=await request('GET',versionUrl+'?page=1&per_page=100',null,'WORKER');
  if(!Array.isArray(versions)||versions.length!==0)stop('VERSION_EXISTS_RECONCILE');
+ if(limited){const d=await request('GET',endpoint+'/workers/subdomain',null,'WORKER');if(typeof d?.subdomain!=='string'||limitedHttps.origin!=='https://'+NAME+'.'+d.subdomain+'.workers.dev')stop('HTTPS_ORIGIN');}
  const quota=workflowMode?baseline.d1:await checkQuota({account,token,fetcher,now:clock()});
  if(!quota.withinReserve||quota.rowsRead+50000>=3500000||quota.rowsWritten+2000>=70000)stop('QUOTA_RESERVE');
  const wq=workflowMode?baseline.worker:await checkWorkerAnalytics({account,token,fetcher,now:clock()});
@@ -203,9 +212,10 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  // New, independent, fixture-only secrets. Values stay in memory, never
  // logged, persisted to artifact, or reused from the provisioning token.
  const secrets=Object.fromEntries(secretNames.map(k=>[k,crypto.randomBytes(32).toString('hex')]));
- const body=makeVersion(bundle,secrets);
  if(firstUse)firstUse.beforeDeploy(await namespacesNow());
  await current();fresh();
+ const at=clock(),window=limited?at+':'+(at+120000):null;
+ const body=makeVersion(bundle,secrets,{revision,window});
  emit({kind:'DEPLOY_INTENT',revision,bundleDigest:bundle.digest,workerId,databaseId});
  // Official Workers ID endpoint with deploy=true applies the new SQLite
  // migration and first 100% version in one call; no staged inherit/retry.
@@ -213,7 +223,7 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  if(!uuid(versionAck?.id))stop('DEPLOY_ACK_RECONCILE');
  const id=versionAck.id;emit({kind:'VERSION_ACK',version:id});
  const v=await request('GET',versionUrl+'/'+id+'?include=modules',null,'WORKER');
- const proof=verifyVersion(v,id,bundle);
+ const proof=verifyVersion(v,id,bundle,{revision,window});
  const active=await request('GET',deploymentUrl,null,'WORKER');verifyDeployment(active,id);
  const namespaces=await namespacesNow();
  const namespaceId=verifyNamespace(namespaces);
@@ -224,14 +234,14 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
  // The only secret transferred to the fixed scenario is the newly
  // generated fixture gate. The other four secrets stay inside this run.
  const deployedProof={...result,...proof,namespaceId,privateSurfaceVerified:true,activeVersionVerified:true,sqliteNamespaceVerified:true,deployed:true,runtimeInvocationVerified:false,deploymentAllowed:false};
- if(!runtime&&!workflowMode)return deployedProof; // offline transport regression only
+ if(!runtime&&!workflowMode&&!limited)return deployedProof; // offline transport regression only
  await budget('before-invocation');fresh();
  firstUse.beforeInvocation(await namespacesNow(),namespaceId);
  const {runFixedAndVerify,runtimePostimageSql}=require('./shared-role-isolated-fixed-scenario.cjs');
- const proveTarget=async()=>{
+ const proveTarget=async(routeEnabled=false)=>{
   await current();fresh();
   const target=await request('GET',workerUrl,null,'WORKER'),database=await request('GET',dbUrl,null,'D1');
-  verifyTarget(target,database,true);
+  verifyTarget(target,database,true,routeEnabled===true);
   verifyDeployment(await request('GET',deploymentUrl,null,'WORKER'),id);
   return true;
  };
@@ -242,6 +252,22 @@ async function run({artifact,artifactDigest,raw,mainRevision,token,accountId,fre
   if(usedWrite!==before||rows[0].results.length!==1)stop('RUNTIME_POSTIMAGE_RECONCILE');
   return rows[0].results[0];
  };
+ if(limited){
+  const {withLimitedHttpsTransport,createLimitedHttpsRoute}=require('./shared-role-isolated-private-transport.cjs');
+  const {verifyRuntimePostimage}=require('./shared-role-isolated-scenario-core.cjs');
+  const route=createLimitedHttpsRoute({request:(method,url,body)=>request(method,url,body,'WORKER'),clock,emit,proveActive:async target=>{
+   if(target?.window!==window)stop('HTTPS_WINDOW_RECONCILE');
+   await current();fresh();verifyDeployment(await request('GET',deploymentUrl,null,'WORKER'),id);return true;
+  }});
+  emit({kind:'HTTPS_RUNTIME_INTENT',revision,version:id,maxCalls:40});
+  const validated=await route({window,run:()=>withLimitedHttpsTransport({fetcher:limitedHttps.fetcher,gate:secrets.ISOLATED_GATE_KEY,origin:limitedHttps.origin,revision,window,clock,proveTarget:()=>proveTarget(true)})});
+  if(validated.routeClosedVerified!==true||!await proveTarget())stop('HTTPS_CLOSE_RECONCILE');
+  if(validated.calls!==34||validated.counters?.[200]!==23||validated.counters?.[403]!==7||validated.counters?.[404]!==1||validated.counters?.[409]!==2||validated.counters?.[429]!==1||validated.checks?.length!==11)stop('HTTPS_COUNTERS');
+  const postimageVerified=verifyRuntimePostimage(await readPostimage(runtimePostimageSql));
+  const usage=firstUse.finish({...validated,postimageVerified},await observe());await current();fresh();
+  emit({kind:'HTTPS_RUNTIME_VERIFIED',calls:validated.calls,checks:validated.checks.length,postimageVerified,routeClosedVerified:true,...usage});
+  return {...deployedProof,runtimeInvocationVerified:true,runtimePostimageVerified:true,runtimeCalls:validated.calls,routeClosedVerified:true,rowsRead:usedRead,rowsWritten:usedWrite,...usage};
+ }
  if(workflowMode){
   const {createDriver}=require('./shared-role-isolated-workflow-first-use.cjs');
   const {DDL,ARM,READ,INSTANCE,REVISION,WINDOW_MS}=require('./shared-role-isolated-workflow-engine.cjs');
@@ -334,6 +360,23 @@ async function verifySingleDispatch(e,fetcher=fetch){
  const proof=Object.freeze({runId,revision:e.GITHUB_SHA,recoveryApproval:RECOVERY_APPROVAL,priorRun:FAILED_RUN,runNumber:Number(e.GITHUB_RUN_NUMBER),recoveryRecord:RECOVERY_RECORD});dispatchPermits.add(proof);
  return proof;
 }
+// GEN9 new execution path: a trusted main-only workflow must pin the reviewed
+// candidate and a NEW owner-bound receipt. No old approval/dispatch is reusable.
+const LIMITED_WORKFLOW='.github/workflows/shared-role-isolated-limited-https.yml';
+async function verifyLimitedDispatch(e,candidate,fetcher=fetch){
+ const runId=Number(e?.GITHUB_RUN_ID),receiptId=Number(e?.ZS_ISOLATED_LIMITED_RECEIPT_ID),rev=e?.GITHUB_SHA;
+ if(e?.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!==REPO||e.GITHUB_REPOSITORY_ID!=='1459765623'||e.GITHUB_ACTOR_ID!=='357278270'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_RUN_ATTEMPT!=='1'||e.GITHUB_RUN_NUMBER!=='1'||e.GITHUB_JOB!=='initialize'||e.GITHUB_WORKFLOW_REF!==REPO+'/'+LIMITED_WORKFLOW+'@refs/heads/main'||e.GITHUB_WORKFLOW_SHA!==rev||!/^[a-f0-9]{40}$/.test(rev||'')||!/^[a-f0-9]{40}$/.test(candidate||'')||e.ZS_ISOLATED_ACCOUNT_ID!==account||e.ZS_ISOLATED_FREE_CONFIRMED!=='true'||!Number.isSafeInteger(runId)||runId<=0||String(runId)!==e.GITHUB_RUN_ID||!Number.isSafeInteger(receiptId)||receiptId<=0||String(receiptId)!==e.ZS_ISOLATED_LIMITED_RECEIPT_ID||!/^\S{20,500}$/.test(e.GITHUB_TOKEN||''))stop('HTTPS_EXECUTION');
+ const root='https://api.github.com/repos/'+REPO;
+ const read=async(path,auth=false)=>{
+  let r;try{r=await fetcher(root+path,{method:'GET',redirect:'error',cache:'no-store',headers:{accept:'application/vnd.github+json',...(auth?{authorization:'Bearer '+e.GITHUB_TOKEN}:{})},signal:AbortSignal.timeout(15000)});if(r?.ok!==true||r.redirected!==false||/rel="next"/.test(r.headers.get('link')||''))stop('HTTPS_RECEIPT');return await r.json();}catch{stop('HTTPS_RECEIPT');}
+ };
+ const receipt=await read('/issues/comments/'+receiptId);
+ const expected='ZS_ISOLATED_LIMITED_HTTPS_V1\napproval=7478415415\nstate=BOUND\nmain='+rev+'\ncandidate='+candidate+'\nrunNumber=1\nrunId='+runId;
+ if(receipt?.id!==receiptId||receipt.user?.id!==357278270||receipt.author_association!=='OWNER'||receipt.issue_url!==root+'/issues/517'||receipt.minimized===true||receipt.body!==expected)stop('HTTPS_RECEIPT');
+ const history=await read('/actions/workflows/shared-role-isolated-limited-https.yml/runs?event=workflow_dispatch&per_page=100',true),x=history?.workflow_runs?.[0];
+ if(history?.total_count!==1||history.workflow_runs.length!==1||x?.id!==runId||x.run_number!==1||x.run_attempt!==1||x.status!=='in_progress'||x.event!=='workflow_dispatch'||x.head_branch!=='main'||x.head_sha!==rev||x.path!==LIMITED_WORKFLOW||x.repository?.id!==1459765623||x.repository?.full_name!==REPO||x.head_repository?.id!==1459765623||x.actor?.id!==357278270||x.triggering_actor?.id!==357278270)stop('HTTPS_DISPATCH_PROOF');
+ const proof=Object.freeze({approval:'7478415415',mainRevision:rev,candidate,runId,receiptId});limitedPermits.add(proof);return proof;
+}
 if(require.main===module){
  (async()=>{
   const e=process.env;assertExecution(e);
@@ -345,4 +388,4 @@ if(require.main===module){
   console.log('ISOLATED_INIT_RESULT '+JSON.stringify(result));
  })().catch(e=>{console.error(require('./shared-role-isolated-safe-error.cjs').safeInitError(e));process.exitCode=1});
 }
-module.exports={run,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyRecoveryRecord,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};
+module.exports={run,verifyLimitedDispatch,validateArtifact,validateWorkflowBundle,assertExecution,verifySingleDispatch,verifyRecoveryRecord,verifyTarget,makeVersion,verifyVersion,verifyDeployment,verifyNamespace,CANDIDATE,account,workerId,databaseId,stateSql,expectedState};

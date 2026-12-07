@@ -1,5 +1,5 @@
 import {revokeAdminNotices} from './admin-notice-role.mjs';
-import {effectiveDutySql} from './effective-role.mjs';
+import {effectiveDutySql,sharedDeveloperSql} from './effective-role.mjs';
 /** Candidate. Only signed one-to-one LINE webhook calls may switch roles. */
 import {appNativeHashRequest} from './schedule-add.mjs';
 const enc=new TextEncoder(),subOk=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
@@ -32,10 +32,12 @@ async function account(db,sub,pin=false){
 // Session display only: derive both capabilities from the same freshly
 // validated account row; mutation authorization and fences remain independent.
 export async function developerCapabilities(db,sub,memberId){
+ if(db?.sharedAuthorityEnabled===true)return {authorized:await developerAuthorized(db,sub,memberId),enrollmentPending:false};
  const a=await account(db,sub),bound=!!a&&a.member_id===memberId;
  return {authorized:bound&&a.role==='developer',enrollmentPending:bound&&a.is_admin===1&&a.phrase_hash===null};
 }
 export async function developerAuthorized(db,sub,memberId){
+ if(db?.sharedAuthorityEnabled===true){if(!subOk(sub)||typeof memberId!=='string'||!memberId)return false;const r=await q(db,"SELECT EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND "+sharedDeveloperSql(db)+") AS ok",memberId,sub).first();return r?.ok===1;}
  const a=await account(db,sub);return !!a&&a.member_id===memberId&&a.role==='developer';
 }
 // Enrollment is allowed only for the preselected identity, after a fresh
@@ -43,6 +45,7 @@ export async function developerAuthorized(db,sub,memberId){
 const pendingCondition="EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE d.member_id=? AND m.line_user_id=? AND d.phrase_hash IS NULL AND d.elevated=0 AND d.role_version=0 AND m.active=1 AND m.is_admin=1) AND (SELECT COUNT(*) FROM app_developer_accounts)=1";
 const recentProof="EXISTS(SELECT 1 FROM app_liff_sessions s JOIN app_liff_challenges h ON h.challenge_hash=s.challenge_hash AND h.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.member_binding=? AND s.revoked_at IS NULL AND s.expires_at>? AND h.completed_at BETWEEN ? AND ?)";
 export async function developerEnrollmentPending(db,sub,memberId){
+ if(db?.sharedAuthorityEnabled===true)return false;
  const a=await account(db,sub);return !!a&&a.member_id===memberId&&a.is_admin===1&&a.phrase_hash===null;
 }
 export async function enrollDeveloper({db,session:s,body,now,key}){
@@ -59,6 +62,7 @@ export async function enrollDeveloper({db,session:s,body,now,key}){
  return {enrolled:true};
 }
 export function developerFence(db,sub,memberId){
+ if(db?.sharedAuthorityEnabled===true)return guard(db,"EXISTS(SELECT 1 FROM members m WHERE m.member_id=? AND m.line_user_id=? AND "+sharedDeveloperSql(db)+")",memberId,sub);
  return guard(db,"EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id WHERE d.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1)",memberId,sub);
 }
 async function batch(db,statements){
@@ -226,7 +230,7 @@ async function recoverPin(db,key,a,sub,p,e,now,code,nextPin){
 }
 
 export async function handleDeveloperCommand(env,e,now){
- if(!developerEnabled(env))return null;
+ if(env?.APP_NATIVE_SHARED_ROLE_ENABLED==='true'||!developerEnabled(env))return null;
  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!subOk(e.source.userId)||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||'')))return null;
  const text=e.message.text,confirm=/^権限切替確認 ([a-f0-9-]{36})$/.exec(text||''),start=/^([A-Za-z0-9_-]{24,128}) (一般|当番担当|管理者|開発者)$/.exec(text||'');
  const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),masterMode=developerMasterEnabled(env),digits=(pinFormat(text)||(masterMode&&masterFormat(text)))?text:null,pinEnabled=developerPinEnabled(env),recovery=/^パスフレーズ復旧 ([a-f0-9]{32}) ([0-9]{8})$/.exec(text||'');
