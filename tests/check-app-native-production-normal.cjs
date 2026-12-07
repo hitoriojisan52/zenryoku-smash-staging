@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
 const {DatabaseSync}=require('node:sqlite');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {prepareNormalSources,prepareNormalAssets,base}=require('../scripts/app-native-production-normal.cjs');
+const {prepareNormalSources,prepareNormalAssets,convertNormalAssets,base}=require('../scripts/app-native-production-normal.cjs');
 const {buildPlan}=require('../scripts/app-native-production-schema.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -60,6 +60,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root),converted=prepareNormalAssets(input,read,assets);
   for(const k of ['d1-live-transport.js','d1-registration-transport.js']){assert.ok(converted[k].includes('location.origin!=='+JSON.stringify(input.origin)));assert.ok(!converted[k].includes(spec.stageWorker));}
   assert.equal(Object.keys(converted).length,Object.keys(assets).length);
+  assert.deepEqual(convertNormalAssets(g,assets),converted);
   const {gzipSync}=require('node:zlib'),raw=Buffer.from(JSON.stringify(converted));console.log('GEN129 normal candidate fictional SQLite ready gates + closed entry + full asset conversion PASS; assets='+Object.keys(converted).length+' raw='+raw.length+' gzip='+gzipSync(raw).length);
  }finally{global.fetch=oldFetch;db.close();fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

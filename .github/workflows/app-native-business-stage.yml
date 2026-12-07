@@ -31,6 +31,7 @@ on:
       - 'scripts/native-receipt-pdf-fetch.sh'
       - 'scripts/app-native-liff-provision.cjs'
       - 'scripts/app-native-legacy-assets.cjs'
+      - 'scripts/app-native-build-assets.cjs'
       - 'scripts/sky-premium-art.cjs'
       - 'scripts/my-smash-nr-art.cjs'
       - 'scripts/my-smash-nr-delivery.cjs'
@@ -76,6 +77,7 @@ on:
       - 'tests/check-native-receipt-management-browser.cjs'
       - 'tests/check-receipt-management-deployment.cjs'
       - 'tests/check-app-native-business-stage.cjs'
+      - 'tests/check-app-native-build-assets.cjs'
       - 'tests/check-app-native-receipt-gas.cjs'
       - 'tests/check-my-smash-webgl-browser.cjs'
       - 'tests/check-my-smash-editor-browser.cjs'
@@ -114,6 +116,7 @@ on:
       - 'scripts/native-receipt-pdf-fetch.sh'
       - 'scripts/app-native-liff-provision.cjs'
       - 'scripts/app-native-legacy-assets.cjs'
+      - 'scripts/app-native-build-assets.cjs'
       - 'scripts/sky-premium-art.cjs'
       - 'scripts/my-smash-nr-art.cjs'
       - 'scripts/my-smash-nr-delivery.cjs'
@@ -214,6 +217,7 @@ jobs:
       - name: New environment and existing business regression
         run: |
           node --check scripts/app-native-business-stage.cjs
+          node tests/check-app-native-build-assets.cjs
           node --check scripts/d1-quota-preflight.cjs
           node tests/check-d1-quota-diagnostic.cjs
           node tests/check-ordinary-stage-recovery.cjs
