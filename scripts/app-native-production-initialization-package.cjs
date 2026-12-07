@@ -3,6 +3,7 @@
 // Real API upload, observed version reconciliation and publication are separate.
 const crypto=require('node:crypto'),path=require('node:path').posix;
 const {spec,prepareProductionInitializationSources,prepareInitialIdentity,validateProductionTarget}=require('./app-native-production-target.cjs');
+const {verifyQuota}=require('./app-native-production-measured-quota.cjs');
 const base='d1-staging/app-native/';
 const paths={worker:'business-stage-worker.mjs',auth:'auth-bff.mjs',live:'d1-live-transport.js',registration:'d1-registration-transport.js',marker:'business-stage-marker.sql',tabs:'rich-menu-tabs.mjs',messaging:'line-messaging.mjs'};
 const entry=base+'production-initialization-worker.generated.mjs';
@@ -57,11 +58,6 @@ function prepareInitializationPackage({input,line,ownerLineUserId,seed,lineSecre
  const secrets={APP_NATIVE_LINE_CHANNEL_SECRET:lineSecret,APP_NATIVE_AUTH_KEY_HEX:derive('auth-encryption'),APP_NATIVE_AUDIT_HMAC_KEY:derive('audit'),PHASE39_BOOTSTRAP_KEY:derive('bootstrap'),PHASE39_BOOTSTRAP_SUB_SHA256:identity.PHASE39_BOOTSTRAP_SUB_SHA256};
  const bindings=[{name:'APP_NATIVE_BFF_DB',type:'d1',id:target.databaseId},...Object.entries(plain).map(([name,text])=>({name,type:'plain_text',text})),...Object.entries(secrets).map(([name,text])=>({name,type:'secret_text',text})),{name:'ZS_APP_PROD_INIT_RATE',type:'ratelimit',namespace_id:'51701',simple:{limit:20,period:60}}];
  return {...pack,metadata:{main_module:pack.main,compatibility_date:'2026-11-24',observability:{enabled:false},bindings},window:{from,until},closed:closedPackage()};
-}
-function verifyQuota(q,now=Date.now()){
- const at=Date.parse(q?.observedAt);
- if(q?.withinReserve!==true||!Number.isFinite(at)||at>now||now-at>300000||q.day!==new Date(now).toISOString().slice(0,10)||![q.rowsRead,q.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0)||q.rowsRead+50000>=3500000||q.rowsWritten+2000>=70000)stop('QUOTA');
- return true;
 }
 // The existing 30-minute runtime bound is unchanged. Reserve enough of
 // that same immutable window for the next steps; a delay never extends it.

@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **D-MODE-20261207 GEN4 候補（#517/#981）** — GEN3 PR1002 main `ce98a051`・独立Codex指摘0・検証配備run47773865975。通常本番配備の実測D1/Workers判定を初回構築・特殊欠測許可から分離する、既存関数の移動と互換再exportのみ。閾値70%・固定reserve・fresh/NO_DATA・照会順序・エラー名・承認・権限・外部実行は不変。初回専用・特殊復旧経路の削除なし。専用作業ブランチで未統合、CI/独立評価はGEN3配備結果照合後に必要範囲で実施。運用上の判定変更ではない。最新状態は#517優先。
+
 - **D-MODE-20261207 GEN3（#517/#981、承認済）** — D方式承認7474328880/7474335881、GEN2 PR1001 main `08b624c4`・検証run47770516095実配備/witness完了・D1 40read/3write withinReserve。GEN3 PR1002でWorker生成の個別9変換を固定build mode 1箇所へ集約、既存環境・初期化/通知/公開/権限/無料枠境界を維持する回帰追加。候補CI・独立評価・保全・統合/配備は各証跡確認まで未完。初回continuity失敗は本索引未更新のみ。#999等旧候補/GEN248診断は必要性判定まで保留。本番Version6非公開、旧permit消費済、本番ref/公開/実データ変更なし。最新状態は#517を優先。次：候補CI/独立評価、BFF環境設定化と通常配備経路分離。
 
 - **PROD-RESUME-20261202 GEN248（#517/#981）** — A案7473640436、GEN247 PR999 CI5/5・固定候補維持7473747022。公式Settings nodeでWorkflow datasetのenabled/availableFields/count・日次全窓maxDuration/retention/selection条件を先に確認する読取限定診断を追加。固定GraphQL最大2回、SQL/Billing/inventory/Worker/配備/許可発行0、従来の実行ゲート・旧許可消費不変、CODE形状は固定enumのみ。既知不足/不明/403/429等は追加読取停止、欠測0扱い禁止。新規実環境通信なし、CI/保全待ち。#999未統合・Version6非公開維持。

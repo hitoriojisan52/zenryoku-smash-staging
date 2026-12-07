@@ -6,7 +6,7 @@ const {spec,validateProductionTarget}=require('./app-native-production-target.cj
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
 const {createClient,targetHash,versionHash,parseLimits}=require('./app-native-production-version-reset.cjs');
 const {createMainProof,createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
-const {collectQuota,verifyCombinedQuota}=require('./app-native-production-initialization-preflight.cjs');
+const {collectQuota,verifyCombinedQuota,verifyQuota}=require('./app-native-production-measured-quota.cjs');
 const {collectInitialQuotaEvidence:collectTypedQuotaEvidence}=require('./app-native-production-initialization-evidence.cjs'); // pure strict readers, not initial-operation authority
 const {inspectOnly,inventoryState}=require('./app-native-production-closure-diagnostic.cjs');
 const {validateClosure,rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
@@ -17,7 +17,7 @@ const {configurationStatus}=require('./app-native-production-initialization-conf
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle}=require('./app-native-production-normal-package.cjs');
 const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
-const {deploymentCommitment,verifyQuota}=require('./app-native-production-initialization-package.cjs');
+const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
 const failedRun=47535664319,failedRevision='7dfed42a399d9a664bfb9900d4c3e4960c15f487',failureRecord=7440375075;

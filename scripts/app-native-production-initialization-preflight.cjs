@@ -2,34 +2,8 @@
 // Account-wide Workers + D1 preflight. Read-only; never create traffic to
 // manufacture analytics. A missing group is not zero usage.
 const {checkQuota}=require('./d1-quota-preflight.cjs');
-const {verifyQuota}=require('./app-native-production-initialization-package.cjs');
+const {verifyQuota,checkWorkerQuota,verifyCombinedQuota,collectQuota,requestReserve,workerCeiling}=require('./app-native-production-measured-quota.cjs');
 const fail=c=>{throw Error('PRODUCTION_INIT_PREFLIGHT_NO_GO_'+c)};
-const requestReserve=1000,workerCeiling=70000; // conservative initial-setup candidate
-async function checkWorkerQuota({account,token,fetcher=fetch,now=Date.now()}={}){
- if(!/^[a-f0-9]{32}$/.test(account||'')||!/^\S{20,500}$/.test(token||'')||!Number.isFinite(now))fail('CONFIG');
- const day=new Date(now).toISOString().slice(0,10),start=day+'T00:00:00.000Z',end=new Date(now).toISOString();
- const query='query ProductionWorkerQuota($accountTag: string, $start: string, $end: string) { viewer { accounts(filter:{accountTag:$accountTag}) { workersInvocationsAdaptive(limit:2,filter:{datetime_geq:$start,datetime_leq:$end}) { sum { requests } } } } }';
- let r,b;try{r=await fetcher('https://api.cloudflare.com/client/v4/graphql',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({query,variables:{accountTag:account,start,end}}),signal:AbortSignal.timeout(15000)});if(!r.ok||r.redirected!==false)fail('WORKER_ANALYTICS_HTTP');b=await r.json()}catch(e){if(e?.message==='PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_ANALYTICS_HTTP')throw e;fail('WORKER_ANALYTICS_UNAVAILABLE')}
- if(b?.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('WORKER_ANALYTICS_ERROR');
- const a=b?.data?.viewer?.accounts,g=a?.[0]?.workersInvocationsAdaptive;
- if(!Array.isArray(a)||a.length!==1||!Array.isArray(g))fail('WORKER_ANALYTICS_UNKNOWN');
- if(g.length===0)fail('WORKER_NO_DATA');
- const requests=g[0]?.sum?.requests;
- if(g.length!==1||!Number.isSafeInteger(requests)||requests<0)fail('WORKER_ANALYTICS_UNKNOWN');
- return {day,observedAt:end,requests,withinReserve:requests+requestReserve<workerCeiling};
-}
-function verifyCombinedQuota(q,now=Date.now()){
- verifyQuota(q?.d1,now);
- const w=q?.worker,at=Date.parse(w?.observedAt);
- if(w?.withinReserve!==true||at<Date.parse(q.d1.observedAt)||w.day!==new Date(now).toISOString().slice(0,10)||!Number.isFinite(at)||at>now||now-at>300000||!Number.isSafeInteger(w.requests)||w.requests<0||w.requests+requestReserve>=workerCeiling)fail('WORKER_RESERVE');
- return true;
-}
-async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=checkQuota,readWorker=checkWorkerQuota}={}){
- const d1=await readD1({account,token,fetcher,now:clock()});
- verifyQuota(d1,clock()); // never issue the second query after failed D1 gate
- const worker=await readWorker({account,token,fetcher,now:clock()});
- const q={d1,worker};verifyCombinedQuota(q,clock());return q;
-}
 // Initial construction only: D1 MUST have a normal fresh measured reserve.
 // An exact Worker NO_DATA is not a numerical zero. The narrow exception
 // is scoped to one existing permit/operation, exact target, closed surface,
