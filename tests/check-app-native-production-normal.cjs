@@ -66,6 +66,22 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal(await authority.developerAuthorized(d1,subject,'M-TEST'),false);
   assert.equal(await authority.developerEnrollmentPending(d1,subject,'M-TEST'),true);
   assert.equal(await authority.developerEnrollmentPending(d1,'U'+'b'.repeat(32),'M-TEST'),false);
+  // GEN19: the release uses the existing authority, not the deferred shared-role candidate.
+  // Exercise the exact production-generated HTTP routes with no session, a
+  // syntactically valid but unissued session, and a wrong Origin. A pending
+  // legacy developer row must not turn any of these into an authorized call.
+  const bogusCookie='__Host-zs_app_browser='+'A'.repeat(43)+'; __Host-zs_app_session='+'B'.repeat(43);
+  const deniedRoutes=[['auth/session','GET'],['developer/enroll','POST'],['developer/system-status','POST'],['developer/manual-member-register','POST'],['developer/passphrase-change','POST']];
+  for(const [endpoint,method] of deniedRoutes){
+   for(const [cookie,origin,expected] of [['',input.origin,401],[bogusCookie,input.origin,401],[bogusCookie,'https://wrong.example.invalid',403]]){
+    const headers={'x-zs-request':'1',origin,'sec-fetch-site':'same-origin',...(cookie?{cookie}:{}),...(method==='POST'?{'content-type':'application/json','x-csrf-token':'fictional'}:{})};
+    const response=await mod.handleProductionBusiness(new Request(input.origin+'/d1-app/v1/'+endpoint,{method,headers,...(method==='POST'?{body:'{}'}:{})}),env);
+    assert.equal(response.status,expected,endpoint+' '+method+' '+expected);
+   }
+  }
+  assert.equal(await authority.developerAuthorized(d1,subject,'M-TEST'),false);
+  assert.equal(await authority.developerEnrollmentPending(d1,subject,'M-TEST'),true);
+  assert.equal(writes,0);
   const access=await import(pathToFileURL(path.join(dir,base,'member-last-access.mjs')).href);
   const effective={...env,ZS_APP_STAGE_SCHEDULE_UI:'true',APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_LAST_ACCESS_ENABLED:'true'};
   assert.equal(access.lastAccessEnabled(effective),true);
