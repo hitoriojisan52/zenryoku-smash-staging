@@ -1,5 +1,9 @@
 name: Production normal candidate (closed deployment)
 on:
+  # D-mode: verify the exact production ref using the existing build job.
+  # Push has no deployment authority until the replacement protection is proven.
+  push:
+    branches: [production]
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -22,6 +26,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   offline:
+    if: >-
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/production' &&
+      !github.event.deleted && github.event.after == github.sha && github.run_attempt == '1'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -1,13 +1,13 @@
 'use strict';
 const assert=require('node:assert/strict'),{createHmac}=require('node:crypto');
-async function verifyFullMenu(x,t,m,msg,stage){
+async function verifyFullMenu(x,t,m,msg,stage,version=10){
  let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},ok=a=>{assert.ok(a);n++},reject=async f=>{await assert.rejects(f);n++};
  const defs=m.productionMenuDefinitions(),oldTall=x.loginChannelId+'-OldFixture123';
- const historical=stage.tabbedDefinitions(x.fullLiffId,oldTall,10);
+ const historical=stage.tabbedDefinitions(x.fullLiffId,oldTall,version);
  eq(Object.keys(defs.tabs).length,24);
  eq(JSON.parse(JSON.stringify(defs.tabs).replaceAll('ZS-D1-PRD-v','ZS-D1-STAGE-v').replaceAll('zs-prd-v','zs-v')),historical);
  for(const d of [defs.registration,...Object.values(defs.tabs)])for(const a of d.areas)if(a.action.type==='uri')ok(a.action.uri.startsWith('https://liff.line.me/'+x.fullLiffId+'?entry='));
- for(const args of [[x.fullLiffId,oldTall,10],[x.fullLiffId,null,7],['2012771887-50YzlwL5',null,10]]){assert.throws(()=>t.tabbedDefinitions(...args));n++;}
+ for(const args of [[x.fullLiffId,oldTall,version],[x.fullLiffId,null,7],[x.fullLiffId,null,version===10?12:10],['2012771887-50YzlwL5',null,version]]){assert.throws(()=>t.tabbedDefinitions(...args));n++;}
  eq(m.participantTallId({APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:oldTall}),null);
  const bot='U'+'b'.repeat(32),sub='U'+'a'.repeat(32),token='t'.repeat(60);
  const env={ZS_APP_PRODUCTION_MESSAGING_ENABLED:'true',ZS_APP_PRODUCTION_MENU_ENABLED:'true',ZS_APP_PRODUCTION_REVISION:x.revision,APP_NATIVE_BFF_ORIGIN:x.origin,LINE_LOGIN_CHANNEL_ID:x.loginChannelId,APP_NATIVE_LIFF_ID:x.fullLiffId,APP_NATIVE_MESSAGING_CHANNEL_ID:x.messagingChannelId,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:bot,APP_NATIVE_MESSAGING_SECRET:'1'.repeat(32),APP_NATIVE_LINE_CHANNEL_SECRET:'2'.repeat(32)};
@@ -54,7 +54,7 @@ async function verifyFullMenu(x,t,m,msg,stage){
  eq((await msg.handleLineWebhook(req('bad'),{...env,APP_NATIVE_BFF_DB:db},{fetchImpl:fake,clock:()=>now})).status,401);eq(replies.length,0);
  eq((await msg.handleLineWebhook(req(signature),{...env,APP_NATIVE_BFF_DB:db},{fetchImpl:fake,clock:()=>now})).status,200);eq(replies.length,1);
  eq(replies[0].messages[0].text,'👥 参加者一覧はこちら\nhttps://liff.line.me/'+x.fullLiffId+'?entry=participants');
- console.log('Production Full-only menu: V10 layout parity, 25 definitions, same Full links, role/hidden switches, unknown/partial/image/changed/ambiguous fail closed, signed keyword reply: '+n+' checks PASS');
+ console.log('Production Full-only menu: V'+version+' layout parity, 25 definitions, same Full links, role/hidden switches, unknown/partial/image/changed/ambiguous fail closed, signed keyword reply: '+n+' checks PASS');
  return n;
 }
 module.exports={verifyFullMenu};

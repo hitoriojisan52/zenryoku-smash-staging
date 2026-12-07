@@ -5,12 +5,13 @@
 import {readMyActivity} from './my-smash-activity.mjs';
 import {readMyMatches} from './my-smash-matches.mjs';
 import {ScheduleWriteError} from './schedule-add.mjs';
+import {runtimeMySmashIdentityMatches} from './runtime-identity.mjs';
 const fail=code=>{throw new ScheduleWriteError(code);};
 export const mySmashPublicationScopeSql="(p.scope='all' OR (p.scope IN ('developer','limited') AND m.is_admin=1 AND EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id AND d.elevated=1 AND d.phrase_hash IS NOT NULL)) OR (p.scope='limited' AND EXISTS(SELECT 1 FROM app_smash_publication_members x WHERE x.member_id=m.member_id)))";
 // New member policy is deployment-controlled; the frozen legacy row is a fail-closed witness.
 export const mySmashMemberScopeSql="(p.scope='developer' AND p.version=1 AND NOT EXISTS(SELECT 1 FROM app_smash_publication_members))";
 export function mySmashMemberPublicEnabled(env){
- return env?.APP_NATIVE_LIFF_ID==='2012771887-50YzlwL5'&&env?.APP_NATIVE_MESSAGING_CHANNEL_ID==='2012782629'&&['APP_NATIVE_MY_SMASH_MEMBER_PUBLIC_ENABLED','APP_NATIVE_MY_SMASH_ENABLED','APP_NATIVE_MY_SMASH_STORE_ENABLED','APP_NATIVE_MY_SMASH_IMAGE_ENABLED','APP_NATIVE_MY_SMASH_MANAGED_ENABLED','APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED','APP_NATIVE_MY_SMASH_VALIDATION_ONLY'].every(k=>env[k]==='true');
+ return runtimeMySmashIdentityMatches(env)&&['APP_NATIVE_MY_SMASH_MEMBER_PUBLIC_ENABLED','APP_NATIVE_MY_SMASH_ENABLED','APP_NATIVE_MY_SMASH_STORE_ENABLED','APP_NATIVE_MY_SMASH_IMAGE_ENABLED','APP_NATIVE_MY_SMASH_MANAGED_ENABLED','APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED','APP_NATIVE_MY_SMASH_VALIDATION_ONLY'].every(k=>env[k]==='true');
 }
 const access=memberPublic=>"EXISTS(SELECT 1 FROM members m JOIN app_smash_publication p ON p.singleton_key='smash' WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+(memberPublic?mySmashMemberScopeSql:mySmashPublicationScopeSql)+")";
 function checkIdentity(s){

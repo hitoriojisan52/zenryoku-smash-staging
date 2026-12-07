@@ -1,4 +1,5 @@
 // Shared LINE friendship evidence. Gated with the candidate schema until approved activation.
+import {PRODUCTION_NORMAL_RUNTIME,runtimeProductionLineIdentityMatches} from './runtime-identity.mjs';
 const subjectOk=x=>typeof x==='string'&&/^U[a-f0-9]{32}$/i.test(x);
 const validMs=x=>Number.isSafeInteger(x)&&x>=0;
 const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
@@ -22,7 +23,9 @@ async function record(db,env,subject,following,observed,now,source){
 }
 const enabled=env=>env?.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true';
 // Keep the entry notification eligibility gate separate from the observation gate.
-export const friendshipObservationEnabled=env=>enabled(env)||env?.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED==='true'&&env?.APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED==='true';
+export const friendshipObservationEnabled=env=>PRODUCTION_NORMAL_RUNTIME?
+ runtimeProductionLineIdentityMatches(env)&&!enabled(env)&&env.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED==='true'&&env.APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED==='true'&&env.APP_NATIVE_LINE_FRIENDSHIP_BOT_ID!==undefined&&env.APP_NATIVE_TOURNAMENT_ENTRY_FRIENDSHIP_BOT_ID===undefined&&friendshipLinkState(env)==='linked':
+ enabled(env)||env?.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED==='true'&&env?.APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED==='true';
 export async function observeEntryWebhook(env,event,now=new Date()){
  if(!friendshipObservationEnabled(env)||event?.mode!=='active'||event.source?.type!=='user'||!['follow','unfollow'].includes(event.type))return false;
  // Do not create new positive evidence from a long-delayed/redelivered event.
