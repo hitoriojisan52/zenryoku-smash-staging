@@ -429,7 +429,10 @@ function apacBindingTransition({input,before,pins}={}){
   !uuid(pins.targetId)||pins.sourceId===pins.targetId||!/^[a-f0-9]{40}$/.test(pins.revision||'')||pins.revision===pins.sourceRevision)fail('APAC_TARGET');
  const nextInput={...input,databaseId:pins.targetId,revision:pins.revision};
  require('./app-native-production-target.cjs').validateProductionTarget(nextInput);
- const old=normalizeBindings(before.bindings),active=normalizeBindings(before.version?.resources?.bindings),settings=normalizeBindings(before.settings?.bindings);
+ const activeVersion=before.activeVersion??before.version;
+ if(activeVersion?.id!==before.version?.id||activeVersion?.number!==before.version?.number)fail('APAC_BINDINGS');
+ const old=normalizeBindings(before.bindings),active=normalizeBindings(activeVersion?.resources?.bindings),settings=normalizeBindings(before.settings?.bindings);
+ if(Object.hasOwn(before.version,'bindings')&&!eq(normalizeBindings(before.version.bindings),old))fail('APAC_BINDINGS');
  const bot=old.find(b=>b.name==='APP_NATIVE_MESSAGING_BOT_ID')?.text,linked=old.find(b=>b.name==='APP_NATIVE_LINE_FRIENDSHIP_BOT_ID')?.text;
  const connection=require('./app-native-production-normal-package.cjs').initialReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:linked});
  const secrets=[...priorSecrets,receiptSecret,'APP_NATIVE_MESSAGING_SECRET'].sort();
