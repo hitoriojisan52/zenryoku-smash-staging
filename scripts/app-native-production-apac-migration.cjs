@@ -90,7 +90,7 @@ function checkLocalDump(dump,p,expected){
 function verifyDatabases(b){const a=complete(b,2);need(a.some(x=>x.name===spec.database&&x.uuid===sourceId)&&a.some(x=>x.name===targetName&&x.uuid===targetId),'DATABASES');return true}
 function verifyDeployment(d,version){const a=d?.result?.deployments;need(Array.isArray(a)&&a.length===6&&uuid(a[0]?.id)&&deploymentCommitment(a[0].id)===deploymentHash&&Array.isArray(a[0].versions)&&a[0].versions.length===1&&a[0].versions[0].percentage===100&&a[0].versions[0].version_id===version,'DEPLOYMENT');return true}
 function wranglerConfig(id,account){need(id===sourceId||id===targetId,'DB_SCOPE');return {name:'zs-prod-apac-copy',account_id:account,compatibility_date:'2026-11-24',d1_databases:[{binding:'MIGRATION_D1',database_name:id===sourceId?spec.database:targetName,database_id:id}]}}
-function commands(dir){return {export:['d1','export',spec.database,'--remote','--output',path.join(dir,'copy.sql'),'--config',path.join(dir,'source.json'),'--skip-confirmation'],import:['d1','execute',targetName,'--remote','--file',path.join(dir,'copy.sql'),'--config',path.join(dir,'target.json'),'--yes']}}
+function commands(dir){return {export:['d1','export',spec.database,'--remote','--output',path.join(dir,'copy.sql'),'--config',path.join(dir,'source.json'),'--skip-confirmation','--experimental-auto-create=false','--experimental-provision=false'],import:['d1','execute',targetName,'--remote','--file',path.join(dir,'copy.sql'),'--config',path.join(dir,'target.json'),'--yes','--experimental-auto-create=false','--experimental-provision=false']}}
 async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  need(/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||'')),'CONFIG');
@@ -138,7 +138,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const p=plan(),snapshot=async id=>{const out=[];for(let i=0;i<p.length;i+=16){const r=await query(id,p.slice(i,i+16).map(x=>x.sql));out.push(...r.result.map(x=>normalize(x.results)))}usage(p,out);return out};
  const emptyTarget=async()=>{const r=await query(targetId,[catalogSql]);need(r.result[0].results.length<512&&visible(r.result[0].results).length===0,'TARGET_NOT_EMPTY');};
  const closureVersion=await closed();verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
- const q0=await q();quotaRoom(q0,tick(),{readEstimate:50000,writeEstimate:2000});
+ const q0=await q();quotaRoom(q0,tick(),{readEstimate:100000,writeEstimate:2000});
  const before=await bookmark(sourceId);checkCatalog(await query(sourceId,[catalogSql]));
  await emptyTarget();const beforeTarget=await bookmark(targetId);
  const source=await snapshot(sourceId),estimate=usage(p,source);quotaRoom(q0,tick(),estimate);
