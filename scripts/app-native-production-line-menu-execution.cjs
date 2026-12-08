@@ -19,7 +19,7 @@ function lineMenuMode(event){
  const i=event?.inputs??{},v=i.initial_release_line_menu_prepare,w=i.initial_release_line_menu_inspect;
  if([v,w].some(x=>x!==undefined&&x!=='false'&&x!=='true'))fail('MODE');
  if(v!=='true'&&w!=='true')return false;
- if(v==='true'&&w==='true'||['ordinary_closed_update','initial_release_version_upload'].some(k=>i[k]!==undefined&&i[k]!=='false'))fail('MODE');
+ if(v==='true'&&w==='true'||['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy'].some(k=>i[k]!==undefined&&i[k]!=='false'))fail('MODE');
  return true;
 }
 function scopeFor(revision,runNumber,inspectOnly=false){
