@@ -420,4 +420,42 @@ function verifyInitialReleaseVersionCreated({candidate,versions,deployments,vers
  if(activeVersion?.id!==ds[0].versions[0].version_id||activeVersion.number!==p.closed.activeVersion||!eq(normalizeBindings(activeVersion.resources?.bindings),p.old)||!eq(normalizeBindings(bindings),p.expected)||!Array.isArray(latestSecrets)||latestSecrets.some(b=>b?.type!=='secret_text')||!eq(latestSecrets.map(b=>b.name).sort(),p.expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('RELEASE_VERSION_BINDINGS');
  return Object.freeze({state:'release-version-created-not-deployed',activeVersion:p.closed.activeVersion,createdVersion:version.number,createdVersionHash:versionPin(id),activeDeploymentHash:p.closed.deploymentHash,packageDigest:p.closed.packageDigest,assetDigest:p.closed.assetDigest,assetContentsVerified:false,publicSurfaceVerified:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
 }
-module.exports={prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// GEN59: use Cloudflare's standard deployment endpoint for an immutable
+// already-created version. This is a pure inventory/request contract only.
+// Caller still needs target, current code/bindings/schema/registration,
+// closed routes/previews/schedules, quota, approval and exclusive execution.
+// No credential, network, upload, public route, Cron or database operation.
+const existingDeploymentPlans=new WeakMap();
+function prepareExistingVersionDeployment({versions,deployments,now,activeNumber,createdNumber,activeVersionHash,createdVersionHash,activeDeploymentHash,versionCount,deploymentCount}={}){
+ if(![now,activeNumber,createdNumber,versionCount,deploymentCount].every(Number.isSafeInteger)||activeNumber<1||createdNumber!==activeNumber+1||versionCount<3||versionCount>=100||deploymentCount!==versionCount-2||![activeVersionHash,createdVersionHash,activeDeploymentHash].every(hex))fail('EXISTING_VERSION_SCOPE');
+ for(const e of [versions,deployments])if(e?.errors!=null&&(!Array.isArray(e.errors)||e.errors.length))fail('EXISTING_VERSION_HISTORY');
+ ordinaryPage(versions,versionCount);
+ const vs=inventory(versions,versionCount),ordered=[...vs].sort((a,b)=>b.number-a.number);
+ if(ordered[0].number!==createdNumber||ordered[1].number!==activeNumber||ordered.some((v,i)=>v.number!==createdNumber-i||v.number<1)||versionPin(ordered[0].id)!==createdVersionHash||versionPin(ordered[1].id)!==activeVersionHash)fail('EXISTING_VERSION_PIN');
+ // The previously verified undeployed version is excluded ONLY for the
+ // historical completeness check; retain the real inventory for readback.
+ ordinaryPage(deployments,deploymentCount,{result:ordered.slice(1)});
+ const ds=deployList(deployments,ordered.slice(1,-1).map(v=>v.id));
+ if(deploymentPin(ds[0].id)!==activeDeploymentHash||ds.some((d,i)=>Date.parse(d.created_on)>now||i>0&&Date.parse(d.created_on)>Date.parse(ds[i-1].created_on)))fail('EXISTING_DEPLOYMENT_PIN');
+ const request=id=>Object.freeze({method:'POST',path:'workers/scripts/'+spec.worker+'/deployments',body:JSON.stringify({strategy:'percentage',versions:[{version_id:id,percentage:100}]}),remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+ const plan=request(ordered[0].id);
+ existingDeploymentPlans.set(plan,{vs:JSON.parse(JSON.stringify(vs)),ds:JSON.parse(JSON.stringify(deployments.result.deployments)),active:ordered[1].id,candidate:ordered[0].id,activeNumber,createdNumber,at:now,request});
+ return plan;
+}
+function verifyExistingVersionDeployment({plan,versions,deployments,notBefore,now}={}){
+ const p=existingDeploymentPlans.get(plan);
+ if(!p||![notBefore,now].every(Number.isSafeInteger)||notBefore<p.at||notBefore-p.at>300000||now<notBefore)fail('EXISTING_DEPLOYMENT_SCOPE');
+ for(const e of [versions,deployments])if(e?.errors!=null&&(!Array.isArray(e.errors)||e.errors.length))fail('EXISTING_DEPLOYMENT_HISTORY');
+ ordinaryPage(versions,p.vs.length);
+ const vs=inventory(versions,p.vs.length),ds=deployments?.result?.deployments;
+ if(!eq(vs,p.vs)||!Array.isArray(ds)||ds.length!==p.ds.length+1||!eq(ds.slice(1),p.ds))fail('EXISTING_DEPLOYMENT_HISTORY');
+ if(deployments.result_info!==undefined)ordinaryPage(deployments,ds.length);
+ const checked=deployList(deployments,[p.candidate,...p.ds.map(d=>d.versions[0].version_id)]);
+ const at=Date.parse(checked[0].created_on);
+ if(!Number.isFinite(at)||at<notBefore||at>now||at<Date.parse(checked[1].created_on))fail('EXISTING_DEPLOYMENT_HISTORY');
+ const rollbackPlan=p.request(p.active);
+ existingDeploymentPlans.set(rollbackPlan,{...p,ds:JSON.parse(JSON.stringify(ds)),active:p.candidate,candidate:p.active,activeNumber:p.createdNumber,createdNumber:p.activeNumber,at:now});
+ return Object.freeze({state:'existing-version-deployment-observed',activeVersion:p.createdNumber,versionHash:versionPin(p.candidate),deploymentHash:deploymentPin(checked[0].id),versionCount:vs.length,deploymentCount:ds.length,rollbackPlan,publicSurfaceVerified:false,registrationPreserved:false,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+}
+
+module.exports={prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

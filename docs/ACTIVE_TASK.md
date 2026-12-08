@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN59 #517 作成済Version8の標準配備・切戻し準備**：GEN58実LINE #19 run48023809125/7511655634 success、25 menu/25 image readback/25 alias、116 calls/75 POST/token1/0CF、旧default不明・変更操作0、未公開、permit7511482361消費済。再登録/再作成不要。GEN44 offline承認7502259514で既存normal-deployment内に作成済版100%指定の標準deployments POST要求・inventory前後/切戻し観測契約と回帰候補を追加。GEN53 #15（7507792160）のVersion7/8 hash・deploy hash、version count7/deploy count5を再利用する方針。版本体・bindings・schema/registration・閉鎖route/preview/Cron・対象/利用量・排他/認可の実行接続は別途必要。新規版/DB書込/LINE切替/配備/公開なし、#971維持。CI/独立評価/保全前は候補。実配備は個別承認。
+
 - **GEN58 独立評価改善1回目**：初回CI48021429925/48021429896成功、Codex7511165445 P2指摘4838033539（#18証跡期限のキャッシュ/非同期照合/送信直前の抜け）を採用。証跡期限とpermit期限の早い方を共通deadlineとし、非同期照合後・各送信直前・キャッシュ再利用・最終照合に強制。境界時刻、照合中失効、初回POST前/後失効、permit先行失効の回帰追加。旧v1・実LINE再送禁止、権限/公開/配備変更なし。再評価・CI・独立保全後のみ統合。旧headを対象とした未開始の単回自動確認は競合防止のため停止、実行中処理の取消なし。
 
 - **GEN58 #517 本番LINE追加準備・限定default403対応候補**：承認7511092531、GEN57実LINE #18 run48019871794/7511044278成功、予約namespace空・defaultState=unobservable_403・11GET/token1/0POST/0CF、旧permit消費済。固定read-only実証（immutable owner record/成功run/4job/24h内）を新prepare v2 permitに結線、実行直前にも固定Bot/予約namespace空/同じ403を確認し、既存25定義/7画像群/25aliasのみ追加、前中後snapshot比較。default ID/内容は未証明、default/link/webhook/通知への書込みは禁止、その他403/429/Retry-After/不明停止・120calls/75POST/token1・共有排他/owner/Environment・旧permit拒否を維持。読取専用inspect旧契約・stage不変。実LINE登録/公開/配備/production変更・新permit未実施、CI/独立評価/保全前は候補、#971維持。次は検証/評価/統合後、本人起動不可避の場合は作業可否確認。
