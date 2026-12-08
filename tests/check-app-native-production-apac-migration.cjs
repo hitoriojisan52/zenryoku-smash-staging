@@ -19,7 +19,7 @@ const {spec}=require('../scripts/app-native-production-target.cjs');
  assert.equal(prepareImport(tricky).sql,tricky);
  assert.equal(prepareImport(tricky).statements,3);
  assert.equal(prepareImport('BEGIN;\n'+tricky+'\nEND;').sql,'\n'+tricky+'\n');
- for(const bad of ['BEGIN; CREATE TABLE x(v);','SAVEPOINT x; SELECT 1; RELEASE x;','SELECT 1; BEGIN; SELECT 2; COMMIT;','BEGIN; SELECT 1; COMMIT; BEGIN; SELECT 2; COMMIT;','SELECT 1','SELECT \\'broken;'])assert.throws(()=>prepareImport(bad),/SQL_/);
+ for(const bad of ['BEGIN; CREATE TABLE x(v);','SAVEPOINT x; SELECT 1; RELEASE x;','SELECT 1; BEGIN; SELECT 2; COMMIT;','BEGIN; SELECT 1; COMMIT; BEGIN; SELECT 2; COMMIT;','SELECT 1',"SELECT 'broken;"])assert.throws(()=>prepareImport(bad),/SQL_/);
  assert.throws(()=>prepareImport("SELECT '"+'x'.repeat(100000)+"';"),/SQL_STATEMENT_SIZE/);
  assert.equal(importFailureClass({stderr:Buffer.from('FOREIGN KEY constraint failed: private')}),'FOREIGN_KEY');
  assert.equal(importFailureClass({stderr:Buffer.from('private secret or SQL')}),'UNKNOWN');
