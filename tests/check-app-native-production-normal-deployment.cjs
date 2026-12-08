@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName,initialReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {verifyInitialReleaseReclosureObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
 const {createOrdinaryClosedUpdateSequence,createInitialReleaseClosedSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {ordinarySchemaPlan,initialFriendshipSchemaPlan,verifyOrdinarySchema}=require('../scripts/app-native-production-last-access-schema.cjs');
@@ -259,6 +259,29 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  ];
  for(const x of rejectedReclosures)assert.throws(()=>verifyInitialReleaseReclosureObservation(x));
  console.log('GEN48 reclosure observation: 2 accepted, '+rejectedReclosures.length+' rejected; exact additive schema and original closed code retained; no authority PASS');
+ // GEN50: upload-only candidate retains source bundle/assets and existing secrets.
+ const targetCommitment=require('../scripts/app-native-production-initialization-execution.cjs').targetCommitment;
+ const releaseWorker='d'.repeat(32),releaseTargetHash=targetCommitment({accountId:input.accountId,workerId:releaseWorker,databaseId:input.databaseId});
+ const releaseSource={...installed,witness:{...installedWitness,targetHash:releaseTargetHash}};
+ const releaseOptions={input,workerId:releaseWorker,before:releaseSource,messagingBotId:'U'+'a'.repeat(32),linkedBotId:'U'+'a'.repeat(32),messagingSecret:'1'.repeat(32),loginSecret:'2'.repeat(32)};
+ const prepared=prepareInitialReleaseVersionCandidate(releaseOptions),versionMeta=JSON.parse(await prepared.form.get('metadata').text());
+ assert.equal(prepared.method,'POST');assert.match(prepared.path,/\/versions\?bindings_inherit=strict$/);
+ assert.equal(versionMeta.keep_assets,true);assert.equal(versionMeta.assets.jwt,undefined);assert.equal(versionMeta.bindings.filter(b=>b.type==='inherit').length,6);
+ assert.deepEqual(versionMeta.bindings.filter(b=>b.type==='secret_text').map(b=>b.name),['APP_NATIVE_MESSAGING_SECRET']);
+ assert.equal(versionMeta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED').text,'true');
+ assert.equal(versionMeta.bindings.find(b=>b.name==='APP_NATIVE_BFF_DB').id,input.databaseId);
+ assert.equal(versionMeta.bindings.find(b=>b.name==='APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED').text,'true');
+ assert.equal(await prepared.form.get(initialReleaseModuleName).text(),await releaseUpload.form.get(initialReleaseModuleName).text());
+ assert.equal(prepared.remoteAuthorized,false);assert.equal(prepared.deploymentAllowed,false);assert.equal(prepared.publicationAllowed,false);
+ for(const patch of [{workerId:'e'.repeat(32)},{input:{...input,revision:'f'.repeat(40)}},{linkedBotId:'U'+'f'.repeat(32)},{messagingSecret:releaseOptions.loginSecret},{before:{...releaseSource,schema:schemaEnvelope(ordinarySchemaPlan().objects)}},{before:{...releaseSource,version:{...releaseVersion,modules:[]}}}])assert.throws(()=>prepareInitialReleaseVersionCandidate({...releaseOptions,...patch}));
+ const newBindings=versionMeta.bindings.map(b=>b.type==='inherit'||b.type==='secret_text'?{name:b.name,type:'secret_text'}:b);
+ const newRelease={...releaseVersion,id:vId(20),number:20,created_on:new Date(intermediateAt).toISOString(),annotations:{'workers/tag':prepared.tag}};
+ const createdVersionArgs={candidate:prepared,versions:middle.versions,deployments:installed.deployments,version:newRelease,bindings:newBindings,settings:{bindings:installed.bindings},secrets:installed.secrets,now:endAt};
+ const createdResult=verifyInitialReleaseVersionCreated(createdVersionArgs);
+ assert.equal(createdResult.state,'release-version-created-not-deployed');assert.equal(createdResult.activeVersion,19);assert.equal(createdResult.createdVersion,20);assert.equal(createdResult.assetContentsVerified,false);assert.equal(createdResult.publicationAllowed,false);
+ const badCreated=[{candidate:{...prepared}},{deployments:middle.deployments},{versions:vi([20,19,18,16])},{version:{...newRelease,urls:['public']}},{version:{...newRelease,modules:[]}},{version:{...newRelease,assets:{config:{...pdfConfig,run_worker_first:false}}}},{bindings:newBindings.filter(b=>b.name!=='APP_NATIVE_MESSAGING_SECRET')},{settings:{bindings:newBindings}},{secrets:installed.secrets.slice(1)}];
+ for(const patch of badCreated)assert.throws(()=>verifyInitialReleaseVersionCreated({...createdVersionArgs,...patch}));
+ console.log('GEN50 upload-only release version: retained bundle/assets/6 secrets, new version not active, 6 preparation and 9 readback rejections PASS');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;

@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN50 #517 正式公開版の未配備作成候補**：GEN47実DDL/GEN48統合、GEN44承認7502259514のoffline範囲。GEN49未統合と別領域。既存Version7相当の閉鎖witness・追加schema/同一code・既存6secret/DB/資産を保持し、必要bindingだけのVersion Upload候補（keep_assets・strict inherit）と未配備読戻し契約。実CLI/認可/経路/LINE/Cron/実資産検証は未実施。候補CI/独立評価/保全/統合前は未完。実本番変更・新permitなし、#971維持。
+
 - **GEN48 #517 正式公開準備・再閉鎖候補**：GEN47実本番DDL成功7504800571（61表/166object、Version7非公開、既存登録保持、旧permit消費済）。既存GEN44承認7502259514のoffline範囲で、追加schemaを保持した同一閉鎖候補へのコード切戻し観測契約を追加。履歴・code・bindings・catalogのみ、実公開面/Cron/LINE/登録保持の証明や実行認可ではない。候補CI/独立評価/保全/統合前は未完。実接続/公開/切戻し/production更新・新permit禁止、#971維持。
 
 - **GEN47 #517 友情DDL専用安全条件適正化（承認7503744378）**：GEN46 #19 Worker真正NO_DATA変異前停止、旧許可消費済。固定非消費経路のみD1実測必須＋Worker真正NO_DATA許容、既知超過/403/429/通信異常停止、v2新規承認/permit、通常配備/旧DDL/readback不変。候補CI・独立評価・独立保全前は未完・統合不可。実DDL/接続/公開/production更新なし、#971維持。詳細7503647534。
