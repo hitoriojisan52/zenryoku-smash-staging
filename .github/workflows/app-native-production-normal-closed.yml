@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       apac_data_migration:
-        description: 'One separately approved old ENAM to existing empty APAC D1 copy; no deployment.'
+        description: 'Read-only ENAM/APAC reconciliation after import result unknown (#24); no copy or deployment.'
         required: false
         type: boolean
         default: false
@@ -275,9 +275,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install the existing pinned Wrangler without production credentials
-        run: npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
-      - name: Copy the fixed source DB to the fixed empty APAC DB, verify parity
+      - name: Reconcile the fixed ENAM and APAC databases read-only; no export or import
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime

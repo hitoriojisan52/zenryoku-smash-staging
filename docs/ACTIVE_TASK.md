@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN70 #517 #24結果不明・読取専用照合**：run48091835340/job147569177681、EXPORT_COMPLETE/DUMP_LOCAL_VERIFIED/IMPORT_INTENT→IMPORT_RESULT_UNKNOWN_NO_RETRY、証跡7521782274。copy再送・旧permit・初期化禁止。既存migrate_apacを固定2DBの読取専用照合に限定、Wrangler実行経路除去、別kind/失敗run固定/新permit・既存本人承認/排他、実行時の全行型順序/構造/FK/両bookmark/閉鎖/Version8/D1枠確認。結果が完全一致以外なら接続不可、結果不明は停止。CI/独立評価/保全後に統合。実照合未実施、旧DB削除・接続/名称変更・LINE・公開・費用・予約なし。
+
 - **GEN70 #517 APAC実export成功・pre-import復旧**：#23 run48088212294/job147556454900、EXPORT_COMPLETE/DUMP_LOCAL_VERIFIED成功、IMPORT_INTENTなし、停止記録7521229953。実61表166objects・全行型/順序・FK/integrityのローカル照合成功。pre-import既存ヘルパの固定エラーが汎用化され原因未確定。既存8工程の固定診断・異常系回帰のみ、追加通信/安全緩和/実データ出力なし。新候補CI/独立評価/独立保全後に統合、本人可否確認後のみ新permit。#23再実行・旧permit再利用禁止。実移行・接続先変更・本番名称反映・LINE・公開未完、旧DB削除/費用/予約なし。
 
 - **GEN70 #517 APAC実移行停止・復旧**：#21 run48078601093/job147521937759、EXPORT_INTENT後 STOP_NO_RETRY、IMPORT_INTENTなし、結果7519818220。実データ移行未完、旧permit再利用禁止。#1046で秘匿固定診断と異常系テストのみ追加、既存の完全比較・owner認可・排他・無料枠・非再送を保持。CI/独立評価/独立保全後に統合、実行前に新単回許可と本人作業可否確認。接続先変更・本番名称反映・旧DB削除・LINE・正式公開・費用・予約なし。
