@@ -458,4 +458,47 @@ function verifyExistingVersionDeployment({plan,versions,deployments,notBefore,no
  return Object.freeze({state:'existing-version-deployment-observed',activeVersion:p.createdNumber,versionHash:versionPin(p.candidate),deploymentHash:deploymentPin(checked[0].id),versionCount:vs.length,deploymentCount:ds.length,rollbackPlan,publicSurfaceVerified:false,registrationPreserved:false,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
 }
 
-module.exports={prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// GEN60: re-verify both immutable versions without reconstructing the upload
+// form or reading any secret value. The initial inventory is already complete
+// and pinned; project its verified historical subset solely for the existing
+// Version 7 witness check. Actual live settings are checked independently.
+const existingReleasePlans=new WeakMap();
+function verifyExistingReleasePair({input,workerId,observation,pins,inventoryPlan,after=false}={}){
+ const p=existingDeploymentPlans.get(inventoryPlan),x=observation;
+ if(!p||!x||!Number.isSafeInteger(x.now)||x.priorVersion?.id!==p.active||x.priorVersion.number!==p.activeNumber||x.candidateVersion?.id!==p.candidate||x.candidateVersion.number!==p.createdNumber||!hex(pins?.packageDigest)||!hex(pins?.assetDigest))fail('EXISTING_RELEASE_PAIR');
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ const targetHash=require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId});
+ const w=verifyInitialReleaseClosedRecoveryWitness(x.witness);
+ if(w.targetHash!==targetHash||w.revision!==target.revision||w.packageDigest!==pins.packageDigest||w.assetDigest!==pins.assetDigest)fail('EXISTING_RELEASE_TARGET');
+ const old=normalizeBindings(x.priorBindings),base=sorted(publicBindingPlan(input,{lastAccessSchemaVerified:true}).bindings.concat([...priorSecrets,receiptSecret].map(name=>({name,type:'secret_text'}))));
+ if(!eq(old,base))fail('EXISTING_RELEASE_BINDINGS');
+ const historical=p.vs.filter(v=>v.id!==p.candidate);
+ const closed=verifyInitialReleaseFriendshipObservation({witness:w,versions:{success:true,result:historical,result_info:{page:1,count:historical.length,total_count:historical.length,total_pages:1}},deployments:{success:true,result:{deployments:p.ds}},version:x.priorVersion,bindings:old,settings:{bindings:old},secrets:old.filter(b=>b.type==='secret_text'),schema:x.schema,now:x.now});
+ if(closed.state!=='updated-state-observed'||closed.versionHash!==pins.activeVersionHash||closed.deploymentHash!==pins.activeDeploymentHash)fail('EXISTING_RELEASE_SOURCE');
+ const actual=normalizeBindings(x.candidateBindings),bot=actual.find(b=>b.name==='APP_NATIVE_MESSAGING_BOT_ID')?.text,linked=actual.find(b=>b.name==='APP_NATIVE_LINE_FRIENDSHIP_BOT_ID')?.text;
+ const connection=require('./app-native-production-normal-package.cjs').initialReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:linked});
+ const extra=Object.entries(connection.desiredPlain).map(([name,text])=>({name,type:'plain_text',text}));
+ const expected=sorted(old.map(b=>b.name===closedFlag?{...b,text:'true'}:b).concat(extra,{name:'APP_NATIVE_MESSAGING_SECRET',type:'secret_text'}));
+ const live=normalizeBindings(x.settings?.bindings);
+ if(!eq(actual,expected)||(!eq(live,expected)&&(after||!eq(live,old)))||!Array.isArray(x.latestSecrets)||x.latestSecrets.some(b=>b?.type!=='secret_text')||!eq(x.latestSecrets.map(b=>b.name).sort(),expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('EXISTING_RELEASE_BINDINGS');
+ const v=x.candidateVersion,cfg=v.assets?.config,at=Date.parse(v.created_on),tag='zs-initial-release-'+hash(w.packageDigest+'\n'+w.assetDigest+'\n'+bindingHash(expected)).slice(0,40);
+ const code=Buffer.from(x.priorVersion.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64');
+ if(!Number.isFinite(at)||at<Date.parse(x.priorVersion.created_on)||at>x.now||!Array.isArray(v.urls)||v.urls.length!==0||v.main_module!==initialReleaseModuleName||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==tag||!ordinaryModulesMatch(v.modules,cfg,{main:initialReleaseModuleName,modules:{[initialReleaseModuleName]:code},pdf:{config:pdfConfig}})||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('EXISTING_RELEASE_CODE');
+ return true;
+}
+function prepareExistingReleaseActivation({input,workerId,observation,pins}={}){
+ const x=observation;
+ const plan=prepareExistingVersionDeployment({...pins,versions:x?.versions,deployments:x?.deployments,now:x?.now});
+ verifyExistingReleasePair({input,workerId,observation:x,pins,inventoryPlan:plan});
+ existingReleasePlans.set(plan,{input:JSON.parse(JSON.stringify(input)),workerId,pins:Object.freeze({...pins})});
+ return plan;
+}
+function verifyExistingReleaseActivation({plan,observation,notBefore}={}){
+ const p=existingReleasePlans.get(plan),x=observation;
+ if(!p)fail('EXISTING_RELEASE_PLAN');
+ const transition=verifyExistingVersionDeployment({plan,versions:x?.versions,deployments:x?.deployments,notBefore,now:x?.now});
+ verifyExistingReleasePair({...p,observation:x,inventoryPlan:plan,after:true});
+ return transition;
+}
+
+module.exports={prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
