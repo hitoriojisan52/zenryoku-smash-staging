@@ -988,7 +988,7 @@ async function observeOrdinary(mode,initialRelease=false){
  const uploadMode=mod.exports.initialReleaseUploadMode;
  assert.equal(uploadMode({inputs:{}}),false);assert.equal(uploadMode({inputs:{initial_release_version_upload:'true'}}),true);
  for(const inputs of [{initial_release_version_upload:'true',ordinary_closed_update:'true'},{initial_release_version_upload:'yes'},{initial_release_version_upload:true}])assert.throws(()=>uploadMode({inputs}),/RELEASE_UPLOAD_MODE/);
- await assert.rejects(()=>mod.exports.runAuthorizedInitialReleaseVersionUpload({env,authorize:async()=>true,proveMain:async()=>true,fetcher:async()=>{throw Error('must not reach provider')}}),/RELEASE_UPLOAD_AUTHORITY/);
+ await assert.rejects(()=>mod.exports.runAuthorizedInitialReleaseVersionUpload({env:{},authorize:async()=>true,proveMain:async()=>true,fetcher:async()=>{throw Error('must not reach provider')}}),/RELEASE_UPLOAD_AUTHORITY/);
  assert.match(y,/initial_release_version_upload:[\s\S]*?type: boolean\s+default: false/);
  assert.ok(y.includes('!(inputs.ordinary_closed_update && inputs.initial_release_version_upload)'));
  assert.ok(y.includes('inputs.initial_release_version_upload && secrets.ZS_APP_PROD_MESSAGING_SECRET'));
