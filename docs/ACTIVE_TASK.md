@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN52 #517 未配備公開候補作成の既存Workflow接続**：GEN51統合済、GEN44承認7502259514内のoffline準備。既存normal-closedの明示単回mode、GEN47 #20成功/Version7 witness固定、strict D1/Worker、旧版/61表/初期登録保持、LINE短期token発行1回・既存Bot basic ID照合、固定1 Version POST/2読取SQL/再送禁止。LINE Loginの現況・Messaging secret存在・実資産は未証明、実行許可未発行。CI/独立評価/保全/統合前は未完。実本番/LINE設定/production/公開/新permitなし、#971維持。
+
 - **GEN51 #517 公開候補版の固定実行シーケンス**：GEN49/50統合済、GEN44承認7502259514のoffline範囲。GEN50のVersion Upload POSTと既存quota/rate・追加schema/初期登録・閉鎖メタデータの前後検証を結線し、一回送信・結果不明非再送・readback・secret非出力をfixture検証。既存CLI/実認可/実LINE証跡との接続は未完。CI/独立評価/保全/統合前は未完。実本番変更・新permitなし、#971維持。
 
 - **GEN49 #517 正式公開準備・旧LINE併存メニュー候補**：GEN48 main1d4188f・GEN47実DDL成功7504800571。GEN44承認7502259514のoffline範囲。既存V12定義/画像生成/APIを共用、25メニュー・7画像群・25aliasの追加または完全一致再利用、旧default/alias/webhook保持、ユーザーlink/送信なし。partial/未知結果/衝突停止、実CLI/認可未接続。候補CI/独立評価/保全/統合前は未完。実LINE操作/公開/production更新/新permit/権限変更なし、#971維持。

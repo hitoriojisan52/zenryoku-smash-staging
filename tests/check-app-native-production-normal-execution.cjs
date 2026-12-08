@@ -863,6 +863,14 @@ async function observeOrdinary(mode,initialRelease=false){
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --select-production-push\s*$/gm)||[]).length,1);
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --execute-initial-release-production-push\s*$/gm)||[]).length,1);
  assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,3);
+ const uploadMode=mod.exports.initialReleaseUploadMode;
+ assert.equal(uploadMode({inputs:{}}),false);assert.equal(uploadMode({inputs:{initial_release_version_upload:'true'}}),true);
+ for(const inputs of [{initial_release_version_upload:'true',ordinary_closed_update:'true'},{initial_release_version_upload:'yes'},{initial_release_version_upload:true}])assert.throws(()=>uploadMode({inputs}),/RELEASE_UPLOAD_MODE/);
+ await assert.rejects(()=>mod.exports.runAuthorizedInitialReleaseVersionUpload({env,authorize:async()=>true,proveMain:async()=>true,fetcher:async()=>{throw Error('must not reach provider')}}),/RELEASE_UPLOAD_AUTHORITY/);
+ assert.match(y,/initial_release_version_upload:[\s\S]*?type: boolean\s+default: false/);
+ assert.ok(y.includes('!(inputs.ordinary_closed_update && inputs.initial_release_version_upload)'));
+ assert.ok(y.includes('inputs.initial_release_version_upload && secrets.ZS_APP_PROD_MESSAGING_SECRET'));
+ console.log('GEN52 exclusive upload mode and existing owner environment fences PASS');
  console.log('GEN20 explicit mode and unchanged shared production workflow fences PASS');
  for(const mode of ['recovery-unknown','recovery-expired','recovery-prior','recovery-wrong-witness','recovery-wrong-source'])await observeOrdinary(mode);
  const readbackYml=fs.readFileSync(path.join(__dirname,'../.github/workflows/app-native-production-normal-readback.yml'),'utf8');
