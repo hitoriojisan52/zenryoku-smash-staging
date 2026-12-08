@@ -98,7 +98,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const tick=()=>{auth.local();const t=clock();need(t>=start&&t-start<540000&&new Date(t).toISOString().slice(0,10)===day,'WINDOW');return t};
  let calls=0,rowsRead=0,imported=false;
  // The 61-table migration uses 16-statement read batches and global rate
- // brackets. Count all explicit calls (up to 80) separately from Wrangler's
+ // brackets. Count all explicit calls (up to 96) separately from Wrangler's
  // standard export/import polling; retain the existing fresh rate checks.
  const transport=async(url,o)=>{tick();need(++calls<=96,'CALL_LIMIT');const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r};
  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock});
@@ -118,7 +118,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
   const binds=active?.resources?.bindings;need(active?.id===v.id&&active.number===8&&Array.isArray(binds)&&binds.filter(x=>x.type==='d1').length===1&&binds.some(x=>x.name==='APP_NATIVE_BFF_DB'&&x.type==='d1'&&x.id===sourceId),'BINDING');
   return v.id;
  };
- const freshRate=async()=>{const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const sample=rateSample(r.headers,tick());const body=await r.json();need(complete(body,1)[0]?.name===spec.worker,'TARGET');return sample};
+ const freshRate=async()=>{const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const sample=rateSample(r.headers,tick());const body=await r.json(),w=complete(body,1)[0];need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:sourceId})===targetHash&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false,'TARGET_OR_CLOSURE');return sample};
  const query=async(id,sqls)=>{
   need([sourceId,targetId].includes(id)&&Array.isArray(sqls)&&sqls.length>0&&sqls.length<=16,'SQL_SCOPE');
   const sample=await freshRate();requireFresh(sample,tick());
@@ -154,16 +154,15 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
   need(fs.statSync(file).size<=8*1024*1024,'DUMP_SIZE');checkLocalDump(fs.readFileSync(file,'utf8'),p,source);
   need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
   await emptyTarget();need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED');
-  const sub=await read(sp+'/subdomain');need(sub?.enabled===false&&sub?.previews_enabled===false&&empty((await read(sp+'/schedules'))?.schedules),'CLOSURE');
-  verifyDeployment(await get({path:sp+'/deployments?page=1&per_page=100'}),closureVersion);
+  need(await closed()===closureVersion,'CLOSURE_CHANGED');
+  verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
   const q1=await q();quotaRoom(q1,tick(),estimate);
   await auth.check();await freshRate();run('import');
   checkCatalog(await query(targetId,[catalogSql]));
   compare(await snapshot(targetId),source);
   need(empty((await query(targetId,['PRAGMA foreign_key_check'])).result[0].results),'INTEGRITY');
   need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
-  const end=await read(sp+'/subdomain');need(end?.enabled===false&&end?.previews_enabled===false&&empty((await read(sp+'/schedules'))?.schedules),'CLOSURE');
-  verifyDeployment(await get({path:sp+'/deployments?page=1&per_page=100'}),closureVersion);
+  need(await closed()===closureVersion,'CLOSURE_CHANGED');
   const final=await q();verifyQuota(final,tick());
   report('RESULT',{state:'copied-and-verified',tables:p.length,objects:166,rows:estimate.count,rowsRead,oldUnchanged:true,rowsMatch:true,sourceBookmarkUnchanged:true,versionUnchanged:true,closureVerified:true,foreignKeysVerified:true,connectionChanged:false,publicationAllowed:false,retryAllowed:false,apiCalls:calls});
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
