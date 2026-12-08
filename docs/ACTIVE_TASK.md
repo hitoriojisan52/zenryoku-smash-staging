@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN60 #517 作成済版の固定配備シーケンス候補**：GEN59 main794ebb6b/7511891752統合済。GEN44 offline承認7502259514で既存normal-deployment/executionへ両immutable版のpin・既存witness/版別code/bindings/asset設定・友情schema/初期登録・閉鎖metadataの前後照合、標準既存版100% POST一回・ack/readback一致・厳格既存D1/Worker quota/rate bracket・非再送のfixture接続。実secret値不要、版作成/Worker PUT/DB書込なし、raw rollback bodyをログに出さない。実credential transport/認可/Workflow接続と現実の利用量確認は未完、既存安全条件不変、CI/独立評価/保全前は候補。実配備/LINE切替/公開/新permitなし、#971維持。次は候補の検証・最小実接続。
+
 - **GEN59 回帰候補初回CI修正**：初回48025432373 success/48025432173 failure。追加fixtureの既存rollbackAtとの変数名衝突（SyntaxError）を解消するテスト限定修正。配備契約/業務コード不変。修正後CI・独立評価・保全一致後にのみ統合。実環境変更なし。
 
 - **GEN59 #517 作成済Version8の標準配備・切戻し準備**：GEN58実LINE #19 run48023809125/7511655634 success、25 menu/25 image readback/25 alias、116 calls/75 POST/token1/0CF、旧default不明・変更操作0、未公開、permit7511482361消費済。再登録/再作成不要。GEN44 offline承認7502259514で既存normal-deployment内に作成済版100%指定の標準deployments POST要求・inventory前後/切戻し観測契約と回帰候補を追加。GEN53 #15（7507792160）のVersion7/8 hash・deploy hash、version count7/deploy count5を再利用する方針。版本体・bindings・schema/registration・閉鎖route/preview/Cron・対象/利用量・排他/認可の実行接続は別途必要。新規版/DB書込/LINE切替/配備/公開なし、#971維持。CI/独立評価/保全前は候補。実配備は個別承認。
