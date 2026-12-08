@@ -78,9 +78,17 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
 // No CLI, credentials or default fetch. The eventual real caller must bind
 // assertScope/fetcher to a separate approved, bounded production operation.
 // The existing legacy menu, aliases, default and webhook are never written.
-async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotId,fetcher,assertScope,renderMenu}={}){
+// Fixed public identifiers of the existing Version 8 source. A LINE-only
+// candidate does not need fabricated CF, D1, GAS or receipt identifiers.
+const productionLineMenuTarget=Object.freeze({revision:'bedbc67e635d4c30c442a9744777e0e9e0295eaa',origin:'https://zenryoku-smash-app-prd.zensuma.workers.dev',loginChannelId:'2012934945',fullLiffId:'2012934945-MPGHJQwN',messagingChannelId:'2012596717',legacyLine:Object.freeze({botBasicId:'@983lkprz'})});
+async function prepareProductionMenuCandidate(input,options){
+ return prepareMenuCatalog(require('./app-native-production-target.cjs').validateProductionTarget(input),options);
+}
+async function prepareProductionLineMenuCandidate(options){
+ return prepareMenuCatalog(productionLineMenuTarget,options);
+}
+async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,fetcher,assertScope,renderMenu}={}){
  const fail=()=>{throw Error('PRODUCTION_MENU_PREPARATION_NO_GO')};
- const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
  if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  const {renderSky,checkPng}=require('./app-native-rich-menu-deploy.cjs'),sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
@@ -138,4 +146,4 @@ async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotI
  if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId'),links:sort([...prior.links,...newAliases],'richMenuAliasId')},final))fail();
  return {created:25,reused:0,aliasesCreated:25,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
 }
-module.exports={prepareFullMenu,prepareProductionMenuCandidate};
+module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareProductionLineMenuCandidate,productionLineMenuTarget};

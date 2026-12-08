@@ -68,6 +68,12 @@ function createLineMenuTransport({fetcher,token,entries}={}){
     if(!MENU_ID.test(id||'')||prior.has(id)||created.has(id))fail();
     created.set(id,create.name);readable.add(id);
    }
+   if(!isGet&&!create){
+    // LINE's successful content/alias responses are empty or an empty JSON
+    // object. An unexpected acknowledgement is a terminal unknown outcome.
+    const ack=await r.clone().text();
+    if(ack.length>1024||ack.trim()!==''&&ack.trim()!=='{}')fail();
+   }
    if(terminal)fail();
    return r;
   }catch{terminal=true;fail()}finally{busy=false}

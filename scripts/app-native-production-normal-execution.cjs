@@ -1392,6 +1392,7 @@ async function main(){
   else report('PRODUCTION_PUSH_ROUTE_SELECTED',{mode:selected.mode,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
   return;
  }
+ if(event?.inputs?.initial_release_line_menu_prepare!==undefined&&event.inputs.initial_release_line_menu_prepare!=='false')fail('LINE_MENU_SEPARATE_MODE');
  const proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
  if(initialReleaseUploadMode(event)){
   const authorize=await initialReleaseUploadAuthorization({env,event,proveMain,report});
