@@ -112,6 +112,34 @@ try{
  verifyOrdinarySchema(batch(atomic,[ordinarySchemaPlan().query]));
 }finally{atomic.close()}
 console.log('GEN44 initial friendship: exact 60→61 tables/163→166 objects, atomic 3 DDL, existing rows/registration preserved, drift/replay/partial/metric rollback PASS');
+ // GEN45: reproduce the actual workflow CLI entry order in a separate process.
+ // The hook verifies the real circular dependency loads after schema exports
+ // exist, then replaces only external execution; no real credentials or I/O.
+ {
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-schema-cli-fixture-'));
+  try{
+   const eventPath=path.join(dir,'event.json'),preload=path.join(dir,'preload.cjs');
+   fs.writeFileSync(eventPath,JSON.stringify({inputs:{initial_friendship:'true'}}));
+   fs.writeFileSync(preload,`const assert=require('node:assert/strict'),Module=require('node:module'),load=Module._load;
+global.fetch=async()=>{throw Error('NETWORK_FORBIDDEN')};
+Module._load=function(request,parent,isMain){
+ if(request==='./app-native-production-normal-execution.cjs'&&parent?.filename.endsWith('app-native-production-last-access-schema.cjs')){
+  for(const key of ['makeInitialFriendshipPlan','verifyInitialFriendshipBatch','verifyInitialFriendshipSchema','ordinarySchemaPlan'])assert.equal(typeof parent.exports[key],'function',key);
+  const executor=load.apply(this,arguments);
+  assert.equal(typeof executor.initialFriendshipAuthorization,'function');
+  assert.equal(typeof executor.runAuthorizedInitialFriendship,'function');
+  return {...executor,initialFriendshipAuthorization:async()=>async()=>true,runAuthorizedInitialFriendship:async()=>({fixtureCliOrder:true})};
+ }
+ return load.apply(this,arguments);
+};`);
+   const run=spawnSync(process.execPath,['--require',preload,require.resolve('../scripts/app-native-production-last-access-schema.cjs')],{encoding:'utf8',timeout:10000,env:{PATH:process.env.PATH||'',GITHUB_EVENT_PATH:eventPath}});
+   assert.equal(run.status,0,run.stderr);
+   assert.match(run.stdout,/PRODUCTION_INITIAL_FRIENDSHIP_RESULT \{"fixtureCliOrder":true\}/);
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+ }
+ console.log('GEN45 actual schema CLI load order: exports before dependent runner, offline fixture PASS');
+
 
 (async()=>{
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47528682163,runId=90000001,runNumber=6,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-last-access-schema.yml';

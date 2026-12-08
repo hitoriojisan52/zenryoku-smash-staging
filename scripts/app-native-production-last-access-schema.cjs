@@ -199,9 +199,18 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}={}
 async function main(){
  const env=process.env,{execFileSync}=require('node:child_process');
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
- const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),authorize=await authorization({env,event,proveMain:createMainProof(execFileSync)});
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+ const mode=event?.inputs?.initial_friendship;
+ if(mode!==undefined&&mode!=='false'&&mode!=='true')fail('MODE');
+ if(mode==='true'){
+  const {initialFriendshipAuthorization,runAuthorizedInitialFriendship}=require('./app-native-production-normal-execution.cjs'),proveMain=createMainProof(execFileSync),report=(n,d)=>console.log('PRODUCTION_INITIAL_FRIENDSHIP_PHASE '+n+' '+JSON.stringify(d));
+  const authorize=await initialFriendshipAuthorization({env,event,proveMain,report});
+  const result=await runAuthorizedInitialFriendship({env,authorize,proveMain,fetcher:fetch,report});
+  console.log('PRODUCTION_INITIAL_FRIENDSHIP_RESULT '+JSON.stringify(result));return;
+ }
+ const authorize=await authorization({env,event,proveMain:createMainProof(execFileSync)});
  const result=await run({env,authorize,report:(n,d)=>console.log('PRODUCTION_LAST_ACCESS_SCHEMA_PHASE '+n+' '+JSON.stringify(d))});
  console.log('PRODUCTION_LAST_ACCESS_SCHEMA_RESULT '+JSON.stringify(result));
 }
-if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={ordinarySchemaPlan,verifyOrdinarySchema,initialFriendshipSchemaPlan,verifyInitialFriendshipSchema,makeInitialFriendshipPlan,verifyInitialFriendshipBatch,makePlan,verifyBatch,authorization,run};
+if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
