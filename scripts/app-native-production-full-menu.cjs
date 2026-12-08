@@ -87,9 +87,9 @@ async function prepareProductionMenuCandidate(input,options){
 async function prepareProductionLineMenuCandidate(options){
  return prepareMenuCatalog(productionLineMenuTarget,options);
 }
-async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,fetcher,assertScope,renderMenu,inspectOnly=false,reportStage=()=>{}}={}){
+async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,fetcher,assertScope,renderMenu,inspectOnly=false,allowDefaultUnobservable=false,reportStage=()=>{}}={}){
  const fail=()=>{throw Error('PRODUCTION_MENU_PREPARATION_NO_GO')};
- if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof reportStage!=='function'||typeof inspectOnly!=='boolean'||(connect!==undefined&&(typeof connect!=='function'||token!==undefined||linkedBotId!==undefined)))fail();
+ if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof reportStage!=='function'||typeof inspectOnly!=='boolean'||typeof allowDefaultUnobservable!=='boolean'||inspectOnly&&allowDefaultUnobservable||(connect!==undefined&&(typeof connect!=='function'||token!==undefined||linkedBotId!==undefined)))fail();
  reportStage('local_render');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  const {renderSky,checkPng}=require('./app-native-rich-menu-deploy.cjs'),sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
@@ -108,15 +108,15 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  if(connect!==undefined){const c=await connect();token=c?.token;linkedBotId=c?.linkedBotId;}
  if(typeof token!=='string'||!/^\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
  const {createLineMenuTransport}=require('./app-native-production-line-menu-transport.cjs');
- const boundedFetch=createLineMenuTransport({fetcher,token,inspectOnly,entries:entries.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}))});
+ const boundedFetch=createLineMenuTransport({fetcher,token,inspectOnly,allowDefaultUnobservable,entries:entries.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}))});
  let calls=0,mutationCount=0;
  const api=async(path,o={})=>{
   if(inspectOnly&&o.method!==undefined&&o.method!=='GET'||await assertScope()!==true||++calls>(inspectOnly?39:120))fail();
   if(o.method==='POST')mutationCount++;
   // LINE documents 403 on this exact GET when another channel owns the
-  // default. In inspection only, retain it as unobservable, never as absent.
-  // No write authorization follows from this observation.
-  if(inspectOnly&&path==='/user/all/richmenu'&&o.method===undefined){
+  // default. Retain it as unobservable, never as absent. The separately
+  // authorized GEN58 additive path still has no default/link write access.
+  if((inspectOnly||allowDefaultUnobservable)&&path==='/user/all/richmenu'&&o.method===undefined){
    const r=await boundedFetch('https://api.line.me/v2/bot/user/all/richmenu',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});
    if(r.status===403)return {state:'unobservable_403',value:null};
    if(r.status===404)return {state:'not_set',value:null};
@@ -136,7 +136,8 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
   reportStage('snapshot_aliases');const links=(await api('/richmenu/alias/list'))?.aliases;
   if(!Array.isArray(links)||links.length>1000||links.some(r=>typeof r?.richMenuAliasId!=='string'||!menuId(r.richMenuId))||new Set(links.map(r=>r.richMenuAliasId)).size!==links.length)fail();
   reportStage('snapshot_default');const observed=await api('/user/all/richmenu',{missing:true});
-  const defaultMenu=inspectOnly?observed.value:observed,defaultState=inspectOnly?observed.state:observed===null?'not_set':'api_set';
+  const typedDefault=inspectOnly||allowDefaultUnobservable;
+  const defaultMenu=typedDefault?observed.value:observed,defaultState=typedDefault?observed.state:observed===null?'not_set':'api_set';
   if(defaultState==='api_set'&&!menuId(defaultMenu?.richMenuId)||defaultState!=='api_set'&&defaultMenu!==null)fail();
   return {bot:{userId:bot.userId,basicId:bot.basicId},webhook,records:sort(records,'richMenuId'),links:sort(links,'richMenuAliasId'),defaultMenu,defaultState};
  };
@@ -160,6 +161,9 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
   // Current snapshot only; no historical assertion about old users or webhook.
   return {inspectionState:state,candidateMenus:current.length,candidateAliases:currentAliases.length,reservedMenus:reservedRecords.length,reservedAliases:reservedAliases.length,foreignLinks,defaultCandidate,defaultState:prior.defaultState,verifiedImages,stableDuringInspection:true,calls,mutationCount:0,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
  }
+ // #18 proved an empty reserved namespace. Do not create or reuse if that
+ // premise or the exact default observation has changed before the first POST.
+ if(allowDefaultUnobservable&&(prior.defaultState!=='unobservable_403'||prior.records.some(r=>r.name.startsWith('ZS-D1-PRD-'))||prior.links.some(a=>a.richMenuAliasId.startsWith('zs-prd-'))))fail();
  if(current.length||currentAliases.length){
   reportStage('reconcile_existing');
   // A complete matching catalog is reusable. Partial/colliding state is
@@ -192,6 +196,6 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  reportStage('verify_final');
  const final=await snapshot();
  if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId'),links:sort([...prior.links,...newAliases],'richMenuAliasId')},final))fail();
- return {created:25,reused:0,aliasesCreated:25,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
+ return {created:25,reused:0,aliasesCreated:25,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false,...(allowDefaultUnobservable?{defaultState:final.defaultState,defaultIdentityVerified:false,defaultWriteAttempts:0}: {})};
 }
 module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareProductionLineMenuCandidate,productionLineMenuTarget};
