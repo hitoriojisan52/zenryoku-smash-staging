@@ -81,7 +81,7 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
 async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotId,fetcher,assertScope,renderMenu}={}){
  const fail=()=>{throw Error('PRODUCTION_MENU_PREPARATION_NO_GO')};
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
- if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof token!=='string'||!/^\\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
+ if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  const {renderSky,checkPng}=require('./app-native-rich-menu-deploy.cjs'),sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
  const defs=menus.productionMenuDefinitions(),tiles=tabs.tabbedTiles(target.fullLiffId,null,12),entries=[['registration',defs.registration],...Object.entries(defs.tabs)],names=new Set(entries.map(([,v])=>v.name)),aliases=new Set(entries.map(([k])=>k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)));
