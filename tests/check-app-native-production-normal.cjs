@@ -62,9 +62,9 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.match(migrationYaml,/persist-credentials: false/);
  assert.match(migrationYaml,/node scripts\/app-native-production-apac-migration\.cjs/);
  assert.doesNotMatch(migrationYaml,/ZS_APP_PROD_(?:OWNER_LINE_USER_ID|KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|MESSAGING_SECRET|GAS_CLASPRC_JSON)/);
- assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,1);
- assert.doesNotMatch(migrationYaml,/wrangler|npm install|d1\s+(?:execute|export)/i);
- assert.match(migrationYaml,/Reconcile the fixed ENAM and APAC databases read-only; no export or import/);
+ assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,2);
+ assert.match(migrationYaml,/wrangler@4\.166\.0/);
+ assert.match(migrationYaml,/Copy the fixed source DB once to the reverified empty APAC DB, verify parity/);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{
