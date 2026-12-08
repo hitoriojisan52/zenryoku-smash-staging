@@ -402,9 +402,9 @@ async function friendshipAuthorizationFixture(){
  const run=(id,wf,n,revision,branch,ev,file)=>({id,workflow_id:wf,run_number:n,run_attempt:1,head_sha:revision,head_branch:branch,event:ev,path:file,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:'2026-12-08T02:00:00Z'});
  const current=run(runId,workflowId,runNumber,rev,'main','workflow_dispatch',workflow),source={...run(47963666799,442113753,13,evidence.witness.revision,'production','push','.github/workflows/app-native-production-normal-closed.yml'),status:'completed',conclusion:'success',created_at:'2026-12-08T01:34:17Z',updated_at:'2026-12-08T01:39:13Z'};
  const job={id:147132653071,run_id:47963666799,run_attempt:1,head_sha:evidence.witness.revision,name:'deploy_production_candidate',status:'completed',conclusion:'success'};
- const paths=['/issues/comments/'+permitId,'/issues/comments/'+approvalId,'/issues/comments/7502619680','/actions/runs/'+runId,'/actions/runs/47963666799','/actions/jobs/147132653071'];
- const rows=[comment(permitId,p,'2026-12-08T01:59:00Z'),comment(approvalId,a,'2026-12-08T01:58:00Z'),comment(7502619680,evidence,'2026-12-08T01:56:39Z'),current,source,job];
- for(const mode of ['ok','old-kind','wrong-plan','overbroad','wrong-approval','old-evidence','changed-witness','source-failed','job-failed','replay','wrong-run','expired','denied','revoked']){
+ const paths=['/issues/comments/'+permitId,'/issues/comments/'+approvalId,'/issues/comments/7502619680','/actions/runs/'+runId,'/actions/runs/47963666799','/actions/runs/47963666799/attempts/1/jobs?per_page=100'];
+ const rows=[comment(permitId,p,'2026-12-08T01:59:00Z'),comment(approvalId,a,'2026-12-08T01:58:00Z'),comment(7502619680,evidence,'2026-12-08T01:56:39Z'),current,source,{total_count:3,jobs:[{...job,id:147132095390,name:'offline'},{...job,id:147132655274,name:'deploy_closed',conclusion:'skipped'},job]}];
+ for(const mode of ['ok','old-kind','wrong-plan','overbroad','wrong-approval','old-evidence','changed-witness','source-failed','job-failed','job-attempt-omitted','job-attempt-wrong','job-list-incomplete','job-head-wrong','replay','wrong-run','expired','denied','revoked']){
   let seen=0,revoked=false;
   const fetcher=async(url,o)=>{
    assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const i=paths.indexOf(url.split(repo)[1]);assert.ok(i>=0);seen++;
@@ -419,11 +419,15 @@ async function friendshipAuthorizationFixture(){
    if(i===2&&mode==='changed-witness')x.body=JSON.stringify({...evidence,witness:{...evidence.witness,packageDigest:'f'.repeat(64)}});
    if(i===3&&mode==='wrong-run')x.run_number++;
    if(i===4&&mode==='source-failed')x.conclusion='failure';
-   if(i===5&&mode==='job-failed')x.conclusion='failure';
+   if(i===5&&mode==='job-failed')x.jobs[2].conclusion='failure';
+   if(i===5&&mode==='job-attempt-omitted')for(const j of x.jobs)delete j.run_attempt;
+   if(i===5&&mode==='job-attempt-wrong')x.jobs[2].run_attempt=2;
+   if(i===5&&mode==='job-list-incomplete')x.jobs.pop();
+   if(i===5&&mode==='job-head-wrong')x.jobs[2].head_sha='f'.repeat(40);
    return new Response(JSON.stringify(x),{status:mode==='denied'?403:200});
   };
   const make=()=>mod.exports.initialFriendshipAuthorization({env:{...authEnv,GITHUB_RUN_ATTEMPT:mode==='replay'?'2':'1'},event,proveMain:async x=>x===rev,fetcher,clock:()=>at});
-  if(mode==='ok'||mode==='revoked'){
+  if(mode==='ok'||mode==='job-attempt-omitted'||mode==='revoked'){
    const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);
    if(mode==='revoked'){revoked=true;await assert.rejects(auth);const stop=seen;await assert.rejects(auth,/TERMINAL/);assert.equal(seen,stop)}
   }else await assert.rejects(async()=> (await make())());

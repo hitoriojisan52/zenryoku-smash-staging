@@ -805,9 +805,11 @@ async function initialFriendshipAuthorization({env,event,proveMain,fetcher=fetch
    if(![current,until,created,approved,saved,started].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||saved>approved||approved>created||created>started||started>current||until<=current||until-created>3600000)fail('FRIENDSHIP_WINDOW');
    const immutable=[c.body,a.body,e.body,c.created_at,a.created_at,e.created_at];if(original&&!same(original,immutable))fail('FRIENDSHIP_REVOKED');
    if(!pin){
-    const source=await get('/actions/runs/'+friendshipSource.sourceRunId,'FRIENDSHIP_SOURCE_RUN'),job=await get('/actions/jobs/'+friendshipSource.sourceJobId,'FRIENDSHIP_SOURCE_JOB');
+    const source=await get('/actions/runs/'+friendshipSource.sourceRunId,'FRIENDSHIP_SOURCE_RUN'),jobs=await get('/actions/runs/'+friendshipSource.sourceRunId+'/attempts/1/jobs?per_page=100','FRIENDSHIP_SOURCE_JOBS');
+    const list=jobs?.jobs,job=Array.isArray(list)?list.find(j=>j.id===friendshipSource.sourceJobId):null;
+    if(jobs?.total_count!==3||!Array.isArray(list)||list.length!==3||new Set(list.map(j=>j.id)).size!==3||list.some(j=>j.run_id!==friendshipSource.sourceRunId||j.head_sha!==w.revision||j.run_attempt!==undefined&&j.run_attempt!==1||j.status!=='completed')||!list.some(j=>j.name==='offline'&&j.conclusion==='success')||!list.some(j=>j.name==='deploy_closed'&&j.conclusion==='skipped'))fail('FRIENDSHIP_SOURCE_JOBS');
     const end=Date.parse(source?.updated_at);
-    if(!runIdentity(source,friendshipSource.sourceRunId,ordinaryWorkflowId,13,w.revision,'production','push',workflow)||source.status!=='completed'||source.conclusion!=='success'||!Number.isFinite(end)||end<w.notBefore||end>saved||job?.id!==friendshipSource.sourceJobId||job.run_id!==friendshipSource.sourceRunId||job.run_attempt!==1||job.head_sha!==w.revision||job.name!=='deploy_production_candidate'||job.status!=='completed'||job.conclusion!=='success')fail('FRIENDSHIP_SOURCE_RUN');
+    if(!runIdentity(source,friendshipSource.sourceRunId,ordinaryWorkflowId,13,w.revision,'production','push',workflow)||source.status!=='completed'||source.conclusion!=='success'||!Number.isFinite(end)||end<w.notBefore||end>saved||job?.id!==friendshipSource.sourceJobId||job.run_id!==friendshipSource.sourceRunId||job.run_attempt!==undefined&&job.run_attempt!==1||job.head_sha!==w.revision||job.name!=='deploy_production_candidate'||job.status!=='completed'||job.conclusion!=='success')fail('FRIENDSHIP_SOURCE_RUN');
     pin=Object.freeze({revision:rev,witness:w,planDigest:plan.digest});original=immutable;
    }
    if(await proveMain(rev)!==true||clock()>=until||failed)fail('MAIN_CHANGED');at=clock();deadline=until;return true;
