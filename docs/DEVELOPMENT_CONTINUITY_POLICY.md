@@ -191,3 +191,8 @@ ChatGPTのプロジェクト指示は安定した共通原則・固有保護条�
 
 - #837の固定offline実起動 [run47001193991](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/47001193991) と通常コメントskipを再利用する。既存の本番read-only preflightに `ZS_ACTIONS_READONLY_V1 authorization-check <SHA>`（Secret/Environmentなし認可実証）と `ZS_ACTIONS_READONLY_V1 production-initialization-preflight <SHA>`（既存本番Environment/読取のみ）を追加。通常コメント・第三者・旧版・期限10分超過・rerun拒否。実行前に正確なGitHub run/コメント一覧とmainを照合。同版の先行実読取（手動含む）を拒否。欠測/不明/失敗の無条件再送禁止。通常コメントにより共有本番排他を取得しないよう実preflight jobに同じgroupを設定。認可専用jobは外部環境に触れない。
 - issue_commentをworkflow_dispatchに偽装しない。実イベント照合済みのprocess内capabilityだけをinspectに渡し、deploy/close/DDL/probeには無効。従来手動経路・対象版/Environment・NO_DATA・本番70%等の厳格枠・read-only fetch/SQL制限・CP111・旧47 GAS_ONLY維持。今回run46999407862のROUTES_UNKNOWN解消まで自動readはZone scope/token欠測で外部通信前停止。追加権限は別承認。GitHub読取token以外の追加資格情報を導入せず、本番配備/実データ/公開/任意workflow起動は対象外。環境Secretは認可専用jobには渡さない。人間の承認はChatGPT上の記録で管理し、owner属性だけを個別承認と扱わない。GitHubのイベント遅延/履歴削除・整合性に伴う限界は残るため本番変異に転用しない。
+
+## 2026/12/08 — 実消費資源別の安全確認（#981・GEN47/53）
+- 実行経路ごとに直接・間接消費（配備後の起動・Cron・読戻しを含む）を実ソース/bindings/通信先で特定し、関連資源の実測・既存70/90基準/reserve・排他を維持する。関連しない資源の利用量取得を追加必須条件にしない。真正NO_DATAの非消費限定許容は個別承認と実装・回帰・独立評価が成立した経路のみ。欠測はゼロでもaccount-wide上界の証明でもない。
+- 既知超過・403/429・Retry-After・通信異常・不正応答・結果不明・非再送を維持。安全条件変更は個別承認を要する。LINE専用準備はCloudflare/D1/Workerを呼ばない固定transport・LINE固有上限・既存共有排他・単回認可で分離し、実行・認可が未実証なら完了扱いしない。
+- 実証記録：[#981 7508133548](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/981#issuecomment-7508133548)、[#517 7507792160](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7507792160)。横断点検は本番稼働を優先し、関連工程から差分のみ確認する。

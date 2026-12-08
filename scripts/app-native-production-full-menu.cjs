@@ -94,11 +94,13 @@ async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotI
   if(!images.has(group)){const b=render(k==='registration'?m.legacyTiles.registration.map(t=>({...t,action:defs.registration.areas[0].action})):tiles[k]);checkPng(b);images.set(group,Buffer.from(b));}
  }
  if(images.size!==7)fail();
+ const {createLineMenuTransport}=require('./app-native-production-line-menu-transport.cjs');
+ const boundedFetch=createLineMenuTransport({fetcher,token,entries:entries.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}))});
  let calls=0,mutationCount=0;
  const api=async(path,o={})=>{
   if(await assertScope()!==true||++calls>120)fail();
   if(o.method==='POST')mutationCount++;
-  return m.menuApi(token,path,{...o,fetcher});
+  return m.menuApi(token,path,{...o,fetcher:boundedFetch});
  };
  const menuId=v=>typeof v==='string'&&/^richmenu-[a-f0-9]{32}$/.test(v),sort=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
  const snapshot=async()=>{
