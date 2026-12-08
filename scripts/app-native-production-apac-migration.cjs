@@ -24,21 +24,22 @@ const pos=v=>Number.isSafeInteger(v)&&v>0,nonnegative=v=>Number.isSafeInteger(v)
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
 const otherModes=['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
-function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-copy-permit-v1',approvalRecord,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
+function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-reconcile-permit-v1',approvalRecord,failedRun:48091835340,failureRecord:7521782274,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
 async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&id!==approvalRecord&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>24&&id!==approvalRecord&&id!==7521782274&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  let original,deadline,checks=0;
  const check=async()=>{
   need(++checks<=3&&await proveMain(rev)===true,'MAIN');
-  const a=await get('/issues/comments/'+approvalRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run);
+  const a=await get('/issues/comments/'+approvalRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48091835340');
+  need(f?.id===48091835340&&f.workflow_id===workflowId&&f.run_number===24&&f.run_attempt===1&&f.head_sha==='a3abc2b6a579d90c957f0e8afbaf954939565974'&&f.status==='completed'&&f.conclusion==='failure','FAILED_RUN');
   need(ownerComment(a,approvalRecord)&&a.body.includes('上記の実データ移行条件を承認します。既存の本番用Workflowと標準機能を再利用し')&&ownerComment(p,id)&&(original===undefined||original===p.body),'APPROVAL');
   need(r?.id===run&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId,'RUN');
   let v;try{v=JSON.parse(p.body)}catch{fail('PERMIT')}
   need(exact(v,permitFor(rev,n,v?.validUntil)),'PERMIT');
   const now=clock(),approved=Date.parse(a.created_at),created=Date.parse(p.created_at),started=Date.parse(r.created_at),until=Date.parse(v.validUntil);
-  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&approved<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
+  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&approved<=Date.parse(f.updated_at)&&Date.parse(f.updated_at)<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
   original=p.body;deadline=until;return true;
  };
  await check();return {check,local:()=>need(clock()<deadline,'WINDOW')};
@@ -130,11 +131,11 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  need(/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||'')),'CONFIG');
  const start=clock(),day=new Date(start).toISOString().slice(0,10),root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker;
  const tick=()=>{auth.local();const t=clock();need(t>=start&&t-start<540000&&new Date(t).toISOString().slice(0,10)===day,'WINDOW');return t};
- let calls=0,rowsRead=0,imported=false;
+ let calls=0,rowsRead=0;
  // The 61-table migration uses 16-statement read batches and global rate
  // brackets. Count all explicit calls (up to 96) separately from Wrangler's
  // standard export/import polling; retain the existing fresh rate checks.
- const transport=async(url,o)=>{tick();need(++calls<=96,'CALL_LIMIT');const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r};
+ const transport=async(url,o)=>{tick();need(++calls<=96,'CALL_LIMIT');need(o?.method==='GET'||o?.method==='POST'&&(url===root+'graphql'||[sourceId,targetId].some(id=>url===prefix+'d1/database/'+id+'/query')),'READ_ONLY_TRANSPORT');const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r};
  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock});
  const read=async p=>(await get({path:p})).result;
  const closed=async()=>{
@@ -154,7 +155,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  };
  const freshRate=async()=>{const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const sample=rateSample(r.headers,tick());const body=await r.json(),w=complete(body,1)[0];need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:sourceId})===targetHash&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false,'TARGET_OR_CLOSURE');return sample};
  const query=async(id,sqls)=>{
-  need([sourceId,targetId].includes(id)&&Array.isArray(sqls)&&sqls.length>0&&sqls.length<=16,'SQL_SCOPE');
+  need([sourceId,targetId].includes(id)&&Array.isArray(sqls)&&sqls.length>0&&sqls.length<=16&&sqls.every(sql=>sql===catalogSql||sql==='PRAGMA foreign_key_check'||p.some(t=>t.sql===sql)),'SQL_SCOPE');
   const sample=await freshRate();requireFresh(sample,tick());
   const r=await transport(prefix+'d1/database/'+id+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({batch:sqls.map(sql=>({sql,params:[]}))}),signal:AbortSignal.timeout(30000)});
   const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');const b=JSON.parse(raw);
@@ -170,42 +171,38 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  };
  const q=()=>checkQuota({account,token:analytics,fetcher:transport,now:tick()});
  const p=plan(),snapshot=async id=>{const out=[];for(let i=0;i<p.length;i+=16){const r=await query(id,p.slice(i,i+16).map(x=>x.sql));out.push(...r.result.map(x=>normalize(x.results)))}usage(p,out);return out};
- const emptyTarget=async()=>{const r=await query(targetId,[catalogSql]);need(r.result[0].results.length<512&&visible(r.result[0].results).length===0,'TARGET_NOT_EMPTY');};
+ // GEN70: after #24 ambiguous import, this entrypoint is reconciliation only.
  const closureVersion=await closed();verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
- const q0=await q();quotaRoom(q0,tick(),{readEstimate:100000,writeEstimate:2000});
- const before=await bookmark(sourceId);checkCatalog(await query(sourceId,[catalogSql]));
- await emptyTarget();const beforeTarget=await bookmark(targetId);
- const source=await snapshot(sourceId),estimate=usage(p,source);quotaRoom(q0,tick(),estimate);
- const dir=fs.mkdtempSync(path.join(env.RUNNER_TEMP,'zs-apac-'));fs.chmodSync(dir,0o700);
- const cli=path.join(env.ZS_OFFLINE_RUNTIME_DIR||'','node_modules','.bin','wrangler');
- const args=commands(dir),childEnv={PATH:env.PATH,HOME:dir,CI:'true',WRANGLER_SEND_METRICS:'false',CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:account};
- const run=mode=>{tick();need(mode==='export'||mode==='import'&&!imported,'COMMAND');if(mode==='import')imported=true;report(mode==='export'?'EXPORT_INTENT':'IMPORT_INTENT',{});try{execFileSync(cli,args[mode],{cwd:dir,env:childEnv,timeout:120000,stdio:'ignore'})}catch{fail(mode==='import'?'IMPORT_RESULT_UNKNOWN_NO_RETRY':'EXPORT_STOP_NO_RETRY')}};
- try{
-  need(fs.existsSync(cli),'WRANGLER');
-  fs.writeFileSync(path.join(dir,'source.json'),JSON.stringify(wranglerConfig(sourceId,account)),{mode:0o600});
-  fs.writeFileSync(path.join(dir,'target.json'),JSON.stringify(wranglerConfig(targetId,account)),{mode:0o600});
-  await auth.check();await freshRate();run('export');report('EXPORT_COMPLETE',{});
-  const file=path.join(dir,'copy.sql');
-  const dump=localStage('DUMP_FILE_READ',()=>{fs.chmodSync(file,0o600);need(fs.statSync(file).size<=8*1024*1024,'DUMP_SIZE');return fs.readFileSync(file,'utf8')});
-  localStage('DUMP_LOCAL_CHECK',()=>checkLocalDump(dump,p,source));report('DUMP_LOCAL_VERIFIED',{});
-  await remoteStage('SOURCE_BOOKMARK',async()=>need(await bookmark(sourceId)===before,'SOURCE_CHANGED'),report);
-  await remoteStage('TARGET_EMPTY',emptyTarget,report);
-  await remoteStage('TARGET_BOOKMARK',async()=>need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED'),report);
-  await remoteStage('CLOSURE',async()=>need(await closed()===closureVersion,'CLOSURE_CHANGED'),report);
-  await remoteStage('DATABASES',async()=>verifyDatabases(await get({path:'d1/database?page=1&per_page=100'})),report);
-  await remoteStage('QUOTA',async()=>quotaRoom(await q(),tick(),estimate),report);
-  await remoteStage('AUTH',()=>auth.check(),report);
-  await remoteStage('RATE',freshRate,report);
-  run('import');
-  checkCatalog(await query(targetId,[catalogSql]));
-  compare(await snapshot(targetId),source);
-  need(empty((await query(targetId,['PRAGMA foreign_key_check'])).result[0].results),'INTEGRITY');
-  need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
-  need(await closed()===closureVersion,'CLOSURE_CHANGED');
-  const final=await q();verifyQuota(final,tick());
-  report('RESULT',{state:'copied-and-verified',tables:p.length,objects:166,rows:estimate.count,rowsRead,oldUnchanged:true,rowsMatch:true,sourceBookmarkUnchanged:true,versionUnchanged:true,closureVerified:true,foreignKeysVerified:true,connectionChanged:false,publicationAllowed:false,retryAllowed:false,apiCalls:calls});
- }finally{fs.rmSync(dir,{recursive:true,force:true})}
+ const q0=await q();quotaRoom(q0,tick(),{readEstimate:100000,writeEstimate:0});
+ const before=await bookmark(sourceId),beforeTarget=await bookmark(targetId);
+ checkCatalog(await query(sourceId,[catalogSql]));
+ const source=await snapshot(sourceId),estimate=usage(p,source);
+ const sourceFk=empty((await query(sourceId,['PRAGMA foreign_key_check'])).result[0].results);
+ need(sourceFk,'SOURCE_INTEGRITY');
+ await auth.check();
+ const catalog=await query(targetId,[catalogSql]),cat=catalog.result[0].results;
+ need(cat.length<512,'CATALOG_LIMIT');
+ let state='empty',targetRows=null,foreignKeysVerified=false;
+ if(visible(cat).length!==0){
+  let matched=true;
+  try{checkCatalog(catalog)}catch(e){if(!(e instanceof ApacFailure)||e.message!=='PROD_APAC_CATALOG_MISMATCH')throw e;matched=false}
+  state='schema-mismatch';
+  if(matched){
+   const target=await snapshot(targetId);targetRows=usage(p,target).count;
+   foreignKeysVerified=empty((await query(targetId,['PRAGMA foreign_key_check'])).result[0].results);
+   state=reconcileState(source,target,foreignKeysVerified);
+  }
+ }
+ need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
+ need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED');
+ need(await closed()===closureVersion,'CLOSURE_CHANGED');
+ verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
+ await remoteStage('QUOTA',async()=>quotaRoom(await q(),tick()),report);
+ await auth.check();
+ report('RECONCILE_RESULT',{state,sourceRows:estimate.count,targetRows,tables:state==='copied-and-verified'?p.length:null,objects:state==='copied-and-verified'?166:null,rowsRead,sourceBookmarkStable:true,targetBookmarkStable:true,versionUnchanged:true,closureVerified:true,foreignKeysVerified,rowsMatch:state==='copied-and-verified',connectionChanged:false,publicationAllowed:false,retryAllowed:false,apiCalls:calls});
+
 }
+function reconcileState(source,target,foreignKeysVerified){return eq(source,target)&&foreignKeysVerified===true?'copied-and-verified':'data-or-integrity-mismatch'}
 async function main(){
  const env=process.env;
  need(/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
@@ -213,5 +210,5 @@ async function main(){
  const auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain:createMainProof(execFileSync)});
  await execute({env,auth,report:(name,data)=>console.log('PROD_APAC_'+name+' '+JSON.stringify(data))});
 }
-module.exports={plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,verifyDeployment,wranglerConfig,commands,permitFor,authorize,remoteStage};
+module.exports={plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,verifyDeployment,wranglerConfig,commands,permitFor,authorize,remoteStage,reconcileState};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_STOP_NO_RETRY');process.exitCode=1});
