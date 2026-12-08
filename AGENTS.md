@@ -1,5 +1,8 @@
 # 全力☆スマッシュ — AI開発担当への指示
 
+## 最新承認（2026/12/08 GEN65）
+- [無料枠・本番受入の必要十分化](docs/DEVELOPMENT_CONTINUITY_POLICY.md#20261208-最新承認無料枠本番受入の必要十分化gen65)を優先する。欠測復旧・独自予測管理の追加開発終了、正常実測/既知超過/認証・レート・通信・不正応答/非再送/排他維持。真正NO_DATAのみの停止は既存承認済み経路を再利用し、必要な未対応操作のみ適正化。承認済み代替の検証前は実ゲートを迂回しない。Zero Trust不使用、登録済利用者アクセスと本番受入テストデータ許容（識別・既存機能で復元・残高照合・監査保持）。正式公開・LINE切替・追加費用・予約は未承認。
+
 ## 作業開始
 - 最新main・未統合PR・関連Issue・CIを照合し、docs/ACTIVE_TASK.md、docs/SPEC_PRIORITY_POLICY.md、docs/DEVELOPMENT_CONTINUITY_POLICY.md、docs/DEPLOYMENT_AND_USER_ACTIONS.md、関連仕様・テストを読む。必要なSESSION_HANDOFF節のみ参照。最新承認・未統合成果・既存安全ゲートを優先。
 - 通常のChatGPTを廃止しない。D方式ではmainを開発・検証、productionを承認済み本番リリース管理先とする（未構築部分は実証まで未完）。既存の本番承認、旧47 GAS_ONLY、実データ保護、無料枠/排他/対象版確認は変更禁止。

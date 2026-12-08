@@ -1,6 +1,7 @@
 'use strict';
 // QUOTA-CONTINUITY-FOLLOWUP-20261203 GEN1; offline advisory only.
 function planQuota(input) {
+  // GEN65 (#517 7515230481): no recovery investigation solely for genuine NO_DATA.
   // Planning only. No output is a deployment permit; existing live gates remain mandatory.
   const result=(state,next,details={})=>({state,next,remoteAuthorized:false,...details});
   if(!input||typeof input!=="object")return result("INVALID_INPUT","CONTINUE_INDEPENDENT");
@@ -21,7 +22,7 @@ function planQuota(input) {
   if(typeof evidence.runId!=="string"||!/^[1-9]\d{0,19}$/.test(evidence.runId)||typeof evidence.head!=="string"||!/^[a-f0-9]{40}$/.test(evidence.head))
     return result("UNVERIFIED_EVIDENCE","VERIFY_EXISTING_RUN");
   if(evidence.state!=="MEASURED"){
-    const reasons={NO_DATA:"CHECK_ANALYTICS_COVERAGE",UNAVAILABLE:"CHECK_TRANSPORT_BEFORE_RETRY",RATE_LIMIT:"RESPECT_RATE_LIMIT",ACCESS_DENIED:"CHECK_EXISTING_PERMISSION",CONFIG:"CHECK_EXISTING_CONFIGURATION",GRAPHQL_ERROR:"CHECK_QUERY_OR_PROVIDER",HTTP_ERROR:"CHECK_PROVIDER_STATUS",INVALID_RESPONSE:"CHECK_RESPONSE_CONTRACT",UNKNOWN:"INVESTIGATE_EXISTING_RUN"};
+    const reasons={NO_DATA:"USE_APPROVED_OPERATION_POLICY_NO_RECOVERY",UNAVAILABLE:"CHECK_TRANSPORT_BEFORE_RETRY",RATE_LIMIT:"RESPECT_RATE_LIMIT",ACCESS_DENIED:"CHECK_EXISTING_PERMISSION",CONFIG:"CHECK_EXISTING_CONFIGURATION",GRAPHQL_ERROR:"CHECK_QUERY_OR_PROVIDER",HTTP_ERROR:"CHECK_PROVIDER_STATUS",INVALID_RESPONSE:"CHECK_RESPONSE_CONTRACT",UNKNOWN:"INVESTIGATE_EXISTING_RUN"};
     const state=Object.hasOwn(reasons,evidence.state)?evidence.state:"UNKNOWN";
     return result(state,reasons[state]);
   }
@@ -54,6 +55,9 @@ function selfTest(){
  check({evidence:{...evidence,observedAt:now+1}},"STALE_EVIDENCE");
  check({evidence:{...evidence,runId:""}},"UNVERIFIED_EVIDENCE");
  for(const state of ["NO_DATA","UNAVAILABLE","RATE_LIMIT","ACCESS_DENIED","CONFIG","GRAPHQL_ERROR","HTTP_ERROR","INVALID_RESPONSE","UNKNOWN"])check({evidence:{...evidence,state}},state);
+ const missing=check({evidence:{...evidence,state:"NO_DATA",used:undefined}},"NO_DATA");
+ if(missing.next!=="USE_APPROVED_OPERATION_POLICY_NO_RECOVERY"||Object.hasOwn(missing,"used")||Object.hasOwn(missing,"remaining"))throw Error("missing is not measured or authorized");
+ if(check({evidence:{...evidence,state:"RATE_LIMIT"}},"RATE_LIMIT").next!=="RESPECT_RATE_LIMIT"||check({evidence:{...evidence,state:"ACCESS_DENIED"}},"ACCESS_DENIED").next!=="CHECK_EXISTING_PERMISSION")throw Error("protected failure");
  check({evidence:{...evidence,used:null}},"UNKNOWN_USAGE");
  check({evidence:{...evidence,used:-1}},"UNKNOWN_USAGE");
  check({evidence:{...evidence,used:0}},"HEADROOM_ESTIMATE");
