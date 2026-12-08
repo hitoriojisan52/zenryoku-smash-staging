@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN46 #517 本番友情DDL個別承認7503127609**：GEN45統合済、Version7非公開維持。単回許可用計画fingerprintの秘密非依存検証・ログを既存offline testに追加、CI47969657848で2架空subject一致、digest06406da35729359663f3599a3bcc27b02c642d8a3408cfab0ca7937efb6e2c23。runtime/Workflow/安全条件不変。実測quota必須、実DDL・permit未実行。既存Workflow起動用connectorなし、本人操作前に可否確認。
+
 - **GEN45 #517 Version7専用友情DDL実行接続候補**：承認7502259514（準備のみ）、GEN44 main f16a8b9、成功証跡7502619680 source#13固定。既存last-access schema Workflowの明示別mode・新規owner approval/permit・実測両quota・共有排他・既存closed metadata/inventory/code proof・60CF・3固定SQL batch/atomic 3DDL・登録前後guard・結果不明非再送を共用。旧Version4/失敗readback/配備認可不変。実行許可未発行、実DDL/接続/公開/production更新なし。候補CI・独立評価・保全前は未完、#971維持。
 
 - **GEN44 #517 正式公開準備（承認7502259514）**：Version7実非公開配備成功7502225660、D1/Worker両NO_DATA、56CF/708read/0write。既存初期登録・V12受入再利用。旧最終アクセスDDL実行器Version4専用を再起動せず、既存60表/163object→友情表1+trigger2（61表/166object）の独立厳密catalog・初期登録guard・atomic DDL候補、接続予定binding/独立bot照合・既存release条件をoffline検証。旧DDL/配備認可不変。実DDL/接続/公開/production更新は別承認、実Version7 pin・現物接続証拠・公開/再閉鎖/切戻し実行器の接続は未完。大会休止、#1010/#1012分離、#971維持。
