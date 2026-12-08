@@ -284,11 +284,11 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
      if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:mode==='old-drift'&&mutations?records.map(r=>r.richMenuId===oldMenuId?{...r,name:'changed'}:r):records});
      if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases});
      if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:oldMenuId});
-     if(p.endsWith('/content'))return new Response(pngs.get(p.split('/')[3]));
+     if(p.endsWith('/content')){const id=p.split('/')[4];if(!pngs.has(id))return new Response(null,{status:404});return new Response(pngs.get(id));}
     }
     if(o.method==='POST'){mutations++;
      if(p==='/v2/bot/richmenu'){const id='richmenu-'+records.length.toString(16).padStart(32,'0');records.push({...JSON.parse(o.body),richMenuId:id});return Response.json({richMenuId:id});}
-     if(p.endsWith('/content')){const id=p.split('/')[3];pngs.set(id,Buffer.from(o.body));if(mode==='unknown-upload')throw Error('unknown');return Response.json({});}
+     if(p.endsWith('/content')){const id=p.split('/')[4];pngs.set(id,Buffer.from(o.body));if(mode==='unknown-upload')throw Error('unknown');return Response.json({});}
      if(p==='/v2/bot/richmenu/alias'){aliases.push(JSON.parse(o.body));return Response.json({});}
     }
     throw Error('unexpected '+p);
