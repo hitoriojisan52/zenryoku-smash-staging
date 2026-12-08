@@ -9,8 +9,8 @@ const SNAPSHOTS=new Set(['/info','/channel/webhook/endpoint','/richmenu/list','/
 const MISSING=new Set(['/channel/webhook/endpoint','/user/all/richmenu']);
 const fail=()=>{throw Error('PRODUCTION_MENU_TRANSPORT_NO_GO')};
 const json=x=>JSON.stringify(x);
-function createLineMenuTransport({fetcher,token,entries,inspectOnly=false}={}){
- if(typeof inspectOnly!=='boolean'||typeof fetcher!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!Array.isArray(entries)||entries.length!==MAX_MENUS)fail();
+function createLineMenuTransport({fetcher,token,entries,inspectOnly=false,allowDefaultUnobservable=false}={}){
+ if(typeof inspectOnly!=='boolean'||typeof allowDefaultUnobservable!=='boolean'||inspectOnly&&allowDefaultUnobservable||typeof fetcher!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!Array.isArray(entries)||entries.length!==MAX_MENUS)fail();
  const byName=new Map(),byAlias=new Map(),created=new Map(),prior=new Map(),readable=new Set(),sent=new Set();
  for(const e of entries){
   if(!e||typeof e.alias!=='string'||!/^zs-prd-[a-z0-9_-]{1,25}$/.test(e.alias)||typeof e.definition?.name!=='string'||!/^ZS-D1-PRD-(?:v12-.+|sky-registration)$/.test(e.definition.name)||byName.has(e.definition.name)||byAlias.has(e.alias))fail();
@@ -52,7 +52,7 @@ function createLineMenuTransport({fetcher,token,entries,inspectOnly=false}={}){
     sent.add(intent);
    }
    const r=await fetcher(url,o);
-   if(terminal||!r||r.redirected!==false||typeof r.headers?.get!=='function'||r.headers.get('retry-after')!==null||r.status===429||!(r.ok===true&&r.status===200||isGet&&!isData&&MISSING.has(p)&&r.status===404||inspectOnly&&isGet&&!isData&&p==='/user/all/richmenu'&&r.status===403))fail();
+   if(terminal||!r||r.redirected!==false||typeof r.headers?.get!=='function'||r.headers.get('retry-after')!==null||r.status===429||!(r.ok===true&&r.status===200||isGet&&!isData&&MISSING.has(p)&&r.status===404||(inspectOnly||allowDefaultUnobservable)&&isGet&&!isData&&p==='/user/all/richmenu'&&r.status===403))fail();
    if(isGet&&!isData&&p==='/richmenu/list'&&!inventory){
     const v=await r.clone().json(),rows=v?.richmenus;
     if(!Array.isArray(rows)||rows.length>1000)fail();
