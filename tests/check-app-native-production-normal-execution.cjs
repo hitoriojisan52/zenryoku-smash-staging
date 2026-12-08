@@ -480,6 +480,87 @@ async function friendshipAuthorizationFixture(){
  console.log('GEN52 dedicated upload authorization: fixed successful DDL and closed witness, strict measured quota, scope/expiry/replay/revocation/missing credential denied PASS');
  console.log('GEN45 exact friendship authorization: fixed successful source, new immutable approval/permit, replay/expiry/drift/denial/revocation refusal PASS');
 }
+async function releaseUploadTransportFixture(){
+ // Exercise the actual scoped reader with a fictional target commitment,
+ // not the real target, and the production implementation's real helpers.
+ const dep=require('../scripts/app-native-production-normal-deployment.cjs'),pkg=require('../scripts/app-native-production-normal-package.cjs'),schemaLib=require('../scripts/app-native-production-last-access-schema.cjs');
+ const fakeTargetHash=require('../scripts/app-native-production-initialization-execution.cjs').targetCommitment(target);
+ const localMod=new Module(filename,module);localMod.filename=filename;localMod.paths=Module._nodeModulePaths(path.dirname(filename));const localRequire=localMod.require.bind(localMod);
+ localMod.require=p=>p==='./app-native-production-version-reset.cjs'?{...localRequire(p),targetHash:fakeTargetHash}:localRequire(p);
+ localMod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureReleaseUpload=({input,workerId,witness,authorize,fetcher,clock,report,ownerSubject,token,zoneToken,analytics,messagingSecret,loginSecret,expectedVersionHash,expectedDeploymentHash})=>{initialReleaseUploadAuthorizations.set(authorize,{});const proof={};ordinaryMetadataProofs.set(proof,{input,workerId,authorize,fetcher,start:clock(),calls:5,database:{name:spec.database,uuid:input.databaseId},used:false});const ctx=createOrdinaryContext({input,workerId,priorRevision:witness.priorRevision,priorVersionHash:witness.priorVersionHash,priorDeploymentHash:witness.priorDeploymentHash,metadataProof:proof,recoveryWitness:witness,releaseUploadSubject:ownerSubject,token,zoneToken,analytics,authorize,fetcher,clock,report},true);return ()=>ctx.reader.uploadReleaseVersion({verifyLine:()=>verifyReleaseLineIdentity({input,messagingSecret,loginSecret,fetcher,authorize}),messagingSecret,loginSecret,expectedVersionHash,expectedDeploymentHash});};',filename);
+ const priorRevision='c'.repeat(40),closedPack={...pack,main:pkg.initialReleaseModuleName,modules:{[pkg.initialReleaseModuleName]:source}};
+ const plain=rev=>pkg.publicBindingPlan({...input,revision:rev},{lastAccessSchemaVerified:true}).bindings.concat([...priorSecrets,'APP_NATIVE_RECEIPT_GAS_KEY'].map(name=>({name,type:'secret_text'})));
+ const deployment=n=>({id:'d000000'+n+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa',strategy:'percentage',versions:[{version_id:id(n),percentage:100}],created_on:new Date(now-(7-n)*1000).toISOString()});
+ const oldVersions=inv([6,5,4,3,2]),oldDeployments=page({deployments:[deployment(6),deployment(5),deployment(4),deployment(3)]});
+ // Deployment list pagination describes deployments rather than wrapper.
+ oldDeployments.result_info={page:1,count:4,total_count:4,total_pages:1};
+ const closedVersions=inv([7,6,5,4,3,2]),closedDeployments={...page({deployments:[deployment(7),...oldDeployments.result.deployments]}),result_info:{page:1,count:5,total_count:5,total_pages:1}};
+ const prior=dep.verifyOrdinaryPrior({versions:oldVersions,deployments:oldDeployments,priorId:id(6),priorRevision,now});
+ const upload=dep.prepareInitialReleaseClosedUpload({input,prior,priorBindings:plain(priorRevision),priorSecretList:plain(priorRevision).filter(b=>b.type==='secret_text'),lastAccessSchemaVerified:true,pack:closedPack,assetJwt:'fixture.complete.token'});
+ const ordinary=schemaLib.ordinarySchemaPlan(),schemaDigest=schemaLib.verifyOrdinarySchema(envelope([{success:true,results:ordinary.objects,meta:{rows_read:163,rows_written:0}}])).catalogDigest;
+ const witness=dep.initialReleaseClosedRecoveryWitness({upload,pack:closedPack,targetHash:fakeTargetHash,revision,schemaDigest,notBefore:now});
+ const closedVersion={id:id(7),number:7,urls:[],created_on:date,main_module:closedPack.main,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':upload.tag},modules:[{name:closedPack.main,content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')}],assets:{config:pdfConfig},bindings:plain(revision)};
+ const settings={compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false};
+ const worker={id:workerId,name:spec.worker,deployed_on:date,subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
+ const friendshipPlan=schemaLib.makeInitialFriendshipPlan(subject);
+ for(const mode of ['ok','no-data','wrong-bot','line-rate','unknown','post-drift']){
+  const db=fixture();for(const q of friendshipPlan.batches[1])db.prepare(q.sql).all(...q.params);
+  let sql=0,posts=0,lineTokens=0,lineReads=0,createdVersion=null,at=now+1000;const events=[];
+  const auth=async()=>true;auth.assertLocal=()=>true;
+  const fetcher=async(url,o)=>{
+   if(url==='https://api.line.me/oauth2/v3/token'){
+    assert.equal(o.method,'POST');lineTokens++;
+    assert.equal(new URLSearchParams(o.body).get('client_id'),input.messagingChannelId);
+    return mode==='line-rate'?new Response(null,{status:429}):Response.json({access_token:'x'.repeat(60),token_type:'Bearer',expires_in:900});
+   }
+   if(url==='https://api.line.me/v2/bot/info'){
+    lineReads++;assert.equal(o.method,'GET');return Response.json({basicId:mode==='wrong-bot'?'@wrong':input.legacyLine.botBasicId,userId:'U'+'b'.repeat(32)});
+   }
+   if(url==='https://api.cloudflare.com/client/v4/graphql'){
+    const isD1=JSON.parse(o.body).query.includes('EntryQuota');
+    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:[{dimensions:{date:day},sum:{rowsRead:708,rowsWritten:0}}]}:{workersInvocationsAdaptive:mode==='no-data'?[]:[{sum:{requests:42}}]}]}}});
+   }
+   if(url===root+'d1/database/'+databaseId+'/query'){
+    sql++;assert.deepEqual(JSON.parse(o.body),{batch:friendshipPlan.batches[2]});
+    return response(envelope(friendshipPlan.batches[2].map(q=>({success:true,results:db.prepare(q.sql).all(...q.params).map(r=>({...r})),meta:{rows_read:236,rows_written:0}}))));
+   }
+   if(url===root+sp+'/versions?bindings_inherit=strict'){
+    posts++;assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+env.ZS_APP_PROD_BOOTSTRAP_TOKEN);
+    const meta=JSON.parse(await o.body.get('metadata').text());
+    assert.equal(meta.keep_assets,true);assert.equal(meta.bindings.filter(b=>b.type==='inherit').length,6);
+    assert.equal(meta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED').text,'true');
+    if(mode==='unknown')throw Error('fixture connection lost');
+    createdVersion={...closedVersion,id:id(8),number:8,created_on:new Date(at).toISOString(),annotations:meta.annotations,bindings:meta.bindings.map(b=>b.type==='inherit'||b.type==='secret_text'?{name:b.name,type:'secret_text'}:b)};
+    return response(envelope({id:id(8),number:8}));
+   }
+   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
+   if(url.includes('/zones?'))return response(page([]));
+   const p=url.slice(root.length),latest=createdVersion??closedVersion;
+   if(p==='workers/workers?page=1&per_page=100')return response(page([worker]));
+   if(p===wp+'/versions?page=1&per_page=100')return response(createdVersion?inv([8,7,6,5,4,3,2]):closedVersions);
+   if(p===sp+'/deployments?page=1&per_page=100')return response(closedDeployments);
+   if(p===wp+'/versions/'+id(7)+'?include=modules')return response(envelope(closedVersion));
+   if(p===wp+'/versions/'+id(8)+'?include=modules'&&createdVersion)return response(envelope(createdVersion));
+   if(p===sp+'/versions/'+id(7))return response(envelope({id:id(7),number:7,resources:{bindings:closedVersion.bindings}}));
+   if(p===sp+'/subdomain')return response(envelope(mode==='post-drift'&&createdVersion?{enabled:true,previews_enabled:false}:worker.subdomain));
+   if(p==='workers/domains?service='+encodeURIComponent(spec.worker))return response(envelope([]));
+   if(p===sp+'/schedules')return response(envelope({schedules:[]}));
+   if(p==='workers/scripts')return response(envelope([{id:spec.worker,routes:[]}]));
+   if(p==='pages/projects?page=1&per_page=10')return response(page([]));
+   if(p===sp+'/settings')return response(envelope({...settings,bindings:latest.bindings}));
+   if(p===sp+'/secrets')return response(envelope(latest.bindings.filter(b=>b.type==='secret_text')));
+   throw Error('unexpected fixture GET '+p);
+  };
+  try{
+   const execute=localMod.exports.fixtureReleaseUpload({input:{...input,revision:'e'.repeat(40)},workerId,witness,authorize:auth,fetcher,clock:()=>at,report:(n,d)=>events.push([n,d]),ownerSubject:subject,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,messagingSecret:'1'.repeat(32),loginSecret:'2'.repeat(32),expectedVersionHash:versionHash(id(7)),expectedDeploymentHash:deploymentCommitment(deployment(7).id)});
+   if(mode==='ok'){const result=await execute();assert.equal(result.state,'release-version-created-not-deployed');assert.equal(result.activeVersion,7);assert.equal(result.createdVersion,8);assert.equal(result.sqlBatches,2);assert.equal(result.workerPuts,0);assert.equal(result.publicationAllowed,false);assert.equal(posts,1);assert.equal(sql,2);assert.equal(lineTokens,1);assert.equal(lineReads,1);assert.ok(result.apiCalls<=60);}
+   else{await assert.rejects(execute);assert.equal(posts,['no-data','wrong-bot','line-rate'].includes(mode)?0:1);}
+   const stop=posts;await assert.rejects(execute,/ORDINARY_READER_REPEAT/);assert.equal(posts,stop);
+   assert.ok(events.every(([,d])=>!JSON.stringify(d).includes('1'.repeat(32))));
+  }finally{db.close()}
+ }
+ console.log('GEN52 scoped upload transport: one Version POST, two SELECT batches, strict NO_DATA/LINE/unknown/closure stop, no retry PASS');
+}
 async function observeOrdinary(mode,initialRelease=false){
  const selectedPack=initialRelease?{...pack,main:require('../scripts/app-native-production-normal-package.cjs').initialReleaseModuleName,modules:{[require('../scripts/app-native-production-normal-package.cjs').initialReleaseModuleName]:source}}:pack;
  const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
@@ -927,6 +1008,7 @@ async function observeOrdinary(mode,initialRelease=false){
  for(const suffix of ['both','d1','worker','measured','prior','d1-high','worker-high','d1-denied','worker-denied','rate','malformed','transport','rows','write','wrong-source','wrong-intent','overbroad','wrong-approval','revoked-before-sql','revoked-after-sql','evidence-after-sql'])await observeOrdinary('recovery-initial-auth-unified-'+suffix,true);
  console.log('GEN42 unified NO_DATA readback: 21 lifecycle cases, separate source/approval, one catalog/no PUT, fail-closed errors/revocation/non-replay PASS');
  await friendshipAuthorizationFixture();
+ await releaseUploadTransportFixture();
  for(const suffix of ['ok','worker-missing','missing','d1-high','worker-high','worker-denied','worker-rate','worker-malformed','worker-transport','unknown'])await observeOrdinary('recovery-initial-friendship-'+suffix,true);
  console.log('GEN47 initial friendship adapter: measured D1, strict Worker NO_DATA only, exact 3 batches, unchanged active version, unknown DDL no retry PASS');
  console.log('GEN38 initial-release readback: separate source authorization, mid-run revocation, no repeat PASS');
