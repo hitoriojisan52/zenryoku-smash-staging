@@ -484,7 +484,7 @@ async function friendshipAuthorizationFixture(){
  const ar=Date.parse('2026-12-08T09:30:00Z'),actRun=91000030,actPermit=91000031,actApproval=91000032,actN=20;
  const actEnv={...uploadEnv,GITHUB_RUN_ID:String(actRun),GITHUB_RUN_NUMBER:String(actN)},actEvent={...uploadEvent,inputs:{expected_sha:rev,permit_record:String(actPermit),initial_release_existing_version_deploy:'true'}};
  const actScope=mod.exports.existingReleaseScope(rev,actN),actKind='zs-prod-initial-release-existing-version-deploy';
- const ap={kind:actKind+'-permit-v1',approvalRecord:actApproval,...actScope,validUntil:'2026-12-08T09:45:00.000Z'},aa={kind:actKind+'-approval-v1',...actScope};
+ const ap={kind:actKind+'-permit-v2',approvalRecord:actApproval,...actScope,validUntil:'2026-12-08T09:45:00.000Z'},aa={kind:actKind+'-approval-v2',...actScope};
  const actCurrent={...run(actRun,442113753,actN,rev,'main','workflow_dispatch',uploadWorkflow),created_at:'2026-12-08T09:29:00Z'};
  const actResponses=new Map([['/issues/comments/'+actPermit,comment(actPermit,ap,'2026-12-08T09:28:00Z')],['/issues/comments/'+actApproval,comment(actApproval,aa,'2026-12-08T09:27:00Z')],['/actions/runs/'+actRun,actCurrent],...uploadPaths.slice(3).map((p,i)=>[p,uploadRows[i+3]]),['/git/ref/heads/production',{ref:'refs/heads/production',object:{type:'commit',sha:actScope.productionRevision}}]]);
  for(const source of mod.exports.fixtureActivationSources){
@@ -492,10 +492,10 @@ async function friendshipAuthorizationFixture(){
   actResponses.set('/actions/runs/'+source.run,{...run(source.run,442113753,source.number,source.revision,'main','workflow_dispatch',uploadWorkflow),status:'completed',conclusion:'success',updated_at:'2026-12-08T09:25:00Z'});
   actResponses.set('/actions/runs/'+source.run+'/attempts/1/jobs?per_page=100',{total_count:source.jobs.length,jobs:source.jobs.map(([id,name,conclusion])=>({id,name,conclusion,status:'completed',run_id:source.run,head_sha:source.revision,run_attempt:1}))});
  }
- for(const mode of ['ok','old-permit','wrong-limit','expired','source-failed','line-evidence','line-job','production-drift','replay','mixed','revoked']){
+ for(const mode of ['ok','old-permit','old-activation-permit','wrong-policy','wrong-limit','expired','source-failed','line-evidence','line-job','production-drift','replay','mixed','revoked']){
   let at=ar,revoked=false;
   const fetcher=async(url,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const p=url.split(repo)[1],x=structuredClone(actResponses.get(p));assert.ok(x,p);
-   if(p==='/issues/comments/'+actPermit){if(mode==='old-permit')x.body=JSON.stringify(up);if(mode==='wrong-limit')x.body=JSON.stringify({...ap,maxDeploymentPosts:2});if(mode==='expired')x.body=JSON.stringify({...ap,validUntil:'2026-12-08T09:29:30.000Z'});}
+   if(p==='/issues/comments/'+actPermit){if(mode==='old-permit')x.body=JSON.stringify(up);if(mode==='old-activation-permit')x.body=JSON.stringify({...ap,kind:actKind+'-permit-v1'});if(mode==='wrong-policy')x.body=JSON.stringify({...ap,workerQuotaPolicy:'ANY_NO_DATA'});if(mode==='wrong-limit')x.body=JSON.stringify({...ap,maxDeploymentPosts:2});if(mode==='expired')x.body=JSON.stringify({...ap,validUntil:'2026-12-08T09:29:30.000Z'});}
    if(p==='/issues/comments/'+actApproval&&revoked)x.updated_at='2026-12-08T09:29:00Z';
    if(p==='/actions/runs/47994715721'&&mode==='source-failed')x.conclusion='failure';
    if(p==='/issues/comments/7511655634'&&mode==='line-evidence')x.body='not verified';
@@ -537,10 +537,11 @@ async function releaseUploadTransportFixture(){
  const worker={id:workerId,name:spec.worker,deployed_on:date,subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const friendshipPlan=schemaLib.makeInitialFriendshipPlan(subject);
  let activationFixture=null;
- for(const mode of ['ok','no-data','d1-no-data','d1-high','worker-high','worker-403','worker-429','worker-malformed','worker-transport','wrong-bot','line-rate','unknown','post-drift','activate-ok','activate-no-data','activate-unknown','activate-post-drift','activate-pre-drift','activate-ack-id']){
+ for(const mode of ['ok','no-data','d1-no-data','d1-high','worker-high','worker-403','worker-429','worker-malformed','worker-transport','wrong-bot','line-rate','unknown','post-drift','activate-ok','activate-no-data','activate-d1-no-data','activate-d1-high','activate-worker-high','activate-worker-403','activate-worker-429','activate-worker-malformed','activate-worker-transport','activate-no-data-domain-drift','activate-no-data-script-drift','activate-no-data-post-drift','activate-unknown','activate-post-drift','activate-pre-drift','activate-ack-id']){
   const activating=mode.startsWith('activate-');
   const db=fixture();for(const q of friendshipPlan.batches[1])db.prepare(q.sql).all(...q.params);
-  let sql=0,posts=0,lineTokens=0,lineReads=0,createdVersion=activating?structuredClone(activationFixture):null,activeDeployment=null,at=now+1000;const events=[];
+  let sql=0,posts=0,lineTokens=0,lineReads=0,createdVersion=activating?structuredClone(activationFixture):null,activeDeployment=null,at=now+1000,domainReads=0,scriptReads=0;const events=[];
+  const quotaMode=activating?mode.slice('activate-'.length):mode;
   const auth=async()=>true;auth.assertLocal=()=>true;
   const fetcher=async(url,o)=>{
    if(url==='https://api.line.me/oauth2/v3/token'){
@@ -554,11 +555,11 @@ async function releaseUploadTransportFixture(){
    if(url==='https://api.cloudflare.com/client/v4/graphql'){
     const isD1=JSON.parse(o.body).query.includes('EntryQuota');
     if(!isD1){
-     if(mode==='worker-403')return new Response(null,{status:403});
-     if(mode==='worker-429')return new Response(null,{status:429});
-     if(mode==='worker-transport')throw Error('fixture analytics transport');
+     if(quotaMode==='worker-403')return new Response(null,{status:403});
+     if(quotaMode==='worker-429')return new Response(null,{status:429});
+     if(quotaMode==='worker-transport')throw Error('fixture analytics transport');
     }
-    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:mode==='d1-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:mode==='d1-high'?3500000:708,rowsWritten:0}}]}:{workersInvocationsAdaptive:['no-data','activate-no-data'].includes(mode)?[]:mode==='worker-malformed'?[{sum:{requests:null}}]:[{sum:{requests:mode==='worker-high'?70000:42}}]}]}}});
+    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:quotaMode==='d1-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:quotaMode==='d1-high'?3500000:708,rowsWritten:0}}]}:{workersInvocationsAdaptive:quotaMode.startsWith('no-data')?[]:quotaMode==='worker-malformed'?[{sum:{requests:null}}]:[{sum:{requests:quotaMode==='worker-high'?70000:42}}]}]}}});
    }
    if(url===root+'d1/database/'+databaseId+'/query'){
     sql++;assert.deepEqual(JSON.parse(o.body),{batch:friendshipPlan.batches[2]});
@@ -588,10 +589,10 @@ async function releaseUploadTransportFixture(){
    if(p===wp+'/versions/'+id(7)+'?include=modules')return response(envelope(closedVersion));
    if(p===wp+'/versions/'+id(8)+'?include=modules'&&createdVersion)return response(envelope(createdVersion));
    if(p===sp+'/versions/'+id(7))return response(envelope({id:id(7),number:7,resources:{bindings:closedVersion.bindings}}));
-   if(p===sp+'/subdomain')return response(envelope(mode==='post-drift'&&createdVersion||mode==='activate-post-drift'&&activeDeployment||mode==='activate-pre-drift'?{enabled:true,previews_enabled:false}:worker.subdomain));
-   if(p==='workers/domains?service='+encodeURIComponent(spec.worker))return response(envelope([]));
+   if(p===sp+'/subdomain')return response(envelope(mode==='post-drift'&&createdVersion||['activate-post-drift','activate-no-data-post-drift'].includes(mode)&&activeDeployment||mode==='activate-pre-drift'?{enabled:true,previews_enabled:false}:worker.subdomain));
+   if(p==='workers/domains?service='+encodeURIComponent(spec.worker))return response(envelope(++domainReads===2&&mode==='activate-no-data-domain-drift'?[{hostname:'fixture.invalid'}]:[]));
    if(p===sp+'/schedules')return response(envelope({schedules:[]}));
-   if(p==='workers/scripts')return response(envelope([{id:spec.worker,routes:[]}]));
+   if(p==='workers/scripts')return response(envelope([{id:spec.worker,routes:[]},...(++scriptReads===2&&mode==='activate-no-data-script-drift'?[{id:'unexpected-worker'}]:[])]));
    if(p==='pages/projects?page=1&per_page=10')return response(page([]));
    if(p===sp+'/settings')return response(envelope({...settings,bindings:latest.bindings}));
    if(p===sp+'/secrets')return response(envelope(latest.bindings.filter(b=>b.type==='secret_text')));
@@ -601,8 +602,8 @@ async function releaseUploadTransportFixture(){
    if(activating){
     localMod.exports.fixtureSetActivationPins({activeNumber:7,createdNumber:8,activeVersionHash:versionHash(id(7)),createdVersionHash:versionHash(id(8)),activeDeploymentHash:deploymentCommitment(deployment(7).id),versionCount:7,deploymentCount:5,packageDigest:witness.packageDigest,assetDigest:witness.assetDigest});
     const execute=localMod.exports.fixtureActivation({input:{...input,revision:'e'.repeat(40)},workerId,witness,authorize:auth,fetcher,clock:()=>at,report:(n,d)=>events.push([n,d]),ownerSubject:subject,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN});
-    if(mode==='activate-ok'){const r=await execute();assert.equal(r.activeVersion,8);assert.equal(r.deploymentPosts,1);assert.equal(r.versionUploads,0);assert.equal(r.sqlBatches,2);assert.equal(r.rowsWritten,0);assert.equal(r.publicationAllowed,false);assert.equal(posts,1);assert.equal(sql,2);assert.ok(r.apiCalls<=60);}
-    else{await assert.rejects(execute);assert.equal(posts,['activate-no-data','activate-pre-drift'].includes(mode)?0:1);}
+    if(['activate-ok','activate-no-data'].includes(mode)){const r=await execute();assert.equal(r.quotaMode,mode==='activate-ok'?'MEASURED':'CLOSED_EXISTING_VERSION_WORKER_NO_DATA');assert.equal(r.accountQuotaVerified,mode==='activate-ok');assert.equal(r.accountUpperBoundProven,false);const q=events.find(([n])=>n==='EXISTING_RELEASE_QUOTA_EVIDENCE')?.[1];assert.equal(q.mode,r.quotaMode);if(mode==='activate-no-data'){assert.equal(q.worker.state,'NO_DATA');assert.equal(Object.hasOwn(q.worker,'requests'),false);assert.equal(domainReads,3);assert.equal(scriptReads,3);}assert.equal(r.activeVersion,8);assert.equal(r.deploymentPosts,1);assert.equal(r.versionUploads,0);assert.equal(r.sqlBatches,2);assert.equal(r.rowsWritten,0);assert.equal(r.publicationAllowed,false);assert.equal(posts,1);assert.equal(sql,2);assert.ok(r.apiCalls<=60);}
+    else{await assert.rejects(execute);const pre=['activate-pre-drift','activate-no-data-domain-drift','activate-no-data-script-drift'].includes(mode)||quotaMode.startsWith('d1-')||quotaMode.startsWith('worker-');assert.equal(posts,pre?0:1);if(quotaMode.startsWith('d1-')||quotaMode.startsWith('worker-'))assert.equal(sql,0);}
     assert.equal(lineTokens,0);assert.equal(lineReads,0);const stop=posts;await assert.rejects(execute,/ORDINARY_READER_REPEAT/);assert.equal(posts,stop);continue;
    }
    const execute=localMod.exports.fixtureReleaseUpload({input:{...input,revision:'e'.repeat(40)},workerId,witness,authorize:auth,fetcher,clock:()=>at,report:(n,d)=>events.push([n,d]),ownerSubject:subject,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,messagingSecret:'1'.repeat(32),loginSecret:'2'.repeat(32),expectedVersionHash:versionHash(id(7)),expectedDeploymentHash:deploymentCommitment(deployment(7).id)});

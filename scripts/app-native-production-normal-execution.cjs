@@ -130,6 +130,11 @@ function verifyReleaseUploadQuota(q,now){
  if(q?.d1?.state!=='observed')fail('RELEASE_UPLOAD_D1_MEASURED_REQUIRED');
  return verifyUnknownQuotaEvidence(q,now);
 }
+// GEN62: fixed Version 8 activation only; missing Worker evidence is never zero.
+function verifyExistingReleaseQuota(q,now){
+ if(q?.d1?.state!=='observed')fail('EXISTING_RELEASE_D1_MEASURED_REQUIRED');
+ return verifyUnknownQuotaEvidence(q,now);
+}
 // GEN37: bounded diagnostic only; no extra requests, retries or gate changes.
 async function ordinaryGithubEvidenceRead({fetcher,token,p,stage,report,stopOnLimit=false}){
  const failure=(kind,r)=>{
@@ -396,9 +401,9 @@ function createInitialReleaseVersionUploadSequence({input,workerId,ownerSubject,
  };
 }
 // GEN60: fixed existing-version activation, shared closed metadata,
-// read-only registration checks, strict measured quota and one mutation.
-// This injected sequence has no credentialed CLI or real permit yet.
-function createExistingReleaseActivationSequence({input,workerId,pins,ownerSubject,authorize,measure,readBefore,readAfter,request,fresh,reserve,clock=Date.now,report=()=>{}}={}){
+// read-only registration checks and one mutation. GEN62: typed Worker
+// NO_DATA only in the separately authorized fixed activation path.
+function createExistingReleaseActivationSequence({input,workerId,pins,ownerSubject,authorize,measure,readBefore,readAfter,request,fresh,reserve,allowWorkerNoData=false,clock=Date.now,report=()=>{}}={}){
  if([authorize,authorize?.assertLocal,measure,readBefore,readAfter,request,fresh,reserve,clock,report].some(f=>typeof f!=='function'))fail('EXISTING_RELEASE_SCOPE');
  const target=validateProductionTarget(input),registration=makeInitialFriendshipPlan(ownerSubject);
  let attempted=false;
@@ -406,7 +411,7 @@ function createExistingReleaseActivationSequence({input,workerId,pins,ownerSubje
   if(attempted)fail('EXISTING_RELEASE_REPEAT_NO_RETRY');attempted=true;
   const start=clock(),window=()=>{const n=clock();if(!Number.isSafeInteger(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==new Date(start).toISOString().slice(0,10))fail('EXISTING_RELEASE_WINDOW');return n};
   if(await authorize()!==true)fail('EXISTING_RELEASE_AUTHORITY');
-  const quota=await measure(),scope=async()=>{if(await authorize()!==true)fail('EXISTING_RELEASE_AUTHORITY');verifyCombinedQuota(quota,window());return true};
+  const quota=await measure(),verify=()=>allowWorkerNoData===true?verifyExistingReleaseQuota(quota,window()):verifyCombinedQuota(quota,window()),scope=async()=>{if(await authorize()!==true)fail('EXISTING_RELEASE_AUTHORITY');verify();return true};
   const snapshot=x=>{
    if(!Number.isSafeInteger(x?.now)||x.now<start||x.now>window())fail('EXISTING_RELEASE_OBSERVATION');
    verifyOrdinaryClosedMetadata({input,workerId,observation:x});
@@ -418,7 +423,7 @@ function createExistingReleaseActivationSequence({input,workerId,pins,ownerSubje
   const before=snapshot(await readBefore()),plan=prepareExistingReleaseActivation({input,workerId,observation:before,pins});
   if(plan.method!=='POST'||plan.path!=='workers/scripts/'+spec.worker+'/deployments'||typeof plan.body!=='string')fail('EXISTING_RELEASE_SCOPE');
   await scope();if(reserve(1,18)!==true)fail('EXISTING_RELEASE_BUDGET');
-  const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();verifyCombinedQuota(quota,window());
+  const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();verify();
   const notBefore=window();
   report('EXISTING_RELEASE_DEPLOYMENT_INTENT',{activeVersion:pins.activeNumber,createdVersion:pins.createdNumber,createdVersionHash:pins.createdVersionHash});
   let response,body;
@@ -437,7 +442,7 @@ function createExistingReleaseActivationSequence({input,workerId,pins,ownerSubje
   await scope();
   // Never log the raw rollback request (contains an immutable version ID).
   const {rollbackPlan,...safe}=observed;
-  return Object.freeze({...safe,registrationPreserved:true,closedMetadataVerified:true,rowsWritten:0,versionUploads:0,workerPuts:0,deploymentPosts:1,accountQuotaVerified:true,accountUpperBoundProven:false,retryAllowed:false});
+  return Object.freeze({...safe,registrationPreserved:true,closedMetadataVerified:true,rowsWritten:0,versionUploads:0,workerPuts:0,deploymentPosts:1,quotaMode:allowWorkerNoData===true&&!quota.accountQuotaVerified?'CLOSED_EXISTING_VERSION_WORKER_NO_DATA':'MEASURED',accountQuotaVerified:allowWorkerNoData===true?quota.accountQuotaVerified:true,accountUpperBoundProven:false,retryAllowed:false});
  };
 }
 function createOrdinaryClosedUpdateSequence(options){return createOrdinarySequence(options,false)}
@@ -619,7 +624,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
  let calls=meta?meta.calls:0,reads=0,rowsRead=0,rowsWritten=0,phase=0,busy=false,failed=false,quota=null,database=meta?meta.database:null,initial=null,rate=null,bracket=false,lastWorker=null,uploadForm=null,uploadSent=false,activationBody=null,activationSent=false;
  const window=()=>{const n=clock();if(!Number.isFinite(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==day)fail('ORDINARY_READER_WINDOW');return n};
  const take=()=>{window();if(++calls>60)fail('HTTP_BUDGET')};
- const scope=async()=>{if(await authorize()!==true)fail('AUTHORIZATION');if(quota){if(friendshipMode)verifyFriendshipQuota(quota,window());else if(releaseUploadMode)verifyReleaseUploadQuota(quota,window());else if(unknownQuotaApproved)verifyEvidence(quota,window());else verifyCombinedQuota(quota,window())}return true};
+ const scope=async()=>{if(await authorize()!==true)fail('AUTHORIZATION');if(quota){if(friendshipMode)verifyFriendshipQuota(quota,window());else if(releaseUploadMode)verifyReleaseUploadQuota(quota,window());else if(activationMode)verifyExistingReleaseQuota(quota,window());else if(unknownQuotaApproved)verifyEvidence(quota,window());else verifyCombinedQuota(quota,window())}return true};
  const request=async(url,o,kind='READ')=>{
   const upload=releaseUploadMode&&kind==='RELEASE_VERSION_UPLOAD'&&o?.method==='POST'&&url===prefix+sp+'/versions?bindings_inherit=strict'&&uploadForm!==null&&o.body===uploadForm&&!uploadSent&&o.headers?.authorization==='Bearer '+token;
   const activationPost=activationMode&&kind==='EXISTING_RELEASE_DEPLOYMENT'&&o?.method==='POST'&&url===prefix+sp+'/deployments'&&activationBody!==null&&o.body===activationBody&&!activationSent&&o.headers?.authorization==='Bearer '+token;
@@ -747,6 +752,10 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:true});
     verifyReleaseUploadQuota(quota,window());
     report('RELEASE_UPLOAD_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'NON_CONSUMING_WORKER_NO_DATA',day,d1:quota.d1,worker:quota.worker,accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false});
+   }else if(activationMode){
+    quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:true});
+    verifyExistingReleaseQuota(quota,window());
+    report('EXISTING_RELEASE_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'CLOSED_EXISTING_VERSION_WORKER_NO_DATA',day,d1:quota.d1,worker:quota.worker,accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false});
    }else if(unknownQuotaApproved){
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:initialReleaseWorkerMissingApproved});
     verifyEvidence(quota,window());
@@ -771,21 +780,27 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    if(!activationMode||!activationAuth||unknownQuotaApproved)fail('EXISTING_RELEASE_AUTHORITY');
    const sourceInput={...input,revision:recovery.revision};
    let bracketCount=0;
-   const result=await createExistingReleaseActivationSequence({input:sourceInput,workerId,pins:activationPins,ownerSubject:activationSubject,authorize,clock:window,report,
+   const result=await createExistingReleaseActivationSequence({input:sourceInput,workerId,pins:activationPins,ownerSubject:activationSubject,authorize,allowWorkerNoData:true,clock:window,report,
     measure:async()=>{await measure();return quota;},
     readBefore:async()=>{const {x,activationIds}=await snapshot(false);initial={x,activationIds};return x;},
-    reserve:()=>calls+4+2+1+23<=60,
+    reserve:()=>calls+4+(quota.worker.state==='NO_DATA'?4:0)+2+1+23<=60,
     fresh:async()=>{
      if(++bracketCount===1){
       const v=await get({path:wp+'/versions?page=1&per_page=100'}),ds=await get({path:sp+'/deployments?page=1&per_page=100'}),sub=await read(sp+'/subdomain'),schedules=(await read(sp+'/schedules'))?.schedules;
       const pinned=prepareExistingVersionDeployment({...activationPins,versions:v,deployments:ds,now:window()});
       if(!same(v.result,initial.x.versions.result)||!same(ds.result.deployments,initial.x.deployments.result.deployments)||JSON.parse(pinned.body).versions[0].version_id!==initial.activationIds.candidate||sub?.enabled!==false||sub?.previews_enabled!==false||!empty(schedules))fail('EXISTING_RELEASE_SOURCE_CHANGED');
+      if(quota.worker.state==='NO_DATA'){
+       const domains=await read('workers/domains?service='+encodeURIComponent(spec.worker)),scripts=await read('workers/scripts'),zones=complete(await get({path:zone,zone:true}),0),pages=complete(await get({path:'pages/projects?page=1&per_page=10'}),0);
+       const rate=await fresh();
+       verifyOrdinaryClosedMetadata({input,workerId,observation:{...initial.x,worker:lastWorker,subdomain:sub,schedules,domains,scripts,zones,pages}});
+       await scope();requireFresh(rate,window());return rate;
+      }
      }
      return fresh();
     },
     request:(url,o,kind)=>{
      if(activationSent||activationBody!==null||kind!=='EXISTING_RELEASE_DEPLOYMENT'||url!==prefix+sp+'/deployments'||o.method!=='POST'||o.redirect!=='manual'||o.body!==JSON.stringify({strategy:'percentage',versions:[{version_id:initial.activationIds.candidate,percentage:100}]}))fail('EXISTING_RELEASE_HTTP_SCOPE');
-     authorize.assertLocal();verifyCombinedQuota(quota,window());activationBody=o.body;
+     authorize.assertLocal();verifyExistingReleaseQuota(quota,window());activationBody=o.body;
      return request(url,{...o,headers:{authorization:'Bearer '+token,accept:'application/json','content-type':'application/json'}},kind);
     },
     readAfter:async()=>(await snapshot(true)).x
@@ -1047,7 +1062,7 @@ function initialReleaseActivationMode(event){
  return true;
 }
 function existingReleaseScope(revision,runNumber){
- return {revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,sourceRunId:activationSources[0].run,evidenceRecord:activationSources[0].record,lineRunId:activationSources[1].run,lineEvidenceRecord:activationSources[1].record,productionRevision:friendshipSource.sourceRevision,witnessDigest:friendshipSource.witnessDigest,...activationPins,maxDeploymentPosts:1,maxVersionUploads:0,maxSqlBatches:2,maxWorkerPuts:0,maxLineCalls:0,measuredD1Required:true,measuredWorkerRequired:true,publicationAllowed:false};
+ return {revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,sourceRunId:activationSources[0].run,evidenceRecord:activationSources[0].record,lineRunId:activationSources[1].run,lineEvidenceRecord:activationSources[1].record,productionRevision:friendshipSource.sourceRevision,witnessDigest:friendshipSource.witnessDigest,...activationPins,maxDeploymentPosts:1,maxVersionUploads:0,maxSqlBatches:2,maxWorkerPuts:0,maxLineCalls:0,measuredD1Required:true,workerQuotaPolicy:'CLOSED_EXISTING_VERSION_WORKER_NO_DATA_ONLY',risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',policyApprovalRecord:7512845872,publicationAllowed:false};
 }
 function initialReleaseUploadMode(event){
  const v=event?.inputs?.initial_release_version_upload;
@@ -1057,7 +1072,7 @@ function initialReleaseUploadMode(event){
 async function initialReleaseUploadAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
  const activation=initialReleaseActivationMode(event),rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
  if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_closed'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!sha40(rev)||env.ZS_APP_PROD_EXPECTED_SHA!==rev||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==rev||!(activation?runNumber>19:initialReleaseUploadMode(event))||!['main','refs/heads/main'].includes(event.ref)||!pos(id)||!pos(runId)||!pos(runNumber)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||typeof proveMain!=='function'||typeof env.GITHUB_TOKEN!=='string'||env.GITHUB_TOKEN.length<20||env.GITHUB_TOKEN.length>500)fail('RELEASE_UPLOAD_AUTHORIZATION');
- const kind=activation?'zs-prod-initial-release-existing-version-deploy':'zs-prod-initial-release-version-upload',suffix=activation?'v1':'v2';
+ const kind=activation?'zs-prod-initial-release-existing-version-deploy':'zs-prod-initial-release-version-upload',suffix='v2';
  const scope=activation?existingReleaseScope(rev,runNumber):{revision:rev,workflowId:ordinaryWorkflowId,runNumber,targetHash,sourceRunId:releaseUploadSource.run,evidenceRecord:releaseUploadSource.record,sourceRevision:friendshipSource.sourceRevision,witnessDigest:friendshipSource.witnessDigest,priorVersionHash:releaseUploadSource.versionHash,priorDeploymentHash:releaseUploadSource.deploymentHash,maxVersionUploads:1,maxSqlBatches:2,maxWorkerPuts:0,maxLineTokenIssues:1,measuredD1Required:true,workerQuotaPolicy:'NON_CONSUMING_WORKER_NO_DATA_ONLY',publicationAllowed:false};
  const get=(p,stage)=>ordinaryGithubEvidenceRead({fetcher,token:env.GITHUB_TOKEN,p,stage,report,stopOnLimit:true});
  const ownerRecord=(c,n)=>c?.id===n&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=8192;
