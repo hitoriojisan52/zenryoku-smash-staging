@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       apac_data_migration:
-        description: 'Read-only ENAM/APAC reconciliation after import result unknown (#26); no copy or deployment.'
+        description: 'One separately approved ENAM to verified empty APAC D1 REST batch copy after #27; no deployment.'
         required: false
         type: boolean
         default: false
@@ -275,7 +275,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Reconcile the fixed ENAM and APAC databases read-only; no export or import
+      - name: Copy fixed ENAM rows and schema to verified empty APAC in one REST batch
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime

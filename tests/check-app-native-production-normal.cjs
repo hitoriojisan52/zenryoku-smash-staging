@@ -64,7 +64,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.doesNotMatch(migrationYaml,/ZS_APP_PROD_(?:OWNER_LINE_USER_ID|KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|MESSAGING_SECRET|GAS_CLASPRC_JSON)/);
  assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,1);
  assert.doesNotMatch(migrationYaml,/wrangler|npm install|d1\s+(?:execute|export)/i);
- assert.match(migrationYaml,/Reconcile the fixed ENAM and APAC databases read-only; no export or import/);
+ assert.match(migrationYaml,/Copy fixed ENAM rows and schema to verified empty APAC in one REST batch/);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{
