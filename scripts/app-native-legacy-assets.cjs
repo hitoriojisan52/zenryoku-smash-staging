@@ -1079,8 +1079,8 @@ function legacyAssets(root){
   if(required.size)throw Error('native script revision missing: '+page+' '+[...required].join(','));
  }
  // GEN67: LIFF browser chrome uses HTML title, not the visible screen heading.
- // Keep the legacy Pages/GAS sources, public guest view, paused/error pages unchanged.
- for(const page of ['live.html','registration.html','attendance.html','participants.html','participants-tall.html','visitor.html','visitor-admin.html','schedule-master.html','match.html','match-view.html','my-smash.html','my-smash-gacha.html']){
+ // Preserve the accepted short match title (all three match routes), legacy Pages/GAS, paused/error pages.
+ for(const page of ['live.html','registration.html','attendance.html','participants.html','participants-tall.html','visitor.html','visitor-admin.html','schedule-master.html','my-smash.html','my-smash-gacha.html']){
   const titles=assets[page]?.match(/<title>[^<]*<\/title>/g);
   if(titles?.length!==1)throw Error('native LIFF title contract: '+page);
   replaceAsset(page,titles[0],'<title>全力☆スマッシュ アプリケーション</title>');

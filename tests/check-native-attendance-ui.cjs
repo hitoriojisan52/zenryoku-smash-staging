@@ -7,10 +7,10 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const dialogMarkup=fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/d1-management-dialogs.html'),'utf8');
  const participantMarkup=fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/participants.html'),'utf8').replace(/<title>[^<]*<\/title>/,'<title>全力☆スマッシュ アプリケーション</title>');
  const title='<title>全力☆スマッシュ アプリケーション</title>';
- for(const page of ['live.html','registration.html','attendance.html','participants.html','participants-tall.html','visitor.html','visitor-admin.html','schedule-master.html','match.html','match-view.html','my-smash.html','my-smash-gacha.html']){
+ for(const page of ['live.html','registration.html','attendance.html','participants.html','participants-tall.html','visitor.html','visitor-admin.html','schedule-master.html','my-smash.html','my-smash-gacha.html']){
   assert.deepEqual(assets[page].match(/<title>[^<]*<\/title>/g),[title],page);
  }
- assert.ok(assets['guest.html'].includes('<title>全力☆スマッシュ 対戦表</title>'));
+ for(const page of ['match.html','match-view.html','guest.html'])assert.deepEqual(assets[page].match(/<title>[^<]*<\/title>/g),['<title>全スマ対戦表</title>'],page);
  assert.match(fs.readFileSync(path.resolve(__dirname,'../live.html'),'utf8'),/<title>全力☆スマッシュ 運用管理（接続試験版）<\/title>/);
  const authSource=fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/auth-bff.mjs'),'utf8');
  assert.ok(authSource.includes(title+'<style nonce='));
