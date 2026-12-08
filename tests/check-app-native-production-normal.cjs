@@ -265,6 +265,40 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const live=await load('production-normal.generated.mjs'),menus=await load('production-rich-menu.generated.mjs'),tabs=await load('production-rich-menu-tabs.generated.mjs'),line=await load('production-line-messaging.generated.mjs');
   const stageTabs=await import(pathToFileURL(path.join(root,base,'rich-menu-tabs.mjs')).href);
   await require('./check-app-native-production-full-menu.cjs').verifyFullMenu(input,tabs,menus,line,stageTabs,12);
+  // GEN49: real generated V12 catalog against an entirely local provider.
+  // Preserve the legacy default, webhook, names and aliases, never link users.
+  const {prepareProductionMenuCandidate}=require('../scripts/app-native-production-full-menu.cjs');
+  const legacyInput={...input,messagingChannelId:'2012596717',legacyLine:{messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'}};
+  const oldMenuId='richmenu-'+'f'.repeat(32),oldRecord={richMenuId:oldMenuId,name:'旧運用'};
+  const oldAlias={richMenuAliasId:'legacy-menu',richMenuId:oldMenuId},oldWebhook={endpoint:'https://legacy.example.invalid/webhook',active:true};
+  for(const mode of ['create','partial','wrong-bot','unknown-upload','old-drift','reuse']){
+   const records=[oldRecord],aliases=[oldAlias],pngs=new Map(),methods=[];let renderCalls=0,mutations=0;
+   const png=Buffer.alloc(128);png.set([137,80,78,71,13,10,26,10]);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
+   const entries=[['registration',menus.productionMenuDefinitions().registration],...Object.entries(menus.productionMenuDefinitions().tabs)];
+   if(mode==='partial')records.push({...entries[0][1],richMenuId:'richmenu-'+'a'.repeat(32)});
+   if(mode==='reuse')for(const [i,[k,d]] of entries.entries()){const id='richmenu-'+(i+1).toString(16).padStart(32,'0');records.push({...d,richMenuId:id});aliases.push({richMenuAliasId:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12),richMenuId:id});pngs.set(id,png);}
+   const fixture=async(u,o)=>{const p=new URL(u).pathname;methods.push(o.method+' '+p);
+    if(o.method==='GET'){
+     if(p==='/v2/bot/info')return Response.json({userId:mode==='wrong-bot'?'U'+'f'.repeat(32):bot,basicId:'@983lkprz'});
+     if(p==='/v2/bot/channel/webhook/endpoint')return Response.json(oldWebhook);
+     if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:mode==='old-drift'&&mutations?records.map(r=>r.richMenuId===oldMenuId?{...r,name:'changed'}:r):records});
+     if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases});
+     if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:oldMenuId});
+     if(p.endsWith('/content')){const id=p.split('/')[4];if(!pngs.has(id))return new Response(null,{status:404});return new Response(pngs.get(id));}
+    }
+    if(o.method==='POST'){mutations++;
+     if(p==='/v2/bot/richmenu'){const id='richmenu-'+records.length.toString(16).padStart(32,'0');records.push({...JSON.parse(o.body),richMenuId:id});return Response.json({richMenuId:id});}
+     if(p.endsWith('/content')){const id=p.split('/')[4];pngs.set(id,Buffer.from(o.body));if(mode==='unknown-upload')throw Error('unknown');return Response.json({});}
+     if(p==='/v2/bot/richmenu/alias'){aliases.push(JSON.parse(o.body));return Response.json({});}
+    }
+    throw Error('unexpected '+p);
+   };
+   const execute=()=>prepareProductionMenuCandidate(legacyInput,{menus,tabs,token:'t'.repeat(60),linkedBotId:bot,fetcher:fixture,assertScope:async()=>true,renderMenu:()=>{renderCalls++;return png}});
+   if(mode==='create'||mode==='reuse'){const r=await execute();assert.equal(r.created,mode==='create'?25:0);assert.equal(r.reused,mode==='reuse'?25:0);assert.equal(r.mutationCount,mode==='create'?75:0);assert.equal(r.images,7);assert.equal(r.linked,0);assert.equal(r.remoteAuthorized,false);assert.equal(r.publicationAllowed,false);assert.equal(records.length,26);assert.equal(aliases.length,26);}
+   else{await assert.rejects(execute);assert.equal(mutations,mode==='unknown-upload'?2:mode==='old-drift'?50:0);}
+   assert.equal(renderCalls,7);assert.deepEqual(records[0],oldRecord);assert.deepEqual(aliases[0],oldAlias);assert.ok(!methods.some(x=>/^(?:POST|PUT|DELETE) \/v2\/bot\/(?:user|channel|message)/.test(x)));
+  }
+  console.log('GEN49 production menu candidate: 25 additive or complete reuse, 7 render groups, legacy preserved, partial/wrong bot/unknown/drift denied PASS');
   const defs=menus.productionMenuDefinitions();assert.equal(Object.keys(defs.tabs).length,24);
   for(const d of Object.values(defs.tabs))assert.ok(d.areas.every(a=>!a.action.uri?.includes('tournamentEntry')));
   assert.equal((await live.default.fetch(req('/d1-app/'),noticeEnv)).status,503);
