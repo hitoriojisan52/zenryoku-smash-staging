@@ -1,10 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName,initialReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
-const {verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {verifyInitialReleaseReclosureObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
 const {createOrdinaryClosedUpdateSequence,createInitialReleaseClosedSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
-const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
+const {ordinarySchemaPlan,initialFriendshipSchemaPlan,verifyOrdinarySchema}=require('../scripts/app-native-production-last-access-schema.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex'),id=n=>String(n).repeat(8)+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const assets=Object.fromEntries(Array.from({length:100},(_,i)=>['receipt-pdf-6.5.438/web/cmaps/fixture-'+i+'.bcmap',{type:'application/octet-stream',base64:Buffer.from('fixture-'+i).toString('base64')}]));
@@ -226,6 +226,39 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>verifyOrdinaryPrior({versions:rollbackAfter.versions,deployments:rollbackAfter.deployments,priorId:vId(18),priorRevision,now:rollbackNow}),/ORDINARY_ACTIVE_VERSION/);
  assert.throws(()=>verifyInitialReleaseClosedRecovery(rollbackAfter),/RECOVERY_HISTORY/);
  console.log('GEN38 rollback observation: 2 accepted, '+badRollback.length+' rejected; normal update and unknown PUT fences unchanged');
+ // GEN48: code-only reclosure after the additive friendship schema is installed.
+ const schemaEnvelope=objects=>({success:true,errors:[],result:[{success:true,results:objects,meta:{rows_read:264,rows_written:0}}]});
+ const originalCatalog=verifyOrdinarySchema(schemaEnvelope(ordinarySchemaPlan().objects)).catalogDigest;
+ const friendshipSchema=schemaEnvelope(initialFriendshipSchemaPlan().objects);
+ const installedWitness=initialReleaseClosedRecoveryWitness({upload:releaseUpload,pack:releasePack,targetHash:'a'.repeat(64),revision:input.revision,schemaDigest:originalCatalog,notBefore:start});
+ const installed={...releaseRecover,witness:installedWitness,schema:friendshipSchema};
+ const intermediateAt=now+1000,reclosureAt=now+3000,endAt=now+4000;
+ const middleHistory=[di(20,intermediateAt,9998),...after],restoredHistory=[di(19,reclosureAt,9997),...middleHistory];
+ const middle={versionId:vId(20),versions:vi([20,19,18,17,16]),deployments:ordinaryDeps(middleHistory),now:now+2000};
+ const restoredState={...installed,versions:middle.versions,deployments:ordinaryDeps(restoredHistory),now:endAt};
+ const reclosureArgs={before:installed,intermediate:middle,after:restoredState,updateNotBefore:intermediateAt,reclosureNotBefore:reclosureAt};
+ const reclosed=verifyInitialReleaseReclosureObservation(reclosureArgs);
+ assert.equal(reclosed.state,'closed-candidate-code-schema-observed');assert.equal(reclosed.activeVersion,19);assert.equal(reclosed.latestVersion,20);assert.equal(reclosed.schemaPreserved,true);
+ for(const k of ['publicSurfaceVerified','registrationPreserved','remoteAuthorized','publicationAllowed','deploymentAllowed','retryAllowed'])assert.equal(reclosed[k],false);
+ assert.equal(verifyInitialReleaseReclosureObservation({...reclosureArgs,after:{...restoredState,deployments:deps(restoredHistory)}}).activeVersion,19);
+ const rejectedReclosures=[
+  {...reclosureArgs,before:{...installed,schema:schemaEnvelope(ordinarySchemaPlan().objects)}},
+  {...reclosureArgs,intermediate:{...middle,versionId:vId(21)}},
+  {...reclosureArgs,reclosureNotBefore:reclosureAt+1},
+  {...reclosureArgs,after:{...restoredState,deployments:ordinaryDeps(middleHistory)}},
+  {...reclosureArgs,after:{...restoredState,deployments:ordinaryDeps([di(18,reclosureAt,9997),...middleHistory])}},
+  {...reclosureArgs,after:{...restoredState,deployments:ordinaryDeps([{...restoredHistory[0],versions:[{version_id:vId(19),percentage:99}]},...middleHistory])}},
+  {...reclosureArgs,after:{...restoredState,deployments:ordinaryDeps([restoredHistory[0],...middleHistory.slice(1)])}},
+  {...reclosureArgs,after:{...restoredState,deployments:{...restoredState.deployments,result_info:{page:1,count:5,total_count:6,total_pages:2}}}},
+  {...reclosureArgs,after:{...restoredState,versions:vi([21,20,19,18,17,16])}},
+  {...reclosureArgs,after:{...restoredState,version:{...releaseVersion,modules:[]}}},
+  {...reclosureArgs,after:{...restoredState,bindings:releaseUpload.expected.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b)}},
+  {...reclosureArgs,after:{...restoredState,settings:{bindings:priorFull}}},
+  {...reclosureArgs,after:{...restoredState,secrets:priorSecretList.slice(1)}},
+  {...reclosureArgs,after:{...restoredState,schema:schemaEnvelope(ordinarySchemaPlan().objects)}}
+ ];
+ for(const x of rejectedReclosures)assert.throws(()=>verifyInitialReleaseReclosureObservation(x));
+ console.log('GEN48 reclosure observation: 2 accepted, '+rejectedReclosures.length+' rejected; exact additive schema and original closed code retained; no authority PASS');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
  // transfer or PUT if prior history/settings changed, never retry a phase.
  const workerId='d'.repeat(32),schemaRows=ordinarySchemaPlan().objects;

@@ -349,4 +349,30 @@ function verifyInitialReleaseClosedRollbackObservation({before,after,rollbackNot
  if(after.version?.id!==target.id||after.version.number!==target.number||!Array.isArray(after.version.urls)||after.version.urls.length!==0||after.schemaDigest!==w.schemaDigest||bindingHash(actual)!==w.priorBindingsHash||bindingHash(after.settings?.bindings)!==w.priorBindingsHash||actual.find(b=>b.name===closedFlag)?.text!=='false'||actual.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION')?.text!==w.priorRevision||!Array.isArray(after.secrets)||after.secrets.some(b=>b?.type!=='secret_text')||!eq(after.secrets.map(b=>b.name).sort(),[...priorSecrets,receiptSecret].sort()))fail('ROLLBACK_BINDINGS');
  return Object.freeze({state:'rollback-observed',activeVersion:target.number,latestVersion:updated.activeVersion,versionHash:versionPin(target.id),deploymentHash:deploymentPin(checked[0].id),sourceRevision:w.revision,activeRevision:w.priorRevision,readOnly:true,retryAllowed:false,deploymentAllowed:false,publicationAllowed:false,remoteAuthorized:false});
 }
-module.exports={verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// GEN48: verify a code-only return to the previously verified closed
+// candidate after exactly one intervening version deployment. Keep the
+// additive friendship schema; do not restore or mutate D1. This observes
+// inventory/code/bindings/catalog only, not public routing, cron, LINE,
+// data contents, real publication or authorization to perform a rollback.
+function verifyInitialReleaseReclosureObservation({before,intermediate,after,updateNotBefore,reclosureNotBefore}={}){
+ const closed=verifyInitialReleaseFriendshipObservation(before);
+ if(closed.state!=='updated-state-observed'||![before.now,updateNotBefore,intermediate?.now,reclosureNotBefore,after?.now].every(Number.isSafeInteger)||before.now>updateNotBefore||updateNotBefore>intermediate.now||intermediate.now>reclosureNotBefore||reclosureNotBefore>after.now)fail('RECLOSURE_SCOPE');
+ const priorId=before.version.id,newId=intermediate.versionId;
+ const moved=verifyOrdinaryInventoryTransition({beforeVersions:before.versions,beforeDeployments:before.deployments,afterVersions:intermediate.versions,afterDeployments:intermediate.deployments,priorId,newId,notBefore:updateNotBefore,now:intermediate.now});
+ if(moved.priorNumber!==closed.activeVersion||moved.deploymentCount>=100)fail('RECLOSURE_HISTORY');
+ const vs=intermediate.versions.result,ds=intermediate.deployments.result.deployments,next=after.deployments?.result?.deployments;
+ for(const e of [after.versions,after.deployments])if(e?.errors!=null&&(!Array.isArray(e.errors)||e.errors.length))fail('RECLOSURE_HISTORY');
+ ordinaryPage(after.versions,vs.length);inventory(after.versions,vs.length);
+ if(!eq(after.versions.result,vs)||!Array.isArray(next)||next.length!==ds.length+1||!eq(next.slice(1),ds))fail('RECLOSURE_HISTORY');
+ if(after.deployments.result_info!==undefined)ordinaryPage(after.deployments,next.length);
+ const checked=deployList(after.deployments,[priorId,...ds.map(d=>d.versions[0].version_id)]);
+ const at=Date.parse(checked[0].created_on);
+ if(!Number.isFinite(at)||at<reclosureNotBefore||at>after.now||at<Date.parse(checked[1].created_on))fail('RECLOSURE_HISTORY');
+ // The real complete history has just been checked, including the return to
+ // priorId. Reuse the original candidate's pinned code and binding witness
+ // without treating the intervening version as the original upload.
+ const restored=verifyInitialReleaseFriendshipObservation({...after,witness:before.witness,versions:before.versions,deployments:before.deployments});
+ if(restored.state!=='updated-state-observed'||restored.activeVersion!==closed.activeVersion||restored.versionHash!==closed.versionHash)fail('RECLOSURE_CODE');
+ return Object.freeze({state:'closed-candidate-code-schema-observed',activeVersion:closed.activeVersion,latestVersion:moved.newNumber,versionHash:restored.versionHash,deploymentHash:deploymentPin(checked[0].id),sourceRevision:restored.sourceRevision,schemaPreserved:true,publicSurfaceVerified:false,registrationPreserved:false,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+}
+module.exports={verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
