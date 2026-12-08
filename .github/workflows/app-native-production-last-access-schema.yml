@@ -14,6 +14,11 @@ on:
       permit_record:
         required: true
         type: string
+      initial_friendship:
+        description: 'Separately approved initial friendship schema only; never replay last-access DDL.'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -62,9 +67,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Prepare existing read-only GAS metadata tool for initial friendship
+        if: ${{ inputs.initial_friendship }}
+        run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: One approved DDL with exact pre and post verification
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ inputs.initial_friendship && secrets.ZS_APP_PROD_GAS_CLASPRC_JSON || '' }}
           ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
           ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
           ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}

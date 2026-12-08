@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN45 #517 Version7専用友情DDL実行接続候補**：承認7502259514（準備のみ）、GEN44 main f16a8b9、成功証跡7502619680 source#13固定。既存last-access schema Workflowの明示別mode・新規owner approval/permit・実測両quota・共有排他・既存closed metadata/inventory/code proof・60CF・3固定SQL batch/atomic 3DDL・登録前後guard・結果不明非再送を共用。旧Version4/失敗readback/配備認可不変。実行許可未発行、実DDL/接続/公開/production更新なし。候補CI・独立評価・保全前は未完、#971維持。
+
 - **GEN44 #517 正式公開準備（承認7502259514）**：Version7実非公開配備成功7502225660、D1/Worker両NO_DATA、56CF/708read/0write。既存初期登録・V12受入再利用。旧最終アクセスDDL実行器Version4専用を再起動せず、既存60表/163object→友情表1+trigger2（61表/166object）の独立厳密catalog・初期登録guard・atomic DDL候補、接続予定binding/独立bot照合・既存release条件をoffline検証。旧DDL/配備認可不変。実DDL/接続/公開/production更新は別承認、実Version7 pin・現物接続証拠・公開/再閉鎖/切戻し実行器の接続は未完。大会休止、#1010/#1012分離、#971維持。
 
 - **GEN42 #517 欠測対策統一候補（承認7501878214）**：#12 run47958711424 D1 NO_DATA、Worker照会/資産POST/PUT/SQL前停止、旧許可消費済。別kindの新規個別リスク承認・単回許可で初回非公開コード更新と結果不明時の独立読戻しに既存typed D1/Worker欠測証拠を共用、両方/片方真正NO_DATAのみ。既知不足/超過・403/429/通信異常停止、通常70%+reserve、60CF/固定3catalog（復旧1）各reported<=2048/0write/1PUT（復旧0）/6bucket（復旧0）、固定対象/旧pin/閉鎖/排他/非再送維持。日次全account上界未証明、実環境操作は別承認。基準faf89ff、production不変更、#971維持。
