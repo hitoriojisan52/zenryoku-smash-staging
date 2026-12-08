@@ -30,6 +30,9 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
  assert.equal(lineMenuMode({inputs:{}}),false);assert.equal(lineMenuMode({inputs:{initial_release_line_menu_prepare:'false'}}),false);
  assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_prepare:'true',initial_release_version_upload:'true'}}));
  assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_prepare:true}}));
+ assert.equal(lineMenuMode({inputs:{initial_release_line_menu_inspect:'true'}}),true);
+ assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_inspect:'true',initial_release_line_menu_prepare:'true'}}));
+ assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_inspect:'true',initial_release_version_upload:'true'}}));
  for(const [key,value] of [['GITHUB_RUN_ATTEMPT','2'],['GITHUB_ACTOR_ID','1'],['GITHUB_JOB','deploy_closed'],['GITHUB_RUN_NUMBER','15'],['ZS_APP_PROD_FREE_CONFIRMED','false']]){
   const f=fixture();f.args.env[key]=value;await assert.rejects(()=>createLineMenuAuthorization(f.args));assert.equal(f.state.calls,0);
  }
@@ -52,8 +55,53 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
  assert.throws(()=>provePinnedSources(root,(c,a)=>a[0]==='diff'?'d1-staging/drift':git(c,a)));
  const wf=fs.readFileSync(path.join(root,workflow),'utf8'),job=wf.split('  prepare_line_menu:\n')[1].split('  # GEN38:')[0];
  assert.match(job,/environment: app-native-business-production/);assert.match(wf,/group: app-native-business-production/);assert.match(job,/!inputs\.ordinary_closed_update && !inputs\.initial_release_version_upload/);
- assert.match(wf,/!inputs\.initial_release_line_menu_prepare &&/);assert.doesNotMatch(job,/ZS_APP_PROD_(?:BOOTSTRAP_TOKEN|ACCOUNT_ID|ZONE_READ_TOKEN|ANALYTICS_TOKEN|GAS_CLASPRC_JSON)/);
+ assert.match(wf,/!inputs\.initial_release_line_menu_prepare && !inputs\.initial_release_line_menu_inspect &&/);assert.doesNotMatch(job,/ZS_APP_PROD_(?:BOOTSTRAP_TOKEN|ACCOUNT_ID|ZONE_READ_TOKEN|ANALYTICS_TOKEN|GAS_CLASPRC_JSON)/);
  const token='t'.repeat(60),bot='U'+'b'.repeat(32),old='richmenu-'+'f'.repeat(32);
+ // Separate read-only permit, exact failed run, no catalog POST in any state.
+ function inspectFixture(){
+  const f=fixture(),i=f.args.event.inputs,e=f.args.env;
+  i.initial_release_line_menu_prepare='false';i.initial_release_line_menu_inspect='true';e.GITHUB_RUN_NUMBER='17';
+  const scope=scopeFor(rev,17,true),p=f.entries.get('/issues/comments/'+permitId),a=f.entries.get('/issues/comments/'+approvalId);
+  p.body=JSON.stringify({kind:'zs-prod-initial-release-line-menu-inspect-permit-v1',approvalRecord:approvalId,...scope,validUntil:JSON.parse(p.body).validUntil});
+  a.body=JSON.stringify({kind:'zs-prod-initial-release-line-menu-inspect-approval-v1',...scope});
+  const r=f.entries.get('/actions/runs/'+runId);r.run_number=17;
+  f.entries.set('/actions/runs/48010138580',{...r,id:48010138580,run_number:16,head_sha:'b6a7b235a94f383faf378b484722440c997aeeb9',status:'completed',conclusion:'failure'});
+  return f;
+ }
+ for(const mode of ['absent','partial','unexpected-namespace','complete','image-mismatch','changed','old-permit']){
+  const f=inspectFixture();
+  if(mode==='old-permit'){const p=f.entries.get('/issues/comments/'+permitId);p.body=JSON.stringify({...JSON.parse(p.body),kind:'zs-prod-initial-release-line-menu-permit-v1'});}
+  const auth=await createLineMenuAuthorization(f.args),png=Buffer.alloc(128);
+  png.set([137,80,78,71,13,10,26,10]);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
+  const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'zs-inspect-fixture-'));
+  let catalog,aliasList;try{
+   const {menus,tabs}=await loadGeneratedMenus(root,folder),defs=menus.productionMenuDefinitions();
+   catalog=[['registration',defs.registration],...Object.entries(defs.tabs)].map(([key,d],n)=>({...d,richMenuId:'richmenu-'+(n+1).toString(16).padStart(32,'0')}));
+   aliasList=[['registration',defs.registration],...Object.entries(defs.tabs)].map(([key],n)=>({richMenuAliasId:key==='registration'?menus.registrationAlias:tabs.tabAlias(key,12),richMenuId:catalog[n].richMenuId}));
+  }finally{fs.rmSync(folder,{recursive:true,force:true});}
+  const records=[{richMenuId:old,name:'legacy'}],aliases=[{richMenuAliasId:'legacy',richMenuId:old}];
+  if(['complete','image-mismatch'].includes(mode)){records.push(...catalog);aliases.push(...aliasList);}
+  if(mode==='partial')records.push(catalog[0]);
+  if(mode==='unexpected-namespace')records.push({...catalog[0],name:'ZS-D1-PRD-unexpected'});
+  let catalogPosts=0,lineCalls=0,listReads=0;
+  const fetcher=async(u,o)=>{const p=new URL(u).pathname;if(p==='/oauth2/v3/token')return Response.json({access_token:token,token_type:'Bearer',expires_in:900});
+   lineCalls++;if(o.method!=='GET'){catalogPosts++;throw Error('read-only violation')}
+   if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:target.legacyLine.botBasicId});
+   if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:'https://old.invalid/webhook',active:true});
+   if(p==='/v2/bot/richmenu/list'){listReads++;return Response.json({richmenus:mode==='changed'&&listReads===2?[...records,catalog[0]]:records});}
+   if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases});
+   if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:old});
+   if(p.endsWith('/content'))return new Response(mode==='image-mismatch'?Buffer.from('mismatch'):png);
+   throw Error('unexpected');
+  };
+  const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:auth,fetcher,root,renderMenu:()=>png});
+  if(['changed','old-permit'].includes(mode))await assert.rejects(run);else{
+   const r=await run();assert.equal(r.state,'line-menu-inspection-only');assert.equal(r.mutationCount,0);assert.equal(r.retryAllowed,false);
+   assert.equal(r.inspectionState,mode==='absent'?'absent':mode==='complete'?'complete_verified':'partial_or_conflicting');
+   assert.equal(r.lineCalls,['complete','image-mismatch'].includes(mode)?36:11);
+  }
+  assert.equal(catalogPosts,0);assert.ok(lineCalls<=40);const count=lineCalls;await assert.rejects(run);assert.equal(lineCalls,count);
+ }
  for(const mode of ['success','render-failure','rate-limit','unknown-ack','bad-ack','wrong-bot']){
   const f=fixture(),a=await createLineMenuAuthorization(f.args),oldRecord={richMenuId:old,name:'legacy'},oldAlias={richMenuAliasId:'legacy',richMenuId:old},records=[oldRecord],aliases=[oldAlias],images=new Map(),calls=[];
   let mutation=0,rendered=0,stop=null;

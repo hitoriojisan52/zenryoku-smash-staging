@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN56 #517 LINE準備結果不明の読取専用照合候補**：GEN55 #1034 main3b094934統合（7509722242）。#16 run48010138580失敗/旧permit消費済、LINE部分登録の有無未確定。既存normal-closed Workflow内の別inspect mode、別kind単回認可、#16失敗run固定、最大40 LINE GET＋短命token1、メニューPOST0（catalogとtransport両方拒否）、旧default/webhook/個人link/通知/配備/公開変更なし。固定Bot/25定義/25alias/画像照合、安定した二重snapshotからabsent/complete_verified/partial_or_conflictingを分類。過去の旧環境不変の証明とは区別、結果不明/変化/競合は再送禁止。架空正負回帰・CI/独立評価/独立保全後のみ統合。実LINE読取/新permit/追加書込は未実行、実行には個別承認、#971維持。
+
 - **GEN55 #517 LINE準備 #16 停止の原因切分け**：GEN54 main b6a7b235、承認7509257399・permit7509290144、run48010138580 #16 attempt1、offline成功、固定ソース取得成功、job147286497494 16:25:30 JST `PRODUCTION_LINE_MENU_NO_GO_UNKNOWN`。LINE POST有無未確定、旧permit再利用・再起動禁止、配備jobはskip。候補PR #1034で実PNG生成をtoken前へ移動し、実Chromiumのoffline CIと非機密phase/送信試行数/HTTP成功数を追加。根因は未確定、CI/独立評価/保全後のみ統合。実LINE現況照合・部分状態停止、追加実行には別の個別許可。Version8再作成禁止、production不変、#971維持。GEN54 main統合・独立評価・保全完了（7509053251）。
 
 - **GEN54 #517 LINE専用経路の固定transport候補**：基準3b0e2c18、Version8作成成功7507792160再利用・再作成禁止。GEN49の既存25 menu/7画像/25alias処理に固定LINE transportを接続（120 call/75 POST上限、旧IDへの書込・同一意図再送・429/Retry-After/redirect/不正create応答・未知結果停止）。Cloudflare/D1/GAS/Worker通信なし。固定Version8ソース比較、短期token/Bot照合、新kind owner単回認可、既存Workflow排他jobへの接続を候補追加。LINEのみ最大120 GET/POST合計（初回Bot照合含む）・75 menu POST・別token1。既存実行モード拒否・共有concurrency/Environment・旧設定保護。固定Version8ソース・新kind/期限/旧許可拒否・実行mode分離・架空フル116 API+token1/75POST・結果不明非再送の回帰候補追加。最新CI、独立評価、独立保全、実環境は未完。実LINE/配備/公開/production更新・permit発行なし、#971維持。#981 7508133548横展開。候補をmain統合しない。
