@@ -110,7 +110,7 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  const {createClient}=require('../scripts/app-native-production-version-reset.cjs');
  const {spec}=require('../scripts/app-native-production-target.cjs');
  const account='a'.repeat(32),token='fictional-bootstrap-token',zoneToken='fictional-zone-read-token',url='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/workers?page=1&per_page=100';
- const worker={name:spec.worker,id:'b'.repeat(32),subdomain:{enabled:false,previews_enabled:false}},envelope={success:true,result:[worker],result_info:{page:1,count:1,total_count:1,total_pages:1}};
+ const worker={name:spec.worker,id:'b'.repeat(32),subdomain:{enabled:false,previews_enabled:false}},envelope={success:true,errors:null,result:[worker],result_info:{page:1,count:1,total_count:1,total_pages:1}};
  const workerResponse=(headers,body=envelope)=>({status:200,ok:true,redirected:false,headers:new Headers(headers),json:async()=>structuredClone(body)});
  function metadataScenario(items){
   let calls=0;const events=[];
