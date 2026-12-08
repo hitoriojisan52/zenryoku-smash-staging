@@ -65,8 +65,9 @@ function ordinarySchemaPlan(){
  const objects=original.expected.objects.concat({type:'table',name:table,tbl_name:table,sql:ddl.slice(0,-1)}).sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
  return {query:q(ordinaryCatalogSql),objects};
 }
-function verifyOrdinarySchema(body){
- const {objects}=ordinarySchemaPlan(),rs=body?.result;
+function verifyOrdinarySchema(body){return verifyExactCatalog(body,ordinarySchemaPlan().objects)}
+function verifyExactCatalog(body,objects){
+ const rs=body?.result;
  if(body?.success!==true||!(body.errors===null||body.errors===undefined||empty(body.errors))||!Array.isArray(rs)||rs.length!==1)fail('SQL_RESULT');
  const r=rs[0];
  if(r?.success!==true||!Array.isArray(r.results)||!Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||r.meta.rows_read>2048||r.meta.rows_written!==0)fail('SQL_METRICS');
@@ -84,6 +85,46 @@ function verifyOrdinarySchema(body){
   .sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
  if(!same(catalog(visible),catalog(objects)))fail('CATALOG');
  return Object.freeze({rowsRead:r.meta.rows_read,rowsWritten:0,catalogDigest:hash(JSON.stringify(catalog(objects))),remoteAuthorized:false});
+}
+// GEN44 offline additive plan for the already-deployed closed Version 7.
+// Do not connect to the historical Version 4-only authorization/transport.
+function initialFriendshipSchemaPlan(){
+ const before=ordinarySchemaPlan().objects;
+ const f=require('./app-native-production-normal.cjs').prepareInitialFriendshipSchema();
+ const objects=before.concat(f.objects.map(([type,name,tbl_name,sql])=>({type,name,tbl_name,sql}))).sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
+ if(before.length!==163||objects.length!==166||new Set(objects.map(x=>x.name.toLowerCase())).size!==166||objects.filter(x=>x.type==='table').length!==61)fail('FRIENDSHIP_SCHEMA_SOURCE');
+ return {query:q(ordinaryCatalogSql),objects,sql:f.sql};
+}
+function verifyInitialFriendshipSchema(body){return verifyExactCatalog(body,initialFriendshipSchemaPlan().objects)}
+function makeInitialFriendshipPlan(subject){
+ if(!/^U[0-9a-f]{32}$/i.test(subject||''))fail('SOURCE');
+ const before=ordinarySchemaPlan().objects,after=initialFriendshipSchemaPlan();
+ const registration="(SELECT setupCount=1 AND memberCount=1 AND ledgerCount=1 AND auditCount=2 AND setupReady=1 AND ownerAdmin=1 AND openingVerified=1 AND auditVerified=1 FROM ("+registrationSql+"))";
+ const catalogExpr="(SELECT json_group_array(json_array(type,name,tbl_name,sql)) FROM ("+schemaSql+" LIMIT 167))=?";
+ const noCollision="NOT EXISTS(SELECT 1 FROM sqlite_master WHERE lower(name) IN ('app_entry_friendship','app_entry_friendship_withdraw','app_entry_friendship_identity_change') OR lower(tbl_name)='app_entry_friendship')";
+ const guard=(objects,post)=>q("SELECT CASE WHEN "+catalogExpr+" AND "+registration+" AND "+(post?"(SELECT COUNT(*) FROM app_entry_friendship)=0":noCollision)+" THEN 1 ELSE json_extract('FRIENDSHIP_SCHEMA_GUARD','$.ok') END AS authorized",JSON.stringify(catalog(objects)),subject);
+ const read=post=>[q(ordinaryCatalogSql),q(registrationSql,subject),...(post?[q('SELECT COUNT(*) AS count FROM app_entry_friendship')]:[])];
+ const batches=[read(false),[guard(before,false),...after.sql.map(sql=>q(sql)),guard(after.objects,true)],read(true)];
+ return {before,after:after.objects,batches,digest:hash(JSON.stringify(batches.map(b=>b.map(x=>[x.sql,x.params.map(v=>v===subject?'[subject]':v)])))),deploymentAllowed:false};
+}
+function verifyInitialFriendshipBatch(plan,index,body){
+ const expected=plan?.batches?.[index],rs=body?.result;
+ if(!expected||body?.success!==true||!(body.errors===null||body.errors===undefined||empty(body.errors))||!Array.isArray(rs)||rs.length!==expected.length)fail('SQL_RESULT');
+ let reads=0,writes=0;
+ for(const [i,r] of rs.entries()){
+  const ddl=index===1&&i>=1&&i<=3;
+  if(r?.success!==true||!Array.isArray(r.results)||!Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||!Number.isSafeInteger(r.meta?.rows_written)||r.meta.rows_written<0||!ddl&&r.meta.rows_written!==0)fail('SQL_METRICS');
+  reads+=r.meta.rows_read;writes+=r.meta.rows_written;
+ }
+ if(reads>2048||writes>32)fail('SQL_BUDGET');
+ if(index===1){
+  if(!same(rs[0].results,[{authorized:1}])||!rs.slice(1,4).every(r=>empty(r.results))||!same(rs[4].results,[{authorized:1}]))fail('DDL_ACK');
+ }else{
+  (index===0?verifyOrdinarySchema:verifyInitialFriendshipSchema)({success:true,result:[rs[0]]});
+  if(!verifyResult({success:true,result:[rs[1]]}).registrationVerified)fail('REGISTRATION');
+  if(index===2&&!same(rs[2].results,[{count:0}]))fail('NOT_EMPTY');
+ }
+ return {rowsRead:reads,rowsWritten:writes};
 }
 async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const rev=env.GITHUB_SHA,runId=Number(env.GITHUB_RUN_ID),runNumber=Number(env.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
@@ -163,4 +204,4 @@ async function main(){
  console.log('PRODUCTION_LAST_ACCESS_SCHEMA_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={ordinarySchemaPlan,verifyOrdinarySchema,makePlan,verifyBatch,authorization,run};
+module.exports={ordinarySchemaPlan,verifyOrdinarySchema,initialFriendshipSchemaPlan,verifyInitialFriendshipSchema,makeInitialFriendshipPlan,verifyInitialFriendshipBatch,makePlan,verifyBatch,authorization,run};

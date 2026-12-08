@@ -73,6 +73,46 @@ try{
  console.log('GEN24 bounded catalog actual SQLite PASS raw='+n+' limit=512 no sorter; exact catalog, overflow, drift, duplicate and metric checks');
 }finally{bounded.close()}
 
+// GEN44: full exact before/after catalogs, atomic additive-only migration,
+// initial registration preserved, no reuse of retired last-access permit.
+const {makeInitialFriendshipPlan,verifyInitialFriendshipBatch,verifyInitialFriendshipSchema}=require('../scripts/app-native-production-last-access-schema.cjs');
+const friendship=makeInitialFriendshipPlan(subject);
+const closedFixture=()=>{const d=fixture();verifyBatch(plan,1,batch(d,plan.batches[1]));return d};
+const fresh=closedFixture();
+try{
+ const existing=plan.original.expected.tables.concat('app_member_last_access');
+ fresh.prepare("INSERT INTO app_member_last_access VALUES('M-TEST',123)").run();
+ const snapshot=()=>existing.map(n=>fresh.prepare('SELECT * FROM "'+n+'" ORDER BY rowid').all());
+ const before=snapshot();
+ assert.equal(friendship.before.length,163);assert.equal(friendship.after.length,166);assert.equal(friendship.batches[1].length,5);
+ assert.equal(friendship.deploymentAllowed,false);
+ verifyInitialFriendshipBatch(friendship,0,batch(fresh,friendship.batches[0]));
+ verifyInitialFriendshipBatch(friendship,1,batch(fresh,friendship.batches[1]));
+ verifyInitialFriendshipBatch(friendship,2,batch(fresh,friendship.batches[2]));
+ assert.deepEqual(snapshot(),before);
+ const raw=batch(fresh,[ordinarySchemaPlan().query]);
+ assert.equal(verifyInitialFriendshipSchema(raw).rowsWritten,0);
+ assert.throws(()=>verifyOrdinarySchema(raw),/CATALOG/);
+ assert.throws(()=>batch(fresh,friendship.batches[1]));
+ assert.deepEqual(snapshot(),before);
+ const bad=batch(fresh,friendship.batches[2]);bad.result[0].meta.rows_read=2049;
+ assert.throws(()=>verifyInitialFriendshipBatch(friendship,2,bad),/SQL_BUDGET/);
+ fresh.prepare("INSERT INTO app_entry_friendship VALUES('M-TEST','"+"c".repeat(64)+"',1,1,'follow')").run();
+ assert.throws(()=>verifyInitialFriendshipBatch(friendship,2,batch(fresh,friendship.batches[2])),/NOT_EMPTY/);
+ fresh.exec('DROP TRIGGER app_entry_friendship_withdraw');
+ assert.throws(()=>verifyInitialFriendshipSchema(batch(fresh,[ordinarySchemaPlan().query])),/CATALOG/);
+}finally{fresh.close()}
+for(const change of [d=>d.exec('CREATE TABLE unrelated(x)'),d=>d.exec('CREATE TABLE app_entry_friendship(x)'),d=>d.exec("UPDATE members SET is_admin=0")]){
+ const f=closedFixture();try{change(f);assert.throws(()=>batch(f,friendship.batches[1]));assert.equal(f.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='app_entry_friendship_withdraw'").get().n,0)}finally{f.close()}
+}
+const atomic=closedFixture();
+try{
+ assert.throws(()=>batch(atomic,[...friendship.batches[1],{sql:"SELECT json_extract('FAIL','$.x')",params:[]}]));
+ assert.equal(atomic.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'app_entry_friendship%'").get().n,0);
+ verifyOrdinarySchema(batch(atomic,[ordinarySchemaPlan().query]));
+}finally{atomic.close()}
+console.log('GEN44 initial friendship: exact 60→61 tables/163→166 objects, atomic 3 DDL, existing rows/registration preserved, drift/replay/partial/metric rollback PASS');
+
 (async()=>{
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,revision='a'.repeat(40),priorRun=47528682163,runId=90000001,runNumber=6,permitId=90000002,workflowId=441800248,workflow='.github/workflows/app-native-production-last-access-schema.yml';
  const now=Date.parse('2026-12-05T14:55:00Z'),created='2026-12-05T14:54:00Z';
