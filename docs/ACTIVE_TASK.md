@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN62 #517 作成済Version8配備時のWorker欠測限定対策候補**：承認7512845872、GEN61統合cd0148e0/7512763068。既存typed quota reader、D1厳格実測、真正Worker NO_DATAのみ、別v2 owner approval/permitと明示risk、送信前閉鎖surface再照合、固定版・2 SELECT・60 CF・1 deployments POST・前後照合・共有排他/非再送維持。欠測ゼロ扱い禁止・日次上界未証明。既知超過/HTTP異常/不正応答/閉鎖不明停止。旧版upload/通常配備/公開条件不変。実本番配備/接続/公開/新permitなし、#971維持。CI/独立評価/独立保全後のみmain統合。
+
 - **GEN61 #517 作成済Version8の既存Workflow実行接続候補**：GEN60 PR #1039 main639a5def7605c31bb661cde43b4f3d5b346d6e8c、CI48027198482/48027198456 success、Codex7512018984 指摘0、Drive4patch一致、Pages48027815989 success。GEN44 offline承認7502259514を継続。既存normal-closedのdeploy_closedへ明示initial_release_existing_version_deploy、別kind単回owner認可、#15 Version8成功7507792160/#19 LINE成功7511655634・元witness・production固定、既存metadata/2 SELECT/REST予算・strict measured D1/Worker・rate/排他を再利用し、両版コード/bindings・閉鎖surface・登録前後照合と標準POST一回に接続。新規Workflow/権限/版再作成/LINE通信/DB書込/公開なし、混合mode拒否、旧許可拒否。Worker NO_DATA停止は現行維持。CI/独立評価/保全前は候補。実配備/接続/公開/新permitなし、#971維持。次：検証・評価・必要修正・main統合、利用量範囲と個別承認を確認し、既存Version8の実配備へ。
 
 - **GEN60 #517 作成済版の固定配備シーケンス候補**：GEN59 main794ebb6b/7511891752統合済。GEN44 offline承認7502259514で既存normal-deployment/executionへ両immutable版のpin・既存witness/版別code/bindings/asset設定・友情schema/初期登録・閉鎖metadataの前後照合、標準既存版100% POST一回・ack/readback一致・厳格既存D1/Worker quota/rate bracket・非再送のfixture接続。実secret値不要、版作成/Worker PUT/DB書込なし、raw rollback bodyをログに出さない。実credential transport/認可/Workflow接続と現実の利用量確認は未完、既存安全条件不変、CI/独立評価/保全前は候補。実配備/LINE切替/公開/新permitなし、#971維持。次は候補の検証・最小実接続。
