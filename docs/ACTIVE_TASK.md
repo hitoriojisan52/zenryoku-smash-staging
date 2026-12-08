@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN42 #517 欠測対策統一候補（承認7501878214）**：#12 run47958711424 D1 NO_DATA、Worker照会/資産POST/PUT/SQL前停止、旧許可消費済。別kindの新規個別リスク承認・単回許可で初回非公開コード更新と結果不明時の独立読戻しに既存typed D1/Worker欠測証拠を共用、両方/片方真正NO_DATAのみ。既知不足/超過・403/429/通信異常停止、通常70%+reserve、60CF/固定3catalog（復旧1）各reported<=2048/0write/1PUT（復旧0）/6bucket（復旧0）、固定対象/旧pin/閉鎖/排他/非再送維持。日次全account上界未証明、実環境操作は別承認。基準faf89ff、production不変更、#971維持。
+
 - **GEN40 #517 Worker NO_DATA接続候補（承認7499756016）**：#11 run47945501506は実行認可・build成功後Worker NO_DATA、資産POST/PUT/SQL前停止、旧permit消費済。既存typed reader・固定予算を再利用、初回非公開push専用の別kindと明示リスク・D1実測必須、Worker厳密NO_DATAのみ限定、通常実測・既知不足/403/429/通信異常/60CF/単回/非再送/旧pin/排他維持。旧readbackは実測条件維持（sourceの新kind照合のみ）。新規実本番配備は別承認。候補CI/独立評価/保全後のみmain統合。基準5458dd7、production不変更。#971停止維持。
 
 - **GEN38 #517 切戻し架空回帰候補（承認7491319701）**：基準候補422f335 CI3/3・独立保全済。更新済み証跡と旧version pinに対し、version増加なし・deployment1件追加・旧履歴完全保持・100%旧版・非公開bindings/schema照合の読取専用判定を追加。結果不明の旧版保持とは別分類。従来のactive=latest実行ゲートは維持し、切戻し後通常更新の実認可・実切戻しを実証済みとしない。CI/独立保全/独立評価未完、Draft #1020のみ。実production/本番/公開/DDL/LINE/Cron/費用/権限変更・実permit発行なし。#971停止維持。
