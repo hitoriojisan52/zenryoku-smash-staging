@@ -77,6 +77,11 @@ try{
 // initial registration preserved, no reuse of retired last-access permit.
 const {makeInitialFriendshipPlan,verifyInitialFriendshipBatch,verifyInitialFriendshipSchema}=require('../scripts/app-native-production-last-access-schema.cjs');
 const friendship=makeInitialFriendshipPlan(subject);
+// Permit preparation must not require the real LINE subject or a guessed digest.
+const independentSubject=subject==='U'+'f'.repeat(32)?'U'+'e'.repeat(32):'U'+'f'.repeat(32);
+assert.match(friendship.digest,/^[0-9a-f]{64}$/);
+assert.equal(makeInitialFriendshipPlan(independentSubject).digest,friendship.digest);
+console.log('GEN46 FRIENDSHIP_PLAN_EVIDENCE '+JSON.stringify({planDigest:friendship.digest,subjectIndependent:true,sqlBatches:3,ddlObjects:3}));
 const closedFixture=()=>{const d=fixture();verifyBatch(plan,1,batch(d,plan.batches[1]));return d};
 const fresh=closedFixture();
 try{
