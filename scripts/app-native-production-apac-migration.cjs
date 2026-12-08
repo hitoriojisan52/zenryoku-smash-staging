@@ -79,6 +79,35 @@ function checkCatalog(body){
 }
 // Never emit SQL text, file paths, SQLite error messages or upstream bodies.
 function localStage(code,fn){try{return fn()}catch(e){if(e instanceof ApacFailure)throw e;fail(code)}}
+// The reused guards are fail-closed, but their fixed errors must not be
+// erased by the migration's generic catch. Map only known literal codes;
+// never echo a provider response, thrown text, URL, SQL, or credentials.
+const remoteReasons=new Map([
+ ['PRODUCTION_VERSION_RESET_NO_GO_REST_LIMIT_UNKNOWN','REST_LIMIT_UNKNOWN'],
+ ['PRODUCTION_VERSION_RESET_NO_GO_REST_LIMIT','REST_LIMIT'],
+ ['PRODUCTION_VERSION_RESET_NO_GO_REST_READ_FAILED','REST_READ_FAILED'],
+ ['PRODUCTION_VERSION_RESET_NO_GO_REST_SCOPE','REST_SCOPE'],
+ ['PRODUCTION_VERSION_RESET_NO_GO_REST_READ_SCOPE','REST_READ_SCOPE'],
+ ['PRODUCTION_VERSION_RESET_NO_GO_REST_REPEAT','REST_REPEAT'],
+ ['PRODUCTION_VERSION_RESET_NO_GO_TARGET','TARGET'],
+ ['PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_REST_RATE','RATE_SAMPLE'],
+ ['PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_REST_RATE_STALE','RATE_STALE'],
+ ['PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_INVENTORY','INVENTORY'],
+ ['PRODUCTION_INIT_PACKAGE_NO_GO_QUOTA','QUOTA'],
+ ...['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE'].map(x=>['ZS_APP_STAGE_QUOTA_PREFLIGHT_'+x,'D1_QUOTA_'+x])
+]);
+const remoteStages=new Set(['SOURCE_BOOKMARK','TARGET_EMPTY','TARGET_BOOKMARK','CLOSURE','DATABASES','QUOTA','AUTH','RATE']);
+async function remoteStage(stage,fn,report=()=>{}){
+ need(remoteStages.has(stage),'DIAGNOSTIC_SCOPE');
+ try{return await fn()}catch(e){
+  // Preserve the existing fixed migration failure, and record which check
+  // failed. Unknown exceptions are reduced to a fixed stage-specific code.
+  const reason=remoteReasons.get(e?.message)||'UNKNOWN';
+  report('PREIMPORT_CHECK_FAILED',{stage,reason:e instanceof ApacFailure?'APAC_CHECK':reason});
+  if(e instanceof ApacFailure)throw e;
+  fail('PREIMPORT_'+stage+'_'+reason);
+ }
+}
 function checkLocalDump(dump,p,expected){
  need(typeof dump==='string'&&Buffer.byteLength(dump)>0&&Buffer.byteLength(dump)<=8*1024*1024,'DUMP_SIZE');
  const db=new DatabaseSync(':memory:',{enableForeignKeyConstraints:false});
@@ -159,12 +188,15 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
   const file=path.join(dir,'copy.sql');
   const dump=localStage('DUMP_FILE_READ',()=>{fs.chmodSync(file,0o600);need(fs.statSync(file).size<=8*1024*1024,'DUMP_SIZE');return fs.readFileSync(file,'utf8')});
   localStage('DUMP_LOCAL_CHECK',()=>checkLocalDump(dump,p,source));report('DUMP_LOCAL_VERIFIED',{});
-  need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
-  await emptyTarget();need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED');
-  need(await closed()===closureVersion,'CLOSURE_CHANGED');
-  verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
-  const q1=await q();quotaRoom(q1,tick(),estimate);
-  await auth.check();await freshRate();run('import');
+  await remoteStage('SOURCE_BOOKMARK',async()=>need(await bookmark(sourceId)===before,'SOURCE_CHANGED'),report);
+  await remoteStage('TARGET_EMPTY',emptyTarget,report);
+  await remoteStage('TARGET_BOOKMARK',async()=>need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED'),report);
+  await remoteStage('CLOSURE',async()=>need(await closed()===closureVersion,'CLOSURE_CHANGED'),report);
+  await remoteStage('DATABASES',async()=>verifyDatabases(await get({path:'d1/database?page=1&per_page=100'})),report);
+  await remoteStage('QUOTA',async()=>quotaRoom(await q(),tick(),estimate),report);
+  await remoteStage('AUTH',()=>auth.check(),report);
+  await remoteStage('RATE',freshRate,report);
+  run('import');
   checkCatalog(await query(targetId,[catalogSql]));
   compare(await snapshot(targetId),source);
   need(empty((await query(targetId,['PRAGMA foreign_key_check'])).result[0].results),'INTEGRITY');
@@ -181,5 +213,5 @@ async function main(){
  const auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain:createMainProof(execFileSync)});
  await execute({env,auth,report:(name,data)=>console.log('PROD_APAC_'+name+' '+JSON.stringify(data))});
 }
-module.exports={plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,verifyDeployment,wranglerConfig,commands,permitFor,authorize};
-if(require.main===module)main().catch(e=>{console.error(/^PROD_APAC_[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_APAC_STOP_NO_RETRY');process.exitCode=1});
+module.exports={plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,verifyDeployment,wranglerConfig,commands,permitFor,authorize,remoteStage};
+if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_STOP_NO_RETRY');process.exitCode=1});
