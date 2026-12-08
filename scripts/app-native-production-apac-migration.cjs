@@ -17,7 +17,8 @@ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerI
 const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753,approvalRecord=7518565699;
 const sourceId='f53689ca-9164-4255-9164-6be17cd031e2',targetId='8c1b5f39-966a-441b-87ba-e57d07ab44a7',targetName=spec.database+'-apac';
 const activeHash='119976c652d255c520176388d26adb56d059786d8e1c162e421ed31b5be9882c',deploymentHash='586ce0396b1ca5b21e9beb3ced531acdf94d3bc1fd32b8bc167866f0063942f2';
-const fail=code=>{throw Error('PROD_APAC_'+code)},need=(v,c)=>{if(!v)fail(c)};
+class ApacFailure extends Error{}
+const fail=code=>{throw new ApacFailure('PROD_APAC_'+code)},need=(v,c)=>{if(!v)fail(c)};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),empty=v=>Array.isArray(v)&&v.length===0;
 const pos=v=>Number.isSafeInteger(v)&&v>0,nonnegative=v=>Number.isSafeInteger(v)&&v>=0;
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
@@ -73,18 +74,22 @@ function usage(p,rows){
 function quotaRoom(q,now,estimate={writeEstimate:0,readEstimate:0}){
  verifyQuota(q,now);need(q.rowsRead+50000+estimate.readEstimate<3500000&&q.rowsWritten+2000+estimate.writeEstimate<70000,'QUOTA');
 }
-function checkCatalog(body){verifyInitialFriendshipSchema(body);return true}
+function checkCatalog(body){
+ try{verifyInitialFriendshipSchema(body);return true}catch{fail('CATALOG_MISMATCH')}
+}
+// Never emit SQL text, file paths, SQLite error messages or upstream bodies.
+function localStage(code,fn){try{return fn()}catch(e){if(e instanceof ApacFailure)throw e;fail(code)}}
 function checkLocalDump(dump,p,expected){
  need(typeof dump==='string'&&Buffer.byteLength(dump)>0&&Buffer.byteLength(dump)<=8*1024*1024,'DUMP_SIZE');
  const db=new DatabaseSync(':memory:',{enableForeignKeyConstraints:false});
  try{
-  db.exec(dump);
-  const cat=db.prepare(catalogSql).all();
+  localStage('DUMP_SQL_RESTORE',()=>db.exec(dump));
+  const cat=localStage('DUMP_CATALOG_READ',()=>db.prepare(catalogSql).all());
   need(!cat.some(o=>o.name==='_cf_KV'||o.name==='sqlite_sequence'),'DUMP_RESERVED');
-  checkCatalog({success:true,result:[{success:true,results:cat,meta:{rows_read:cat.length,rows_written:0}}]});
-  need(eq(db.prepare('PRAGMA foreign_key_check').all(),[])&&db.prepare('PRAGMA integrity_check').get().integrity_check==='ok','INTEGRITY');
-  compare(p.map(t=>normalize(db.prepare(t.sql).all())),expected);
-  need(db.prepare('SELECT total_changes() AS n').get().n===usage(p,expected).count,'DUMP_EXTRA_WRITES');
+  try{checkCatalog({success:true,result:[{success:true,results:cat,meta:{rows_read:cat.length,rows_written:0}}]})}catch{fail('DUMP_CATALOG_MISMATCH')}
+  localStage('DUMP_INTEGRITY_READ',()=>need(eq(db.prepare('PRAGMA foreign_key_check').all(),[])&&db.prepare('PRAGMA integrity_check').get().integrity_check==='ok','INTEGRITY'));
+  localStage('DUMP_ROWS_READ',()=>compare(p.map(t=>normalize(db.prepare(t.sql).all())),expected));
+  localStage('DUMP_WRITE_COUNT_READ',()=>need(db.prepare('SELECT total_changes() AS n').get().n===usage(p,expected).count,'DUMP_EXTRA_WRITES'));
  }finally{db.close()}
 }
 function verifyDatabases(b){const a=complete(b,2);need(a.some(x=>x.name===spec.database&&x.uuid===sourceId)&&a.some(x=>x.name===targetName&&x.uuid===targetId),'DATABASES');return true}
@@ -150,8 +155,10 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
   need(fs.existsSync(cli),'WRANGLER');
   fs.writeFileSync(path.join(dir,'source.json'),JSON.stringify(wranglerConfig(sourceId,account)),{mode:0o600});
   fs.writeFileSync(path.join(dir,'target.json'),JSON.stringify(wranglerConfig(targetId,account)),{mode:0o600});
-  await auth.check();await freshRate();run('export');const file=path.join(dir,'copy.sql');fs.chmodSync(file,0o600);
-  need(fs.statSync(file).size<=8*1024*1024,'DUMP_SIZE');checkLocalDump(fs.readFileSync(file,'utf8'),p,source);
+  await auth.check();await freshRate();run('export');report('EXPORT_COMPLETE',{});
+  const file=path.join(dir,'copy.sql');
+  const dump=localStage('DUMP_FILE_READ',()=>{fs.chmodSync(file,0o600);need(fs.statSync(file).size<=8*1024*1024,'DUMP_SIZE');return fs.readFileSync(file,'utf8')});
+  localStage('DUMP_LOCAL_CHECK',()=>checkLocalDump(dump,p,source));report('DUMP_LOCAL_VERIFIED',{});
   need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
   await emptyTarget();need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED');
   need(await closed()===closureVersion,'CLOSURE_CHANGED');
