@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      initial_release_version_upload:
+        description: 'Separately approved one undeployed release version upload, not deployment or publication.'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -72,7 +77,8 @@ jobs:
       github.event.sender.id == 357278270 &&
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
-      inputs.expected_sha == github.sha
+      inputs.expected_sha == github.sha &&
+      !(inputs.ordinary_closed_update && inputs.initial_release_version_upload)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: app-native-business-production
@@ -85,6 +91,7 @@ jobs:
         with:
           node-version: '22'
       - name: Prepare pinned offline build dependencies (no production credentials)
+        if: ${{ !inputs.initial_release_version_upload }}
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
           "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
@@ -92,11 +99,15 @@ jobs:
           bash scripts/native-receipt-pdf-fetch.sh
           npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
           npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - name: Reuse existing read-only GAS metadata tool for version upload
+        if: ${{ inputs.initial_release_version_upload }}
+        run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: One approved closed deployment with exact pre/post witnesses
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
           ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_MESSAGING_SECRET: ${{ inputs.initial_release_version_upload && secrets.ZS_APP_PROD_MESSAGING_SECRET || '' }}
           ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
           ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
           ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
