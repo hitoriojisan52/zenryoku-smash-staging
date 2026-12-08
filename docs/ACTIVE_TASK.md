@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN70 #517 APAC実移行停止・復旧**：#21 run48078601093/job147521937759、EXPORT_INTENT後 STOP_NO_RETRY、IMPORT_INTENTなし、結果7519818220。実データ移行未完、旧permit再利用禁止。#1046で秘匿固定診断と異常系テストのみ追加、既存の完全比較・owner認可・排他・無料枠・非再送を保持。CI/独立評価/独立保全後に統合、実行前に新単回許可と本人作業可否確認。接続先変更・本番名称反映・旧DB削除・LINE・正式公開・費用・予約なし。
+
 - **GEN69 #517 本番D1実データ移行**：APAC実配置7518424745、実施条件7518528800、移行承認7518565699。既存production V8/旧D1を維持、既存normal-closed Workflowの固定モードに限定。標準Wranglerによる元DB export→ローカル型/順序/全行・catalog照合→空APACのみimport→全行/構造・FK/旧版/閉鎖照合。既存Environment/排他/owner単回permit、D1正常実測、秘密非出力。候補のCI/独立評価/保全前は実行不可。実データ移行後も接続先変更は別承認。追加費用/旧DB削除/LINE全体切替/正式公開/予約なし。
 
 - **GEN68 #517 APAC本番D1移行準備**：承認7517575528、地域実測7517544540（検証APAC/本番ENAM、Worker P50 130/821ms）。[実施条件](APP_NATIVE_PRODUCTION_D1_APAC_MIGRATION.md)。既存標準export/import優先、実DB/実データ/接続変更は個別承認。架空61表/166objects論理復元・binding差分を既存CIで検証、実移行は未実証。#1043名称main fdded946統合済、本番Version8/旧DB保持。次はCI/独立評価→新DB作成条件の承認→実配置→実移行承認→接続変更別承認。正式公開/費用/旧DB削除/予約なし。
