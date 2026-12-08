@@ -6,13 +6,30 @@ const {spec}=require('../scripts/app-native-production-target.cjs');
 (async()=>{
  const p=plan(),objects=initialFriendshipSchemaPlan().objects;assert.equal(p.length,61);
  const db=new DatabaseSync(':memory:',{enableForeignKeyConstraints:false});
- const schema=objects.filter(o=>o.type==='table').concat(objects.filter(o=>o.type==='index'),objects.filter(o=>o.type==='trigger')).map(o=>o.sql+';').join('\n');
- const data="INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES('"+'a'.repeat(64)+"',1900000000000); INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES('"+'b'.repeat(64)+"',1900000000001);";
- db.exec(schema);db.exec(data);const rows=p.map(t=>normalize(db.prepare(t.sql).all()));db.close();
+ const {buildPlan,localBatch}=require('../scripts/app-native-production-schema.cjs');
+ const ident=n=>'"'+n.replaceAll('"','""')+'"';
+ for(const o of objects.filter(o=>o.type==='table'||o.type==='index').sort((a,b)=>a.type===b.type?0:a.type==='table'?-1:1))db.exec(o.sql);
+ // Reuse all existing fictional initialization seeds, plus a real-schema
+ // parent/child relationship, a sparse rowid and quoted/NUL text.
+ for(const [table,seed] of Object.entries(buildPlan().expected.rows))for(const row of seed){
+  const cols=Object.keys(row);db.prepare('INSERT INTO '+ident(table)+' ('+cols.map(ident).join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')').run(...cols.map(k=>row[k]));
+ }
+ const browser=db.prepare('INSERT INTO app_auth_browsers(rowid,browser_hash,expires_at) VALUES(?,?,?)');
+ browser.run(3,'a'.repeat(64),1900000000000);
+ browser.run(19,'b'.repeat(64),1900000000001);
+ db.prepare('INSERT INTO app_auth_attempts(state_hash,browser_hash,nonce_hash,verifier_ciphertext,verifier_iv,expires_at) VALUES(?,?,?,?,?,?)').run('c'.repeat(64),'b'.repeat(64),'d'.repeat(64),"synthetic ';\u0000文字",'fictional-iv',1900000000001);
+ for(const o of objects.filter(o=>o.type==='trigger'))db.exec(o.sql);
+ assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ const rows=p.map(t=>normalize(db.prepare(t.sql).all()));
+ const browserIndex=p.findIndex(t=>t.name==='app_auth_browsers');
+ assert.ok(p[browserIndex].columns.includes('rowid'));
+ assert.equal(rows[browserIndex].length,2);
+ const missingParent=structuredClone(rows);missingParent[browserIndex].pop();
+ db.close();
  const prepared=buildCopyBatch(rows);
  verifyLocalBatch(rows,prepared);
  assert.ok(prepared.batch.length<=600&&Buffer.byteLength(prepared.body)<=500000);
- const {localBatch}=require('../scripts/app-native-production-schema.cjs');
+ assert.throws(()=>verifyLocalBatch(missingParent,buildCopyBatch(missingParent)),/LOCAL_BATCH|LOCAL_INTEGRITY/);
  const replay=new DatabaseSync(':memory:');
  localBatch(replay,prepared.batch);
  assert.throws(()=>localBatch(replay,prepared.batch));
@@ -28,6 +45,13 @@ const {spec}=require('../scripts/app-native-production-target.cjs');
  assert.equal(valueSql(['text','0027FF'],[]),"CAST(X'0027FF' AS TEXT)");
  assert.equal(valueSql(['blob','00FF'],[]),"X'00FF'");
  assert.equal(valueSql(['null',null],[]),'NULL');
+ const types=new DatabaseSync(':memory:');
+ types.exec('CREATE TABLE typed(i INTEGER,r REAL,t TEXT,b BLOB,n TEXT)');
+ const values=[['integer','39323233333732303336383534373735383037'],['real','0.12345678901234567'],['text','0027FF'],['blob','00FF'],['null',null]],args=[];
+ types.prepare('INSERT INTO typed VALUES('+values.map(v=>valueSql(v,args)).join(',')+')').run(...args);
+ const actual=types.prepare("SELECT hex(CAST(i AS BLOB)) AS i,typeof(i) AS it,typeof(r) AS rt,hex(CAST(t AS BLOB)) AS t,hex(b) AS b,typeof(n) AS nt FROM typed").get();
+ assert.deepEqual({...actual},{i:values[0][1],it:'integer',rt:'real',t:'0027FF',b:'00FF',nt:'null'});
+ types.close();
  assert.throws(()=>valueSql(['text',"00' OR 1"],[]),/HEX/);
  assert.throws(()=>valueSql(['integer',Buffer.from('9223372036854775808').toString('hex').toUpperCase()],[]),/INTEGER/);
  assert.throws(()=>valueSql(['real','Inf'],[]),/REAL/);
