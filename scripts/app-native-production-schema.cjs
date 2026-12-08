@@ -168,4 +168,4 @@ if(require.main===module){
  if(process.argv[2]==='offline'){try{const p=buildPlan();report('OFFLINE_PASS',{digest:p.digest,tables:p.expected.tables.length,objects:p.expected.objects.length,statements:p.batch.length,bytes:Buffer.byteLength(stable({batch:p.batch})),budget})}catch(e){console.error('PRODUCTION_SCHEMA_OFFLINE_FAILURE',e.message);process.exitCode=1}}
  else run(process.env,process.argv[2],{proveMain,report}).catch(e=>{console.error(/^PRODUCTION_SCHEMA_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
 }
-module.exports={buildPlan,validate,run,approval,probeApproval,probeRunNumber,seedCounts,budget,schemaSql};
+module.exports={buildPlan,validate,run,approval,probeApproval,probeRunNumber,seedCounts,budget,schemaSql,localBatch,guard};

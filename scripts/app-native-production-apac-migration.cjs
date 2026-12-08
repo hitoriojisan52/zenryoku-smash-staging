@@ -1,8 +1,9 @@
 'use strict';
-// GEN69: fixed two-database, one-shot migration. No deployment or route writes.
-// Standard Wrangler export/import; no arbitrary command or SQL inputs.
-const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
+// GEN70: fixed two-database, one-shot REST batch. No deployment or route writes.
+// Reuse production schema guards and transaction replay; no file import or arbitrary SQL.
+const fs=require('node:fs'),{execFileSync}=require('node:child_process');
 const {DatabaseSync}=require('node:sqlite');
+const {localBatch,guard}=require('./app-native-production-schema.cjs');
 const {spec}=require('./app-native-production-target.cjs');
 const {initialFriendshipSchemaPlan,verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
@@ -14,7 +15,7 @@ const {checkQuota}=require('./d1-quota-preflight.cjs');
 const {verifyQuota}=require('./app-native-production-measured-quota.cjs');
 const {rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repoId=1459765623;
-const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753,approvalRecord=7522309905;
+const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753,approvalRecord=7532365522;
 const sourceId='f53689ca-9164-4255-9164-6be17cd031e2',targetId='8c1b5f39-966a-441b-87ba-e57d07ab44a7',targetName=spec.database+'-apac';
 const activeHash='119976c652d255c520176388d26adb56d059786d8e1c162e421ed31b5be9882c',deploymentHash='586ce0396b1ca5b21e9beb3ced531acdf94d3bc1fd32b8bc167866f0063942f2';
 class ApacFailure extends Error{}
@@ -24,22 +25,22 @@ const pos=v=>Number.isSafeInteger(v)&&v>0,nonnegative=v=>Number.isSafeInteger(v)
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
 const otherModes=['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
-function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-reconcile-permit-v2',approvalRecord,failedRun:48102911578,failureRecord:7523143427,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
+function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-rest-batch-permit-v1',approvalRecord,reconcileRun:48105895126,reconcileRecord:7524507992,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
 async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>26&&id!==approvalRecord&&id!==7523143427&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>27&&id!==approvalRecord&&id!==7524507992&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  let original,deadline,checks=0;
  const check=async()=>{
   need(++checks<=3&&await proveMain(rev)===true,'MAIN');
-  const a=await get('/issues/comments/'+approvalRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48102911578');
-  need(f?.id===48102911578&&f.workflow_id===workflowId&&f.run_number===26&&f.run_attempt===1&&f.head_sha==='39089267bc50c9048358764594a43a15a1afe4dd'&&f.status==='completed'&&f.conclusion==='failure','FAILED_RUN');
-  need(ownerComment(a,approvalRecord)&&a.body.includes('上記の改善方針および実データ移行の再実施を承認します。')&&ownerComment(p,id)&&(original===undefined||original===p.body),'APPROVAL');
+  const a=await get('/issues/comments/'+approvalRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48105895126'),proof=await get('/issues/comments/7524507992');
+  need(f?.id===48105895126&&f.workflow_id===workflowId&&f.run_number===27&&f.run_attempt===1&&f.head_sha==='15fa0fd83067799ddab75884d38afd08b29eacbc'&&f.status==='completed'&&f.conclusion==='success'&&ownerComment(proof,7524507992)&&proof.body.includes('run48105895126 #27 attempt1')&&proof.body.includes('state=empty sourceRows=60')&&proof.body.includes('retryAllowed=false'),'RECONCILE_RUN');
+  need(ownerComment(a,approvalRecord)&&a.body.includes('既存の本番DB構築処理を再利用したREST API一括登録方式への変更および実データ移行を承認します。')&&ownerComment(p,id)&&(original===undefined||original===p.body),'APPROVAL');
   need(r?.id===run&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId,'RUN');
   let v;try{v=JSON.parse(p.body)}catch{fail('PERMIT')}
   need(exact(v,permitFor(rev,n,v?.validUntil)),'PERMIT');
   const now=clock(),approved=Date.parse(a.created_at),created=Date.parse(p.created_at),started=Date.parse(r.created_at),until=Date.parse(v.validUntil);
-  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&approved<=Date.parse(f.updated_at)&&Date.parse(f.updated_at)<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
+  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&Date.parse(f.updated_at)<=Date.parse(proof.created_at)&&Date.parse(proof.created_at)<=approved&&approved<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
   original=p.body;deadline=until;return true;
  };
  await check();return {check,local:()=>need(clock()<deadline,'WINDOW')};
@@ -58,8 +59,12 @@ function plan(){
    need(cols.length>0&&!cols.some(x=>x.hidden!==0||['rowid','_rowid_','oid'].includes(x.name.toLowerCase())),'COLUMN');
    const order=/\bWITHOUT ROWID\b/i.test(o.sql)?cols.filter(x=>x.pk>0).sort((a,b)=>a.pk-b.pk).map(x=>ident(x.name)).join(','):'rowid';
    need(order.length>0,'ORDER');
-   const values=cols.map(x=>{const k=ident(x.name);return "json_array(typeof("+k+"),CASE typeof("+k+") WHEN 'null' THEN NULL WHEN 'real' THEN printf('%!.26g',"+k+") ELSE hex(CAST("+k+" AS BLOB)) END)"});
-   return {name:o.name,sql:'SELECT json_array('+values.join(',')+') AS v FROM '+ident(o.name)+' ORDER BY '+order+' LIMIT 2001',indexes:db.prepare('PRAGMA index_list('+ident(o.name)+')').all().length};
+   const indexes=db.prepare('PRAGMA index_list('+ident(o.name)+')').all();
+   const pk=cols.filter(x=>x.pk>0),without=/\bWITHOUT ROWID\b/i.test(o.sql);
+   const alias=pk.length===1&&pk[0].type.toUpperCase()==='INTEGER'&&!indexes.some(x=>x.origin==='pk');
+   const columns=(!without&&!alias?['rowid']:[]).concat(cols.map(x=>x.name));
+   const values=columns.map(name=>{const k=ident(name);return "json_array(typeof("+k+"),CASE typeof("+k+") WHEN 'null' THEN NULL WHEN 'real' THEN printf('%!.26g',"+k+") ELSE hex(CAST("+k+" AS BLOB)) END)"});
+   return {name:o.name,columns,sql:'SELECT json_array('+values.join(',')+') AS v FROM '+ident(o.name)+' ORDER BY '+order+' LIMIT 2001',indexes:indexes.length};
   });
  }finally{db.close()}
 }
@@ -109,33 +114,99 @@ async function remoteStage(stage,fn,report=()=>{}){
   fail('PREIMPORT_'+stage+'_'+reason);
  }
 }
-function checkLocalDump(dump,p,expected){
- need(typeof dump==='string'&&Buffer.byteLength(dump)>0&&Buffer.byteLength(dump)<=8*1024*1024,'DUMP_SIZE');
- const db=new DatabaseSync(':memory:',{enableForeignKeyConstraints:false});
+// Every SQL identifier is from the approved schema. Hex literals are restricted
+// to canonical hex from SQLite; decimal integers never pass through JS Number.
+function valueSql(v,params){
+ need(Array.isArray(v)&&v.length===2,'ROW_TYPE');
+ const [kind,raw]=v;
+ if(kind==='null'){need(raw===null,'ROW_TYPE');return 'NULL'}
+ need(typeof raw==='string','ROW_TYPE');
+ if(kind==='real'){
+  need(/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)&&Number.isFinite(Number(raw)),'REAL');
+  params.push(raw);return 'CAST(? AS REAL)';
+ }
+ need(/^(?:[0-9A-F]{2})*$/.test(raw)&&raw.length<=200000,'HEX');
+ if(kind==='integer'){
+  const n=Buffer.from(raw,'hex').toString('utf8');
+  need(/^(?:0|-?[1-9]\d{0,18})$/.test(n)&&BigInt(n)>=-9223372036854775808n&&BigInt(n)<=9223372036854775807n,'INTEGER');
+  params.push(n);return 'CAST(? AS INTEGER)';
+ }
+ need(kind==='text'||kind==='blob','ROW_TYPE');
+ const hex="X'"+raw+"'";
+ return kind==='text'?'CAST('+hex+' AS TEXT)':hex;
+}
+const stmt=(sql,...params)=>({sql,params});
+const businessCatalog="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND name<>'_cf_KV' AND sql IS NOT NULL ORDER BY type,name";
+const emptyCondition="NOT EXISTS(SELECT 1 FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND name<>'_cf_KV')";
+function buildCopyBatch(source){
+ const p=plan(),objects=initialFriendshipSchemaPlan().objects,estimate=usage(p,source);
+ need(objects.every(o=>['table','index','trigger'].includes(o.type)),'OBJECT_SCOPE');
+ const batch=[guard(emptyCondition),stmt('PRAGMA defer_foreign_keys = ON')];
+ for(const o of objects.filter(o=>o.type==='table'))batch.push(stmt(o.sql));
+ // FK parent keys may rely on explicit UNIQUE indexes; create those first.
+ const unique=o=>/^\s*CREATE\s+UNIQUE\s+INDEX\b/i.test(o.sql);
+ for(const o of objects.filter(o=>o.type==='index'&&unique(o)))batch.push(stmt(o.sql));
+ for(const [i,t] of p.entries())for(const row of source[i]){
+  need(Array.isArray(row)&&row.length===t.columns.length,'ROW_SHAPE');
+  const params=[],values=row.map(v=>valueSql(v,params));
+  batch.push(stmt('INSERT INTO '+ident(t.name)+' ('+t.columns.map(ident).join(',')+') VALUES ('+values.join(',')+')',...params));
+ }
+ for(const o of objects.filter(o=>o.type==='index'&&!unique(o)))batch.push(stmt(o.sql));
+ for(const o of objects.filter(o=>o.type==='trigger'))batch.push(stmt(o.sql));
+ // Guard exact schema and typed ordered row contents inside the same batch.
+ // The normal post-read independently verifies FK and all rows.
+ batch.push(guard('(SELECT json_group_array(json_array(type,name,tbl_name,sql)) FROM ('+businessCatalog+'))=?',JSON.stringify(objects.map(o=>[o.type,o.name,o.tbl_name,o.sql]))));
+ for(const [i,t] of p.entries())batch.push(guard('(SELECT json_group_array(json(v)) FROM ('+t.sql+'))=?',JSON.stringify(source[i])));
+ const body=JSON.stringify({batch});
+ need(batch.length<=600&&batch.every(x=>Buffer.byteLength(x.sql)<=100000&&x.params.length<=100)&&Buffer.byteLength(body)<=500000,'BATCH_LIMIT');
+ return {batch,body,estimate};
+}
+function verifyLocalBatch(source,prepared){
+ const p=plan(),db=new DatabaseSync(':memory:');
  try{
-  localStage('DUMP_SQL_RESTORE',()=>db.exec(dump));
-  const cat=localStage('DUMP_CATALOG_READ',()=>db.prepare(catalogSql).all());
-  need(!cat.some(o=>o.name==='_cf_KV'||o.name==='sqlite_sequence'),'DUMP_RESERVED');
-  try{checkCatalog({success:true,result:[{success:true,results:cat,meta:{rows_read:cat.length,rows_written:0}}]})}catch{fail('DUMP_CATALOG_MISMATCH')}
-  localStage('DUMP_INTEGRITY_READ',()=>need(eq(db.prepare('PRAGMA foreign_key_check').all(),[])&&db.prepare('PRAGMA integrity_check').get().integrity_check==='ok','INTEGRITY'));
-  localStage('DUMP_ROWS_READ',()=>compare(p.map(t=>normalize(db.prepare(t.sql).all())),expected));
-  localStage('DUMP_WRITE_COUNT_READ',()=>need(db.prepare('SELECT total_changes() AS n').get().n===usage(p,expected).count,'DUMP_EXTRA_WRITES'));
+  localStage('LOCAL_BATCH',()=>localBatch(db,prepared.batch));
+  const cat=db.prepare(catalogSql).all();
+  checkCatalog({success:true,result:[{success:true,results:cat,meta:{rows_read:cat.length,rows_written:0}}]});
+  need(empty(db.prepare('PRAGMA foreign_key_check').all())&&db.prepare('PRAGMA integrity_check').get().integrity_check==='ok','LOCAL_INTEGRITY');
+  compare(p.map(t=>normalize(db.prepare(t.sql).all())),source);
+  need(db.prepare('SELECT total_changes() AS n').get().n===prepared.estimate.count,'LOCAL_EXTRA_WRITES');
  }finally{db.close()}
+}
+function writeMetrics(b,batch){
+ need(b?.success===true&&(b.errors==null||empty(b.errors))&&Array.isArray(b.result)&&b.result.length===batch.length,'BATCH_RESPONSE');
+ let reads=0,writes=0;
+ for(const [i,x] of b.result.entries()){
+  need(x?.success===true&&Array.isArray(x.results)&&nonnegative(x.meta?.rows_read)&&nonnegative(x.meta?.rows_written),'BATCH_METRICS');
+  if(batch[i].sql.startsWith('SELECT CASE WHEN ('))need(eq(x.results,[{authorized:1}])&&x.meta.rows_written===0,'BATCH_GUARD');
+  reads+=x.meta.rows_read;writes+=x.meta.rows_written;
+  need(nonnegative(reads)&&nonnegative(writes),'BATCH_METRICS');
+ }
+ return {reads,writes};
+}
+function oneShot(fn){
+ let started=false;
+ return async()=>{need(!started,'WRITE_REPEAT');started=true;try{return await fn()}catch{fail('BATCH_RESULT_UNKNOWN_NO_RETRY')}};
 }
 function verifyDatabases(b){const a=complete(b,2);need(a.some(x=>x.name===spec.database&&x.uuid===sourceId)&&a.some(x=>x.name===targetName&&x.uuid===targetId),'DATABASES');return true}
 function verifyDeployment(d,version){const a=d?.result?.deployments;need(Array.isArray(a)&&a.length===6&&uuid(a[0]?.id)&&deploymentCommitment(a[0].id)===deploymentHash&&Array.isArray(a[0].versions)&&a[0].versions.length===1&&a[0].versions[0].percentage===100&&a[0].versions[0].version_id===version,'DEPLOYMENT');return true}
-function wranglerConfig(id,account){need(id===sourceId||id===targetId,'DB_SCOPE');return {name:'zs-prod-apac-copy',account_id:account,compatibility_date:'2026-11-24',d1_databases:[{binding:'MIGRATION_D1',database_name:id===sourceId?spec.database:targetName,database_id:id}]}}
-function commands(dir){return {export:['d1','export',spec.database,'--remote','--output',path.join(dir,'copy.sql'),'--config',path.join(dir,'source.json'),'--skip-confirmation','--experimental-auto-create=false','--experimental-provision=false'],import:['d1','execute',targetName,'--remote','--file',path.join(dir,'copy.sql'),'--config',path.join(dir,'target.json'),'--yes','--experimental-auto-create=false','--experimental-provision=false']}}
 async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  need(/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||'')),'CONFIG');
  const start=clock(),day=new Date(start).toISOString().slice(0,10),root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker;
  const tick=()=>{auth.local();const t=clock();need(t>=start&&t-start<540000&&new Date(t).toISOString().slice(0,10)===day,'WINDOW');return t};
- let calls=0,rowsRead=0;
- // The 61-table migration uses 16-statement read batches and global rate
- // brackets. Count all explicit calls (up to 96) separately from Wrangler's
- // standard export/import polling; retain the existing fresh rate checks.
- const transport=async(url,o)=>{tick();need(++calls<=96,'CALL_LIMIT');need(o?.method==='GET'||o?.method==='POST'&&(url===root+'graphql'||[sourceId,targetId].some(id=>url===prefix+'d1/database/'+id+'/query')),'READ_ONLY_TRANSPORT');const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r};
+ let calls=0,rowsRead=0,writeBody=null,armed=false,sent=false;
+ const p=plan(),isRead=sql=>sql===catalogSql||sql==='PRAGMA foreign_key_check'||p.some(t=>t.sql===sql);
+ const transport=async(url,o)=>{
+  tick();need(++calls<=96,'CALL_LIMIT');
+  if(o?.method==='POST'&&[sourceId,targetId].some(id=>url===prefix+'d1/database/'+id+'/query')){
+   if(armed&&url===prefix+'d1/database/'+targetId+'/query'&&o.body===writeBody){need(!sent,'WRITE_REPEAT');sent=true}
+   else{
+    const body=JSON.parse(o.body);
+    need(Array.isArray(body?.batch)&&body.batch.length>0&&body.batch.length<=16&&body.batch.every(x=>isRead(x.sql)&&empty(x.params)),'SQL_SCOPE');
+   }
+  }else need(o?.method==='GET'||o?.method==='POST'&&url===root+'graphql','TRANSPORT_SCOPE');
+  const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
+ };
  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock});
  const read=async p=>(await get({path:p})).result;
  const closed=async()=>{
@@ -155,7 +226,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  };
  const freshRate=async()=>{const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const sample=rateSample(r.headers,tick());const body=await r.json(),w=complete(body,1)[0];need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:sourceId})===targetHash&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false,'TARGET_OR_CLOSURE');return sample};
  const query=async(id,sqls)=>{
-  need([sourceId,targetId].includes(id)&&Array.isArray(sqls)&&sqls.length>0&&sqls.length<=16&&sqls.every(sql=>sql===catalogSql||sql==='PRAGMA foreign_key_check'||p.some(t=>t.sql===sql)),'SQL_SCOPE');
+  need([sourceId,targetId].includes(id)&&Array.isArray(sqls)&&sqls.length>0&&sqls.length<=16&&sqls.every(isRead),'SQL_SCOPE');
   const sample=await freshRate();requireFresh(sample,tick());
   const r=await transport(prefix+'d1/database/'+id+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({batch:sqls.map(sql=>({sql,params:[]}))}),signal:AbortSignal.timeout(30000)});
   const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');const b=JSON.parse(raw);
@@ -170,39 +241,54 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
   await freshRate();return b.result.bookmark;
  };
  const q=()=>checkQuota({account,token:analytics,fetcher:transport,now:tick()});
- const p=plan(),snapshot=async id=>{const out=[];for(let i=0;i<p.length;i+=16){const r=await query(id,p.slice(i,i+16).map(x=>x.sql));out.push(...r.result.map(x=>normalize(x.results)))}usage(p,out);return out};
- // GEN70: after #26 ambiguous import, this entrypoint is reconciliation only.
+ const snapshot=async id=>{
+  // 63 fixed statements fit the same four 16-statement read batches,
+  // including schema/FK checks, keeping the existing 96-call ceiling.
+  const sqls=[catalogSql,...p.map(t=>t.sql),'PRAGMA foreign_key_check'],out=[];
+  for(let i=0;i<sqls.length;i+=16)out.push(...(await query(id,sqls.slice(i,i+16))).result);
+  checkCatalog({success:true,result:[out[0]]});
+  need(empty(out.at(-1).results),'INTEGRITY');
+  const rows=out.slice(1,-1).map(x=>normalize(x.results));usage(p,rows);return rows;
+ };
+ const emptyTarget=async()=>{const c=(await query(targetId,[catalogSql])).result[0].results;need(c.length<512&&visible(c).length===0,'TARGET_NOT_EMPTY')};
  const closureVersion=await closed();verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
- const q0=await q();quotaRoom(q0,tick(),{readEstimate:100000,writeEstimate:0});
+ const q0=await q();quotaRoom(q0,tick(),{readEstimate:100000,writeEstimate:2000});
  const before=await bookmark(sourceId),beforeTarget=await bookmark(targetId);
- checkCatalog(await query(sourceId,[catalogSql]));
- const source=await snapshot(sourceId),estimate=usage(p,source);
- const sourceFk=empty((await query(sourceId,['PRAGMA foreign_key_check'])).result[0].results);
- need(sourceFk,'SOURCE_INTEGRITY');
- await auth.check();
- const catalog=await query(targetId,[catalogSql]),cat=catalog.result[0].results;
- need(cat.length<512,'CATALOG_LIMIT');
- let state='empty',targetRows=null,foreignKeysVerified=false;
- if(visible(cat).length!==0){
-  let matched=true;
-  try{checkCatalog(catalog)}catch(e){if(!(e instanceof ApacFailure)||e.message!=='PROD_APAC_CATALOG_MISMATCH')throw e;matched=false}
-  state='schema-mismatch';
-  if(matched){
-   const target=await snapshot(targetId);targetRows=usage(p,target).count;
-   foreignKeysVerified=empty((await query(targetId,['PRAGMA foreign_key_check'])).result[0].results);
-   state=reconcileState(source,target,foreignKeysVerified);
-  }
- }
+ await emptyTarget();
+ const source=await snapshot(sourceId),prepared=buildCopyBatch(source),estimate=prepared.estimate;
+ quotaRoom(q0,tick(),estimate);
+ verifyLocalBatch(source,prepared);
+ report('LOCAL_BATCH_VERIFIED',{tables:p.length,objects:166,rows:estimate.count,statements:prepared.batch.length,bytes:Buffer.byteLength(prepared.body)});
+ await remoteStage('SOURCE_BOOKMARK',async()=>need(await bookmark(sourceId)===before,'SOURCE_CHANGED'),report);
+ await remoteStage('TARGET_EMPTY',emptyTarget,report);
+ await remoteStage('TARGET_BOOKMARK',async()=>need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED'),report);
+ await remoteStage('CLOSURE',async()=>need(await closed()===closureVersion,'CLOSURE_CHANGED'),report);
+ await remoteStage('DATABASES',async()=>verifyDatabases(await get({path:'d1/database?page=1&per_page=100'})),report);
+ await remoteStage('QUOTA',async()=>quotaRoom(await q(),tick(),estimate),report);
+ await remoteStage('AUTH',()=>auth.check(),report);
+ const sample=await remoteStage('RATE',freshRate,report);requireFresh(sample,tick());
+ writeBody=prepared.body;
+ const write=oneShot(async()=>{
+  const r=await transport(prefix+'d1/database/'+targetId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:writeBody,signal:AbortSignal.timeout(30000)});
+  const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');
+  const metrics=writeMetrics(JSON.parse(raw),prepared.batch);
+  rowsRead+=metrics.reads;need(rowsRead<=50000&&metrics.writes<=estimate.writeEstimate,'WRITE_BUDGET');
+  return metrics;
+ });
+ armed=true;report('BATCH_INTENT',{});let metrics;
+ try{metrics=await write()}finally{armed=false;writeBody=null}
+ report('BATCH_RESPONSE_OK',{rowsRead:metrics.reads,rowsWritten:metrics.writes});
+ const afterTarget=await bookmark(targetId);
+ compare(await snapshot(targetId),source);
+ need(await bookmark(targetId)===afterTarget,'TARGET_CHANGED');
  need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
- need(await bookmark(targetId)===beforeTarget,'TARGET_CHANGED');
  need(await closed()===closureVersion,'CLOSURE_CHANGED');
  verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
  await remoteStage('QUOTA',async()=>quotaRoom(await q(),tick()),report);
  await auth.check();
- report('RECONCILE_RESULT',{state,sourceRows:estimate.count,targetRows,tables:state==='copied-and-verified'?p.length:null,objects:state==='copied-and-verified'?166:null,rowsRead,sourceBookmarkStable:true,targetBookmarkStable:true,versionUnchanged:true,closureVerified:true,foreignKeysVerified,rowsMatch:state==='copied-and-verified',connectionChanged:false,publicationAllowed:false,retryAllowed:false,apiCalls:calls});
-
+ report('RESULT',{state:'copied-and-verified',tables:p.length,objects:166,rows:estimate.count,rowsRead,rowsWritten:metrics.writes,oldUnchanged:true,sourceBookmarkUnchanged:true,targetBookmarkStable:true,rowsMatch:true,versionUnchanged:true,closureVerified:true,foreignKeysVerified:true,connectionChanged:false,publicationAllowed:false,retryAllowed:false,apiCalls:calls});
 }
-function reconcileState(source,target,foreignKeysVerified){return eq(source,target)&&foreignKeysVerified===true?'copied-and-verified':'data-or-integrity-mismatch'}
+
 async function main(){
  const env=process.env;
  need(/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
@@ -210,5 +296,5 @@ async function main(){
  const auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain:createMainProof(execFileSync)});
  await execute({env,auth,report:(name,data)=>console.log('PROD_APAC_'+name+' '+JSON.stringify(data))});
 }
-module.exports={plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,verifyDeployment,wranglerConfig,commands,permitFor,authorize,remoteStage,reconcileState};
+module.exports={plan,normalize,compare,usage,quotaRoom,verifyDatabases,verifyDeployment,permitFor,authorize,remoteStage,buildCopyBatch,verifyLocalBatch,valueSql,writeMetrics,oneShot};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_STOP_NO_RETRY');process.exitCode=1});
