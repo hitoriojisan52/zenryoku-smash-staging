@@ -114,6 +114,14 @@ function verifyUnknownQuotaEvidence(q,now){
  if(q.accountQuotaVerified)verifyCombinedQuota(q,now);
  return true;
 }
+// GEN47: closed initial friendship DDL is a fixed management API/D1 REST
+// operation, not a Worker invocation. Require measured D1, preserve known
+// Worker reserve and allow only strictly typed Worker NO_DATA. Never treat
+// missing data as zero or claim an account-wide quota proof.
+function verifyFriendshipQuota(q,now){
+ if(q?.d1?.state!=='observed')fail('FRIENDSHIP_D1_MEASURED_REQUIRED');
+ return verifyUnknownQuotaEvidence(q,now);
+}
 // GEN37: bounded diagnostic only; no extra requests, retries or gate changes.
 async function ordinaryGithubEvidenceRead({fetcher,token,p,stage,report,stopOnLimit=false}){
  const failure=(kind,r)=>{
@@ -504,7 +512,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
  let calls=meta?meta.calls:0,reads=0,rowsRead=0,rowsWritten=0,phase=0,busy=false,failed=false,quota=null,database=meta?meta.database:null,initial=null,rate=null,bracket=false,lastWorker=null;
  const window=()=>{const n=clock();if(!Number.isFinite(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==day)fail('ORDINARY_READER_WINDOW');return n};
  const take=()=>{window();if(++calls>60)fail('HTTP_BUDGET')};
- const scope=async()=>{if(await authorize()!==true)fail('AUTHORIZATION');if(quota){if(unknownQuotaApproved)verifyEvidence(quota,window());else verifyCombinedQuota(quota,window())}return true};
+ const scope=async()=>{if(await authorize()!==true)fail('AUTHORIZATION');if(quota){if(friendshipMode)verifyFriendshipQuota(quota,window());else if(unknownQuotaApproved)verifyEvidence(quota,window());else verifyCombinedQuota(quota,window())}return true};
  const request=async(url,o,kind='READ')=>{
   if(recovery&&!(o?.method==='GET'&&o.body===undefined||o?.method==='POST'&&(url===root+'graphql'||url===prefix+'d1/database/'+databaseId+'/query'&&o.body===(friendshipMode?friendshipBodies[reads-1]:JSON.stringify({batch:[ordinarySchemaPlan().query]})))))fail('READBACK_HTTP_SCOPE');
   take();
@@ -600,7 +608,11 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
     if(url!==root+'graphql'||o.method!=='POST'||o.headers?.authorization!=='Bearer '+analytics)fail('GRAPHQL_SCOPE');
     return request(url,o);
    },buildPlan());
-   if(unknownQuotaApproved){
+   if(friendshipMode){
+    quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:true});
+    verifyFriendshipQuota(quota,window());
+    report('FRIENDSHIP_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'NON_CONSUMING_WORKER_NO_DATA',day,d1:quota.d1,worker:quota.worker,accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false});
+   }else if(unknownQuotaApproved){
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:initialReleaseWorkerMissingApproved});
     verifyEvidence(quota,window());
     report('ORDINARY_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',day,d1:quota.d1,worker:quota.worker,accountUpperBoundProven:false,accountQuotaVerified:quota.accountQuotaVerified,...(initialReleaseUnknownQuotaApproved?productionPushUnknownPolicy:initialReleaseWorkerMissingApproved?productionPushWorkerMissingPolicy:unknownReadbackApproved?meta.readbackPolicy:unknownQuotaPolicy)});
@@ -632,7 +644,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    const v=await get({path:wp+'/versions?page=1&per_page=100'}),ds=await get({path:sp+'/deployments?page=1&per_page=100'}),sub=await read(sp+'/subdomain');
    const pinned=recoveryInventory({witness:recovery,versions:v,deployments:ds,now:window()});
    if(!pinned.updated||pinned.versionHash!==prior.versionHash||pinned.deploymentHash!==prior.deploymentHash||sub?.enabled!==false||sub?.previews_enabled!==false)fail('FRIENDSHIP_SOURCE_CHANGED');
-   const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();verifyCombinedQuota(quota,window());
+   const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();verifyFriendshipQuota(quota,window());
    report('FRIENDSHIP_DDL_INTENT',{sourceVersion:prior.activeVersion,versionHash:prior.versionHash,deploymentHash:prior.deploymentHash,planDigest:friendshipPlan.digest});
    reads++;let r,b;
    try{r=await request(prefix+'d1/database/'+databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:friendshipBodies[1],signal:AbortSignal.timeout(20000)},'FRIENDSHIP_DDL');if(r?.ok!==true||r.redirected!==false)fail('SQL_HTTP');b=await r.json()}catch{fail('FRIENDSHIP_DDL_RESULT_UNKNOWN_NO_RETRY')}
@@ -643,7 +655,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    const {x:after}=await snapshot(true);
    const final=verifyInitialReleaseFriendshipObservation({witness:recovery,versions:after.afterVersions,deployments:after.afterDeployments,version:after.version,bindings:after.bindings,secrets:after.secrets,settings:after.settings,schema:after.schema,now:window()});
    if(final.state!=='updated-state-observed'||final.versionHash!==prior.versionHash||final.deploymentHash!==prior.deploymentHash||reads!==3)fail('FRIENDSHIP_POST_CHANGED');
-   await scope();return Object.freeze({state:'initial-friendship-schema-verified',activeVersion:final.activeVersion,versionHash:final.versionHash,deploymentHash:final.deploymentHash,sourceRevision:final.sourceRevision,planDigest:friendshipPlan.digest,tablesBefore:60,tablesAfter:61,objectsBefore:163,objectsAfter:166,registrationPreserved:true,newTableEmpty:true,apiCalls:calls,sqlBatches:reads,ddlBatches:1,rowsRead,rowsWritten,workerPuts:0,publicationAllowed:false,deploymentAllowed:false,releaseAllowed:false,retryAllowed:false});
+   await scope();return Object.freeze({state:'initial-friendship-schema-verified',activeVersion:final.activeVersion,versionHash:final.versionHash,deploymentHash:final.deploymentHash,sourceRevision:final.sourceRevision,planDigest:friendshipPlan.digest,tablesBefore:60,tablesAfter:61,objectsBefore:163,objectsAfter:166,registrationPreserved:true,newTableEmpty:true,apiCalls:calls,sqlBatches:reads,ddlBatches:1,rowsRead,rowsWritten,workerPuts:0,quotaMode:quota.accountQuotaVerified?'MEASURED':'NON_CONSUMING_WORKER_NO_DATA',accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false,publicationAllowed:false,deploymentAllowed:false,releaseAllowed:false,retryAllowed:false});
   }),
   recover:()=>once(0,4,async()=>{
    if(!recovery||friendshipMode)fail('READBACK_SCOPE');await measure();const {x}=await snapshot(false);
@@ -772,10 +784,10 @@ async function prepareOrdinaryMetadata({env,authorize,proveMain,fetcher,githubFe
  return {input,workerId,proof,token,zoneToken,analytics,window};
 }
 // GEN45: fixed first-release DDL only. Reuse the existing schema Workflow,
-// closed observation, measured quota and exact atomic 3-DDL plan.
+// closed observation, measured D1 and exact atomic 3-DDL plan.
 const friendshipSource=Object.freeze({sourceRunId:47963666799,sourceJobId:147132653071,sourceRunNumber:13,sourcePermitId:7502084825,sourceApprovalId:7502079413,evidenceRecord:7502619680,sourceRevision:'bedbc67e635d4c30c442a9744777e0e9e0295eaa',witnessDigest:'134d8c6f95648b5e10843b99ed2c84992c623b91f6edbe0d408b413a0ff67670'});
 const friendshipWorkflow='.github/workflows/app-native-production-last-access-schema.yml',friendshipWorkflowId=442091881;
-const friendshipLimits=Object.freeze({maxSqlBatches:3,maxDdlBatches:1,maxDdlObjects:3,maxReportedRowsReadPerBatch:2048,maxReportedRowsWrittenPerBatch:32,maxWorkerPuts:0,measuredQuotaRequired:true});
+const friendshipLimits=Object.freeze({maxSqlBatches:3,maxDdlBatches:1,maxDdlObjects:3,maxReportedRowsReadPerBatch:2048,maxReportedRowsWrittenPerBatch:32,maxWorkerPuts:0,measuredD1Required:true,workerQuotaPolicy:'NON_CONSUMING_WORKER_NO_DATA_ONLY'});
 function initialFriendshipMode(event){
  const v=event?.inputs?.initial_friendship;
  if(v===undefined||v==='false')return false;if(v==='true')return true;fail('FRIENDSHIP_MODE');
@@ -794,9 +806,9 @@ async function initialFriendshipAuthorization({env,event,proveMain,fetcher=fetch
   try{
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'FRIENDSHIP_PERMIT');if(!record(c,id))fail('FRIENDSHIP_PERMIT');
-   const p=body(c);if(!pos(p?.approvalRecord)||new Set([id,p.approvalRecord,friendshipSource.evidenceRecord,friendshipSource.sourcePermitId,friendshipSource.sourceApprovalId]).size!==5||!exactKeys(p,{kind:'zs-prod-initial-friendship-schema-permit-v1',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('FRIENDSHIP_PERMIT');
+   const p=body(c);if(!pos(p?.approvalRecord)||new Set([id,p.approvalRecord,friendshipSource.evidenceRecord,friendshipSource.sourcePermitId,friendshipSource.sourceApprovalId]).size!==5||!exactKeys(p,{kind:'zs-prod-initial-friendship-schema-permit-v2',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('FRIENDSHIP_PERMIT');
    const a=await get('/issues/comments/'+p.approvalRecord,'FRIENDSHIP_APPROVAL'),e=await get('/issues/comments/'+friendshipSource.evidenceRecord,'FRIENDSHIP_SOURCE_EVIDENCE'),r=await get('/actions/runs/'+runId,'FRIENDSHIP_RUN');
-   if(!record(a,p.approvalRecord)||!exactKeys(body(a),{kind:'zs-prod-initial-friendship-schema-approval-v1',...scope})||!record(e,friendshipSource.evidenceRecord)||!runIdentity(r,runId,friendshipWorkflowId,runNumber,rev,'main','workflow_dispatch',friendshipWorkflow)||r.status!=='in_progress'||r.conclusion!==null)fail('FRIENDSHIP_APPROVAL_OR_RUN');
+   if(!record(a,p.approvalRecord)||!exactKeys(body(a),{kind:'zs-prod-initial-friendship-schema-approval-v2',...scope})||!record(e,friendshipSource.evidenceRecord)||!runIdentity(r,runId,friendshipWorkflowId,runNumber,rev,'main','workflow_dispatch',friendshipWorkflow)||r.status!=='in_progress'||r.conclusion!==null)fail('FRIENDSHIP_APPROVAL_OR_RUN');
    const evidence=body(e),w=verifyInitialReleaseClosedRecoveryWitness(evidence.witness),digest=require('node:crypto').createHash('sha256').update(JSON.stringify(w)).digest('hex');
    const pins={sourceRunId:friendshipSource.sourceRunId,sourceRunNumber:friendshipSource.sourceRunNumber,sourcePermitId:friendshipSource.sourcePermitId,sourceApprovalId:friendshipSource.sourceApprovalId};
    const result={priorNumber:6,newNumber:7,versionCount:6,deploymentCount:5,remoteAuthorized:false,publicationAllowed:false,releaseAllowed:false,apiCalls:56,rowsRead:708,rowsWritten:0,assetBuckets:0,quotaMode:'INDIVIDUALLY_APPROVED_UNKNOWN',accountQuotaVerified:false,accountUpperBoundProven:false};

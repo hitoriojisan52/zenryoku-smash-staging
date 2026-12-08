@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN47 #517 友情DDL専用安全条件適正化（承認7503744378）**：GEN46 #19 Worker真正NO_DATA変異前停止、旧許可消費済。固定非消費経路のみD1実測必須＋Worker真正NO_DATA許容、既知超過/403/429/通信異常停止、v2新規承認/permit、通常配備/旧DDL/readback不変。候補CI・独立評価・独立保全前は未完・統合不可。実DDL/接続/公開/production更新なし、#971維持。詳細7503647534。
+
 - **GEN46 #517 本番友情DDL個別承認7503127609**：GEN45統合済、Version7非公開維持。単回許可用計画fingerprintの秘密非依存検証・ログを既存offline testに追加、CI47969657848で2架空subject一致、digest06406da35729359663f3599a3bcc27b02c642d8a3408cfab0ca7937efb6e2c23。runtime/Workflow/安全条件不変。実測quota必須、実DDL・permit未実行。既存Workflow起動用connectorなし、本人操作前に可否確認。
 
 - **GEN45 #517 Version7専用友情DDL実行接続候補**：承認7502259514（準備のみ）、GEN44 main f16a8b9、成功証跡7502619680 source#13固定。既存last-access schema Workflowの明示別mode・新規owner approval/permit・実測両quota・共有排他・既存closed metadata/inventory/code proof・60CF・3固定SQL batch/atomic 3DDL・登録前後guard・結果不明非再送を共用。旧Version4/失敗readback/配備認可不変。実行許可未発行、実DDL/接続/公開/production更新なし。候補CI・独立評価・保全前は未完、#971維持。

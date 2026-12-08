@@ -396,24 +396,26 @@ async function friendshipAuthorizationFixture(){
  const at=Date.parse('2026-12-08T02:05:00Z'),rev='e'.repeat(40),plan=require('../scripts/app-native-production-last-access-schema.cjs').makeInitialFriendshipPlan(subject);
  const authEnv={...env,GITHUB_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'add_schema',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:rev,permit_record:String(permitId),initial_friendship:'true'},ref:'main'};
- const scope={revision:rev,workflowId,runNumber,targetHash,sourceRunId:47963666799,evidenceRecord:7502619680,witnessDigest:evidence.authorizationIntent.witnessDigest,planDigest:plan.digest,maxSqlBatches:3,maxDdlBatches:1,maxDdlObjects:3,maxReportedRowsReadPerBatch:2048,maxReportedRowsWrittenPerBatch:32,maxWorkerPuts:0,measuredQuotaRequired:true};
- const p={kind:'zs-prod-initial-friendship-schema-permit-v1',approvalRecord:approvalId,...scope,validUntil:'2026-12-08T02:30:00.000Z'},a={kind:'zs-prod-initial-friendship-schema-approval-v1',...scope};
+ const scope={revision:rev,workflowId,runNumber,targetHash,sourceRunId:47963666799,evidenceRecord:7502619680,witnessDigest:evidence.authorizationIntent.witnessDigest,planDigest:plan.digest,maxSqlBatches:3,maxDdlBatches:1,maxDdlObjects:3,maxReportedRowsReadPerBatch:2048,maxReportedRowsWrittenPerBatch:32,maxWorkerPuts:0,measuredD1Required:true,workerQuotaPolicy:'NON_CONSUMING_WORKER_NO_DATA_ONLY'};
+ const p={kind:'zs-prod-initial-friendship-schema-permit-v2',approvalRecord:approvalId,...scope,validUntil:'2026-12-08T02:30:00.000Z'},a={kind:'zs-prod-initial-friendship-schema-approval-v2',...scope};
  const comment=(id,body,time)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:time,updated_at:time});
  const run=(id,wf,n,revision,branch,ev,file)=>({id,workflow_id:wf,run_number:n,run_attempt:1,head_sha:revision,head_branch:branch,event:ev,path:file,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:'2026-12-08T02:00:00Z'});
  const current=run(runId,workflowId,runNumber,rev,'main','workflow_dispatch',workflow),source={...run(47963666799,442113753,13,evidence.witness.revision,'production','push','.github/workflows/app-native-production-normal-closed.yml'),status:'completed',conclusion:'success',created_at:'2026-12-08T01:34:17Z',updated_at:'2026-12-08T01:39:13Z'};
  const job={id:147132653071,run_id:47963666799,run_attempt:1,head_sha:evidence.witness.revision,name:'deploy_production_candidate',status:'completed',conclusion:'success'};
  const paths=['/issues/comments/'+permitId,'/issues/comments/'+approvalId,'/issues/comments/7502619680','/actions/runs/'+runId,'/actions/runs/47963666799','/actions/runs/47963666799/attempts/1/jobs?per_page=100'];
  const rows=[comment(permitId,p,'2026-12-08T01:59:00Z'),comment(approvalId,a,'2026-12-08T01:58:00Z'),comment(7502619680,evidence,'2026-12-08T01:56:39Z'),current,source,{total_count:3,jobs:[{...job,id:147132095390,name:'offline'},{...job,id:147132655274,name:'deploy_closed',conclusion:'skipped'},job]}];
- for(const mode of ['ok','old-kind','wrong-plan','overbroad','wrong-approval','old-evidence','changed-witness','source-failed','job-failed','job-attempt-omitted','job-attempt-wrong','job-list-incomplete','job-head-wrong','replay','wrong-run','expired','denied','revoked']){
+ for(const mode of ['ok','old-kind','gen45-kind','wrong-policy','wrong-plan','overbroad','wrong-approval','old-evidence','changed-witness','source-failed','job-failed','job-attempt-omitted','job-attempt-wrong','job-list-incomplete','job-head-wrong','replay','wrong-run','expired','denied','revoked']){
   let seen=0,revoked=false;
   const fetcher=async(url,o)=>{
    assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const i=paths.indexOf(url.split(repo)[1]);assert.ok(i>=0);seen++;
    let x=structuredClone(rows[i]);
    if(i===0&&mode==='old-kind')x.body=JSON.stringify({...p,kind:'zs-prod-last-access-schema-permit-v1'});
+   if(i===0&&mode==='gen45-kind')x.body=JSON.stringify({...p,kind:'zs-prod-initial-friendship-schema-permit-v1'});
+   if(i===0&&mode==='wrong-policy')x.body=JSON.stringify({...p,workerQuotaPolicy:'ANY_MISSING'});
    if(i===0&&mode==='wrong-plan')x.body=JSON.stringify({...p,planDigest:'f'.repeat(64)});
    if(i===0&&mode==='overbroad')x.body=JSON.stringify({...p,maxDdlObjects:4});
    if(i===0&&mode==='expired')x.body=JSON.stringify({...p,validUntil:'2026-12-08T02:04:00.000Z'});
-   if(i===1&&mode==='wrong-approval')x.body=JSON.stringify({...a,measuredQuotaRequired:false});
+   if(i===1&&mode==='wrong-approval')x.body=JSON.stringify({...a,measuredD1Required:false});
    if(i===1&&revoked)x.updated_at='2026-12-08T02:05:00Z';
    if(i===2&&mode==='old-evidence')x.updated_at='2026-12-08T02:05:00Z';
    if(i===2&&mode==='changed-witness')x.body=JSON.stringify({...evidence,witness:{...evidence.witness,packageDigest:'f'.repeat(64)}});
@@ -461,7 +463,17 @@ async function observeOrdinary(mode,initialRelease=false){
    const q=JSON.parse(o.body).query;
    assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
    const isD1=q.includes('EntryQuota');
-   if(friendshipMode&&denyWrite&&mode.endsWith('-missing')&&isD1)return response({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}});
+   if(friendshipMode&&denyWrite){
+    const suffix=mode.split('-friendship-')[1];
+    if(isD1&&suffix==='missing')return response({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[]}]}}});
+    if(isD1&&suffix==='d1-high')return response({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:day},sum:{rowsRead:3450000,rowsWritten:37}}]}]}}});
+    if(!isD1&&suffix==='worker-missing')return response({data:{viewer:{accounts:[{workersInvocationsAdaptive:[]}]}}});
+    if(!isD1&&suffix==='worker-high')return response({data:{viewer:{accounts:[{workersInvocationsAdaptive:[{sum:{requests:69000}}]}]}}});
+    if(!isD1&&suffix==='worker-denied')return response({},403);
+    if(!isD1&&suffix==='worker-rate')return response({},429);
+    if(!isD1&&suffix==='worker-malformed')return response({data:{viewer:{accounts:[]}}});
+    if(!isD1&&suffix==='worker-transport')throw Error('connection lost');
+   }
    if(unifiedMode||unifiedRecovery&&denyWrite){
     if((isD1&&mode.endsWith('-d1-denied'))||(!isD1&&mode.endsWith('-worker-denied')))return response({},403);
     if(!isD1&&mode.endsWith('-rate'))return response({},429);
@@ -568,9 +580,13 @@ async function observeOrdinary(mode,initialRelease=false){
    mod.exports.fixtureFriendshipAuthority(a,pin);
    const run=()=>mod.exports.runAuthorizedInitialFriendship({env:authEnv,authorize:a,proveMain:async x=>x===rev,fetcher,githubFetcher:async()=>{throw Error('fixture GitHub unexpected')},clock:()=>at});
    try{
-    if(mode.endsWith('-missing')){await assert.rejects(run,/NO_DATA/);assert.equal(sql,2)}
+    const suffix=mode.split('-friendship-')[1];
+    if(['missing','d1-high','worker-high','worker-denied','worker-rate','worker-malformed','worker-transport'].includes(suffix)){
+     await assert.rejects(run,suffix==='missing'?/NO_DATA/:suffix==='d1-high'?/NO_GO_QUOTA/:suffix==='worker-high'?/WORKER_RESERVE/:suffix==='worker-denied'?/WORKER_ANALYTICS_HTTP/:suffix==='worker-rate'?/REST_RETRY_AFTER|WORKER_ANALYTICS_UNAVAILABLE/:suffix==='worker-malformed'?/WORKER_ANALYTICS_UNKNOWN/:/WORKER_ANALYTICS_UNAVAILABLE/);
+     assert.equal(sql,2);assert.equal(friendshipDb.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'app_entry_friendship%'").get().n,0);
+    }
     else if(mode.endsWith('-unknown')){await assert.rejects(run,/FRIENDSHIP_DDL_RESULT_UNKNOWN_NO_RETRY/);assert.equal(sql,4)}
-    else{const result=await run();assert.equal(result.state,'initial-friendship-schema-verified');assert.equal(result.activeVersion,5);assert.equal(result.sqlBatches,3);assert.equal(result.workerPuts,0);assert.equal(result.rowsWritten,0);assert.equal(result.publicationAllowed,false);assert.equal(sql,5);assert.ok(result.apiCalls<=60);assert.equal(friendshipDb.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'app_entry_friendship%'").get().n,3)}
+    else{const result=await run();assert.equal(result.state,'initial-friendship-schema-verified');assert.equal(result.activeVersion,5);assert.equal(result.sqlBatches,3);assert.equal(result.workerPuts,0);assert.equal(result.rowsWritten,0);assert.equal(result.publicationAllowed,false);assert.equal(result.quotaMode,suffix==='worker-missing'?'NON_CONSUMING_WORKER_NO_DATA':'MEASURED');assert.equal(result.accountQuotaVerified,suffix!=='worker-missing');assert.equal(result.accountUpperBoundProven,false);assert.equal(sql,5);assert.ok(result.apiCalls<=60);assert.equal(friendshipDb.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'app_entry_friendship%'").get().n,3)}
     assert.equal(puts,1);const stop=calls;await assert.rejects(run,/FRIENDSHIP_CONSUMED/);assert.equal(calls,stop);
    }finally{friendshipDb.close()}return;
   }
@@ -862,8 +878,8 @@ async function observeOrdinary(mode,initialRelease=false){
  for(const suffix of ['both','d1','worker','measured','prior','d1-high','worker-high','d1-denied','worker-denied','rate','malformed','transport','rows','write','wrong-source','wrong-intent','overbroad','wrong-approval','revoked-before-sql','revoked-after-sql','evidence-after-sql'])await observeOrdinary('recovery-initial-auth-unified-'+suffix,true);
  console.log('GEN42 unified NO_DATA readback: 21 lifecycle cases, separate source/approval, one catalog/no PUT, fail-closed errors/revocation/non-replay PASS');
  await friendshipAuthorizationFixture();
- for(const suffix of ['ok','missing','unknown'])await observeOrdinary('recovery-initial-friendship-'+suffix,true);
- console.log('GEN45 initial friendship adapter: measured gate, exact 3 batches, unchanged active version, unknown DDL no retry PASS');
+ for(const suffix of ['ok','worker-missing','missing','d1-high','worker-high','worker-denied','worker-rate','worker-malformed','worker-transport','unknown'])await observeOrdinary('recovery-initial-friendship-'+suffix,true);
+ console.log('GEN47 initial friendship adapter: measured D1, strict Worker NO_DATA only, exact 3 batches, unchanged active version, unknown DDL no retry PASS');
  console.log('GEN38 initial-release readback: separate source authorization, mid-run revocation, no repeat PASS');
  const readbackMode=mod.exports.normalReadbackMode;
  for(const [inputs,expected] of [[{},'legacy'],[{ordinary_readback:'true'},'ordinary'],[{initial_release_readback:'true',ordinary_readback:'false'},'initial-release'],[{ordinary_readback:'false',initial_release_readback:'false'},'legacy']])assert.equal(readbackMode({inputs}),expected);
