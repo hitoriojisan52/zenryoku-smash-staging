@@ -22,6 +22,11 @@ on:
         required: false
         type: boolean
         default: false
+      initial_release_existing_version_deploy:
+        description: 'Separately approved deploy of the exact already-created Version 8; routes and Cron stay closed.'
+        required: false
+        type: boolean
+        default: false
       initial_release_line_menu_prepare:
         description: 'Separately approved additive LINE catalog only; no activation or publication.'
         required: false
@@ -91,7 +96,8 @@ jobs:
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
       !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect &&
-      !(inputs.ordinary_closed_update && inputs.initial_release_version_upload)
+      !(inputs.ordinary_closed_update && inputs.initial_release_version_upload) &&
+      !(inputs.initial_release_existing_version_deploy && (inputs.ordinary_closed_update || inputs.initial_release_version_upload))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: app-native-business-production
@@ -104,7 +110,7 @@ jobs:
         with:
           node-version: '22'
       - name: Prepare pinned offline build dependencies (no production credentials)
-        if: ${{ !inputs.initial_release_version_upload }}
+        if: ${{ !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy }}
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
           "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
@@ -113,7 +119,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
           npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: Reuse existing read-only GAS metadata tool for version upload
-        if: ${{ inputs.initial_release_version_upload }}
+        if: ${{ inputs.initial_release_version_upload || inputs.initial_release_existing_version_deploy }}
         run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: One approved closed deployment with exact pre/post witnesses
         env:
@@ -147,7 +153,7 @@ jobs:
       inputs.expected_sha == github.sha &&
       (inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect) &&
       !(inputs.initial_release_line_menu_prepare && inputs.initial_release_line_menu_inspect) &&
-      !inputs.ordinary_closed_update && !inputs.initial_release_version_upload
+      !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: app-native-business-production
