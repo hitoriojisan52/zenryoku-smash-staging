@@ -23,6 +23,15 @@ function publicBindingPlan(input,{lastAccessSchemaVerified=false}={}){
  const bindings=[{name:'APP_NATIVE_BFF_DB',type:'d1',id:t.databaseId},{name:assetBinding,type:'assets'},...Object.entries(plain).map(([name,text])=>({name,type:'plain_text',text}))];
  return {bindings,expectedRetained,releaseAllowed:false,deploymentAllowed:false,missingActivationScope:['developer-enrollment',...(lastAccessSchemaVerified===true?[]:['last-access-schema']),'my-smash','messaging-cutover','notification-send','cron','tournament-entry']};
 }
+// GEN44 offline desired connection settings. Do not emit an executable
+// publication plan or secret value; the deployed binding plan remains closed.
+// The two bot identities must be independently observed before execution.
+function initialReleaseConnectionPlan(input,{messagingBotId,linkedBotId}={}){
+ const target=validateProductionTarget(input);
+ if(!/^U[0-9a-f]{32}$/i.test(messagingBotId||'')||messagingBotId!==linkedBotId)fail('FRIENDSHIP_LINK');
+ const plain={APP_NATIVE_MESSAGING_CHANNEL_ID:target.messagingChannelId,APP_NATIVE_MESSAGING_BOT_ID:messagingBotId,APP_NATIVE_LINE_FRIENDSHIP_BOT_ID:linkedBotId,APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true',APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'true',ZS_APP_PRODUCTION_MESSAGING_ENABLED:'true',ZS_APP_PRODUCTION_MENU_ENABLED:'true',ZS_APP_PRODUCTION_CRON_ENABLED:'true',APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true',...Object.fromEntries(['MEMBER_PUBLIC_ENABLED','ENABLED','STORE_ENABLED','IMAGE_ENABLED','MANAGED_ENABLED','MUTATIONS_ENABLED','VALIDATION_ONLY'].map(k=>['APP_NATIVE_MY_SMASH_'+k,'true']))};
+ return Object.freeze({desiredPlain:Object.freeze(plain),requiredSecretNames:Object.freeze(['APP_NATIVE_MESSAGING_SECRET']),releaseFlagRequired:'true',webhook:target.origin+'/d1-app/v1/line/webhook',callback:target.callback,fullEndpoint:target.fullEndpoint,cron:Object.freeze(['0 15 * * *','0-9 3 * * *']),requiredEvidence:Object.freeze(['version-7-pin','friendship-schema-exact','initial-registration-preserved','production-line-identity-and-independent-bot-link','closed-and-rollback-ready','separate-publication-approval']),deploymentAllowed:false,publicationAllowed:false});
+}
 function bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified=false}={}){
  const publicPlan=publicBindingPlan(input,{lastAccessSchemaVerified});
  if(!/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')||!/^\S{16,128}$/.test(lineSecret||'')||seed===lineSecret)fail('CONFIG');
@@ -89,4 +98,4 @@ function materializeBundle(options){return buildBundle(options,false);}
  const main=initialRelease?initialReleaseModuleName:moduleName;
  return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={publicBindingPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,initialReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,assetBinding,pdfConfig};

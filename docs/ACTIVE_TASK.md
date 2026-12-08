@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN44 #517 正式公開準備（承認7502259514）**：Version7実非公開配備成功7502225660、D1/Worker両NO_DATA、56CF/708read/0write。既存初期登録・V12受入再利用。旧最終アクセスDDL実行器Version4専用を再起動せず、既存60表/163object→友情表1+trigger2（61表/166object）の独立厳密catalog・初期登録guard・atomic DDL候補、接続予定binding/独立bot照合・既存release条件をoffline検証。旧DDL/配備認可不変。実DDL/接続/公開/production更新は別承認、実Version7 pin・現物接続証拠・公開/再閉鎖/切戻し実行器の接続は未完。大会休止、#1010/#1012分離、#971維持。
+
 - **GEN42 #517 欠測対策統一候補（承認7501878214）**：#12 run47958711424 D1 NO_DATA、Worker照会/資産POST/PUT/SQL前停止、旧許可消費済。別kindの新規個別リスク承認・単回許可で初回非公開コード更新と結果不明時の独立読戻しに既存typed D1/Worker欠測証拠を共用、両方/片方真正NO_DATAのみ。既知不足/超過・403/429/通信異常停止、通常70%+reserve、60CF/固定3catalog（復旧1）各reported<=2048/0write/1PUT（復旧0）/6bucket（復旧0）、固定対象/旧pin/閉鎖/排他/非再送維持。日次全account上界未証明、実環境操作は別承認。基準faf89ff、production不変更、#971維持。
 
 - **GEN40 #517 Worker NO_DATA接続候補（承認7499756016）**：#11 run47945501506は実行認可・build成功後Worker NO_DATA、資産POST/PUT/SQL前停止、旧permit消費済。既存typed reader・固定予算を再利用、初回非公開push専用の別kindと明示リスク・D1実測必須、Worker厳密NO_DATAのみ限定、通常実測・既知不足/403/429/通信異常/60CF/単回/非再送/旧pin/排他維持。旧readbackは実測条件維持（sourceの新kind照合のみ）。新規実本番配備は別承認。候補CI/独立評価/保全後のみmain統合。基準5458dd7、production不変更。#971停止維持。
