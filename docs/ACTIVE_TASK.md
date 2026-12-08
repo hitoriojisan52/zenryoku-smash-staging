@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN57 #517 LINE既存defaultのAPI仕様差異候補**：GEN56 #17 run48013734100 job147298214606 16:50:35 JST initial_snapshot/line_read/1 token/6 LINE calls/0 POSTで停止。旧permit7509988929消費済、#16結果は未確定。6番目の照会はdefault GET。公式 https://developers.line.biz/ja/reference/messaging-api/#get-default-rich-menu-id では別チャネル設定時403、未設定404。403は有力仮説であり実status未確認。read-only inspectのみ固定default GETの403をunobservable_403として観測し、未設定/既知IDと区別、二重snapshot、0 POST、完全catalogでもdefault未確認を独立状態にする。その他403/429/Retry-After/通信異常/変化は停止、通常prepareの403停止を維持。固定phase/HTTP statusのみログ追加。権限/旧環境/公開/本番/費用変更なし、新規permitなし。CI/独立評価/保全前は候補、#971維持。次は個別承認の上で必要な照合、書込許可は別判断。
+
 - **GEN56 #517 LINE準備結果不明の読取専用照合候補**：GEN55 #1034 main3b094934統合（7509722242）。#16 run48010138580失敗/旧permit消費済、LINE部分登録の有無未確定。既存normal-closed Workflow内の別inspect mode、別kind単回認可、#16失敗run固定、最大40 LINE GET＋短命token1、メニューPOST0（catalogとtransport両方拒否）、旧default/webhook/個人link/通知/配備/公開変更なし。固定Bot/25定義/25alias/画像照合、安定した二重snapshotからabsent/complete_verified/partial_or_conflictingを分類。過去の旧環境不変の証明とは区別、結果不明/変化/競合は再送禁止。架空正負回帰・CI/独立評価/独立保全後のみ統合。実LINE読取/新permit/追加書込は未実行、実行には個別承認、#971維持。
 
 - **GEN55 #517 LINE準備 #16 停止の原因切分け**：GEN54 main b6a7b235、承認7509257399・permit7509290144、run48010138580 #16 attempt1、offline成功、固定ソース取得成功、job147286497494 16:25:30 JST `PRODUCTION_LINE_MENU_NO_GO_UNKNOWN`。LINE POST有無未確定、旧permit再利用・再起動禁止、配備jobはskip。候補PR #1034で実PNG生成をtoken前へ移動し、実Chromiumのoffline CIと非機密phase/送信試行数/HTTP成功数を追加。根因は未確定、CI/独立評価/保全後のみ統合。実LINE現況照合・部分状態停止、追加実行には別の個別許可。Version8再作成禁止、production不変、#971維持。GEN54 main統合・独立評価・保全完了（7509053251）。

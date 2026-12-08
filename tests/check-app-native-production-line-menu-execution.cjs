@@ -68,7 +68,7 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
   f.entries.set('/actions/runs/48010138580',{...r,id:48010138580,run_number:16,head_sha:'b6a7b235a94f383faf378b484722440c997aeeb9',status:'completed',conclusion:'failure'});
   return f;
  }
- for(const mode of ['absent','partial','unexpected-namespace','complete','image-mismatch','changed','old-permit']){
+ for(const mode of ['absent','partial','unexpected-namespace','complete','image-mismatch','changed','old-permit','default-403','complete-default-403','default-404','default-change','other-403','default-429','default-403-retry']){
   const f=inspectFixture();
   if(mode==='old-permit'){const p=f.entries.get('/issues/comments/'+permitId);p.body=JSON.stringify({...JSON.parse(p.body),kind:'zs-prod-initial-release-line-menu-permit-v1'});}
   const auth=await createLineMenuAuthorization(f.args),png=Buffer.alloc(128);
@@ -80,29 +80,42 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
    aliasList=[['registration',defs.registration],...Object.entries(defs.tabs)].map(([key],n)=>({richMenuAliasId:key==='registration'?menus.registrationAlias:tabs.tabAlias(key,12),richMenuId:catalog[n].richMenuId}));
   }finally{fs.rmSync(folder,{recursive:true,force:true});}
   const records=[{richMenuId:old,name:'legacy'}],aliases=[{richMenuAliasId:'legacy',richMenuId:old}];
-  if(['complete','image-mismatch'].includes(mode)){records.push(...catalog);aliases.push(...aliasList);}
+  if(['complete','image-mismatch','complete-default-403'].includes(mode)){records.push(...catalog);aliases.push(...aliasList);}
   if(mode==='partial')records.push(catalog[0]);
   if(mode==='unexpected-namespace')records.push({...catalog[0],name:'ZS-D1-PRD-unexpected'});
-  let catalogPosts=0,lineCalls=0,listReads=0;
+  let catalogPosts=0,lineCalls=0,listReads=0,defaultReads=0,stop=null;
   const fetcher=async(u,o)=>{const p=new URL(u).pathname;if(p==='/oauth2/v3/token')return Response.json({access_token:token,token_type:'Bearer',expires_in:900});
    lineCalls++;if(o.method!=='GET'){catalogPosts++;throw Error('read-only violation')}
    if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:target.legacyLine.botBasicId});
    if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:'https://old.invalid/webhook',active:true});
    if(p==='/v2/bot/richmenu/list'){listReads++;return Response.json({richmenus:mode==='changed'&&listReads===2?[...records,catalog[0]]:records});}
-   if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases});
-   if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:old});
+   if(p==='/v2/bot/richmenu/alias/list')return mode==='other-403'?new Response(null,{status:403}):Response.json({aliases});
+   if(p==='/v2/bot/user/all/richmenu'){
+    defaultReads++;
+    if(mode==='default-403-retry')return new Response(null,{status:403,headers:{'Retry-After':'2'}});
+    if(mode==='default-429')return new Response(null,{status:429});
+    if(['default-403','complete-default-403'].includes(mode)||mode==='default-change'&&defaultReads===1)return new Response(null,{status:403});
+    if(mode==='default-404'||mode==='default-change')return new Response(null,{status:404});
+    return Response.json({richMenuId:old});
+   }
    if(p.endsWith('/content'))return new Response(mode==='image-mismatch'?Buffer.from('mismatch'):png);
    throw Error('unexpected');
   };
-  const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:auth,fetcher,root,renderMenu:()=>png});
-  if(['changed','old-permit'].includes(mode))await assert.rejects(run);else{
+  const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:auth,fetcher,root,renderMenu:()=>png,report:v=>{stop=v}});
+  if(['changed','old-permit','default-change','other-403','default-429','default-403-retry'].includes(mode)){
+   await assert.rejects(run);
+   if(mode==='other-403'){assert.equal(stop.phase,'snapshot_aliases');assert.equal(stop.lastHttpStatus,403);}
+   if(['default-429','default-403-retry'].includes(mode)){assert.equal(stop.phase,'snapshot_default');assert.equal(stop.lastHttpStatus,mode==='default-429'?429:403);}
+  }else{
    const r=await run();assert.equal(r.state,'line-menu-inspection-only');assert.equal(r.mutationCount,0);assert.equal(r.retryAllowed,false);
-   assert.equal(r.inspectionState,mode==='absent'?'absent':mode==='complete'?'complete_verified':'partial_or_conflicting');
-   assert.equal(r.lineCalls,['complete','image-mismatch'].includes(mode)?36:11);
+   assert.equal(r.inspectionState,['absent','default-403','default-404'].includes(mode)?'absent':mode==='complete'?'complete_verified':mode==='complete-default-403'?'complete_catalog_default_unverified':'partial_or_conflicting');
+   assert.equal(r.defaultState,['default-403','complete-default-403'].includes(mode)?'unobservable_403':mode==='default-404'?'not_set':'api_set');
+   assert.equal(r.defaultCandidate,['default-403','complete-default-403'].includes(mode)?null:false);
+   assert.equal(r.lineCalls,['complete','image-mismatch','complete-default-403'].includes(mode)?36:11);
   }
   assert.equal(catalogPosts,0);assert.ok(lineCalls<=40);const count=lineCalls;await assert.rejects(run);assert.equal(lineCalls,count);
  }
- for(const mode of ['success','render-failure','rate-limit','unknown-ack','bad-ack','wrong-bot']){
+ for(const mode of ['success','render-failure','rate-limit','unknown-ack','bad-ack','wrong-bot','default-403']){
   const f=fixture(),a=await createLineMenuAuthorization(f.args),oldRecord={richMenuId:old,name:'legacy'},oldAlias={richMenuAliasId:'legacy',richMenuId:old},records=[oldRecord],aliases=[oldAlias],images=new Map(),calls=[];
   let mutation=0,rendered=0,stop=null;
   const png=Buffer.alloc(128);png.set([137,80,78,71,13,10,26,10]);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
@@ -115,7 +128,7 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
     if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:'https://old.invalid/webhook',active:true});
     if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:records});
     if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases});
-    if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:old});
+    if(p==='/v2/bot/user/all/richmenu')return mode==='default-403'?new Response(null,{status:403}):Response.json({richMenuId:old});
     if(p.endsWith('/content'))return new Response(images.get(p.split('/')[4]));
    }
    if(o.method==='POST'){
@@ -132,7 +145,7 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
   const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:a,fetcher:provider,root,report:v=>{stop=v},renderMenu:tiles=>{rendered++;assert.equal(calls.length,0,'render must precede LINE token');if(mode==='render-failure')throw Error('fixture secret must not be logged');return realRender&&mode==='success'?require('../scripts/app-native-rich-menu-deploy.cjs').renderSky(tiles):png}});
   if(mode==='success'){
    const r=await run();assert.equal(r.created,25);assert.equal(r.aliasesCreated,25);assert.equal(r.images,7);assert.equal(rendered,7);assert.equal(r.tokenIssues,1);assert.equal(r.lineCalls,116);assert.equal(mutation,75);assert.equal(r.cloudflareCalls,0);assert.equal(r.accountQuotaVerified,false);assert.equal(r.publicationAllowed,false);assert.equal(r.retryAllowed,false);assert.equal(records.length,26);assert.equal(aliases.length,26);
-  }else{await assert.rejects(run);assert.equal(mutation,['wrong-bot','render-failure'].includes(mode)?0:mode==='rate-limit'?1:2);assert.ok(stop);assert.equal(stop.postAttempts,mutation);assert.equal(stop.writeOutcome,mutation===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED');assert.equal(stop.retryAllowed,false);assert.ok(!JSON.stringify(stop).includes('fixture secret'));if(mode==='render-failure'){assert.equal(stop.phase,'local_render');assert.equal(stop.tokenIssues,0);assert.equal(calls.length,0)}}
+  }else{await assert.rejects(run);assert.equal(mutation,['wrong-bot','render-failure','default-403'].includes(mode)?0:mode==='rate-limit'?1:2);assert.ok(stop);assert.equal(stop.postAttempts,mutation);assert.equal(stop.writeOutcome,mutation===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED');assert.equal(stop.retryAllowed,false);assert.ok(!JSON.stringify(stop).includes('fixture secret'));if(mode==='render-failure'){assert.equal(stop.phase,'local_render');assert.equal(stop.tokenIssues,0);assert.equal(calls.length,0)}if(mode==='default-403'){assert.equal(stop.phase,'snapshot_default');assert.equal(stop.lastHttpStatus,403);assert.equal(mutation,0)}}
   const count=calls.length;await assert.rejects(run);assert.equal(calls.length,count);assert.deepEqual(records[0],oldRecord);assert.deepEqual(aliases[0],oldAlias);
   assert.ok(calls.every(([u])=>/^https:\/\/api(?:-data)?\.line\.me\//.test(u)));
   assert.ok(!calls.some(([u,m])=>m==='POST'&&/\/v2\/bot\/(?:user|channel|message)\//.test(u)));
