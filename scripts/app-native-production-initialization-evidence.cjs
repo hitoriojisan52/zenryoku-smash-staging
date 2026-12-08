@@ -36,7 +36,7 @@ function verifyHistoricalEvidence({plan,target,records}={}){
 // The authoritative readers must be the existing strict GraphQL readers.
 // Capture actual observations or an exact typed missing result. Never make
 // up zero metrics, or convert any other error into missing.
-async function collectInitialQuotaEvidence({account,token,fetcher=fetch,clock=Date.now}={}){
+async function collectInitialQuotaEvidence({account,token,fetcher=fetch,clock=Date.now,requireD1Measured=false}={}){
  if(!/^[a-f0-9]{32}$/.test(account||'')||!/^\S{20,500}$/.test(token||'')||typeof fetcher!=='function'||typeof clock!=='function')fail('QUOTA_CONFIG');
  const start=clock();if(!Number.isFinite(start))fail('QUOTA_WINDOW');
  const day=iso(start).slice(0,10);
@@ -50,7 +50,7 @@ async function collectInitialQuotaEvidence({account,token,fetcher=fetch,clock=Da
  try{
   const q=await checkQuota({account,token,fetcher,now:dAt});verifyQuota(q,current());
   d1=Object.freeze({state:'observed',...q});
- }catch(e){if(e?.message!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')throw e;d1=missing(dAt)}
+ }catch(e){if(e?.message!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA'||requireD1Measured)throw e;d1=missing(dAt)}
  const wAt=current();
  try{
   const q=await checkWorkerQuota({account,token,fetcher,now:wAt}),now=current();

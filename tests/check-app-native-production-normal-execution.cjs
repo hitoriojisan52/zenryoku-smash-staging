@@ -138,7 +138,7 @@ async function simulate(mode){
  }finally{db.close()}
 }
 // GEN32: offline evidence only, no real review or permission granted.
-async function productionPushFixture({runner=false,faultAfter=()=>false}={}){
+async function productionPushFixture({runner=false,workerMissing=false,faultAfter=()=>false}={}){
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=70,runId=91000001,workflow='.github/workflows/app-native-production-normal-closed.yml',previousProductionRevision='e'.repeat(40),environmentId=12345;
  const who={id:ownerId,login:owner,type:'User'},repository={id:repositoryId,full_name:repo};
  const pins={revision,previousProductionRevision,workflowId,runNumber,targetHash,priorVersionHash:runner?versionHash(id(4)):'b'.repeat(64),priorDeploymentHash:runner?deploymentCommitment(old[0].id):'c'.repeat(64),priorRevision:runner?'c'.repeat(40):'d'.repeat(40)};
@@ -164,7 +164,18 @@ async function productionPushFixture({runner=false,faultAfter=()=>false}={}){
  // this remains a non-authorizing candidate, not a new runtime mode.
  const initialApproval={...a,body:JSON.stringify({...JSON.parse(a.body),kind:'zs-prod-production-push-initial-release-closed-approval-v1'})};
  const initialPermit={...p,body:JSON.stringify({...JSON.parse(p.body),kind:'zs-prod-production-push-initial-release-closed-permit-v1'})};
+ const policy={risk:'WORKER_ACCOUNT_DAILY_BOUND_UNPROVEN',d1MeasuredRequired:true,maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6};
+ const missingApproval={...initialApproval,body:JSON.stringify({...JSON.parse(initialApproval.body),...policy,kind:'zs-prod-production-push-initial-release-worker-no-data-approval-v1'})};
+ const missingPermit={...initialPermit,body:JSON.stringify({...JSON.parse(initialPermit.body),...policy,kind:'zs-prod-production-push-initial-release-worker-no-data-permit-v1'})};
+ const verifyMissing=mod.exports.verifyProductionPushWorkerMissingEvidence;
+ const missingArgs={...args,approval:missingApproval,permit:missingPermit};
+ assert.equal(verifyMissing(missingArgs).initialReleaseWorkerMissingApproved,true);
+ assert.equal(verifyMissing(missingArgs).deploymentAllowed,false);
+ assert.throws(()=>verifyMissing({...missingArgs,approval:initialApproval}),/PRODUCTION_PUSH_EVIDENCE/);
+ assert.throws(()=>verifyMissing({...missingArgs,permit:initialPermit}),/PRODUCTION_PUSH_EVIDENCE/);
+ for(const patch of [{risk:'OTHER'},{d1MeasuredRequired:false},{maxWorkerPuts:2},{maxSqlCalls:4},{maxAssetBuckets:7},{maxReportedRowsReadPerCall:2049}])assert.throws(()=>verifyMissing({...missingArgs,permit:{...missingPermit,body:JSON.stringify({...JSON.parse(missingPermit.body),...patch})}}),/PRODUCTION_PUSH_EVIDENCE/);
  const verifyInitial=mod.exports.verifyProductionPushInitialReleaseEvidence;
+ assert.throws(()=>verifyInitial(missingArgs),/PRODUCTION_PUSH_EVIDENCE/);
  const initialArgs={...args,approval:initialApproval,permit:initialPermit};
  const initialResult=verifyInitial(initialArgs);
  assert.equal(initialResult.remoteAuthorized,false);assert.equal(initialResult.deploymentAllowed,false);assert.equal(initialResult.publicationAllowed,false);
@@ -181,7 +192,8 @@ async function productionPushFixture({runner=false,faultAfter=()=>false}={}){
  const paths=['/actions/runs/'+runId,'/issues/517/comments?since='+since+'&per_page=100','/issues/comments/'+a.id,'/branches/main','/branches/production','/rules/branches/production?per_page=100&page=1','/environments/app-native-business-production','/environments/app-native-business-production/deployment-branch-policies?per_page=100','/actions/runs/'+runId+'/approvals','/actions/runs/'+runId+'/attempts/1/jobs?per_page=100'];
  const values=[args.run,[{body:'unrelated'},a,p],a,args.main,args.production,effectiveRules,args.environment,args.branchRules,args.reviews,args.jobs];
  if(runner){
-  const proofValues=[args.run,[{body:'unrelated'},initialApproval,initialPermit],initialApproval,...values.slice(3)];
+  const selectedApproval=workerMissing?missingApproval:initialApproval,selectedPermit=workerMissing?missingPermit:initialPermit;
+  const proofValues=[args.run,[{body:'unrelated'},selectedApproval,selectedPermit],selectedApproval,...values.slice(3)];
   let githubCalls=0;
   const githubFetcher=async(url,o)=>{
    const n=paths.findIndex(x=>url==='https://api.github.com/repos/'+repo+x);githubCalls++;
@@ -243,16 +255,16 @@ async function productionPushFixture({runner=false,faultAfter=()=>false}={}){
  console.log('GEN38 initial-release evidence: distinct exact records, no mixed selection, bounded read-only requests');
  // The selector is read-only and emits a fixed route only after the complete
  // proof. The execution authorization remains separate and must revalidate.
- for(const mode of ['observe','initial-release','mixed','missing','wrong-approval']){
+ for(const mode of ['observe','initial-release','worker-missing','mixed','mixed-worker-missing','missing','wrong-approval']){
   const calls=[];
-  const rows=mode==='observe'?[a,p]:mode==='initial-release'||mode==='wrong-approval'?[initialApproval,initialPermit]:mode==='mixed'?[a,p,initialApproval,{...initialPermit,id:p.id+10}]:[];
+  const rows=mode==='observe'?[a,p]:mode==='initial-release'||mode==='wrong-approval'?[initialApproval,initialPermit]:mode==='mixed'?[a,p,initialApproval,{...initialPermit,id:p.id+10}]:mode==='worker-missing'?[missingApproval,missingPermit]:mode==='mixed-worker-missing'?[initialApproval,initialPermit,{...missingPermit,id:p.id+10}]:[];
   const read=async(url,o)=>{
    const i=calls.length;calls.push(url);assert.equal(url,'https://api.github.com/repos/'+repo+paths[i]);assert.equal(o.method,'GET');assert.equal(o.body,undefined);
-   return new Response(JSON.stringify(i===1?rows:i===2?(mode==='observe'||mode==='wrong-approval'?a:initialApproval):values[i]));
+   return new Response(JSON.stringify(i===1?rows:i===2?(mode==='observe'||mode==='wrong-approval'?a:mode==='worker-missing'?missingApproval:initialApproval):values[i]));
   };
   const select=()=>mod.exports.selectProductionPushMode({env:authEnv,event:args.event,fetcher:read,clock:()=>now});
-  if(mode==='observe'||mode==='initial-release'){
-   const result=await select();assert.equal(result.mode,mode);assert.equal(result.evidence.remoteAuthorized,false);assert.equal(result.evidence.deploymentAllowed,false);assert.equal(calls.length,10);
+  if(['observe','initial-release','worker-missing'].includes(mode)){
+   const result=await select();assert.equal(result.mode,mode==='worker-missing'?'initial-release':mode);if(mode==='worker-missing')assert.equal(result.evidence.initialReleaseWorkerMissingApproved,true);assert.equal(result.evidence.remoteAuthorized,false);assert.equal(result.evidence.deploymentAllowed,false);assert.equal(calls.length,10);
   }else{await assert.rejects(select,/PRODUCTION_PUSH_EVIDENCE/);assert.equal(calls.length,mode==='wrong-approval'?10:2)}
  }
  console.log('GEN38 production push route selection: exact exclusive proof, no credentials or remote authority PASS');
@@ -375,6 +387,7 @@ async function observeOrdinary(mode,initialRelease=false){
  const w={id:workerId,name:spec.worker,deployed_on:'2026-12-05T11:34:33Z',subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const ds=items=>({...envelope({deployments:items}),result_info:{page:1,count:items.length,total_count:items.length,total_pages:1}});
  let post=false,at=now,calls=0,sql=0,graph=0,versionReads=0,workerReads=0,authorizations=0,sessions=0,bucketCalls=0,puts=0,ordinaryVersion=null,witness=null,denyWrite=false;
+ const workerMissingMode=mode.startsWith('authorized-initial-worker-missing-');
  const authorizedMode=mode.startsWith('authorized-'),exceptionMode=mode.startsWith('authorized-exception-'),providerShape=mode==='authorized-exception-provider-shape'||mode.startsWith('runner-settings-');
  const recoveryMode=mode.startsWith('recovery-'),reusableRecovery=mode.startsWith('recovery-reusable-'),unknownRecovery=mode.startsWith('recovery-unknown-')||reusableRecovery;
  const runnerMode=mode.startsWith('runner-')||authorizedMode||recoveryMode;const bucketPlan=mode==='runner-six-buckets'?6:mode==='runner-five-buckets'?5:3;
@@ -386,6 +399,10 @@ async function observeOrdinary(mode,initialRelease=false){
    const q=JSON.parse(o.body).query;
    assert.ok(q.includes('EntryQuota')||q.includes('ProductionWorkerQuota'));
    const isD1=q.includes('EntryQuota');
+   if(workerMissingMode&&!isD1&&mode.endsWith('-denied'))return response({},403);
+   if(workerMissingMode&&!isD1&&mode.endsWith('-rate'))return response({},429);
+   if(workerMissingMode&&!isD1&&mode.endsWith('-malformed'))return response({data:{viewer:{accounts:[]}}});
+   if(workerMissingMode&&!isD1&&mode.endsWith('-transport'))throw Error('connection lost');
    if(unknownRecovery&&denyWrite&&mode==='recovery-unknown-denied')return response({},403);
    if(unknownRecovery&&denyWrite&&mode==='recovery-unknown-rate')return response({},429);
    if(unknownRecovery&&denyWrite&&mode==='recovery-unknown-malformed')return response({data:{viewer:{accounts:[]}}});
@@ -393,9 +410,9 @@ async function observeOrdinary(mode,initialRelease=false){
    if(exceptionMode&&((isD1&&mode==='authorized-exception-denied')||(!isD1&&mode==='authorized-exception-worker-denied')))return response({},403);
    if(exceptionMode&&mode==='authorized-exception-rate')return response({},429);
    if(exceptionMode&&mode==='authorized-exception-malformed')return response({data:{viewer:{accounts:[]}}});
-   const dMissing=mode==='recovery-initial-no-data'&&denyWrite||unknownRecovery&&denyWrite&&mode!=='recovery-reusable-measured'&&mode!=='recovery-reusable-worker-missing'||['no-data','runner-no-data','authorized-initial-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied','authorized-exception-provider-shape'].includes(mode);
-   const wMissing=unknownRecovery&&denyWrite&&mode!=='recovery-reusable-measured'&&mode!=='recovery-reusable-d1-missing'||['authorized-exception-both','authorized-exception-worker','authorized-exception-provider-shape'].includes(mode);
-   return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:dMissing?[]:[{dimensions:{date:day},sum:{rowsRead:mode==='authorized-exception-d1-high'?3450000:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:wMissing?[]:[{sum:{requests:mode==='authorized-exception-worker-high'?69000:42}}]}]}}});
+   const dMissing=mode==='authorized-initial-worker-missing-d1'||mode==='recovery-initial-no-data'&&denyWrite||unknownRecovery&&denyWrite&&mode!=='recovery-reusable-measured'&&mode!=='recovery-reusable-worker-missing'||['no-data','runner-no-data','authorized-initial-no-data','authorized-exception-both','authorized-exception-d1','authorized-exception-worker-high','authorized-exception-worker-denied','authorized-exception-provider-shape'].includes(mode);
+   const wMissing=workerMissingMode&&!mode.endsWith('-measured')&&!mode.endsWith('-high')||unknownRecovery&&denyWrite&&mode!=='recovery-reusable-measured'&&mode!=='recovery-reusable-d1-missing'||['authorized-exception-both','authorized-exception-worker','authorized-exception-provider-shape'].includes(mode);
+   return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:dMissing?[]:[{dimensions:{date:day},sum:{rowsRead:['authorized-exception-d1-high','authorized-initial-worker-missing-d1-high'].includes(mode)?3450000:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:wMissing?[]:[{sum:{requests:['authorized-exception-worker-high','authorized-initial-worker-missing-high'].includes(mode)?69000:42}}]}]}}});
   }
   if(recoveryMode&&denyWrite&&o.method!=='GET'&&url!=='https://api.cloudflare.com/client/v4/graphql'&&url!==root+'d1/database/'+databaseId+'/query')throw Error('recovery attempted mutation');
   if(runnerMode&&url===root+sp+'/assets-upload-session'){
@@ -580,13 +597,14 @@ async function observeOrdinary(mode,initialRelease=false){
  }
  if(authorizedMode&&initialRelease){
   const reports=[];
-  const f=await productionPushFixture({runner:true,faultAfter:()=>mode==='authorized-initial-post-github-read'&&post});
+  const f=await productionPushFixture({runner:true,workerMissing:workerMissingMode,faultAfter:()=>mode==='authorized-initial-post-github-read'&&post});
   const run=()=>mod.exports.fixtureAuthorizedInitialReleasePushCandidate({env:f.authEnv,authorize:f.auth,proveMain:f.proveMain,fetcher,githubFetcher:f.githubFetcher,clock:()=>at,report:(n,x)=>reports.push([n,x])});
   // The new authority never works with the old ordinary runner.
   await assert.rejects(()=>mod.exports.runOrdinaryClosedCandidate({input,workerId,priorId,priorRevision,pack,assets,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,authorize:f.auth,fetcher,clock:()=>at}),/ORDINARY_RUNNER_NOT_ACTIVE/);assert.equal(calls,0);
-  if(['authorized-initial-ok','authorized-initial-repeat'].includes(mode)){
-   const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.ok(calls<=60);assert.equal(result.rowsWritten,0);assert.equal(result.publicationAllowed,false);assert.equal(result.releaseAllowed,false);assert.equal(puts,1);assert.equal(sql,3);
-  }else if(mode==='authorized-initial-no-data'){await assert.rejects(run,/NO_DATA/);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0);}
+  if(['authorized-initial-ok','authorized-initial-repeat','authorized-initial-worker-missing-ok','authorized-initial-worker-missing-measured'].includes(mode)){
+   const result=await run();assert.equal(result.newNumber,5);assert.equal(result.apiCalls,calls);assert.ok(calls<=60);assert.equal(result.rowsWritten,0);assert.equal(result.publicationAllowed,false);assert.equal(result.releaseAllowed,false);assert.equal(puts,1);assert.equal(sql,3);if(workerMissingMode){assert.equal(result.quotaMode,mode.endsWith('-measured')?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN');assert.equal(result.accountQuotaVerified,mode.endsWith('-measured'));assert.equal(result.accountUpperBoundProven,false);assert.equal(graph,2);}
+  }else if(workerMissingMode){await assert.rejects(run);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0);assert.equal(graph,mode.includes('-d1')?1:2);}
+  else if(mode==='authorized-initial-no-data'){await assert.rejects(run,/NO_DATA/);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0);}
   else if(mode==='authorized-initial-prior-drift'){await assert.rejects(run,/ORDINARY_PRIOR_PIN/);assert.equal(sessions,0);assert.equal(puts,0);assert.equal(sql,0);}
   else if(mode==='authorized-initial-put-unknown'){await assert.rejects(run,/UPLOAD_RESULT_UNKNOWN_NO_RETRY/);assert.equal(puts,1);assert.equal(sql,2);}
   else if(mode==='authorized-initial-post-github-read'){await assert.rejects(run,/GITHUB_READ/);assert.equal(puts,1);assert.equal(sql,2);}
@@ -688,6 +706,8 @@ async function observeOrdinary(mode,initialRelease=false){
  console.log('GEN33 initial-release closed transport fixture 7/7: existing measured quota, same 60-call budget, distinct intent and no retry PASS');
  for(const mode of ['authorized-initial-ok','authorized-initial-repeat','authorized-initial-no-data','authorized-initial-prior-drift','authorized-initial-put-unknown','authorized-initial-post-github-read'])await observeOrdinary(mode,true);
  console.log('GEN38 authenticated private initial-release wrapper: six fictional lifecycle paths, distinct intent, measured quota, prior drift and terminal no retry PASS');
+ for(const suffix of ['ok','measured','d1','d1-high','high','denied','rate','malformed','transport'])await observeOrdinary('authorized-initial-worker-missing-'+suffix,true);
+ console.log('GEN40 Worker-only NO_DATA: distinct approval, measured D1 required, no write on high/denied/rate/malformed/transport, no replay PASS');
  for(const mode of ['runner-routes-null','runner-routes-omitted','runner-routes-null-zone','runner-routes-null-pages','runner-routes-present','runner-routes-malformed'])await observeOrdinary(mode);
  console.log('GEN32 ordinary route shape: 6/6, independent empty zones/pages and no mutation on drift PASS');
  await observeOrdinary('runner-inventory-provider-shape');
