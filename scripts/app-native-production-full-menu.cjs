@@ -81,6 +81,13 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
 async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotId,fetcher,assertScope,renderMenu}={}){
  const fail=()=>{throw Error('PRODUCTION_MENU_PREPARATION_NO_GO')};
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ return prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,fetcher,assertScope,renderMenu});
+}
+// The LINE-only caller does not construct dummy Cloudflare/D1 identities.
+// This is a fixed historical target, not a general-purpose token/API grant.
+const fixedMenuTarget=Object.freeze({revision:'bedbc67e635d4c30c442a9744777e0e9e0295eaa',origin:'https://zenryoku-smash-app-prd.zensuma.workers.dev',loginChannelId:'2012934945',fullLiffId:'2012934945-MPGHJQwN',messagingChannelId:'2012596717',legacyLine:Object.freeze({botBasicId:'@983lkprz',providerId:'2005805063'})});
+async function prepareFixedProductionMenuCandidate(options){return prepareMenuCatalog(fixedMenuTarget,options)}
+async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,fetcher,assertScope,renderMenu}={}){
  if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  const {renderSky,checkPng}=require('./app-native-rich-menu-deploy.cjs'),sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
@@ -98,7 +105,11 @@ async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotI
  const api=async(path,o={})=>{
   if(await assertScope()!==true||++calls>120)fail();
   if(o.method==='POST')mutationCount++;
-  return m.menuApi(token,path,{...o,fetcher});
+  return m.menuApi(token,path,{...o,fetcher:async(u,req)=>{
+   const r=await fetcher(u,req);
+   if(r?.status===429||r?.headers?.get('retry-after')!=null)fail();
+   return r;
+  }});
  };
  const menuId=v=>typeof v==='string'&&/^richmenu-[a-f0-9]{32}$/.test(v),sort=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
  const snapshot=async()=>{
@@ -136,4 +147,4 @@ async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotI
  if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId'),links:sort([...prior.links,...newAliases],'richMenuAliasId')},final))fail();
  return {created:25,reused:0,aliasesCreated:25,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
 }
-module.exports={prepareFullMenu,prepareProductionMenuCandidate};
+module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareFixedProductionMenuCandidate,fixedMenuTarget};

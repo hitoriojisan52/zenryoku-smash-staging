@@ -221,3 +221,6 @@ https://liff.line.me/2012771887-50YzlwL5?entry=attendance
 3. `zs-prod-ordinary-readback-unknown-quota-permit-v2`：`kind, revision, workflowId:442284342, runNumber, sourceRunId, sourcePermitId, witness, approvalRecord, evidenceRecord, risk:"ACCOUNT_DAILY_BOUND_UNPROVEN", maxSqlCalls:1, maxReportedRowsReadPerCall:2048, maxWorkerPuts:0, maxAssetBuckets:0, validUntil`。ユーザー起動可否・最新 main/ordinal/共有排他確認後のみ発行、期限は既存1時間以内。各記録 ID は別、既存承認/実行許可を流用しない。v2の承認・証跡は各既存再認可時に再取得し、削除・編集・不一致で即時停止する（SELECT直前・最終確定を含む）。既に完了した読取は取り消せず、結果確定・再送は不可。
 
 既存 readback Workflow の `ordinary_readback=true`、owner/main/attempt1、共有 Environment/排他、既存閉鎖面と履歴・コード・資産設定/識別・bindings・schema 検査を使用。CF API 最大60、固定 catalog SELECT 最大1回・reported rowsRead<=2048/write0、既存 GraphQL 最大2回。厳密 NO_DATA のみ個別例外、既知不足/403/429/通信/不正応答は停止。アカウント上界・70%保証なし。PUT/asset/Worker呼出/公開/実業務SELECT/再送不可。旧版観測も再送許可ではない。読戻し成功後も公開や次回更新は個別承認。新規権限・自動起動なし。
+
+## 2026/12/08 利用量取得障害の再発防止
+作業前に [開発継続性ポリシーのGEN47/53実証・横展開節](DEVELOPMENT_CONTINUITY_POLICY.md) に従って関連資源を分類する。非消費の固定操作は無関係な計測を新規必須にしない。実配備・公開等の関連ゲートを無断解除しない。既存の厳格実行器の変更は個別承認・テスト・評価を要する。実行時の計測、既知超過・拒否・レート制限・結果不明の停止を維持する。

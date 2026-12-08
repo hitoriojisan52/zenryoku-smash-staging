@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN54 #517 Version8作成成功後のLINEメニュー準備・利用量ナレッジ横展開**：GEN53 #15成功7507792160、Version7稼働・8未配備・登録保持、旧permit消費済。承認7502259514内のofflineでGEN49固定追加menu/alias/image実行経路を整備、旧default/webhook/全旧menu維持、個人link/送信/CF・D1通信なし。ユーザー横展開指示に基づきAGENTS/継続/配備/プロジェクト指示原本へGEN47/53実証と関連資源判定を反映。既存ゲート一律解除なし。CI/独立評価/保全/統合前は未完、実LINE/公開/接続変更/新permitなし。#971維持。
+
 - **GEN53 #517 未配備Version作成の利用量適正化**：#14実行47992502858はWorker NO_DATA事前停止、Version POST/SQL/LINE token未実行、旧permit消費済7506855136。承認7506876234のoffline範囲で固定Version UploadのみにGEN47型のD1厳格実測・真正Worker NO_DATA判定を適用。欠測ゼロ扱い禁止、既知超過/HTTP/通信/不正応答停止、v2許可で旧v1拒否、他経路/公開/配備条件不変。CI/独立評価/保全/統合前は未完。実本番/LINE/公開/production変更、新permitなし、#971維持。
 
 - **GEN52 #517 未配備公開候補作成の既存Workflow接続**：GEN51統合済、GEN44承認7502259514内のoffline準備。既存normal-closedの明示単回mode、GEN47 #20成功/Version7 witness固定、strict D1/Worker、旧版/61表/初期登録保持、LINE短期token発行1回・既存Bot basic ID照合、固定1 Version POST/2読取SQL/再送禁止。LINE Loginの現況・Messaging secret存在・実資産は未証明、実行許可未発行。CI/独立評価/保全/統合前は未完。実本番/LINE設定/production/公開/新permitなし、#971維持。
