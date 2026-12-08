@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const {initialFriendshipSchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
-const {plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,wranglerConfig,commands,permitFor,authorize}=require('../scripts/app-native-production-apac-migration.cjs');
+const {plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,wranglerConfig,commands,permitFor,authorize,remoteStage}=require('../scripts/app-native-production-apac-migration.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 (async()=>{
  const p=plan(),objects=initialFriendshipSchemaPlan().objects;assert.equal(p.length,61);
@@ -40,5 +40,25 @@ const {spec}=require('../scripts/app-native-production-target.cjs');
  await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'23'}}));
  await assert.rejects(()=>authorize({...args,proveMain:()=>false}),/MAIN/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,targetId:permit.sourceId}),now-2000):get(p)}),/PERMIT/);
+ // Every pre-import witness remains mandatory; fixed helper codes survive
+ // sanitization and arbitrary error strings never reach the report.
+ const observed=[],log=(name,value)=>observed.push([name,value]);
+ for(const [stage,code,reason] of [
+  ['SOURCE_BOOKMARK','PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_REST_RATE_STALE','RATE_STALE'],
+  ['TARGET_EMPTY','PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_REST_RATE','RATE_SAMPLE'],
+  ['TARGET_BOOKMARK','synthetic private SQL/credential marker','UNKNOWN'],
+  ['CLOSURE','PRODUCTION_VERSION_RESET_NO_GO_REST_LIMIT_UNKNOWN','REST_LIMIT_UNKNOWN'],
+  ['DATABASES','PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_INVENTORY','INVENTORY'],
+  ['QUOTA','ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA','D1_QUOTA_NO_DATA'],
+  ['AUTH','synthetic secret','UNKNOWN'],
+  ['RATE','PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_REST_RATE','RATE_SAMPLE']
+ ]){
+  await assert.rejects(()=>remoteStage(stage,async()=>{throw Error(code)},log),{message:'PROD_APAC_PREIMPORT_'+stage+'_'+reason});
+  assert.deepEqual(observed.pop(),['PREIMPORT_CHECK_FAILED',{stage,reason}]);
+ }
+ await assert.rejects(()=>remoteStage('TARGET_EMPTY',()=>compare([[1]],[[2]]),log),{message:'PROD_APAC_DATA_MISMATCH'});
+ assert.deepEqual(observed.pop(),['PREIMPORT_CHECK_FAILED',{stage:'TARGET_EMPTY',reason:'APAC_CHECK'}]);
+ await assert.rejects(()=>remoteStage('arbitrary private marker',async()=>true,log),{message:'PROD_APAC_DIAGNOSTIC_SCOPE'});
+ assert.equal(await remoteStage('QUOTA',async()=>42,log),42);assert.deepEqual(observed,[]);
  console.log('GEN69 fixed migration offline checks PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
