@@ -212,5 +212,5 @@ async function main(){
  const result=await run({env,authorize,report:(n,d)=>console.log('PRODUCTION_LAST_ACCESS_SCHEMA_PHASE '+n+' '+JSON.stringify(d))});
  console.log('PRODUCTION_LAST_ACCESS_SCHEMA_RESULT '+JSON.stringify(result));
 }
-if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={ordinarySchemaPlan,verifyOrdinarySchema,initialFriendshipSchemaPlan,verifyInitialFriendshipSchema,makeInitialFriendshipPlan,verifyInitialFriendshipBatch,makePlan,verifyBatch,authorization,run};
+if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
