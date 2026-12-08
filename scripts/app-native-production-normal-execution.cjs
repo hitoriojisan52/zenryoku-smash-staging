@@ -567,7 +567,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
  const request=async(url,o,kind='READ')=>{
   const upload=releaseUploadMode&&kind==='RELEASE_VERSION_UPLOAD'&&o?.method==='POST'&&url===prefix+sp+'/versions?bindings_inherit=strict'&&uploadForm!==null&&o.body===uploadForm&&!uploadSent&&o.headers?.authorization==='Bearer '+token;
   if(recovery&&!upload&&!(o?.method==='GET'&&o.body===undefined||o?.method==='POST'&&(url===root+'graphql'||url===prefix+'d1/database/'+databaseId+'/query'&&o.body===(releaseUploadMode?friendshipBodies[2]:friendshipMode?friendshipBodies[reads-1]:JSON.stringify({batch:[ordinarySchemaPlan().query]})))))fail('READBACK_HTTP_SCOPE');
-  if(upload){uploadSent=true;uploadForm=null;}
+  if(upload){if(o.redirect!=='manual'||reads!==1)fail('RELEASE_UPLOAD_HTTP_SCOPE');uploadSent=true;uploadForm=null;}
   take();
   let r;try{r=await fetcher(url,o)}catch{fail('ORDINARY_'+kind+'_RESULT_UNKNOWN_NO_RETRY')}
   if(r?.headers?.get('retry-after')!=null||r?.status===429)fail('REST_RETRY_AFTER');
@@ -771,7 +771,7 @@ async function runOrdinaryClosedCandidate(options){return runOrdinaryUpdateCandi
 // tokens are deliberately refused for this unapproved transport contract.
 async function runOrdinaryUpdateCandidate({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,pack,assets,token,zoneToken,analytics,authorize,fetcher,clock=Date.now,report=()=>{}}={},initialRelease){
  const pushAuth=initialReleasePushAuthorizations.has(authorize);
- if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize)||initialReleaseReadbackAuthorizations.has(authorize)||initialFriendshipAuthorizations.has(authorize)||pushAuth&&!initialRelease||initialRelease&&(ordinaryAuthorizations.has(authorize)||pushAuth!==(metadataProof!==undefined)))fail('ORDINARY_RUNNER_NOT_ACTIVE');
+ if(typeof fetcher!=='function'||ordinaryReadbackAuthorizations.has(authorize)||initialReleaseReadbackAuthorizations.has(authorize)||initialFriendshipAuthorizations.has(authorize)||initialReleaseUploadAuthorizations.has(authorize)||pushAuth&&!initialRelease||initialRelease&&(ordinaryAuthorizations.has(authorize)||pushAuth!==(metadataProof!==undefined)))fail('ORDINARY_RUNNER_NOT_ACTIVE');
  const assetPlan=initialRelease?prepareInitialReleaseClosedAssets:prepareAssets;
  assetPlan(pack,assets);
  const ctx=createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersionHash,priorDeploymentHash,metadataProof,token,zoneToken,analytics,authorize,fetcher,clock,report}),reader=ctx.reader;
@@ -980,7 +980,7 @@ async function verifyReleaseLineIdentity({input,messagingSecret,loginSecret,fetc
  let calls=0;
  const token=await issueMessagingToken(t.messagingChannelId,messagingSecret,async(u,o)=>{
   if(++calls!==1||u!=='https://api.line.me/oauth2/v3/token'||o.method!=='POST'||o.redirect!=='manual'||o.body!==new URLSearchParams({grant_type:'client_credentials',client_id:t.messagingChannelId,client_secret:messagingSecret}).toString())fail('RELEASE_UPLOAD_LINE_SCOPE');
-  authorize.assertLocal();return fetcher(u,o);
+  authorize.assertLocal();const r=await fetcher(u,o);if(r?.headers?.get('retry-after')!=null||r?.status===429)fail('RELEASE_UPLOAD_LINE_HTTP');return r;
  });
  if(await authorize()!==true)fail('RELEASE_UPLOAD_AUTHORITY');authorize.assertLocal();
  let response,bot;try{response=await fetcher('https://api.line.me/v2/bot/info',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});if(!response.ok||response.redirected!==false||response.headers?.get('retry-after')!=null)fail('RELEASE_UPLOAD_LINE_HTTP');bot=await response.json()}catch{fail('RELEASE_UPLOAD_LINE_IDENTITY')}

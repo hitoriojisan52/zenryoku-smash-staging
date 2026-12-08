@@ -437,6 +437,47 @@ async function friendshipAuthorizationFixture(){
  assert.equal(mod.exports.initialFriendshipMode({inputs:{initial_friendship:'false'}}),false);
  assert.throws(()=>mod.exports.initialFriendshipMode({inputs:{initial_friendship:'yes'}}),/FRIENDSHIP_MODE/);
  await assert.rejects(()=>mod.exports.runAuthorizedInitialFriendship({env:authEnv,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('must not call transport')}}),/FRIENDSHIP_AUTHORITY/);
+ // GEN52: fixed successful DDL source, distinct fresh upload permit.
+ const ur=Date.parse('2026-12-08T05:00:00Z'),uploadRun=91000020,uploadPermit=91000021,uploadApproval=91000022,uploadWorkflow='.github/workflows/app-native-production-normal-closed.yml';
+ const uploadEnv={...authEnv,GITHUB_JOB:'deploy_closed',GITHUB_WORKFLOW_REF:repo+'/'+uploadWorkflow+'@refs/heads/main',GITHUB_RUN_ID:String(uploadRun)};
+ const uploadEvent={...event,inputs:{expected_sha:rev,permit_record:String(uploadPermit),initial_release_version_upload:'true'}};
+ const vHash='25bdd6dfe032d9c0b0aa567d8c5cf3ec332e944354fe4280edbd159e17f21d2f',dHash='cea6a58b4f87f12531713f15e294e7ce7d7eba007d79814416305b99b32da553';
+ const uploadScope={revision:rev,workflowId:442113753,runNumber,targetHash,sourceRunId:47978789376,evidenceRecord:7504800571,sourceRevision:evidence.witness.revision,witnessDigest:evidence.authorizationIntent.witnessDigest,priorVersionHash:vHash,priorDeploymentHash:dHash,maxVersionUploads:1,maxSqlBatches:2,maxWorkerPuts:0,maxLineTokenIssues:1,measuredD1Required:true,measuredWorkerRequired:true,publicationAllowed:false};
+ const up={kind:'zs-prod-initial-release-version-upload-permit-v1',approvalRecord:uploadApproval,...uploadScope,validUntil:'2026-12-08T05:15:00.000Z'},ua={kind:'zs-prod-initial-release-version-upload-approval-v1',...uploadScope};
+ const uploadCurrent={...run(uploadRun,442113753,runNumber,rev,'main','workflow_dispatch',uploadWorkflow),created_at:'2026-12-08T04:59:00Z'};
+ const ddlRun={...run(47978789376,442091881,20,'2ca215bcba374aabb886af0c32eabb13e75ce7c1','main','workflow_dispatch',workflow),status:'completed',conclusion:'success',updated_at:'2026-12-08T03:29:26Z'};
+ const ddlJob={id:147182815320,run_id:ddlRun.id,run_attempt:1,head_sha:ddlRun.head_sha,name:'add_schema',status:'completed',conclusion:'success'};
+ const ddlEvidence={...comment(7504800571,{},'2026-12-08T03:30:16Z'),body:['run47978789376 #20 attempt1','final initial-friendship-schema-verified','tables60→61/objects163→166','registrationPreserved=true/newTableEmpty=true',vHash,dHash,evidence.witness.revision].join(' ')};
+ const uploadPaths=['/issues/comments/'+uploadPermit,'/issues/comments/'+uploadApproval,'/actions/runs/'+uploadRun,'/issues/comments/7504800571','/issues/comments/7502619680','/actions/runs/47978789376','/actions/runs/47978789376/attempts/1/jobs?per_page=100'];
+ const uploadRows=[comment(uploadPermit,up,'2026-12-08T04:58:00Z'),comment(uploadApproval,ua,'2026-12-08T04:57:00Z'),uploadCurrent,ddlEvidence,rows[2],ddlRun,{total_count:2,jobs:[ddlJob,{...ddlJob,id:147182753998,name:'offline'}]}];
+ for(const mode of ['ok','old-kind','wrong-quota','overbroad','expired','wrong-run','replay','ddl-failure','ddl-job-failure','ddl-evidence-drift','witness-drift','revoked','missing-secret']){
+  let revoked=false,seen=0;
+  const fetcher=async(url,o)=>{
+   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+   const i=uploadPaths.indexOf(url.split(repo)[1]);assert.ok(i>=0);seen++;const x=structuredClone(uploadRows[i]);
+   if(i===0&&mode==='old-kind')x.body=JSON.stringify({...up,kind:'zs-prod-initial-friendship-schema-permit-v2'});
+   if(i===0&&mode==='wrong-quota')x.body=JSON.stringify({...up,measuredWorkerRequired:false});
+   if(i===0&&mode==='overbroad')x.body=JSON.stringify({...up,maxVersionUploads:2});
+   if(i===0&&mode==='expired')x.body=JSON.stringify({...up,validUntil:'2026-12-08T04:59:30.000Z'});
+   if(i===1&&revoked)x.updated_at='2026-12-08T04:59:00Z';
+   if(i===2&&mode==='wrong-run')x.run_number++;
+   if(i===3&&mode==='ddl-evidence-drift')x.body='not verified';
+   if(i===4&&mode==='witness-drift')x.body=JSON.stringify({...evidence,witness:{...evidence.witness,packageDigest:'f'.repeat(64)}});
+   if(i===5&&mode==='ddl-failure')x.conclusion='failure';
+   if(i===6&&mode==='ddl-job-failure')x.jobs[0].conclusion='failure';
+   return Response.json(x);
+  };
+  const make=()=>mod.exports.initialReleaseUploadAuthorization({env:{...uploadEnv,GITHUB_RUN_ATTEMPT:mode==='replay'?'2':'1'},event:uploadEvent,proveMain:async x=>x===rev,fetcher,clock:()=>ur});
+  if(['ok','revoked','missing-secret'].includes(mode)){
+   const auth=await make();assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);
+   if(mode==='revoked'){revoked=true;await assert.rejects(auth);const stop=seen;await assert.rejects(auth,/TERMINAL/);assert.equal(seen,stop)}
+   if(mode==='missing-secret'){
+    await assert.rejects(()=>mod.exports.runAuthorizedInitialReleaseVersionUpload({env:uploadEnv,authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('must not reach provider')},clock:()=>ur}),/RELEASE_UPLOAD_LINE_CONFIG/);
+    await assert.rejects(()=>mod.exports.runAuthorizedInitialReleaseVersionUpload({env:uploadEnv,authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('must not reach provider')},clock:()=>ur}),/RELEASE_UPLOAD_CONSUMED/);
+   }
+  }else await assert.rejects(async()=> (await make())());
+ }
+ console.log('GEN52 dedicated upload authorization: fixed successful DDL and closed witness, strict measured quota, scope/expiry/replay/revocation/missing credential denied PASS');
  console.log('GEN45 exact friendship authorization: fixed successful source, new immutable approval/permit, replay/expiry/drift/denial/revocation refusal PASS');
 }
 async function observeOrdinary(mode,initialRelease=false){
