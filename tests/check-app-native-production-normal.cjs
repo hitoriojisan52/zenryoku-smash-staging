@@ -299,6 +299,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
    assert.equal(renderCalls,7);assert.deepEqual(records[0],oldRecord);assert.deepEqual(aliases[0],oldAlias);assert.ok(!methods.some(x=>/^(?:POST|PUT|DELETE) \/v2\/bot\/(?:user|channel|message)/.test(x)));
   }
   await require('./check-app-native-production-line-menu-transport.cjs').verifyTransport();
+  await require('./check-app-native-production-line-menu-execution.cjs').verifyLineMenuExecution(root);
   console.log('GEN49/54 production menu candidate: 25 additive or complete reuse, 7 render groups, legacy preserved, partial/wrong bot/unknown/drift denied PASS');
   const defs=menus.productionMenuDefinitions();assert.equal(Object.keys(defs.tabs).length,24);
   for(const d of Object.values(defs.tabs))assert.ok(d.areas.every(a=>!a.action.uri?.includes('tournamentEntry')));

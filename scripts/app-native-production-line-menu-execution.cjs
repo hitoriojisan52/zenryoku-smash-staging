@@ -47,7 +47,7 @@ async function createLineMenuAuthorization({env,event,proveRefs,fetcher,clock=Da
    if(immutable!==null&&immutable!==records)fail('REVOKED');
    if(immutable===null){
     const e=await get('/issues/comments/'+source.record),sr=await get('/actions/runs/'+source.run),j=await get('/actions/runs/'+source.run+'/attempts/1/jobs?per_page=100');
-    if(!ownerRecord(e,source.record)||!['run47994715721 workflow442113753 #15 attempt1',source.revision,target.revision===source.revision?'INVALID_SOURCE':'activeVersion7 unchanged hash'+source.activeVersionHash,'createdVersion8 hash'+source.createdVersionHash,'activeDeploymentHash '+source.activeDeploymentHash,'final release-version-created-not-deployed','lineBotIdentityVerified=true','deploymentAllowed/publicationAllowed/releaseAllowed/retryAllowed=false'].every(v=>e.body.includes(v))||!Number.isFinite(Date.parse(e.created_at))||Date.parse(e.created_at)>approved||!identity(sr,source.run,source.number,source.revision)||sr.status!=='completed'||sr.conclusion!=='success'||!Number.isFinite(Date.parse(sr.updated_at))||Date.parse(sr.updated_at)>Date.parse(e.created_at))fail('SOURCE');
+    if(!ownerRecord(e,source.record)||!['run47994715721 workflow442113753 #15 attempt1',source.revision,'activeVersion7 unchanged hash'+source.activeVersionHash,'createdVersion8 hash'+source.createdVersionHash,'activeDeploymentHash '+source.activeDeploymentHash,'final release-version-created-not-deployed','lineBotIdentityVerified=true','deploymentAllowed/publicationAllowed/releaseAllowed/retryAllowed=false'].every(v=>e.body.includes(v))||!Number.isFinite(Date.parse(e.created_at))||Date.parse(e.created_at)>approved||!identity(sr,source.run,source.number,source.revision)||sr.status!=='completed'||sr.conclusion!=='success'||!Number.isFinite(Date.parse(sr.updated_at))||Date.parse(sr.updated_at)>Date.parse(e.created_at))fail('SOURCE');
     const expected=new Map([[147235202133,['offline','success']],[147236237296,['deploy_closed','success']],[147236240234,['deploy_production_candidate','skipped']]]);
     if(j?.total_count!==3||!Array.isArray(j.jobs)||j.jobs.length!==3||new Set(j.jobs.map(x=>x.id)).size!==3||j.jobs.some(x=>!expected.has(x.id)||expected.get(x.id)[0]!==x.name||expected.get(x.id)[1]!==x.conclusion||x.status!=='completed'||x.run_id!==source.run||x.head_sha!==source.revision||x.run_attempt!==undefined&&x.run_attempt!==1))fail('SOURCE_JOBS');
    }
@@ -67,6 +67,7 @@ async function createLineMenuAuthorization({env,event,proveRefs,fetcher,clock=Da
   return assertLocal();
  };
  authorize.assertLocal=assertLocal;
+ authorize.finish=refresh;
  grants.set(authorize,{claim:()=>{assertLocal();if(claimed)fail('CONSUMED');claimed=true}});
  return authorize;
 }
@@ -133,7 +134,7 @@ async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__
   const bot=await res.json();
   if(bot?.basicId!==target.legacyLine.botBasicId||!/^U[0-9a-f]{32}$/i.test(bot?.userId||''))fail('BOT');
   const result=await prepareProductionLineMenuCandidate({menus,tabs,token,linkedBotId:bot.userId,fetcher:send,assertScope:authorize,renderMenu});
-  if(await authorize()!==true||tokenIssues!==1||lineCalls!==result.calls+1||posts!==result.mutationCount||result.created+result.reused!==25||result.images!==7||result.linked!==0||result.defaultChanged!==false||result.webhookChanged!==false)fail('RESULT');
+  if(await authorize.finish()!==true||tokenIssues!==1||lineCalls!==result.calls+1||posts!==result.mutationCount||result.created+result.reused!==25||result.images!==7||result.linked!==0||result.defaultChanged!==false||result.webhookChanged!==false)fail('RESULT');
   return Object.freeze({...result,state:'line-menu-candidate-verified-not-public',tokenIssues,lineCalls,cloudflareCalls:0,quotaMode:'NOT_APPLICABLE_NON_CONSUMING',accountQuotaVerified:false,accountUpperBoundProven:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
