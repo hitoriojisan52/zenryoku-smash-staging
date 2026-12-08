@@ -375,4 +375,49 @@ function verifyInitialReleaseReclosureObservation({before,intermediate,after,upd
  if(restored.state!=='updated-state-observed'||restored.activeVersion!==closed.activeVersion||restored.versionHash!==closed.versionHash)fail('RECLOSURE_CODE');
  return Object.freeze({state:'closed-candidate-code-schema-observed',activeVersion:closed.activeVersion,latestVersion:moved.newNumber,versionHash:restored.versionHash,deploymentHash:deploymentPin(checked[0].id),sourceRevision:restored.sourceRevision,schemaPreserved:true,publicSurfaceVerified:false,registrationPreserved:false,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
 }
-module.exports={verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+// GEN50: prepare one undeployed activation candidate from the exact
+// observed closed source. Version Upload (not Script PUT) retains assets.
+// No network, environment access, approval, publication or deployment.
+// Caller must separately establish closure, current target, LINE identity,
+// registration, quota and one-use authorization before any real request.
+const releaseVersionCandidates=new WeakMap();
+function prepareInitialReleaseVersionCandidate({input,workerId,before,messagingBotId,linkedBotId,messagingSecret,loginSecret}={}){
+ const closed=verifyInitialReleaseFriendshipObservation(before);
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ const targetHash=require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId});
+ if(closed.state!=='updated-state-observed'||target.revision!==closed.sourceRevision||targetHash!==before.witness.targetHash||before.versions.result.length>=100||typeof messagingSecret!=='string'||!/^[0-9a-f]{32}$/i.test(messagingSecret)||typeof loginSecret!=='string'||!/^[0-9a-f]{32}$/i.test(loginSecret)||messagingSecret.toLowerCase()===loginSecret.toLowerCase())fail('RELEASE_VERSION_SCOPE');
+ const old=normalizeBindings(before.bindings),base=sorted(publicBindingPlan(input,{lastAccessSchemaVerified:true}).bindings.concat([...priorSecrets,receiptSecret].map(name=>({name,type:'secret_text'}))));
+ if(!eq(old,base))fail('RELEASE_VERSION_BINDINGS');
+ const connection=require('./app-native-production-normal-package.cjs').initialReleaseConnectionPlan(input,{messagingBotId,linkedBotId});
+ const extra=Object.entries(connection.desiredPlain).map(([name,text])=>({name,type:'plain_text',text}));
+ if(extra.some(b=>old.some(o=>o.name===b.name))||old.some(b=>b.name==='APP_NATIVE_MESSAGING_SECRET'))fail('RELEASE_VERSION_BINDINGS');
+ const expected=sorted(old.map(b=>b.name===closedFlag?{...b,text:'true'}:b).concat(extra,{name:'APP_NATIVE_MESSAGING_SECRET',type:'secret_text'}));
+ if(expected.length>64||new Set(expected.map(b=>b.name)).size!==expected.length)fail('RELEASE_VERSION_BINDINGS');
+ const bindings=expected.map(b=>b.name==='APP_NATIVE_MESSAGING_SECRET'?{...b,text:messagingSecret}:b.type==='secret_text'?{name:b.name,type:'inherit',old_name:b.name}:b);
+ const tag='zs-initial-release-'+hash(closed.packageDigest+'\n'+closed.assetDigest+'\n'+bindingHash(expected)).slice(0,40);
+ const code=Buffer.from(before.version.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64');
+ const metadata={main_module:initialReleaseModuleName,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},bindings,keep_assets:true,assets:{config:pdfConfig},annotations:{'workers/tag':tag}};
+ const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.append(initialReleaseModuleName,new Blob([code],{type:'application/javascript+module'}),initialReleaseModuleName);
+ const candidate=Object.freeze({method:'POST',path:'workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict',form,sourceVersion:closed.activeVersion,sourceVersionHash:closed.versionHash,sourceDeploymentHash:closed.deploymentHash,packageDigest:closed.packageDigest,assetDigest:closed.assetDigest,tag,assetReuseRequested:true,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
+ releaseVersionCandidates.set(candidate,{closed,code,expected,old,versions:JSON.parse(JSON.stringify(before.versions)),deployments:JSON.parse(JSON.stringify(before.deployments)),at:before.now});
+ return candidate;
+}
+// Readback of the additional immutable version only. The original active
+// deployment must be unchanged. Asset routing is checked, not asset bytes.
+// This does not prove provider behavior or approve deployment.
+// Script-wide secret listing describes the latest version. Read the active
+// immutable version by its ID; never infer its bindings from latest settings.
+function verifyInitialReleaseVersionCreated({candidate,versions,deployments,version,bindings,activeVersion,latestSecrets,now}={}){
+ const p=releaseVersionCandidates.get(candidate);
+ if(!p||!Number.isSafeInteger(now)||now<p.at)fail('RELEASE_VERSION_READBACK');
+ const old=p.versions.result,ds=p.deployments.result.deployments,n=old.length,id=version?.id;
+ for(const e of [versions,deployments])if(e?.errors!=null&&(!Array.isArray(e.errors)||e.errors.length))fail('RELEASE_VERSION_HISTORY');
+ ordinaryPage(versions,n+1);const all=inventory(versions,n+1);
+ ordinaryPage(deployments,ds.length,p.versions);deployList(deployments,ds.map(d=>d.versions[0].version_id));
+ if(!uuid(id)||old.some(v=>v.id===id)||!eq(all.filter(v=>v.id!==id),old)||all.find(v=>v.id===id)?.number!==p.closed.activeVersion+1||!eq(deployments.result.deployments,ds))fail('RELEASE_VERSION_HISTORY');
+ const cfg=version.assets?.config,created=Date.parse(version.created_on);
+ if(version.number!==p.closed.activeVersion+1||!Number.isFinite(created)||created<p.at||created>now||!Array.isArray(version.urls)||version.urls.length!==0||version.main_module!==initialReleaseModuleName||version.compatibility_date!=='2026-11-24'||version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length!==0)||version.cache_options?.enabled!==false||version.annotations?.['workers/tag']!==candidate.tag||!ordinaryModulesMatch(version.modules,cfg,{main:initialReleaseModuleName,modules:{[initialReleaseModuleName]:p.code},pdf:{config:pdfConfig}})||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('RELEASE_VERSION_CODE');
+ if(activeVersion?.id!==ds[0].versions[0].version_id||activeVersion.number!==p.closed.activeVersion||!eq(normalizeBindings(activeVersion.resources?.bindings),p.old)||!eq(normalizeBindings(bindings),p.expected)||!Array.isArray(latestSecrets)||latestSecrets.some(b=>b?.type!=='secret_text')||!eq(latestSecrets.map(b=>b.name).sort(),p.expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('RELEASE_VERSION_BINDINGS');
+ return Object.freeze({state:'release-version-created-not-deployed',activeVersion:p.closed.activeVersion,createdVersion:version.number,createdVersionHash:versionPin(id),activeDeploymentHash:p.closed.deploymentHash,packageDigest:p.closed.packageDigest,assetDigest:p.closed.assetDigest,assetContentsVerified:false,publicSurfaceVerified:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+}
+module.exports={prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
