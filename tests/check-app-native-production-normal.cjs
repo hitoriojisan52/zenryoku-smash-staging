@@ -245,6 +245,60 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
    const countEvidence=()=>db.prepare('SELECT COUNT(*) AS n FROM app_entry_friendship').get().n;
    db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)").run('M-FO','架空','U'+'e'.repeat(32),'カクウ');
    insertEvidence();assert.equal(countEvidence(),1);
+   // GEN68: logical restoration rehearsal only, on the exact 61-table local
+   // production schema. No Cloudflare client, real SQL dump or credentials.
+   // Reuse existing local fixtures; do not treat this as proof of D1 export format.
+   db.exec('SAVEPOINT apac_restore_fixture');
+   const restored=new DatabaseSync(':memory:');
+   try{
+    const a='a'.repeat(64),b='b'.repeat(64),c='c'.repeat(64),d='d'.repeat(64),e='e'.repeat(64);
+    db.prepare('INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)').run(a,1900000000000);
+    db.prepare('INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at,claimed_at,completed_at) VALUES(?,?,?,?,?)').run(b,a,1900000000000,1800000000000,1800000000001);
+    db.prepare('INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?)').run(c,b,a,d,'fictional-ciphertext-not-a-session',e,1900000000000);
+    db.prepare('INSERT INTO app_member_last_access VALUES(?,?)').run('M-TEST',1800000000000);
+    const audit=db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'notification.setting','M-TEST',?,'notifications:admin:application:M-TEST',?)");
+    // Deliberately use IDs that sort opposite to their insertion order.
+    audit.run('TEST-Z','2026-12-05T10:02:00Z','{"response":{"enabled":true,"version":1}}');
+    audit.run('TEST-A','2026-12-05T10:03:00Z','{"response":{"enabled":false,"version":2}}');
+    const {initialFriendshipSchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
+    const objects=initialFriendshipSchemaPlan().objects;
+    const tables=objects.filter(o=>o.type==='table');
+    assert.equal(tables.length,61);assert.equal(objects.length,166);
+    assert.deepEqual(catalog(),objects.map(o=>[o.type,o.name,o.tbl_name,o.sql]));
+    assert.ok(tables.every(o=>!/^CREATE VIRTUAL TABLE/i.test(o.sql)));
+    const ident=n=>'"'+n.replaceAll('"','""')+'"';
+    const rows=(conn,o)=>{
+     // Application uses ORDER BY rowid for newest audit/config records.
+     const stmt=conn.prepare('SELECT * FROM '+ident(o.name)+(/\bWITHOUT ROWID\b/i.test(o.sql)?'':' ORDER BY rowid'));
+     stmt.setReadBigInts(true);
+     return stmt.all();
+    };
+    restored.exec('PRAGMA foreign_keys=ON; BEGIN; PRAGMA defer_foreign_keys=ON');
+    for(const o of tables)restored.exec(o.sql);
+    for(const o of objects.filter(o=>o.type==='index'))restored.exec(o.sql);
+    for(const o of tables){
+     const cols=restored.prepare('PRAGMA table_xinfo('+ident(o.name)+')').all().filter(x=>x.hidden===0).map(x=>x.name);
+     const insert=restored.prepare('INSERT INTO '+ident(o.name)+' ('+cols.map(ident).join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')');
+     for(const row of rows(db,o))insert.run(...cols.map(k=>row[k]));
+    }
+    for(const o of objects.filter(o=>o.type==='trigger'))restored.exec(o.sql);
+    assert.deepEqual(restored.prepare('PRAGMA foreign_key_check').all(),[]);
+    restored.exec('COMMIT');
+    assert.equal(restored.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+    assert.deepEqual(restored.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND sql IS NOT NULL ORDER BY type,name").all().map(x=>[x.type,x.name,x.tbl_name,x.sql]),catalog());
+    for(const o of tables)assert.deepEqual(rows(restored,o),rows(db,o),o.name);
+    assert.equal(restored.prepare("SELECT operation_id FROM operation_audit WHERE operation='notification.setting' ORDER BY rowid DESC LIMIT 1").get().operation_id,'TEST-A');
+    assert.throws(()=>restored.prepare("DELETE FROM members WHERE member_id='M-TEST'").run(),/P39_LAST_ADMIN_PROTECTED/);
+    assert.throws(()=>restored.prepare("DELETE FROM members WHERE member_id='M-FO'").run(),/MEMBER_DELETE_GUARD/);
+    const {publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
+    const nextDb='dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const prior=publicBindingPlan(input,{lastAccessSchemaVerified:true}).bindings;
+    const next=publicBindingPlan({...input,databaseId:nextDb},{lastAccessSchemaVerified:true}).bindings;
+    assert.deepEqual(next,prior.map(x=>x.name==='APP_NATIVE_BFF_DB'?{...x,id:nextDb}:x));
+    assert.throws(()=>publicBindingPlan({...input,databaseId:input.protected.databaseIds[0]},{lastAccessSchemaVerified:true}));
+    console.log('GEN68 fictional production logical restore: 61 tables, 166 objects, typed rows/order, foreign keys, integrity, member guard and binding-only delta PASS');
+   }finally{restored.close();db.exec('ROLLBACK TO apac_restore_fixture; RELEASE apac_restore_fixture');}
+
    db.prepare('UPDATE members SET line_user_id=? WHERE member_id=?').run('U'+'f'.repeat(32),'M-FO');assert.equal(countEvidence(),0);
    insertEvidence();db.prepare("UPDATE members SET active=0 WHERE member_id='M-FO'").run();assert.equal(countEvidence(),0);
    assert.throws(()=>db.prepare("DELETE FROM members WHERE member_id='M-FO'").run(),/MEMBER_DELETE_GUARD/);
