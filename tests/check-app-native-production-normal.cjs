@@ -60,11 +60,13 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  for(const mode of ['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'])assert.ok(migrationYaml.includes('!inputs.'+mode));
  assert.match(migrationYaml,/environment: app-native-business-production/);
  assert.match(migrationYaml,/persist-credentials: false/);
- assert.match(migrationYaml,/node scripts\/app-native-production-apac-migration\.cjs/);
- assert.doesNotMatch(migrationYaml,/ZS_APP_PROD_(?:OWNER_LINE_USER_ID|KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|MESSAGING_SECRET|GAS_CLASPRC_JSON)/);
- assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,1);
- assert.doesNotMatch(migrationYaml,/wrangler|npm install|d1\s+(?:execute|export)/i);
- assert.match(migrationYaml,/Copy fixed ENAM rows and schema to verified empty APAC in one REST batch/);
+ assert.match(migrationYaml,/node scripts\/app-native-production-apac-version\.cjs/);
+ assert.doesNotMatch(migrationYaml,/ZS_APP_PROD_(?:KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|MESSAGING_SECRET)/);
+ assert.match(migrationYaml,/ref: fdded946e2b460e18ccfc5411cbea626c7a66460/);
+ assert.match(migrationYaml,/path: apac-approved-source/);
+ assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,2);
+ assert.doesNotMatch(migrationYaml,/d1\s+(?:execute|export)|node scripts\/app-native-production-apac-migration\.cjs/i);
+ assert.match(migrationYaml,/Create one undeployed APAC\/title version with existing secrets and assets/);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{

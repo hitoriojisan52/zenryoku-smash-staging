@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#517 APAC接続・名称一括反映**：#29実移行成功7533155922、設計7533226105、個別承認7533247001。旧V8/ENAM保持、候補source fdded946固定、APAC binding/revision以外の設定差分禁止、既存version upload/readback/deployment経路再利用。オフライン候補生成・実構成差分照合契約と異常系、固定source checkout/tree・既存型付き両DB照合/両bookmark・登録・閉鎖・無料枠・新単回許可・新Version uploadのみを既存migrate_apac routeに接続。CI/独立評価未確定、実Version未作成、配備段階は作成hash確定後、production不変。旧DB削除・正式公開・LINE切替・費用・予約なし。
+
 - **GEN70 #517 #27空確認後REST一括移行**：#27 run48105895126 empty/旧60行/閉鎖・版・両bookmark安定、7524507992。新方式承認7532365522。既存schema localBatch/guard・最終61表166objects・型付き読取を再利用、rowid保持、厳格型変換、FK有効+defer、unique先行/trigger後作成、空guard・全構造/全行guard・local再現・rollback/再送拒否試験、600文/500KB/100KB/100params、固定新permit・#27証跡、対象新DBのみ1POST、旧DB読取、現行無料枠/排他/閉鎖、結果不明再送禁止。Wrangler廃止。実移行未実施、旧DB削除・接続/名称変更・LINE・公開・費用・予約なし。
 
 - **GEN70 #517 #26 SQLエラー後の現況照合**：run48102911578/job147608055472、227文・外側制御文0・局所全照合成功・全事前ゲート通過→IMPORT_INTENT→SQL分類→結果不明、7523143427。#25成功済みの読取専用実装を再利用、#26失敗run/承認7522309905/新permit v2固定。再送禁止・実DB照合未実施。次の移行方式は既存実証済みの固定DDL/REST batchを候補に、型・順序・trigger副作用・FK・原子性・消費見込みを精査、具体案承認後のみ。既存無料枠/本人承認/排他/閉鎖維持。本番接続/名称変更・削除・公開・費用・予約なし。

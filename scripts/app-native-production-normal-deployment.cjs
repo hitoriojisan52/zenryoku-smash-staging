@@ -407,6 +407,59 @@ function prepareInitialReleaseVersionCandidate({input,workerId,before,messagingB
 // This does not prove provider behavior or approve deployment.
 // Script-wide secret listing describes the latest version. Read the active
 // immutable version by its ID; never infer its bindings from latest settings.
+// #517 APAC/title update is not the initial publication operation. Reuse its
+// immutable-version multipart and readback contract, but preserve every existing
+// binding except the exact D1 identity and source revision. Pure/offline only:
+// the runner must separately establish owner authority, exact source provenance,
+// closed routes, both DB snapshots/bookmarks and measured quota before POST.
+const apacVersionPins=Object.freeze({
+ sourceRevision:'bedbc67e635d4c30c442a9744777e0e9e0295eaa',
+ revision:'fdded946e2b460e18ccfc5411cbea626c7a66460',
+ sourceId:'f53689ca-9164-4255-9164-6be17cd031e2',
+ targetId:'8c1b5f39-966a-441b-87ba-e57d07ab44a7',
+ activeNumber:8,versionCount:7,deploymentCount:6,
+ activeVersionHash:'119976c652d255c520176388d26adb56d059786d8e1c162e421ed31b5be9882c',
+ activeDeploymentHash:'586ce0396b1ca5b21e9beb3ced531acdf94d3bc1fd32b8bc167866f0063942f2',
+ packageDigest:'dc8a300146a452a2e683f91c995e2ff191a8b2ef18584574281a15a39107cf82',
+ assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99'
+});
+function apacBindingTransition({input,before,pins}={}){
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ if(!pins||target.databaseId!==pins.sourceId||target.revision!==pins.sourceRevision||
+  !uuid(pins.targetId)||pins.sourceId===pins.targetId||!/^[a-f0-9]{40}$/.test(pins.revision||'')||pins.revision===pins.sourceRevision)fail('APAC_TARGET');
+ const nextInput={...input,databaseId:pins.targetId,revision:pins.revision};
+ require('./app-native-production-target.cjs').validateProductionTarget(nextInput);
+ const activeVersion=before.activeVersion??before.version;
+ if(activeVersion?.id!==before.version?.id||activeVersion?.number!==before.version?.number)fail('APAC_BINDINGS');
+ const old=normalizeBindings(before.bindings),active=normalizeBindings(activeVersion?.resources?.bindings),settings=normalizeBindings(before.settings?.bindings);
+ if(Object.hasOwn(before.version,'bindings')&&!eq(normalizeBindings(before.version.bindings),old))fail('APAC_BINDINGS');
+ const bot=old.find(b=>b.name==='APP_NATIVE_MESSAGING_BOT_ID')?.text,linked=old.find(b=>b.name==='APP_NATIVE_LINE_FRIENDSHIP_BOT_ID')?.text;
+ const connection=require('./app-native-production-normal-package.cjs').initialReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:linked});
+ const secrets=[...priorSecrets,receiptSecret,'APP_NATIVE_MESSAGING_SECRET'].sort();
+ const base=publicBindingPlan(input,{lastAccessSchemaVerified:true}).bindings.map(b=>b.name===closedFlag?{...b,text:'true'}:b);
+ const priorExpected=sorted(base.concat(Object.entries(connection.desiredPlain).map(([name,text])=>({name,type:'plain_text',text})),secrets.map(name=>({name,type:'secret_text'}))));
+ if(!eq(old,priorExpected)||!eq(active,old)||!eq(settings,old)||!Array.isArray(before.secrets)||before.secrets.some(b=>b?.type!=='secret_text')||!eq(before.secrets.map(b=>b.name).sort(),secrets))fail('APAC_BINDINGS');
+ const expected=old.map(b=>b.name==='APP_NATIVE_BFF_DB'?{...b,id:pins.targetId}:b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:pins.revision}:b);
+ return {nextInput,old,expected,bindings:expected.map(b=>b.type==='secret_text'?{name:b.name,type:'inherit',old_name:b.name}:b)};
+}
+function prepareApacVersionCandidateFor({input,before,pack,pins}={}){
+ verifyPack(pack,initialReleaseModuleName);
+ if(!pins||![pins.activeVersionHash,pins.activeDeploymentHash,pins.packageDigest,pins.assetDigest].every(hex)||pack.pdf.digest!==pins.assetDigest||pack.digest===pins.packageDigest)fail('APAC_PACKAGE');
+ const {old,expected,bindings}=apacBindingTransition({input,before,pins});
+ const v=before.version,now=before.now,prior=verifyOrdinaryPrior({versions:before.versions,deployments:before.deployments,priorId:v.id,priorRevision:pins.sourceRevision,now});
+ if(prior.priorNumber!==pins.activeNumber||v.number!==pins.activeNumber||versionPin(v.id)!==pins.activeVersionHash||before.versions.result.length!==pins.versionCount||before.deployments.result.deployments.length!==pins.deploymentCount||deploymentPin(before.deployments.result.deployments[0].id)!==pins.activeDeploymentHash)fail('APAC_PRIOR');
+ const codeModule=v.modules?.find(m=>m.name===initialReleaseModuleName);
+ const oldCode=Buffer.from(codeModule?.content_base64||'','base64'),cfg=v.assets?.config;
+ const oldTag='zs-initial-release-'+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
+ if(hash(oldCode)!==pins.packageDigest||v.annotations?.['workers/tag']!==oldTag||v.main_module!==initialReleaseModuleName||!Array.isArray(v.urls)||v.urls.length!==0||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||v.cache_options?.enabled!==false||!ordinaryModulesMatch(v.modules,cfg,{main:initialReleaseModuleName,modules:{[initialReleaseModuleName]:oldCode},pdf:{config:pdfConfig}})||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('APAC_PRIOR_CODE');
+ const code=Buffer.from(pack.modules[pack.main]),tag='zs-apac-title-'+hash(pack.digest+'\n'+pack.pdf.digest+'\n'+bindingHash(expected)).slice(0,40);
+ const metadata={main_module:initialReleaseModuleName,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},bindings,keep_assets:true,assets:{config:pdfConfig},annotations:{'workers/tag':tag}};
+ const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.append(initialReleaseModuleName,new Blob([code],{type:'application/javascript+module'}),initialReleaseModuleName);
+ const candidate=Object.freeze({method:'POST',path:'workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict',form,sourceVersion:prior.priorNumber,sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest,tag,assetReuseRequested:true,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
+ releaseVersionCandidates.set(candidate,{closed:{activeVersion:prior.priorNumber,deploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest},code,expected,old,versions:JSON.parse(JSON.stringify(before.versions)),deployments:JSON.parse(JSON.stringify(before.deployments)),at:now});
+ return candidate;
+}
+function prepareApacVersionCandidate(options){return prepareApacVersionCandidateFor({...options,pins:apacVersionPins})}
 function verifyInitialReleaseVersionCreated({candidate,versions,deployments,version,bindings,activeVersion,latestSecrets,now}={}){
  const p=releaseVersionCandidates.get(candidate);
  if(!p||!Number.isSafeInteger(now)||now<p.at)fail('RELEASE_VERSION_READBACK');
@@ -501,4 +554,4 @@ function verifyExistingReleaseActivation({plan,observation,notBefore}={}){
  return transition;
 }
 
-module.exports={prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

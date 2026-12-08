@@ -44,6 +44,13 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   assert.notEqual(release.main,pack.main);
   assert.notEqual(release.digest,pack.digest);
   assert.equal(release.pdf.digest,pack.pdf.digest);
+  // Same real pinned builder as the owner-approved upload route, in the
+  // credential-free PR runner. The real application source is immutable.
+  const {buildPinnedPack}=require('../scripts/app-native-production-apac-version.cjs');
+  const pinned=buildPinnedPack({root,input:{...input,revision:'fdded946e2b460e18ccfc5411cbea626c7a66460'},env:process.env,builtAt:'2026-12-09T00:00:00.000Z'});
+  assert.equal(pinned.main,release.main);assert.equal(pinned.pdf.digest,release.pdf.digest);
+  assert.equal(pinned.assets,release.assets);assert.ok(pinned.bytes>0&&pinned.deploymentAllowed===false&&pinned.releaseAllowed===false);
+
   assert.equal(release.assets,pack.assets);
   assert.equal(release.releaseAllowed,false);assert.equal(release.deploymentAllowed,false);
   assert.throws(()=>require('../scripts/app-native-production-normal-deployment.cjs').prepareOrdinaryClosedUpload({pack:release}),/PACKAGE/);

@@ -1,0 +1,33 @@
+'use strict';
+const assert=require('node:assert/strict'),path=require('node:path');
+const {permitFor,authorize,assertSource}=require('../scripts/app-native-production-apac-version.cjs');
+(async()=>{
+ const now=Date.parse('2026-12-09T00:00:00Z');
+ const revision='a'.repeat(40),permit=permitFor(revision,30,new Date(now+1800000).toISOString());
+ assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);
+ const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-production-normal-closed.yml',id=357278270,rid=1459765623;
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'30',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
+ const event={repository:{id:rid},sender:{id,login:'hitoriojisan52'},ref:'main',inputs:{expected_sha:revision,permit_record:'123',apac_data_migration:'true',ordinary_closed_update:'false',initial_release_version_upload:'false',initial_release_existing_version_deploy:'false',initial_release_line_menu_prepare:'false',initial_release_line_menu_inspect:'false'}};
+ const iso=t=>new Date(t).toISOString(),comment=(i,body,at)=>({id:i,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id,login:'hitoriojisan52',type:'User'},created_at:iso(at),updated_at:iso(at),body});
+ const run={id:100,workflow_id:442113753,run_number:30,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
+ const prior={id:48174998049,workflow_id:442113753,run_number:29,run_attempt:1,head_sha:'868c7d2749851e8bd89c9da9e29dd584162880d3',status:'completed',conclusion:'success',updated_at:iso(now-6000)};
+ const proof=comment(7533155922,"run48174998049 #29 state:'copied-and-verified' rowsMatch:true retryAllowed:false",now-5000);
+ const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
+ const args={env,event,get,proveMain:()=>true,clock:()=>now};const auth=await authorize(args);await auth.check();auth.local();
+ await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}),/AUTH/);
+ await assert.rejects(()=>authorize({...args,event:{...event,inputs:{...event.inputs,ordinary_closed_update:'true'}}}),/AUTH/);
+ await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'29'}}));
+ await assert.rejects(()=>authorize({...args,proveMain:()=>false}),/MAIN/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,targetId:permit.sourceId}),now-2000):get(p)}),/PERMIT/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,kind:'zs-prod-apac-rest-batch-permit-v1'}),now-2000):get(p)}),/PERMIT/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/48174998049')?{...prior,conclusion:'failure'}:get(p)}),/RECONCILE_RUN/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7533155922')?{...proof,body:'state=unknown'}:get(p)}),/RECONCILE_RUN/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,kind:'zs-prod-apac-reconcile-permit-v2'}),now-2000):get(p)}),/PERMIT/);
+
+ const root=path.resolve(__dirname,'..'),tree='4ef2480f122b00ced8805994a225cbb0244d31f8',sha='fdded946e2b460e18ccfc5411cbea626c7a66460';
+ const git=(cmd,args)=>{assert.equal(cmd,'git');assert.equal(args[1],path.join(root,'apac-approved-source'));return args[2]==='status'?'':args[3]==='HEAD'?sha:tree};
+ assert.equal(assertSource(root,git),path.join(root,'apac-approved-source'));
+ assert.throws(()=>assertSource(root,(cmd,args)=>args[2]==='status'?'dirty':git(cmd,args)),/SOURCE_TREE/);
+ assert.throws(()=>assertSource(root,(cmd,args)=>args[3]==='HEAD'?'0'.repeat(40):git(cmd,args)),/SOURCE_TREE/);
+ console.log('APAC title fixed permit and clean source pin PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});

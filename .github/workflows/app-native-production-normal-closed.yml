@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       apac_data_migration:
-        description: 'One separately approved ENAM to verified empty APAC D1 REST batch copy after #27; no deployment.'
+        description: 'One separately approved APAC binding and title Version 9 upload; no deployment.'
         required: false
         type: boolean
         default: false
@@ -72,11 +72,17 @@ jobs:
           node --check scripts/app-native-production-normal.cjs
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-apac-migration.cjs
+          node tests/check-app-native-production-apac-version.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-registration-evidence.cjs
           node tests/check-d1-phase38-route-contract.cjs
+      - uses: actions/checkout@v4
+        with:
+          ref: fdded946e2b460e18ccfc5411cbea626c7a66460
+          path: apac-approved-source
+          persist-credentials: false
       - name: Prepare existing pinned build and PDF toolchain
         if: ${{ github.event_name != 'workflow_dispatch' || !(inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect) }}
         run: |
@@ -248,7 +254,7 @@ jobs:
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
         run: node scripts/app-native-production-normal-execution.cjs --execute-initial-release-production-push
-  # GEN69 fixed one-time copy, same production Environment and concurrency.
+  # Completed migration route reused for fixed APAC/title immutable version upload.
   migrate_apac:
     needs: offline
     if: >-
@@ -275,7 +281,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Copy fixed ENAM rows and schema to verified empty APAC in one REST batch
+      - uses: actions/checkout@v4
+        with:
+          ref: fdded946e2b460e18ccfc5411cbea626c7a66460
+          path: apac-approved-source
+          persist-credentials: false
+      - name: Prepare existing pinned build dependencies (no production credentials)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nr-art-venv"
+          "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/nr-art-venv/bin/python" >> "$GITHUB_ENV"
+          bash scripts/native-receipt-pdf-fetch.sh
+          npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
+          npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - name: Create one undeployed APAC/title version with existing secrets and assets
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
@@ -284,7 +303,9 @@ jobs:
           ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
           ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
           ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ secrets.ZS_APP_PROD_OWNER_LINE_USER_ID }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ secrets.ZS_APP_PROD_GAS_CLASPRC_JSON }}
           ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
-        run: node scripts/app-native-production-apac-migration.cjs
+        run: node scripts/app-native-production-apac-version.cjs

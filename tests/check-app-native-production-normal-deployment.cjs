@@ -299,6 +299,43 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  for(const patch of [{plan:{...existing}},{notBefore:endAt+300001,now:endAt+300002},{versions:vi([21,20,19,18,17,16])},{deployments:deps(initialDeployments)},{deployments:deps([di(19,deployedAt,223),...initialDeployments])},{deployments:deps([{...existingHistory[0],versions:[{version_id:vId(20),percentage:99}]},...initialDeployments])},{deployments:deps([existingHistory[0],...initialDeployments.slice(1)])},{deployments:deps([di(20,endAt-1,224),...initialDeployments])}])assert.throws(()=>verifyExistingVersionDeployment({...existingAfter,...patch}));
  const existingRollbackAt=deployedAt+1000,restoredExisting=verifyExistingVersionDeployment({plan:activeExisting.rollbackPlan,versions:existingArgs.versions,deployments:deps([di(19,existingRollbackAt,225),...existingHistory]),notBefore:deployedAt,now:existingRollbackAt});
  assert.equal(restoredExisting.activeVersion,19);assert.equal(restoredExisting.versionCount,5);assert.equal(restoredExisting.deploymentCount,5);assert.equal(restoredExisting.publicationAllowed,false);
+ // #517 APAC/title candidate reuses the exact version-upload contract but
+ // retains the already enabled release flags and all seven secret names.
+ const {prepareApacVersionCandidateFor,prepareApacVersionCandidate,apacVersionPins}=require('../scripts/app-native-production-normal-deployment.cjs');
+ const newRevision='f'.repeat(40),newDatabase='cccccccc-cccc-cccc-cccc-cccccccccccc';
+ const apacCode=releasePack.modules[initialReleaseModuleName]+'\n// synthetic title-only candidate';
+ const apacPack={...releasePack,modules:{[initialReleaseModuleName]:apacCode},bytes:Buffer.byteLength(apacCode),digest:hash(apacCode)};
+ const apacPins={sourceRevision:input.revision,revision:newRevision,sourceId:input.databaseId,targetId:newDatabase,activeNumber:20,versionCount:5,deploymentCount:4,activeVersionHash:createdResult.createdVersionHash,activeDeploymentHash:activeExisting.deploymentHash,packageDigest:releasePack.digest,assetDigest:releasePack.pdf.digest};
+ const apacBefore={version:{...newRelease,resources:{bindings:newBindings}},bindings:newBindings,settings:{bindings:newBindings},secrets:newBindings.filter(b=>b.type==='secret_text'),versions:existingArgs.versions,deployments:deps(existingHistory),now:deployedAt};
+ const apacArgs={input,before:apacBefore,pack:apacPack,pins:apacPins};
+ const apac=prepareApacVersionCandidateFor(apacArgs),apacMeta=JSON.parse(await apac.form.get('metadata').text());
+ assert.equal(apac.remoteAuthorized,false);assert.equal(apac.deploymentAllowed,false);assert.equal(apac.publicationAllowed,false);
+ assert.equal(apacMeta.keep_assets,true);assert.equal(apacMeta.bindings.filter(b=>b.type==='inherit').length,7);
+ assert.equal(apacMeta.bindings.find(b=>b.name==='APP_NATIVE_BFF_DB').id,newDatabase);
+ assert.equal(apacMeta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION').text,newRevision);
+ assert.equal(apacMeta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED').text,'true');
+ assert.equal(await apac.form.get(initialReleaseModuleName).text(),apacCode);
+ const apacBindings=newBindings.map(b=>b.name==='APP_NATIVE_BFF_DB'?{...b,id:newDatabase}:b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:newRevision}:b);
+ const apacVersion={...newRelease,id:vId(21),number:21,created_on:new Date(deployedAt+1000).toISOString(),annotations:{'workers/tag':apac.tag},modules:newRelease.modules.map(m=>m.name===initialReleaseModuleName?{...m,content_base64:Buffer.from(apacCode).toString('base64')}:m)};
+ const apacReadback={candidate:apac,versions:vi([21,20,19,18,17,16]),deployments:apacBefore.deployments,version:apacVersion,bindings:apacBindings,activeVersion:apacBefore.version,latestSecrets:apacBefore.secrets,now:deployedAt+2000};
+ const apacResult=verifyInitialReleaseVersionCreated(apacReadback);
+ assert.equal(apacResult.state,'release-version-created-not-deployed');
+ assert.equal(apacResult.createdVersion,21);assert.equal(apacResult.activeVersion,20);
+ for(const change of [
+  {pins:{...apacPins,targetId:input.databaseId}},
+  {pins:{...apacPins,activeVersionHash:'0'.repeat(64)}},
+  {pins:{...apacPins,activeDeploymentHash:'0'.repeat(64)}},
+  {pins:{...apacPins,packageDigest:'0'.repeat(64)}},
+  {pins:{...apacPins,assetDigest:'0'.repeat(64)}},
+  {before:{...apacBefore,bindings:newBindings.filter(b=>b.name!=='APP_NATIVE_MESSAGING_SECRET')}},
+  {before:{...apacBefore,settings:{bindings:apacBindings}}},
+  {before:{...apacBefore,secrets:apacBefore.secrets.slice(1)}},
+  {before:{...apacBefore,version:{...apacBefore.version,urls:['public']}}},
+  {pack:releasePack}
+ ])assert.throws(()=>prepareApacVersionCandidateFor({...apacArgs,...change}));
+ for(const change of [{bindings:newBindings},{bindings:apacBindings.map(b=>b.name==='ZS_APP_PRODUCTION_MENU_ENABLED'?{...b,text:'false'}:b)},{version:{...apacVersion,modules:newRelease.modules}},{latestSecrets:apacBefore.secrets.slice(1)},{deployments:deps([di(21,deployedAt+1000,777),...existingHistory])}])assert.throws(()=>verifyInitialReleaseVersionCreated({...apacReadback,...change}));
+ assert.throws(()=>prepareApacVersionCandidate(apacArgs));assert.equal(apacVersionPins.activeNumber,8);
+ console.log('APAC/title immutable version upload/readback contract PASS; no remote authority');
  console.log('GEN59 existing-version activation/rollback inventory and fixed 100% deployment body PASS');
  console.log('GEN50 upload-only release version: retained bundle/assets/6 secrets, new version not active, 6 preparation and 12 readback rejections PASS');
  // GEN14: real shared sequence with fixture callbacks. Fail closed before
