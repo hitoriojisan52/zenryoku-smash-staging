@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {pdfPlan,pdfConfig,moduleName,initialReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
 const {prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryRecoveryWitness,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyInventoryTransition,verifyPriorSecrets,priorSecrets}=require('../scripts/app-native-production-normal-deployment.cjs');
-const {createOrdinaryClosedUpdateSequence,createInitialReleaseClosedSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
+const {createInitialReleaseVersionUploadSequence,createOrdinaryClosedUpdateSequence,createInitialReleaseClosedSequence,createAssetTransfer,authorization,run}=require('../scripts/app-native-production-normal-execution.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 const {ordinarySchemaPlan,initialFriendshipSchemaPlan,verifyOrdinarySchema}=require('../scripts/app-native-production-last-access-schema.cjs');
 const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
@@ -290,6 +290,30 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const safeSettings={compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false};
  const beforeState={...closedSurface,settings:{...safeSettings,bindings:priorFull},versions:ordinary.beforeVersions,deployments:ordinary.beforeDeployments,bindings:priorFull,secrets:priorSecretList,lastAccessSchemaVerified:true};
  const afterState={...closedSurface,afterVersions:ordinary.afterVersions,afterDeployments:ordinary.afterDeployments,version:ordinaryVersion,bindings:ordinaryUpload.expected,secrets:priorSecretList,settings:{...safeSettings,bindings:ordinaryUpload.expected}};
+ // GEN51: the actual fixed upload request is exercised against an injected
+ // local transport, including unknown outcome and closed post-state checks.
+ const regRow={setupCount:1,memberCount:1,ledgerCount:1,auditCount:2,setupReady:1,ownerAdmin:1,openingVerified:1,auditVerified:1};
+ const regBatch={success:true,errors:[],result:[friendshipSchema.result[0],{success:true,results:[regRow],meta:{rows_read:10,rows_written:0}},{success:true,results:[{count:0}],meta:{rows_read:1,rows_written:0}}]};
+ const observedBefore={...closedSurface,...releaseSource,settings:{...safeSettings,bindings:installed.bindings},runtimeVersions:[releaseVersion],registrationBatch:regBatch};
+ const observedAfter={...closedSurface,...createdVersionArgs,settings:{...safeSettings,bindings:newBindings},runtimeVersions:[newRelease],registrationBatch:regBatch,now:endAt};
+ for(const mode of ['ok','quota','bad-registration','wrong-bot','budget','unknown','bad-ack','wrong-id','route-drift','registration-drift','binding-drift']){
+  let current=now,posts=0,reads=0,events=[];
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const quota={d1:{day:new Date(now).toISOString().slice(0,10),observedAt:new Date(now).toISOString(),withinReserve:true,rowsRead:708,rowsWritten:0},worker:{day:new Date(now).toISOString().slice(0,10),observedAt:new Date(now).toISOString(),withinReserve:mode!=='quota',requests:0}};
+  const badReg={...regBatch,result:[regBatch.result[0],{...regBatch.result[1],results:[{...regRow,ownerAdmin:0}]},regBatch.result[2]]};
+  const sequence=createInitialReleaseVersionUploadSequence({...releaseOptions,ownerSubject:'U'+'a'.repeat(32),linkedBotId:mode==='wrong-bot'?'U'+'f'.repeat(32):releaseOptions.linkedBotId,authorize,clock:()=>current,measure:async()=>quota,report:(n,d)=>events.push([n,d]),reserve:(n,after)=>n===1&&after===18&&mode!=='budget',fresh:async()=>({name:'global',remaining:1000,seconds:60,at:current}),
+   readBefore:async()=>{reads++;return {...observedBefore,registrationBatch:mode==='bad-registration'?badReg:regBatch}},
+   request:async(u,o,k)=>{posts++;assert.equal(u,'https://api.cloudflare.com/client/v4/accounts/'+input.accountId+'/workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict');assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');assert.equal(k,'RELEASE_VERSION_UPLOAD');assert.ok(o.body instanceof FormData);const meta=JSON.parse(await o.body.get('metadata').text());assert.equal(meta.keep_assets,true);assert.equal(meta.bindings.filter(b=>b.type==='inherit').length,6);
+    if(mode==='unknown')throw Error('unknown');current=intermediateAt;return Response.json({success:true,errors:[],result:{id:vId(20),number:mode==='bad-ack'?21:20}});},
+   readAfter:async(id)=>{reads++;assert.equal(id,vId(20));current=endAt;return {...observedAfter,...(mode==='wrong-id'?{version:{...newRelease,id:vId(21)}}:mode==='route-drift'?{subdomain:{enabled:true,previews_enabled:false}}:mode==='registration-drift'?{registrationBatch:badReg}:mode==='binding-drift'?{bindings:installed.bindings}:{})}}
+  });
+  if(mode==='ok'){const r=await sequence();assert.equal(r.state,'release-version-created-not-deployed');assert.equal(r.registrationVerified,true);assert.equal(r.closedMetadataVerified,true);assert.equal(r.versionUploads,1);assert.equal(r.workerPuts,0);assert.equal(r.publicationAllowed,false);assert.equal(posts,1);assert.equal(reads,2);}
+  else{await assert.rejects(sequence());assert.equal(posts,['quota','bad-registration','wrong-bot','budget'].includes(mode)?0:1);}
+  const priorPosts=posts;await assert.rejects(sequence(),/RELEASE_UPLOAD_REPEAT_NO_RETRY/);assert.equal(posts,priorPosts);
+  assert.ok(events.every(([,d])=>!JSON.stringify(d).includes(releaseOptions.messagingSecret)));
+ }
+ console.log('GEN51 fixed version POST: verified registration and closure, strict quota, one success and 10 rejected cases, no retry/no secret output PASS');
+
  for(const mode of ['ok','before-drift','after-drift','binding-drift','schema-drift','stale','asset-unknown','put-unknown','post-drift','settings-drift']){
   const order=[];let reads=0,nowAt=start;
   const sequence=createOrdinaryClosedUpdateSequence({input,workerId,pack,prior:priorProof,clock:()=>nowAt,

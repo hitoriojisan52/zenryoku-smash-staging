@@ -16,7 +16,7 @@ const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle,materializeInitialReleaseBundle}=require('./app-native-production-normal-package.cjs');
-const {verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,initialReleaseClosedRecoveryInventory,verifyInitialReleaseClosedRecovery,verifyInitialReleaseFriendshipObservation,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,initialReleaseClosedRecoveryInventory,verifyInitialReleaseClosedRecovery,verifyInitialReleaseFriendshipObservation,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -338,6 +338,55 @@ function verifyOrdinaryClosedMetadata({input,workerId,observation}={}){
  return true;
 }
 function verifyOrdinaryClosedSurface(options){verifyOrdinaryClosedMetadata(options);return verifyOrdinarySchema(options.observation.schema)}
+// GEN51: fixed Version Upload sequence for the initial release. Reuse the
+// normal quota/rate fences and GEN47/50 witnesses. The future credentialed
+// entry must supply the already scoped request, bounded reader, independent
+// LINE proof and separately approved authorization; no CLI selects this yet.
+function createInitialReleaseVersionUploadSequence({input,workerId,ownerSubject,messagingBotId,linkedBotId,messagingSecret,loginSecret,authorize,measure,readBefore,readAfter,request,fresh,reserve,clock=Date.now,report=()=>{}}={}){
+ if([authorize,authorize?.assertLocal,measure,readBefore,readAfter,request,fresh,reserve,clock,report].some(f=>typeof f!=='function'))fail('RELEASE_UPLOAD_SCOPE');
+ const target=validateProductionTarget(input),plan=makeInitialFriendshipPlan(ownerSubject);
+ const url='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict';
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('RELEASE_UPLOAD_REPEAT_NO_RETRY');attempted=true;
+  const start=clock(),window=()=>{const n=clock();if(!Number.isFinite(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==new Date(start).toISOString().slice(0,10))fail('RELEASE_UPLOAD_WINDOW');return n};
+  if(await authorize()!==true)fail('RELEASE_UPLOAD_AUTHORITY');
+  const quota=await measure(),scope=async()=>{if(await authorize()!==true)fail('RELEASE_UPLOAD_AUTHORITY');verifyCombinedQuota(quota,window());return true};
+  await scope();
+  const verifySnapshot=x=>{
+   const now=window();
+   if(!Number.isSafeInteger(x?.now)||x.now<start||x.now>now)fail('RELEASE_UPLOAD_OBSERVATION');
+   verifyOrdinaryClosedMetadata({input,workerId,observation:x});
+   const batch=verifyInitialFriendshipBatch(plan,2,x.registrationBatch);
+   if(batch.rowsWritten!==0)fail('RELEASE_UPLOAD_REGISTRATION');
+   const schema={success:true,result:[x.registrationBatch.result[0]]};
+   return {...x,schema};
+  };
+  const before=verifySnapshot(await readBefore());
+  const candidate=prepareInitialReleaseVersionCandidate({input,workerId,before,messagingBotId,linkedBotId,messagingSecret,loginSecret});
+  if(candidate.method!=='POST'||candidate.path!=='workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict'||!(candidate.form instanceof FormData))fail('RELEASE_UPLOAD_SCOPE');
+  // Budget the single mutation, its immediate bracket and complete
+  // readback before dispatch. The caller enforces the existing total limit.
+  await scope();if(reserve(1,18)!==true)fail('RELEASE_UPLOAD_BUDGET');
+  const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();verifyCombinedQuota(quota,window());
+  report('RELEASE_VERSION_UPLOAD_INTENT',{sourceVersion:candidate.sourceVersion,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest});
+  let response,body;
+  try{response=await request(url,{method:'POST',redirect:'manual',body:candidate.form,signal:AbortSignal.timeout(60000)},'RELEASE_VERSION_UPLOAD');
+   if(response?.ok!==true||response.redirected!==false||response.headers?.get('retry-after')!=null)fail('RELEASE_UPLOAD_HTTP');
+   body=await response.json();
+  }catch{fail('RELEASE_UPLOAD_RESULT_UNKNOWN_NO_RETRY')}
+  if(!okEnvelope(body)||!validUuid(body.result?.id)||body.result.number!==candidate.sourceVersion+1)fail('RELEASE_UPLOAD_ACK_UNKNOWN_NO_RETRY');
+  const id=body.result.id;
+  report('RELEASE_VERSION_UPLOAD_ACK_NOT_FINAL',{number:body.result.number,versionHash:versionHash(id)});
+  mutationRate(response.headers,pre,report,0);confirmBracket(pre,await fresh(),report);
+  await scope();
+  const after=verifySnapshot(await readAfter(id));
+  if(after.version?.id!==id)fail('RELEASE_UPLOAD_READBACK_ID');
+  const verified=verifyInitialReleaseVersionCreated({...after,candidate,now:window()});
+  await scope();
+  return Object.freeze({...verified,registrationVerified:true,closedMetadataVerified:true,rowsWritten:0,versionUploads:1,workerPuts:0,retryAllowed:false});
+ };
+}
 function createOrdinaryClosedUpdateSequence(options){return createOrdinarySequence(options,false)}
 // Offline candidate only: no credentialed runner selects this path.
 function createInitialReleaseClosedSequence(options){return createOrdinarySequence(options,true)}
@@ -1227,4 +1276,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};

@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **GEN51 #517 公開候補版の固定実行シーケンス**：GEN49/50統合済、GEN44承認7502259514のoffline範囲。GEN50のVersion Upload POSTと既存quota/rate・追加schema/初期登録・閉鎖メタデータの前後検証を結線し、一回送信・結果不明非再送・readback・secret非出力をfixture検証。既存CLI/実認可/実LINE証跡との接続は未完。CI/独立評価/保全/統合前は未完。実本番変更・新permitなし、#971維持。
+
 - **GEN49 #517 正式公開準備・旧LINE併存メニュー候補**：GEN48 main1d4188f・GEN47実DDL成功7504800571。GEN44承認7502259514のoffline範囲。既存V12定義/画像生成/APIを共用、25メニュー・7画像群・25aliasの追加または完全一致再利用、旧default/alias/webhook保持、ユーザーlink/送信なし。partial/未知結果/衝突停止、実CLI/認可未接続。候補CI/独立評価/保全/統合前は未完。実LINE操作/公開/production更新/新permit/権限変更なし、#971維持。
 
 - **GEN50 #517 正式公開版の未配備作成候補**：GEN47実DDL/GEN48統合、GEN44承認7502259514のoffline範囲。GEN49未統合と別領域。既存Version7相当の閉鎖witness・追加schema/同一code・既存6secret/DB/資産を保持し、必要bindingだけのVersion Upload候補（keep_assets・strict inherit）と未配備読戻し契約。実CLI/認可/経路/LINE/Cron/実資産検証は未実施。候補CI/独立評価/保全/統合前は未完。実本番変更・新permitなし、#971維持。
