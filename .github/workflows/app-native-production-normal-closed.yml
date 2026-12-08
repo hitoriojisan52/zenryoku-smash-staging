@@ -6,6 +6,11 @@ on:
     branches: [production]
   workflow_dispatch:
     inputs:
+      apac_data_migration:
+        description: 'One separately approved old ENAM to existing empty APAC D1 copy; no deployment.'
+        required: false
+        type: boolean
+        default: false
       expected_sha:
         required: true
         type: string
@@ -66,6 +71,7 @@ jobs:
         run: |
           node --check scripts/app-native-production-normal.cjs
           node tests/check-app-native-production-normal.cjs
+          node tests/check-app-native-production-apac-migration.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-target.cjs
@@ -95,6 +101,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.apac_data_migration &&
       !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect &&
       !(inputs.ordinary_closed_update && inputs.initial_release_version_upload) &&
       !(inputs.initial_release_existing_version_deploy && (inputs.ordinary_closed_update || inputs.initial_release_version_upload))
@@ -151,6 +158,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.apac_data_migration &&
       (inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect) &&
       !(inputs.initial_release_line_menu_prepare && inputs.initial_release_line_menu_inspect) &&
       !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy
@@ -240,3 +248,45 @@ jobs:
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
         run: node scripts/app-native-production-normal-execution.cjs --execute-initial-release-production-push
+  # GEN69 fixed one-time copy, same production Environment and concurrency.
+  migrate_apac:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha &&
+      inputs.apac_data_migration &&
+      !inputs.ordinary_closed_update && !inputs.initial_release_version_upload &&
+      !inputs.initial_release_existing_version_deploy &&
+      !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: app-native-business-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the existing pinned Wrangler without production credentials
+        run: npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Copy the fixed source DB to the fixed empty APAC DB, verify parity
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-apac-migration.cjs
