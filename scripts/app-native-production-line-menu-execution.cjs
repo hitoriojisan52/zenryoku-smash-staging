@@ -101,41 +101,54 @@ async function loadGeneratedMenus(root,dir){
  const load=n=>import(pathToFileURL(path.join(dir,base,n)).href);
  return {menus:await load('production-rich-menu.generated.mjs'),tabs:await load('production-rich-menu-tabs.generated.mjs')};
 }
-async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__dirname,'..'),renderMenu}={}){
+async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__dirname,'..'),renderMenu,report=()=>{}}={}){
  const grant=grants.get(authorize),secret=env?.ZS_APP_PROD_MESSAGING_SECRET;
  if(!grant||typeof fetcher!=='function'||!/^[a-f0-9]{32}$/i.test(secret||'')||env.ZS_APP_PROD_FREE_CONFIRMED!=='true')fail('RUNNER');
  if(await authorize()!==true)fail('AUTHORITY');grant.claim();
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prd-line-menu-'));
+ let phase='source_generation',tokenIssues=0,lineCalls=0,posts=0,postHttpOk=0,terminal=false,lastOperation='none';
  try{
   const {menus,tabs}=await loadGeneratedMenus(root,dir);
   const {issueMessagingToken}=await import('../d1-staging/app-native/line-messaging.mjs');
-  let tokenIssues=0,lineCalls=0,posts=0,terminal=false;
   const send=async(u,o)=>{
    if(terminal)fail('TERMINAL');
    try{
     authorize.assertLocal();
     if(o.redirect!=='manual')fail('HTTP_SCOPE');
     if(u==='https://api.line.me/oauth2/v3/token'){
+     lastOperation='token';
      if(++tokenIssues!==1||o.method!=='POST'||o.headers?.['content-type']!=='application/x-www-form-urlencoded'||o.body!==new URLSearchParams({grant_type:'client_credentials',client_id:target.messagingChannelId,client_secret:secret}).toString())fail('TOKEN_SCOPE');
     }else{
+     lastOperation=o.method==='GET'?'line_read':'line_write';
      if(!/^https:\/\/api(?:-data)?\.line\.me\/v2\/bot\//.test(u)||++lineCalls>120||!['GET','POST'].includes(o.method)||o.method==='POST'&&++posts>75)fail('HTTP_SCOPE');
     }
     const r=await fetcher(u,o);
     if(!r||r.redirected!==false||r.headers?.get('retry-after')!==null||r.status===429||!r.ok&&r.status!==404||u==='https://api.line.me/oauth2/v3/token'&&r.status!==200)fail('HTTP');
+    if(lastOperation==='line_write'&&r.status===200)postHttpOk++;
     return r;
    }catch{terminal=true;fail('HTTP_TERMINAL')}
   };
-  if(await authorize()!==true)fail('AUTHORITY');
-  const token=await issueMessagingToken(target.messagingChannelId,secret,send);
-  if(!/^\S{40,500}$/.test(token))fail('TOKEN');
-  if(await authorize()!==true)fail('AUTHORITY');
-  const res=await send('https://api.line.me/v2/bot/info',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});
-  if(res.status!==200)fail('BOT');
-  const bot=await res.json();
-  if(bot?.basicId!==target.legacyLine.botBasicId||!/^U[0-9a-f]{32}$/i.test(bot?.userId||''))fail('BOT');
-  const result=await prepareProductionLineMenuCandidate({menus,tabs,token,linkedBotId:bot.userId,fetcher:send,assertScope:authorize,renderMenu});
+  const connect=async()=>{
+   phase='token';
+   if(await authorize()!==true)fail('AUTHORITY');
+   const token=await issueMessagingToken(target.messagingChannelId,secret,send);
+   if(!/^\S{40,500}$/.test(token))fail('TOKEN');
+   phase='bot_identity';
+   if(await authorize()!==true)fail('AUTHORITY');
+   const res=await send('https://api.line.me/v2/bot/info',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});
+   if(res.status!==200)fail('BOT');
+   const bot=await res.json();
+   if(bot?.basicId!==target.legacyLine.botBasicId||!/^U[0-9a-f]{32}$/i.test(bot?.userId||''))fail('BOT');
+   return {token,linkedBotId:bot.userId};
+  };
+  const result=await prepareProductionLineMenuCandidate({menus,tabs,connect,fetcher:send,assertScope:authorize,renderMenu,reportStage:s=>{phase=s}});
+  phase='final_authority';
   if(await authorize.finish()!==true||tokenIssues!==1||lineCalls!==result.calls+1||posts!==result.mutationCount||result.created+result.reused!==25||result.images!==7||result.linked!==0||result.defaultChanged!==false||result.webhookChanged!==false)fail('RESULT');
   return Object.freeze({...result,state:'line-menu-candidate-verified-not-public',tokenIssues,lineCalls,cloudflareCalls:0,quotaMode:'NOT_APPLICABLE_NON_CONSUMING',accountQuotaVerified:false,accountUpperBoundProven:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+ }catch(e){
+  // No URL, token, response body, user ID or provider error string in logs.
+  report(Object.freeze({phase,lastOperation,tokenIssues,lineCalls,postAttempts:posts,postHttpOk,writeOutcome:posts===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED',retryAllowed:false}));
+  throw e;
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
 async function main(){
@@ -146,7 +159,7 @@ async function main(){
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
  provePinnedSources(root);
  const authorize=await createLineMenuAuthorization({env,event,proveRefs:makeRefProof(root),fetcher:fetch});
- const result=await runAuthorizedLineMenu({env,authorize,fetcher:fetch,root});
+ const result=await runAuthorizedLineMenu({env,authorize,fetcher:fetch,root,report:s=>console.error('PRODUCTION_LINE_MENU_STOP '+JSON.stringify(s))});
  console.log('PRODUCTION_LINE_MENU_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO(?:_[A-Z_]+)?$/.test(e?.message||'')?e.message:'PRODUCTION_LINE_MENU_NO_GO_UNKNOWN');process.exitCode=1});
