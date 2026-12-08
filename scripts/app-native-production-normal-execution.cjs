@@ -122,6 +122,14 @@ function verifyFriendshipQuota(q,now){
  if(q?.d1?.state!=='observed')fail('FRIENDSHIP_D1_MEASURED_REQUIRED');
  return verifyUnknownQuotaEvidence(q,now);
 }
+// GEN53: upload-only management POST. No deployment, Worker HTTP, preview
+// URL or scheduled invocation. The fixed scope verifies closed surfaces
+// and exact active version, uses existing assets and only read-only D1 SQL.
+// A missing Worker measurement is NOT zero or proof of account headroom.
+function verifyReleaseUploadQuota(q,now){
+ if(q?.d1?.state!=='observed')fail('RELEASE_UPLOAD_D1_MEASURED_REQUIRED');
+ return verifyUnknownQuotaEvidence(q,now);
+}
 // GEN37: bounded diagnostic only; no extra requests, retries or gate changes.
 async function ordinaryGithubEvidenceRead({fetcher,token,p,stage,report,stopOnLimit=false}){
  const failure=(kind,r)=>{
@@ -351,7 +359,7 @@ function createInitialReleaseVersionUploadSequence({input,workerId,ownerSubject,
   if(attempted)fail('RELEASE_UPLOAD_REPEAT_NO_RETRY');attempted=true;
   const start=clock(),window=()=>{const n=clock();if(!Number.isFinite(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==new Date(start).toISOString().slice(0,10))fail('RELEASE_UPLOAD_WINDOW');return n};
   if(await authorize()!==true)fail('RELEASE_UPLOAD_AUTHORITY');
-  const quota=await measure(),scope=async()=>{if(await authorize()!==true)fail('RELEASE_UPLOAD_AUTHORITY');verifyCombinedQuota(quota,window());return true};
+  const quota=await measure(),scope=async()=>{if(await authorize()!==true)fail('RELEASE_UPLOAD_AUTHORITY');verifyReleaseUploadQuota(quota,window());return true};
   await scope();
   const verifySnapshot=x=>{
    const now=window();
@@ -368,7 +376,7 @@ function createInitialReleaseVersionUploadSequence({input,workerId,ownerSubject,
   // Budget the single mutation, its immediate bracket and complete
   // readback before dispatch. The caller enforces the existing total limit.
   await scope();if(reserve(1,18)!==true)fail('RELEASE_UPLOAD_BUDGET');
-  const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();verifyCombinedQuota(quota,window());
+  const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();verifyReleaseUploadQuota(quota,window());
   report('RELEASE_VERSION_UPLOAD_INTENT',{sourceVersion:candidate.sourceVersion,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest});
   let response,body;
   try{response=await request(url,{method:'POST',redirect:'manual',body:candidate.form,signal:AbortSignal.timeout(60000)},'RELEASE_VERSION_UPLOAD');
@@ -384,7 +392,7 @@ function createInitialReleaseVersionUploadSequence({input,workerId,ownerSubject,
   if(after.version?.id!==id)fail('RELEASE_UPLOAD_READBACK_ID');
   const verified=verifyInitialReleaseVersionCreated({...after,candidate,now:window()});
   await scope();
-  return Object.freeze({...verified,registrationVerified:true,closedMetadataVerified:true,rowsWritten:0,versionUploads:1,workerPuts:0,retryAllowed:false});
+  return Object.freeze({...verified,registrationVerified:true,closedMetadataVerified:true,rowsWritten:0,versionUploads:1,workerPuts:0,quotaMode:quota.accountQuotaVerified?'MEASURED':'NON_CONSUMING_WORKER_NO_DATA',accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false,retryAllowed:false});
  };
 }
 function createOrdinaryClosedUpdateSequence(options){return createOrdinarySequence(options,false)}
@@ -563,7 +571,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
  let calls=meta?meta.calls:0,reads=0,rowsRead=0,rowsWritten=0,phase=0,busy=false,failed=false,quota=null,database=meta?meta.database:null,initial=null,rate=null,bracket=false,lastWorker=null,uploadForm=null,uploadSent=false;
  const window=()=>{const n=clock();if(!Number.isFinite(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==day)fail('ORDINARY_READER_WINDOW');return n};
  const take=()=>{window();if(++calls>60)fail('HTTP_BUDGET')};
- const scope=async()=>{if(await authorize()!==true)fail('AUTHORIZATION');if(quota){if(friendshipMode)verifyFriendshipQuota(quota,window());else if(unknownQuotaApproved)verifyEvidence(quota,window());else verifyCombinedQuota(quota,window())}return true};
+ const scope=async()=>{if(await authorize()!==true)fail('AUTHORIZATION');if(quota){if(friendshipMode)verifyFriendshipQuota(quota,window());else if(releaseUploadMode)verifyReleaseUploadQuota(quota,window());else if(unknownQuotaApproved)verifyEvidence(quota,window());else verifyCombinedQuota(quota,window())}return true};
  const request=async(url,o,kind='READ')=>{
   const upload=releaseUploadMode&&kind==='RELEASE_VERSION_UPLOAD'&&o?.method==='POST'&&url===prefix+sp+'/versions?bindings_inherit=strict'&&uploadForm!==null&&o.body===uploadForm&&!uploadSent&&o.headers?.authorization==='Bearer '+token;
   if(recovery&&!upload&&!(o?.method==='GET'&&o.body===undefined||o?.method==='POST'&&(url===root+'graphql'||url===prefix+'d1/database/'+databaseId+'/query'&&o.body===(releaseUploadMode?friendshipBodies[2]:friendshipMode?friendshipBodies[reads-1]:JSON.stringify({batch:[ordinarySchemaPlan().query]})))))fail('READBACK_HTTP_SCOPE');
@@ -670,6 +678,10 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:true});
     verifyFriendshipQuota(quota,window());
     report('FRIENDSHIP_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'NON_CONSUMING_WORKER_NO_DATA',day,d1:quota.d1,worker:quota.worker,accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false});
+   }else if(releaseUploadMode){
+    quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:true});
+    verifyReleaseUploadQuota(quota,window());
+    report('RELEASE_UPLOAD_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'NON_CONSUMING_WORKER_NO_DATA',day,d1:quota.d1,worker:quota.worker,accountQuotaVerified:quota.accountQuotaVerified,accountUpperBoundProven:false});
    }else if(unknownQuotaApproved){
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:initialReleaseWorkerMissingApproved});
     verifyEvidence(quota,window());
@@ -712,7 +724,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
     },
     request:(url,o,kind)=>{
      if(uploadSent||uploadForm!==null||kind!=='RELEASE_VERSION_UPLOAD'||url!==prefix+sp+'/versions?bindings_inherit=strict'||o.method!=='POST'||o.redirect!=='manual'||!(o.body instanceof FormData))fail('RELEASE_UPLOAD_HTTP_SCOPE');
-     authorize.assertLocal();verifyCombinedQuota(quota,window());uploadForm=o.body;
+     authorize.assertLocal();verifyReleaseUploadQuota(quota,window());uploadForm=o.body;
      return request(url,{...o,headers:{authorization:'Bearer '+token,accept:'application/json'}},kind);
     },
     readAfter:async id=>(await snapshot(true,id)).x
@@ -939,7 +951,7 @@ function initialReleaseUploadMode(event){
 async function initialReleaseUploadAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
  const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
  if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_closed'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!sha40(rev)||env.ZS_APP_PROD_EXPECTED_SHA!==rev||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==rev||!initialReleaseUploadMode(event)||!['main','refs/heads/main'].includes(event.ref)||!pos(id)||!pos(runId)||!pos(runNumber)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||typeof proveMain!=='function'||typeof env.GITHUB_TOKEN!=='string'||env.GITHUB_TOKEN.length<20||env.GITHUB_TOKEN.length>500)fail('RELEASE_UPLOAD_AUTHORIZATION');
- const scope={revision:rev,workflowId:ordinaryWorkflowId,runNumber,targetHash,sourceRunId:releaseUploadSource.run,evidenceRecord:releaseUploadSource.record,sourceRevision:friendshipSource.sourceRevision,witnessDigest:friendshipSource.witnessDigest,priorVersionHash:releaseUploadSource.versionHash,priorDeploymentHash:releaseUploadSource.deploymentHash,maxVersionUploads:1,maxSqlBatches:2,maxWorkerPuts:0,maxLineTokenIssues:1,measuredD1Required:true,measuredWorkerRequired:true,publicationAllowed:false};
+ const scope={revision:rev,workflowId:ordinaryWorkflowId,runNumber,targetHash,sourceRunId:releaseUploadSource.run,evidenceRecord:releaseUploadSource.record,sourceRevision:friendshipSource.sourceRevision,witnessDigest:friendshipSource.witnessDigest,priorVersionHash:releaseUploadSource.versionHash,priorDeploymentHash:releaseUploadSource.deploymentHash,maxVersionUploads:1,maxSqlBatches:2,maxWorkerPuts:0,maxLineTokenIssues:1,measuredD1Required:true,workerQuotaPolicy:'NON_CONSUMING_WORKER_NO_DATA_ONLY',publicationAllowed:false};
  const get=(p,stage)=>ordinaryGithubEvidenceRead({fetcher,token:env.GITHUB_TOKEN,p,stage,report,stopOnLimit:true});
  const ownerRecord=(c,n)=>c?.id===n&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=8192;
  const parse=c=>{try{return JSON.parse(c.body)}catch{fail('RELEASE_UPLOAD_RECORD')}};
@@ -951,9 +963,9 @@ async function initialReleaseUploadAuthorization({env,event,proveMain,fetcher=fe
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'RELEASE_UPLOAD_PERMIT');if(!ownerRecord(c,id))fail('RELEASE_UPLOAD_PERMIT');
    const p=parse(c);
-   if(!pos(p?.approvalRecord)||new Set([id,p.approvalRecord,releaseUploadSource.record,friendshipSource.evidenceRecord,7504007956,7504006408]).size!==6||!exactKeys(p,{kind:'zs-prod-initial-release-version-upload-permit-v1',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('RELEASE_UPLOAD_PERMIT');
+   if(!pos(p?.approvalRecord)||new Set([id,p.approvalRecord,releaseUploadSource.record,friendshipSource.evidenceRecord,7504007956,7504006408]).size!==6||!exactKeys(p,{kind:'zs-prod-initial-release-version-upload-permit-v2',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('RELEASE_UPLOAD_PERMIT');
    const a=await get('/issues/comments/'+p.approvalRecord,'RELEASE_UPLOAD_APPROVAL'),r=await get('/actions/runs/'+runId,'RELEASE_UPLOAD_RUN');
-   if(!ownerRecord(a,p.approvalRecord)||!exactKeys(parse(a),{kind:'zs-prod-initial-release-version-upload-approval-v1',...scope})||!identity(r,runId,ordinaryWorkflowId,runNumber,rev,workflow)||r.status!=='in_progress'||r.conclusion!==null)fail('RELEASE_UPLOAD_APPROVAL_OR_RUN');
+   if(!ownerRecord(a,p.approvalRecord)||!exactKeys(parse(a),{kind:'zs-prod-initial-release-version-upload-approval-v2',...scope})||!identity(r,runId,ordinaryWorkflowId,runNumber,rev,workflow)||r.status!=='in_progress'||r.conclusion!==null)fail('RELEASE_UPLOAD_APPROVAL_OR_RUN');
    const now=clock(),until=Date.parse(p.validUntil),approved=Date.parse(a.created_at),created=Date.parse(c.created_at),started=Date.parse(r.created_at);
    if(![now,until,approved,created,started].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved<Date.parse('2026-12-08T03:30:16Z')||approved>created||created>started||started>now||until<=now||until-created>3600000)fail('RELEASE_UPLOAD_WINDOW');
    const records=[c.body,c.created_at,a.body,a.created_at];if(immutable&&!same(records,immutable))fail('RELEASE_UPLOAD_REVOKED');

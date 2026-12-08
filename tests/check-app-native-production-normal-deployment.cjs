@@ -299,7 +299,8 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  for(const mode of ['ok','quota','bad-registration','wrong-bot','budget','unknown','bad-ack','wrong-id','route-drift','registration-drift','binding-drift']){
   let current=now,posts=0,reads=0,events=[];
   const authorize=async()=>true;authorize.assertLocal=()=>true;
-  const quota={d1:{day:new Date(now).toISOString().slice(0,10),observedAt:new Date(now).toISOString(),withinReserve:true,rowsRead:708,rowsWritten:0},worker:{day:new Date(now).toISOString().slice(0,10),observedAt:new Date(now).toISOString(),withinReserve:mode!=='quota',requests:0}};
+  const day=new Date(now).toISOString().slice(0,10),observedAt=new Date(now).toISOString();
+  const quota={day,d1:{state:'observed',day,observedAt,withinReserve:true,rowsRead:708,rowsWritten:0},worker:{state:'observed',day,observedAt,withinReserve:mode!=='quota',requests:0},accountQuotaVerified:true,deploymentAllowed:false};
   const badReg={...regBatch,result:[regBatch.result[0],{...regBatch.result[1],results:[{...regRow,ownerAdmin:0}]},regBatch.result[2]]};
   const sequence=createInitialReleaseVersionUploadSequence({...releaseOptions,ownerSubject:'U'+'a'.repeat(32),linkedBotId:mode==='wrong-bot'?'U'+'f'.repeat(32):releaseOptions.linkedBotId,authorize,clock:()=>current,measure:async()=>quota,report:(n,d)=>events.push([n,d]),reserve:(n,after)=>n===1&&after===18&&mode!=='budget',fresh:async()=>({name:'global',remaining:1000,seconds:60,at:current}),
    readBefore:async()=>{reads++;return {...observedBefore,registrationBatch:mode==='bad-registration'?badReg:regBatch}},

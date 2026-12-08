@@ -442,21 +442,23 @@ async function friendshipAuthorizationFixture(){
  const uploadEnv={...authEnv,GITHUB_JOB:'deploy_closed',GITHUB_WORKFLOW_REF:repo+'/'+uploadWorkflow+'@refs/heads/main',GITHUB_RUN_ID:String(uploadRun)};
  const uploadEvent={...event,inputs:{expected_sha:rev,permit_record:String(uploadPermit),initial_release_version_upload:'true'}};
  const vHash='25bdd6dfe032d9c0b0aa567d8c5cf3ec332e944354fe4280edbd159e17f21d2f',dHash='cea6a58b4f87f12531713f15e294e7ce7d7eba007d79814416305b99b32da553';
- const uploadScope={revision:rev,workflowId:442113753,runNumber,targetHash,sourceRunId:47978789376,evidenceRecord:7504800571,sourceRevision:evidence.witness.revision,witnessDigest:evidence.authorizationIntent.witnessDigest,priorVersionHash:vHash,priorDeploymentHash:dHash,maxVersionUploads:1,maxSqlBatches:2,maxWorkerPuts:0,maxLineTokenIssues:1,measuredD1Required:true,measuredWorkerRequired:true,publicationAllowed:false};
- const up={kind:'zs-prod-initial-release-version-upload-permit-v1',approvalRecord:uploadApproval,...uploadScope,validUntil:'2026-12-08T05:15:00.000Z'},ua={kind:'zs-prod-initial-release-version-upload-approval-v1',...uploadScope};
+ const uploadScope={revision:rev,workflowId:442113753,runNumber,targetHash,sourceRunId:47978789376,evidenceRecord:7504800571,sourceRevision:evidence.witness.revision,witnessDigest:evidence.authorizationIntent.witnessDigest,priorVersionHash:vHash,priorDeploymentHash:dHash,maxVersionUploads:1,maxSqlBatches:2,maxWorkerPuts:0,maxLineTokenIssues:1,measuredD1Required:true,workerQuotaPolicy:'NON_CONSUMING_WORKER_NO_DATA_ONLY',publicationAllowed:false};
+ const up={kind:'zs-prod-initial-release-version-upload-permit-v2',approvalRecord:uploadApproval,...uploadScope,validUntil:'2026-12-08T05:15:00.000Z'},ua={kind:'zs-prod-initial-release-version-upload-approval-v2',...uploadScope};
  const uploadCurrent={...run(uploadRun,442113753,runNumber,rev,'main','workflow_dispatch',uploadWorkflow),created_at:'2026-12-08T04:59:00Z'};
  const ddlRun={...run(47978789376,442091881,20,'2ca215bcba374aabb886af0c32eabb13e75ce7c1','main','workflow_dispatch',workflow),status:'completed',conclusion:'success',updated_at:'2026-12-08T03:29:26Z'};
  const ddlJob={id:147182815320,run_id:ddlRun.id,run_attempt:1,head_sha:ddlRun.head_sha,name:'add_schema',status:'completed',conclusion:'success'};
  const ddlEvidence={...comment(7504800571,{},'2026-12-08T03:30:16Z'),body:['run47978789376 #20 attempt1','final initial-friendship-schema-verified','tables60→61/objects163→166','registrationPreserved=true/newTableEmpty=true',vHash,dHash,evidence.witness.revision].join(' ')};
  const uploadPaths=['/issues/comments/'+uploadPermit,'/issues/comments/'+uploadApproval,'/actions/runs/'+uploadRun,'/issues/comments/7504800571','/issues/comments/7502619680','/actions/runs/47978789376','/actions/runs/47978789376/attempts/1/jobs?per_page=100'];
  const uploadRows=[comment(uploadPermit,up,'2026-12-08T04:58:00Z'),comment(uploadApproval,ua,'2026-12-08T04:57:00Z'),uploadCurrent,ddlEvidence,rows[2],ddlRun,{total_count:2,jobs:[ddlJob,{...ddlJob,id:147182753998,name:'offline'}]}];
- for(const mode of ['ok','old-kind','wrong-quota','overbroad','expired','wrong-run','replay','ddl-failure','ddl-job-failure','ddl-evidence-drift','witness-drift','revoked','missing-secret']){
+ for(const mode of ['ok','old-kind','old-upload-kind','old-approval-kind','wrong-quota','overbroad','expired','wrong-run','replay','ddl-failure','ddl-job-failure','ddl-evidence-drift','witness-drift','revoked','missing-secret']){
   let revoked=false,seen=0;
   const fetcher=async(url,o)=>{
    assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
    const i=uploadPaths.indexOf(url.split(repo)[1]);assert.ok(i>=0);seen++;const x=structuredClone(uploadRows[i]);
    if(i===0&&mode==='old-kind')x.body=JSON.stringify({...up,kind:'zs-prod-initial-friendship-schema-permit-v2'});
-   if(i===0&&mode==='wrong-quota')x.body=JSON.stringify({...up,measuredWorkerRequired:false});
+   if(i===0&&mode==='old-upload-kind'){const {workerQuotaPolicy,...old}=up;x.body=JSON.stringify({...old,kind:'zs-prod-initial-release-version-upload-permit-v1',measuredWorkerRequired:true});}
+   if(i===1&&mode==='old-approval-kind')x.body=JSON.stringify({...ua,kind:'zs-prod-initial-release-version-upload-approval-v1'});
+   if(i===0&&mode==='wrong-quota')x.body=JSON.stringify({...up,workerQuotaPolicy:'ALLOW_ANY_UNKNOWN'});
    if(i===0&&mode==='overbroad')x.body=JSON.stringify({...up,maxVersionUploads:2});
    if(i===0&&mode==='expired')x.body=JSON.stringify({...up,validUntil:'2026-12-08T04:59:30.000Z'});
    if(i===1&&revoked)x.updated_at='2026-12-08T04:59:00Z';
@@ -477,7 +479,7 @@ async function friendshipAuthorizationFixture(){
    }
   }else await assert.rejects(async()=> (await make())());
  }
- console.log('GEN52 dedicated upload authorization: fixed successful DDL and closed witness, strict measured quota, scope/expiry/replay/revocation/missing credential denied PASS');
+ console.log('GEN53 dedicated upload authorization v2: fixed successful DDL and closed witness, old kinds/wrong policy/scope/expiry/replay/revocation/missing credential denied PASS');
  console.log('GEN45 exact friendship authorization: fixed successful source, new immutable approval/permit, replay/expiry/drift/denial/revocation refusal PASS');
 }
 async function releaseUploadTransportFixture(){
@@ -503,7 +505,7 @@ async function releaseUploadTransportFixture(){
  const settings={compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},observability:{enabled:false},logpush:false};
  const worker={id:workerId,name:spec.worker,deployed_on:date,subdomain:{enabled:false,previews_enabled:false},observability:{enabled:false},logpush:false};
  const friendshipPlan=schemaLib.makeInitialFriendshipPlan(subject);
- for(const mode of ['ok','no-data','wrong-bot','line-rate','unknown','post-drift']){
+ for(const mode of ['ok','no-data','d1-no-data','d1-high','worker-high','worker-403','worker-429','worker-malformed','worker-transport','wrong-bot','line-rate','unknown','post-drift']){
   const db=fixture();for(const q of friendshipPlan.batches[1])db.prepare(q.sql).all(...q.params);
   let sql=0,posts=0,lineTokens=0,lineReads=0,createdVersion=null,at=now+1000;const events=[];
   const auth=async()=>true;auth.assertLocal=()=>true;
@@ -518,7 +520,12 @@ async function releaseUploadTransportFixture(){
    }
    if(url==='https://api.cloudflare.com/client/v4/graphql'){
     const isD1=JSON.parse(o.body).query.includes('EntryQuota');
-    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:[{dimensions:{date:day},sum:{rowsRead:708,rowsWritten:0}}]}:{workersInvocationsAdaptive:mode==='no-data'?[]:[{sum:{requests:42}}]}]}}});
+    if(!isD1){
+     if(mode==='worker-403')return new Response(null,{status:403});
+     if(mode==='worker-429')return new Response(null,{status:429});
+     if(mode==='worker-transport')throw Error('fixture analytics transport');
+    }
+    return response({data:{viewer:{accounts:[isD1?{d1AnalyticsAdaptiveGroups:mode==='d1-no-data'?[]:[{dimensions:{date:day},sum:{rowsRead:mode==='d1-high'?3500000:708,rowsWritten:0}}]}:{workersInvocationsAdaptive:mode==='no-data'?[]:mode==='worker-malformed'?[{sum:{requests:null}}]:[{sum:{requests:mode==='worker-high'?70000:42}}]}]}}});
    }
    if(url===root+'d1/database/'+databaseId+'/query'){
     sql++;assert.deepEqual(JSON.parse(o.body),{batch:friendshipPlan.batches[2]});
@@ -553,13 +560,13 @@ async function releaseUploadTransportFixture(){
   };
   try{
    const execute=localMod.exports.fixtureReleaseUpload({input:{...input,revision:'e'.repeat(40)},workerId,witness,authorize:auth,fetcher,clock:()=>at,report:(n,d)=>events.push([n,d]),ownerSubject:subject,token:env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken:env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics:env.ZS_APP_PROD_ANALYTICS_TOKEN,messagingSecret:'1'.repeat(32),loginSecret:'2'.repeat(32),expectedVersionHash:versionHash(id(7)),expectedDeploymentHash:deploymentCommitment(deployment(7).id)});
-   if(mode==='ok'){const result=await execute();assert.equal(result.state,'release-version-created-not-deployed');assert.equal(result.activeVersion,7);assert.equal(result.createdVersion,8);assert.equal(result.sqlBatches,2);assert.equal(result.workerPuts,0);assert.equal(result.publicationAllowed,false);assert.equal(posts,1);assert.equal(sql,2);assert.equal(lineTokens,1);assert.equal(lineReads,1);assert.ok(result.apiCalls<=60);}
-   else{await assert.rejects(execute);assert.equal(posts,['no-data','wrong-bot','line-rate'].includes(mode)?0:1);}
+   if(['ok','no-data'].includes(mode)){const result=await execute();assert.equal(result.quotaMode,mode==='ok'?'MEASURED':'NON_CONSUMING_WORKER_NO_DATA');assert.equal(result.accountQuotaVerified,mode==='ok');assert.equal(result.accountUpperBoundProven,false);const q=events.find(([n])=>n==='RELEASE_UPLOAD_QUOTA_EVIDENCE')?.[1];assert.equal(q.mode,result.quotaMode);assert.equal(q.accountQuotaVerified,result.accountQuotaVerified);if(mode==='no-data'){assert.equal(q.worker.state,'NO_DATA');assert.equal(Object.hasOwn(q.worker,'requests'),false);}assert.equal(result.state,'release-version-created-not-deployed');assert.equal(result.activeVersion,7);assert.equal(result.createdVersion,8);assert.equal(result.sqlBatches,2);assert.equal(result.workerPuts,0);assert.equal(result.publicationAllowed,false);assert.equal(posts,1);assert.equal(sql,2);assert.equal(lineTokens,1);assert.equal(lineReads,1);assert.ok(result.apiCalls<=60);}
+   else{await assert.rejects(execute);const quotaFailure=['d1-no-data','d1-high','worker-high','worker-403','worker-429','worker-malformed','worker-transport'].includes(mode);assert.equal(posts,quotaFailure||['wrong-bot','line-rate'].includes(mode)?0:1);if(quotaFailure){assert.equal(sql,0);assert.equal(lineTokens,0);assert.equal(lineReads,0);}}
    const stop=posts;await assert.rejects(execute,/ORDINARY_READER_REPEAT/);assert.equal(posts,stop);
    assert.ok(events.every(([,d])=>!JSON.stringify(d).includes('1'.repeat(32))));
   }finally{db.close()}
  }
- console.log('GEN52 scoped upload transport: one Version POST, two SELECT batches, strict NO_DATA/LINE/unknown/closure stop, no retry PASS');
+ console.log('GEN53 scoped upload transport: measured or genuine Worker NO_DATA, one Version POST/two SELECT batches, D1 missing/high/Worker high/HTTP/malformed/transport denied, LINE/unknown/closure stop, no retry PASS');
 }
 async function observeOrdinary(mode,initialRelease=false){
  const selectedPack=initialRelease?{...pack,main:require('../scripts/app-native-production-normal-package.cjs').initialReleaseModuleName,modules:{[require('../scripts/app-native-production-normal-package.cjs').initialReleaseModuleName]:source}}:pack;
