@@ -1,23 +1,24 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path');
-const {permitFor,authorize,assertSource,stage}=require('../scripts/app-native-production-apac-version.cjs');
+const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead}=require('../scripts/app-native-production-apac-version.cjs');
 (async()=>{
  const now=Date.parse('2026-12-09T00:00:00Z');
- const revision='a'.repeat(40),permit=permitFor(revision,31,new Date(now+1800000).toISOString());
- assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);
+ const revision='a'.repeat(40),permit=permitFor(revision,32,new Date(now+1800000).toISOString());
+ assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);assert.equal(permit.safetyRecord,7534514351);
  const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-production-normal-closed.yml',id=357278270,rid=1459765623;
- const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'31',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'32',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
  const event={repository:{id:rid},sender:{id,login:'hitoriojisan52'},ref:'main',inputs:{expected_sha:revision,permit_record:'123',apac_data_migration:'true',ordinary_closed_update:'false',initial_release_version_upload:'false',initial_release_existing_version_deploy:'false',initial_release_line_menu_prepare:'false',initial_release_line_menu_inspect:'false'}};
  const iso=t=>new Date(t).toISOString(),comment=(i,body,at)=>({id:i,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id,login:'hitoriojisan52',type:'User'},created_at:iso(at),updated_at:iso(at),body});
- const run={id:100,workflow_id:442113753,run_number:31,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
+ const run={id:100,workflow_id:442113753,run_number:32,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
  const prior={id:48174998049,workflow_id:442113753,run_number:29,run_attempt:1,head_sha:'868c7d2749851e8bd89c9da9e29dd584162880d3',status:'completed',conclusion:'success',updated_at:iso(now-6000)};
  const proof=comment(7533155922,"run48174998049 #29 state:'copied-and-verified' rowsMatch:true retryAllowed:false",now-5000);
- const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
+ const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/7534514351')?comment(7534514351,'DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。',now-3000):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
  const args={env,event,get,proveMain:()=>true,clock:()=>now};const auth=await authorize(args);await auth.check();auth.local();
  await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}),/AUTH/);
  await assert.rejects(()=>authorize({...args,event:{...event,inputs:{...event.inputs,ordinary_closed_update:'true'}}}),/AUTH/);
- await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'30'}}));
+ await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'31'}}));
  await assert.rejects(()=>authorize({...args,proveMain:()=>false}),/MAIN/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7534514351')?comment(7534514351,'not approved',now-3000):get(p)}),/SAFETY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,targetId:permit.sourceId}),now-2000):get(p)}),/PERMIT/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,kind:'zs-prod-apac-rest-batch-permit-v1'}),now-2000):get(p)}),/PERMIT/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/48174998049')?{...prior,conclusion:'failure'}:get(p)}),/RECONCILE_RUN/);
@@ -35,5 +36,59 @@ const {permitFor,authorize,assertSource,stage}=require('../scripts/app-native-pr
  await assert.rejects(()=>stage('SOURCE_ROWS',()=>{throw Error('synthetic private row value')},report),/CHECK_SOURCE_ROWS_UNKNOWN/);
  await assert.rejects(()=>stage('arbitrary private string',()=>{throw Error('not reached')},report),/DIAGNOSTIC_SCOPE/);
  assert.deepEqual(reports,[['CHECK_OK',{stage:'QUOTA'}],['CHECK_FAILED',{stage:'PRIOR',reason:'REST_LIMIT_UNKNOWN'}],['CHECK_FAILED',{stage:'SOURCE_ROWS',reason:'UNKNOWN'}]]);
+ // Exercise the fixed actual 66-statement plan on fictional initialized
+ // SQLite, not a provider or real member data.
+ const {DatabaseSync}=require('node:sqlite');
+ const {makePlan,makeInitialFriendshipPlan,verifyInitialFriendshipBatch}=require('../scripts/app-native-production-last-access-schema.cjs');
+ const {plan:tables,compare}=require('../scripts/app-native-production-apac-migration.cjs');
+ const subject='U'+'a'.repeat(32),p=makePlan(subject),db=new DatabaseSync(':memory:');
+ try{
+  for(const q of p.original.batch)db.prepare(q.sql).all(...q.params);
+  db.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,1,?)").run('M-TEST','架空',subject,'カクウ');
+  db.prepare("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready',?,1,?,?)").run('M-TEST','ADMIN-OP','2026-12-05T10:00:00Z');
+  db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)").run('ADMIN-OP','setup.admin','M-TEST','2026-12-05T10:00:00Z','app','{}');
+  db.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN-TEST','2026-12-05','初期残高',0,0,0,'opening','confirmed',1,'M-TEST')").run();
+  db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at='2026-12-05T10:01:00Z' WHERE singleton_key='app'").run();
+  db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)").run('OPEN-OP','setup.opening','M-TEST','2026-12-05T10:01:00Z','OPEN-TEST','{}');
+  const local=qs=>({success:true,result:qs.map(q=>({success:true,results:db.prepare(q.sql).all(...q.params).map(r=>({...r})),meta:{rows_read:0,rows_written:0}}))});
+  local(p.batches[1]);const friendship=makeInitialFriendshipPlan(subject);verifyInitialFriendshipBatch(friendship,1,local(friendship.batches[1]));
+  const parity=createParityRead(subject),batch=JSON.parse(parity.body).batch;
+  assert.equal(batch.length,66);assert.deepEqual(batch.slice(1,62),tables().map(t=>({sql:t.sql,params:[]})));
+  assert.deepEqual(batch.slice(63),friendship.batches[2]);
+  // Fixture row count need not equal real production count. Pad only a
+  // legitimate auth-browser table with deterministic fictional rows to 60.
+  const n=()=>tables().reduce((sum,t)=>sum+db.prepare(t.sql).all().length,0);
+  assert.ok(n()<=60);
+  for(let i=n();i<60;i++)db.prepare('INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)').run(i.toString(16).padStart(64,'0'),1900000000000+i);
+  const b=local(batch),v=parity.verify(b);assert.equal(v.registrationVerified,true);assert.equal(v.rows.reduce((sum,rs)=>sum+rs.length,0),60);
+  assert.ok(compare(v.rows,parity.verify(local(batch)).rows));
+  for(const mutate of [
+   x=>x.result.pop(),x=>{x.result[1].meta.rows_written=1},x=>{x.result[1].meta.rows_read=50001},
+   x=>{x.result[62].results=[{table:'bad'}]},x=>{x.result[64].results[0].ownerAdmin=0},
+   x=>{x.result[65].results=[{count:1}]},x=>{x.result[0].results.pop()},
+   x=>{x.result[1].results=[{v:'[]'}]}
+  ]){const bad=structuredClone(b);mutate(bad);assert.throws(()=>parity.verify(bad))}
+ }finally{db.close()}
+ const full={'ratelimit':'"global";r=100;t=10','ratelimit-policy':'"global";q=1200;w=300'};
+ const result=(headers,status=200,valid=true)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>({valid})});
+ const scenario=items=>{
+  let calls=0;const logs=[];
+  const fresh=createFreshRateRead({read:async()=>{const x=items[calls++];if(x instanceof Error)throw x;return x},verify:b=>{assert.equal(b.valid,true);return b},clock:()=>now,report:(name,data)=>logs.push([name,data])});
+  return {fresh,logs,count:()=>calls};
+ };
+ for(const partial of [{},{ratelimit:full.ratelimit},{'ratelimit-policy':full['ratelimit-policy']}]){
+  const x=scenario([result(partial),result(full),result({})]);assert.equal((await x.fresh()).sample.remaining,100);assert.equal(x.count(),2);
+  await assert.rejects(x.fresh,/RATE_HEADER_MISSING/);assert.equal(x.count(),3);
+ }
+ const good=scenario([result(full)]);assert.equal((await good.fresh()).sample.remaining,100);assert.equal(good.count(),1);
+ for(const bad of [
+  result({ratelimit:'"global";r=69;t=10'}),result({ratelimit:'broken'}),result({ratelimit:''}),
+  result({'ratelimit-policy':'"global";q=100;w=300'}),result({...full,ratelimit:'"global";r=69;t=10'}),
+  result({...full,'retry-after':'1'}),result({},429),result({},401),result({},403),result({},200,false),
+  new Error('transport failed')
+ ]){const x=scenario([bad,result(full)]);await assert.rejects(x.fresh);assert.equal(x.count(),1)}
+ const missing=scenario([result({}),result({}),result(full)]);await assert.rejects(missing.fresh,/RATE_HEADER_MISSING/);assert.equal(missing.count(),2);
+ const mismatch=scenario([result({ratelimit:'"other";r=100;t=10'}),result(full)]);await assert.rejects(mismatch.fresh,/RATE_HEADER_CONFLICT/);assert.equal(mismatch.count(),2);
+ console.log('APAC fixed 66-statement parity, zero writes and one missing-header GET recovery PASS');
  console.log('APAC title fixed permit, clean source pin and bounded stage diagnostics PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
