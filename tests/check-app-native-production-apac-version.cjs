@@ -73,39 +73,7 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
    [x=>{x.result[65].results=[{count:1}]},'NOT_EMPTY']
   ]){
    const bad=structuredClone(b),events=[];change(bad);
-   await assert.rejects(()=>stage('SOURCE_ROWS',()=>parity.verify(bad,(name,data)=>events.push([name,data])),(name,data)=>events.push([name,data])),new RegExp('CHECK_SOURCE_ROWS_'+code+'
-  assert.ok(compare(v.rows,parity.verify(local(batch)).rows));
-  for(const mutate of [
-   x=>x.result.pop(),x=>{x.result[1].meta.rows_written=1},x=>{x.result[1].meta.rows_read=50001},
-   x=>{x.result[62].results=[{table:'bad'}]},x=>{x.result[64].results[0].ownerAdmin=0},
-   x=>{x.result[65].results=[{count:1}]},x=>{x.result[0].results.pop()},
-   x=>{x.result[1].results=[{v:'[]'}]}
-  ]){const bad=structuredClone(b);mutate(bad);assert.throws(()=>parity.verify(bad))}
- }finally{db.close()}
- const full={'ratelimit':'"global";r=100;t=10','ratelimit-policy':'"global";q=1200;w=300'};
- const result=(headers,status=200,valid=true)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>({valid})});
- const scenario=items=>{
-  let calls=0;const logs=[];
-  const fresh=createFreshRateRead({read:async()=>{const x=items[calls++];if(x instanceof Error)throw x;return x},verify:b=>{assert.equal(b.valid,true);return b},clock:()=>now,report:(name,data)=>logs.push([name,data])});
-  return {fresh,logs,count:()=>calls};
- };
- for(const partial of [{},{ratelimit:full.ratelimit},{'ratelimit-policy':full['ratelimit-policy']}]){
-  const x=scenario([result(partial),result(full),result({})]);assert.equal((await x.fresh()).sample.remaining,100);assert.equal(x.count(),2);
-  await assert.rejects(x.fresh,/RATE_HEADER_MISSING/);assert.equal(x.count(),3);
- }
- const good=scenario([result(full)]);assert.equal((await good.fresh()).sample.remaining,100);assert.equal(good.count(),1);
- for(const bad of [
-  result({ratelimit:'"global";r=69;t=10'}),result({ratelimit:'broken'}),result({ratelimit:''}),
-  result({'ratelimit-policy':'"global";q=100;w=300'}),result({...full,ratelimit:'"global";r=69;t=10'}),
-  result({...full,'retry-after':'1'}),result({},429),result({},401),result({},403),result({},200,false),
-  new Error('transport failed')
- ]){const x=scenario([bad,result(full)]);await assert.rejects(x.fresh);assert.equal(x.count(),1)}
- const missing=scenario([result({}),result({}),result(full)]);await assert.rejects(missing.fresh,/RATE_HEADER_MISSING/);assert.equal(missing.count(),2);
- const mismatch=scenario([result({ratelimit:'"other";r=100;t=10'}),result(full)]);await assert.rejects(mismatch.fresh,/RATE_HEADER_CONFLICT/);assert.equal(mismatch.count(),2);
- console.log('APAC fixed 66-statement parity, zero writes and one missing-header GET recovery PASS');
- console.log('APAC title fixed permit, clean source pin and bounded stage diagnostics PASS');
-})().catch(e=>{console.error(e);process.exitCode=1});
-));
+   await assert.rejects(()=>stage('SOURCE_ROWS',()=>parity.verify(bad,(name,data)=>events.push([name,data])),(name,data)=>events.push([name,data])),new RegExp('CHECK_SOURCE_ROWS_'+code+'$'));
    assert.equal(events.at(-1)[0],'CHECK_FAILED');assert.equal(events.at(-1)[1].reason,code);
    assert.equal(events.some(x=>x[0]==='PARITY_REGISTRATION_VERIFIED'),false);
    assert.equal(JSON.stringify(events).includes('fictional-private-value'),false);
