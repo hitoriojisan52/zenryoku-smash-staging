@@ -102,7 +102,7 @@ try{
  fresh.exec('DROP TRIGGER app_entry_friendship_withdraw');
  assert.throws(()=>verifyInitialFriendshipSchema(batch(fresh,[ordinarySchemaPlan().query])),/CATALOG/);
 }finally{fresh.close()}
-for(const change of [d=>d.exec('CREATE TABLE unrelated(x)'),d=>d.exec('CREATE TABLE app_entry_friendship(x)'),d=>d.exec("UPDATE members SET is_admin=0")]){
+for(const change of [d=>d.exec('CREATE TABLE unrelated(x)'),d=>d.exec('CREATE TABLE app_entry_friendship(x)'),d=>d.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,1,0,?)").run('M-EXTRA','架空追加','U'+'b'.repeat(32),'カクウ')]){
  const f=closedFixture();try{change(f);assert.throws(()=>batch(f,friendship.batches[1]));assert.equal(f.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='app_entry_friendship_withdraw'").get().n,0)}finally{f.close()}
 }
 const atomic=closedFixture();
