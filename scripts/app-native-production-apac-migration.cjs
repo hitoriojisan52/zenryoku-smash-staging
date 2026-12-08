@@ -97,7 +97,10 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const start=clock(),day=new Date(start).toISOString().slice(0,10),root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker;
  const tick=()=>{auth.local();const t=clock();need(t>=start&&t-start<540000&&new Date(t).toISOString().slice(0,10)===day,'WINDOW');return t};
  let calls=0,rowsRead=0,imported=false;
- const transport=async(url,o)=>{tick();need(++calls<=60,'CALL_LIMIT');const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r};
+ // The 61-table migration uses 16-statement read batches and global rate
+ // brackets. Count all explicit calls (up to 80) separately from Wrangler's
+ // standard export/import polling; retain the existing fresh rate checks.
+ const transport=async(url,o)=>{tick();need(++calls<=96,'CALL_LIMIT');const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r};
  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock});
  const read=async p=>(await get({path:p})).result;
  const closed=async()=>{
