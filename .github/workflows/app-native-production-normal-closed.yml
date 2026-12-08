@@ -72,11 +72,17 @@ jobs:
           node --check scripts/app-native-production-normal.cjs
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-apac-migration.cjs
+          node tests/check-app-native-production-apac-version.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-registration-evidence.cjs
           node tests/check-d1-phase38-route-contract.cjs
+      - uses: actions/checkout@v4
+        with:
+          ref: fdded946e2b460e18ccfc5411cbea626c7a66460
+          path: apac-approved-source
+          persist-credentials: false
       - name: Prepare existing pinned build and PDF toolchain
         if: ${{ github.event_name != 'workflow_dispatch' || !(inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect) }}
         run: |

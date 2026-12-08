@@ -8,6 +8,9 @@ on:
       - 'scripts/shared-quota-continuity.cjs'
       - 'scripts/app-native-production-normal.cjs'
       - 'scripts/app-native-production-apac-migration.cjs'
+      - 'scripts/app-native-production-apac-version.cjs'
+      - 'scripts/app-native-production-metadata.cjs'
+      - 'tests/check-app-native-production-apac-version.cjs'
       - 'tests/check-app-native-production-apac-migration.cjs'
       - 'd1-staging/app-native/runtime-identity.mjs'
       - 'd1-staging/app-native/business-stage-worker.mjs'
@@ -58,6 +61,7 @@ jobs:
           node tests/check-app-native-build-assets.cjs
           node tests/check-app-native-production-normal.cjs
           node tests/check-app-native-production-apac-migration.cjs
+          node tests/check-app-native-production-apac-version.cjs
           node tests/check-app-native-production-developer.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
@@ -72,6 +76,11 @@ jobs:
           if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
           command -v google-chrome
           node tests/check-app-native-production-line-menu-execution.cjs --real-render
+      - uses: actions/checkout@v4
+        with:
+          ref: fdded946e2b460e18ccfc5411cbea626c7a66460
+          path: apac-approved-source
+          persist-credentials: false
       - name: Prepare existing pinned build and PDF toolchain
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"

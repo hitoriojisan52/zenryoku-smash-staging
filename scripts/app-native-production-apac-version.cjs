@@ -75,7 +75,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  const allowedSql=sql=>sql===catalogSql||sql==='PRAGMA foreign_key_check'||p.some(t=>t.sql===sql);
  let calls=0,rowsRead=0,armed=null,sent=false;
  const transport=async(url,o)=>{
-  tick();need(++calls<=110&&o?.redirect==='manual','CALL_LIMIT');
+  tick();need(++calls<=120&&o?.redirect==='manual','CALL_LIMIT');
   if(o.method==='GET')need(o.body===undefined&&(url.startsWith(prefix)||url===api+zone),'READ_SCOPE');
   else if(o.method==='POST'&&queryPaths.includes(url)){
    const body=JSON.parse(o.body);
@@ -139,7 +139,9 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   if(candidateId){
    const created=await read(wp+'/versions/'+candidateId+'?include=modules'),bindingVersion=await read(sp+'/versions/'+candidateId);
    need(created?.id===candidateId&&created.number===9&&bindingVersion?.id===candidateId&&bindingVersion.number===9,'CREATED_VERSION');
-   return {...x,created,createdBindings:bindingVersion.resources?.bindings};
+   const createdBindings=bindingVersion.resources?.bindings;
+   if(Object.hasOwn(created,'bindings'))need(require('./app-native-production-normal-deployment.cjs').sameNormalizedBindings(created.bindings,createdBindings),'CREATED_BINDINGS');
+   return {...x,created,createdBindings};
   }
   return x;
  };
@@ -162,7 +164,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  const candidate=prepareApacVersionCandidate({input,before:prior,pack});
  quota=await measure();await auth.check();
  const pre=(await fresh()).sample;requireFresh(pre,tick());verifyReleaseUploadQuota(quota,tick());
- need(calls+32<=110,'READBACK_BUDGET');
+ need(calls+32<=120,'READBACK_BUDGET');
  armed=candidate;report('UPLOAD_INTENT',{appRevision:apacVersionPins.revision,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,rows:60});
  let response,ack;
  try{
@@ -183,5 +185,5 @@ async function main(){
  const proveMain=createMainProof(execFileSync),auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain});
  await execute({env,auth,proveMain,report:(name,data)=>console.log('PROD_APAC_VERSION_'+name+' '+JSON.stringify(data))});
 }
-module.exports={permitFor,authorize,assertSource};
+module.exports={permitFor,authorize,assertSource,buildPinnedPack};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_VERSION_STOP_NO_RETRY');process.exitCode=1});
