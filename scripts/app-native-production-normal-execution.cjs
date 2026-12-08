@@ -385,6 +385,7 @@ function normalReadbackMode(event){
 async function initialReleaseReadbackAuthorization(options){return readbackAuthorizationFor(options,true)}
 async function readbackAuthorizationFor({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={},initialRelease){
  const initialKinds={permit:'zs-prod-initial-release-readback-permit-v1',approval:'zs-prod-initial-release-readback-approval-v1',evidence:'zs-prod-initial-release-readback-source-witness-v1'};
+ const initialUnknownKinds={permit:'zs-prod-initial-release-readback-unknown-quota-permit-v1',approval:'zs-prod-initial-release-readback-unknown-quota-approval-v1'};
  const validateWitness=initialRelease?verifyInitialReleaseClosedRecoveryWitness:verifyOrdinaryRecoveryWitness;
  const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
  const rb='.github/workflows/app-native-production-normal-readback.yml',rbId=442284342;
@@ -400,7 +401,8 @@ async function readbackAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'READBACK_PERMIT');if(!comment(c,id)||original!==null&&original!==c.body)fail('READBACK_PERMIT');
    const p=body(c),w=validateWitness(p?.witness);
-   const expected={kind:initialRelease?initialKinds.permit:isReusableReadback(p)?reusableReadbackKind:isUnknownReadback(p)?readbackUnknownKind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,...(initialRelease?{approvalRecord:p?.approvalRecord,evidenceRecord:p?.evidenceRecord}:isUnknownReadback(p)?readbackPolicyFor(p):{}),validUntil:p?.validUntil};
+   const initialUnknown=initialRelease&&p?.kind===initialUnknownKinds.permit;
+   const expected={kind:initialRelease?(initialUnknown?initialUnknownKinds.permit:initialKinds.permit):isReusableReadback(p)?reusableReadbackKind:isUnknownReadback(p)?readbackUnknownKind:'zs-prod-ordinary-readback-permit-v1',revision:rev,workflowId:rbId,runNumber,sourceRunId:p?.sourceRunId,sourcePermitId:p?.sourcePermitId,witness:p?.witness,...(initialRelease?{approvalRecord:p?.approvalRecord,evidenceRecord:p?.evidenceRecord,...(initialUnknown?reusableReadbackLimits:{})}:isUnknownReadback(p)?readbackPolicyFor(p):{}),validUntil:p?.validUntil};
    if(initialRelease&&(!pos(p.approvalRecord)||!pos(p.evidenceRecord)||new Set([id,p.sourcePermitId,p.approvalRecord,p.evidenceRecord]).size!==4))fail('INITIAL_RELEASE_READBACK_SCOPE');
    if(!exactKeys(p,expected)||w.targetHash!==targetHash||!pos(p.sourceRunId)||!pos(p.sourcePermitId)||p.sourceRunId===runId||p.sourcePermitId===id)fail('READBACK_PERMIT');
    if(p.kind===readbackUnknownKind&&(id!==7472689050||runNumber!==8))fail('READBACK_LEGACY_CONSUMED');
@@ -414,7 +416,7 @@ async function readbackAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     const sourceIdentity=initialRelease?source?.id===p.sourceRunId&&source.workflow_id===ordinaryWorkflowId&&source.run_attempt===1&&source.head_sha===w.revision&&source.head_branch==='production'&&source.event==='push'&&[workflow,workflow+'@production',workflow+'@refs/heads/production'].includes(source.path)&&source.actor?.id===ownerId&&source.triggering_actor?.id===ownerId&&source.repository?.id===repositoryId&&source.repository?.full_name===repo&&source.head_repository?.id===repositoryId:baseRun(source,p.sourceRunId,ordinaryWorkflowId,w.revision,workflow);
     if(!sourceIdentity||source.status!=='completed'||!['failure','cancelled','timed_out'].includes(source.conclusion)||!pos(source.run_number)||source.run_number<=4||!comment(sc,p.sourcePermitId))fail('READBACK_SOURCE');
     const sp=body(sc),sourceScope={revision:w.revision,workflowId:ordinaryWorkflowId,runNumber:source.run_number,targetHash,priorVersionHash:w.priorVersionHash,priorDeploymentHash:w.priorDeploymentHash,priorRevision:w.priorRevision,...(initialRelease?{previousProductionRevision:sp?.previousProductionRevision}:{})},sourceKind=initialRelease?pushKindForPermit(sp):null,expectedSource=initialRelease&&initialReleasePushKinds.includes(sourceKind)?pushPermitExpected(sourceKind,sp,sourceScope):ordinaryPermitExpected(sp,sourceScope);
-    if(initialRelease&&(!initialReleasePushKinds.includes(sourceKind)||sourceKind===productionPushWorkerMissingKinds&&source.run_number<=11||!sha40(sp.previousProductionRevision)||sp.previousProductionRevision===w.revision||source.run_number<=10||[p.approvalRecord,p.evidenceRecord].includes(sp.approvalRecord)))fail('INITIAL_RELEASE_READBACK_SOURCE');
+    if(initialRelease&&(!initialReleasePushKinds.includes(sourceKind)||!pushRunAllowed(sourceKind,source.run_number)||!sha40(sp.previousProductionRevision)||sp.previousProductionRevision===w.revision||source.run_number<=10||[p.approvalRecord,p.evidenceRecord].includes(sp.approvalRecord)))fail('INITIAL_RELEASE_READBACK_SOURCE');
     if(!exactKeys(sp,expectedSource)||!pos(sp.approvalRecord)||[id,p.sourcePermitId].includes(sp.approvalRecord))fail('READBACK_SOURCE_PERMIT');
     const sa=await get('/issues/comments/'+sp.approvalRecord,'SOURCE_APPROVAL'),expectedApproval=initialRelease?pushApprovalExpected(sourceKind,sourceScope):ordinaryApprovalExpected(sp,sourceScope);
     const sourceCreated=Date.parse(source.created_at),sourceEnd=Date.parse(source.updated_at),sourcePermitAt=Date.parse(sc.created_at),sourceUntil=Date.parse(sp.validUntil),approved=Date.parse(sa?.created_at);
@@ -427,7 +429,7 @@ async function readbackAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
      const observed=validateWitness(er?.witness);
      const intent={kind:'zs-prod-initial-release-authorized-intent-v1',...pins,sourceRevision:w.revision,targetHash,witnessDigest:require('node:crypto').createHash('sha256').update(JSON.stringify(w)).digest('hex')};
      if(!exactKeys(er,{kind:initialKinds.evidence,...pins,soleIntentCount:1,authorizedIntentCount:1,witness:er?.witness,authorizationIntent:er?.authorizationIntent})||!exactKeys(w,observed)||!exactKeys(er.authorizationIntent,intent))fail('INITIAL_RELEASE_READBACK_WITNESS');
-     if(!exactKeys(ar,{kind:initialKinds.approval,revision:rev,workflowId:rbId,runNumber,...pins,sourceRevision:w.revision,targetHash,evidenceRecord:p.evidenceRecord}))fail('INITIAL_RELEASE_READBACK_APPROVAL');
+     if(!exactKeys(ar,{kind:initialUnknown?initialUnknownKinds.approval:initialKinds.approval,revision:rev,workflowId:rbId,runNumber,...pins,sourceRevision:w.revision,targetHash,evidenceRecord:p.evidenceRecord,...(initialUnknown?reusableReadbackLimits:{})}))fail('INITIAL_RELEASE_READBACK_APPROVAL');
      readbackRecords=Object.freeze([{id:p.evidenceRecord,stage:'INITIAL_RELEASE_SOURCE_WITNESS',body:e.body,created:e.created_at},{id:p.approvalRecord,stage:'INITIAL_RELEASE_READBACK_APPROVAL',body:a.body,created:a.created_at}].map(Object.freeze));
     }else if(isReusableReadback(p)){
      // Only future ordinary source runs. Keep #8 and earlier historical
@@ -453,7 +455,7 @@ async function readbackAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
      let logged;try{logged=verifyOrdinaryRecoveryWitness(JSON.parse(blocks[0][1]))}catch{fail('READBACK_UNKNOWN_WITNESS')}
      if(!exactKeys(w,logged))fail('READBACK_UNKNOWN_WITNESS');
     }
-    pin=Object.freeze({revision:rev,witness:w,sourceRunId:p.sourceRunId,sourcePermitId:p.sourcePermitId,unknownReadbackApproved:isUnknownReadback(p),readbackPolicy:isUnknownReadback(p)?Object.freeze(readbackPolicyFor(p)):null});
+    pin=Object.freeze({revision:rev,witness:w,sourceRunId:p.sourceRunId,sourcePermitId:p.sourcePermitId,unknownReadbackApproved:initialUnknown||!initialRelease&&isUnknownReadback(p),readbackPolicy:initialUnknown?reusableReadbackLimits:!initialRelease&&isUnknownReadback(p)?Object.freeze(readbackPolicyFor(p)):null});
    }else if(initialRelease||isReusableReadback(p)){
     // Revalidate both live authorization records at every existing scope
     // checkpoint, including before catalog SELECT and final confirmation.
@@ -487,9 +489,10 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
  const meta=metadataProof===undefined?null:ordinaryMetadataProofs.get(metadataProof);
  if(metadataProof!==undefined&&(!meta||meta.used||meta.input!==input||meta.workerId!==workerId||meta.authorize!==authorize||meta.fetcher!==fetcher))fail('ORDINARY_METADATA_PROOF');
  if(meta)meta.used=true;
- const unknownReadbackApproved=!!recovery&&meta?.unknownReadbackApproved===true&&ordinaryReadbackAuthorizations.has(authorize);
+ const unknownReadbackApproved=!!recovery&&meta?.unknownReadbackApproved===true&&(initialReleaseRecovery?initialReadAuth:ordinaryReadbackAuthorizations.has(authorize));
  const initialReleaseWorkerMissingApproved=!recovery&&meta?.initialReleaseWorkerMissingApproved===true&&initialReleasePushAuthorizations.has(authorize);
- const unknownQuotaApproved=meta?.unknownQuotaApproved===true&&!recovery||unknownReadbackApproved||initialReleaseWorkerMissingApproved;
+ const initialReleaseUnknownQuotaApproved=!recovery&&meta?.initialReleaseUnknownQuotaApproved===true&&initialReleasePushAuthorizations.has(authorize);
+ const unknownQuotaApproved=meta?.unknownQuotaApproved===true&&!recovery||unknownReadbackApproved||initialReleaseWorkerMissingApproved||initialReleaseUnknownQuotaApproved;
  const verifyEvidence=(q,n)=>{if(initialReleaseWorkerMissingApproved&&q?.d1?.state!=='observed')fail('INITIAL_RELEASE_D1_MEASURED_REQUIRED');return verifyUnknownQuotaEvidence(q,n)};
  if(!(validUuid(priorId)&&priorVersionHash===undefined&&priorDeploymentHash===undefined||priorId===undefined&&hex64(priorVersionHash)&&hex64(priorDeploymentHash))||!/^[a-f0-9]{40}$/.test(priorRevision||'')||!/^[a-f0-9]{32}$/.test(workerId||'')||targetCommitment({accountId:account,workerId,databaseId})!==targetHash||![token,zoneToken,analytics].every(x=>typeof x==='string'&&/^\S{20,500}$/.test(x))||typeof authorize!=='function'||typeof authorize.assertLocal!=='function'||typeof fetcher!=='function'||typeof clock!=='function')fail('ORDINARY_READER_SCOPE');
  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',workerList=prefix+'workers/workers?page=1&per_page=100',wp='workers/workers/'+workerId,sp='workers/scripts/'+spec.worker,zone='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
@@ -596,7 +599,7 @@ function createOrdinaryContext({input,workerId,priorId,priorRevision,priorVersio
    if(unknownQuotaApproved){
     quota=await collectTypedQuotaEvidence({account,token:analytics,fetcher:fence.read,clock,requireD1Measured:initialReleaseWorkerMissingApproved});
     verifyEvidence(quota,window());
-    report('ORDINARY_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',day,d1:quota.d1,worker:quota.worker,accountUpperBoundProven:false,accountQuotaVerified:quota.accountQuotaVerified,...(initialReleaseWorkerMissingApproved?productionPushWorkerMissingPolicy:unknownReadbackApproved?meta.readbackPolicy:unknownQuotaPolicy)});
+    report('ORDINARY_QUOTA_EVIDENCE',{mode:quota.accountQuotaVerified?'MEASURED':'INDIVIDUALLY_APPROVED_UNKNOWN',day,d1:quota.d1,worker:quota.worker,accountUpperBoundProven:false,accountQuotaVerified:quota.accountQuotaVerified,...(initialReleaseUnknownQuotaApproved?productionPushUnknownPolicy:initialReleaseWorkerMissingApproved?productionPushWorkerMissingPolicy:unknownReadbackApproved?meta.readbackPolicy:unknownQuotaPolicy)});
    }else quota=await collectQuota({account,token:analytics,fetcher:fence.read,clock});
  };
  const reader=Object.freeze({
@@ -736,7 +739,7 @@ async function prepareOrdinaryMetadata({env,authorize,proveMain,fetcher,githubFe
  const input=prepared.privateTarget,t=validateProductionTarget(input);
  if(calls!==5||!database||targetCommitment(prepared.expectedTarget)!==targetHash||prepared.expectedTarget.workerId!==workerId||t.accountId!==account||t.databaseId!==database.uuid||t.revision!==rev||!t.legacyLine||t.loginChannelId!=='2012934945'||t.messagingChannelId!=='2012596717'||t.fullLiffId!=='2012934945-MPGHJQwN'||prepared.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineConsoleEvidenceVerified!==true||prepared.lineAuthenticationVerified!==false)fail('METADATA');
  const proof=Object.freeze({remoteAuthorized:false});
- ordinaryMetadataProofs.set(proof,{input,workerId,authorize,fetcher,start,calls,database,used:false,unknownQuotaApproved:pin.unknownQuotaApproved===true,initialReleaseWorkerMissingApproved:pin.initialReleaseWorkerMissingApproved===true,unknownReadbackApproved:pin.unknownReadbackApproved===true,readbackPolicy:pin.readbackPolicy});
+ ordinaryMetadataProofs.set(proof,{input,workerId,authorize,fetcher,start,calls,database,used:false,unknownQuotaApproved:pin.unknownQuotaApproved===true,initialReleaseWorkerMissingApproved:pin.initialReleaseWorkerMissingApproved===true,initialReleaseUnknownQuotaApproved:pin.initialReleaseUnknownQuotaApproved===true,unknownReadbackApproved:pin.unknownReadbackApproved===true,readbackPolicy:pin.readbackPolicy});
  return {input,workerId,proof,token,zoneToken,analytics,window};
 }
 async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
@@ -963,14 +966,20 @@ const productionPushInitialReleaseKinds=Object.freeze({approval:'zs-prod-product
 // D1 still requires a fresh measured reserve. No historical permit is reused.
 const productionPushWorkerMissingKinds=Object.freeze({approval:'zs-prod-production-push-initial-release-worker-no-data-approval-v1',permit:'zs-prod-production-push-initial-release-worker-no-data-permit-v1'});
 const productionPushWorkerMissingPolicy=Object.freeze({risk:'WORKER_ACCOUNT_DAILY_BOUND_UNPROVEN',d1MeasuredRequired:true,maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6});
-const initialReleasePushKinds=Object.freeze([productionPushInitialReleaseKinds,productionPushWorkerMissingKinds]);
+// GEN42: a new grant, never reinterpret the Worker-only or measured permits.
+const productionPushUnknownKinds=Object.freeze({approval:'zs-prod-production-push-initial-release-unknown-quota-approval-v1',permit:'zs-prod-production-push-initial-release-unknown-quota-permit-v1'});
+const productionPushUnknownPolicy=Object.freeze({risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6});
+const initialReleasePushKinds=Object.freeze([productionPushInitialReleaseKinds,productionPushWorkerMissingKinds,productionPushUnknownKinds]);
+const pushQuotaPolicy=k=>k===productionPushUnknownKinds?productionPushUnknownPolicy:k===productionPushWorkerMissingKinds?productionPushWorkerMissingPolicy:{};
+const pushRunAllowed=(k,n)=>initialReleasePushKinds.includes(k)?n>10&&(k!==productionPushWorkerMissingKinds||n>11)&&(k!==productionPushUnknownKinds||n>12):true;
 const productionPushKinds=Object.freeze([productionPushObservationKinds,...initialReleasePushKinds]);
 const pushKindForPermit=p=>productionPushKinds.find(k=>k.permit===p?.kind);
-const pushApprovalExpected=(k,scope)=>({kind:k.approval,...scope,...(k===productionPushWorkerMissingKinds?productionPushWorkerMissingPolicy:{})});
-const pushPermitExpected=(k,p,scope)=>({kind:k.permit,approvalRecord:p?.approvalRecord,...scope,...(k===productionPushWorkerMissingKinds?productionPushWorkerMissingPolicy:{}),validUntil:p?.validUntil});
+const pushApprovalExpected=(k,scope)=>({kind:k.approval,...scope,...pushQuotaPolicy(k)});
+const pushPermitExpected=(k,p,scope)=>({kind:k.permit,approvalRecord:p?.approvalRecord,...scope,...pushQuotaPolicy(k),validUntil:p?.validUntil});
 function verifyProductionPushEvidence(args){return verifyProductionPushEvidenceFor(args,productionPushObservationKinds)}
 function verifyProductionPushInitialReleaseEvidence(args){return verifyProductionPushEvidenceFor(args,productionPushInitialReleaseKinds)}
 function verifyProductionPushWorkerMissingEvidence(args){return verifyProductionPushEvidenceFor(args,productionPushWorkerMissingKinds)}
+function verifyProductionPushUnknownEvidence(args){return verifyProductionPushEvidenceFor(args,productionPushUnknownKinds)}
 function verifyProductionPushEvidenceFor({revision,previousProductionRevision,main,production,protection,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now}={},kinds){
  const invalid=()=>fail('PRODUCTION_PUSH_EVIDENCE');
  const scope={revision,previousProductionRevision,workflowId:ordinaryWorkflowId,runNumber:run?.run_number,targetHash};
@@ -991,7 +1000,7 @@ function verifyProductionPushEvidenceFor({revision,previousProductionRevision,ma
  let a,p;try{a=JSON.parse(approval.body);p=JSON.parse(permit.body)}catch{invalid()}
  const pins={...scope,priorVersionHash:p?.priorVersionHash,priorDeploymentHash:p?.priorDeploymentHash,priorRevision:p?.priorRevision};
  if(!hex64(pins.priorVersionHash)||!hex64(pins.priorDeploymentHash)||!sha40(pins.priorRevision)||pins.priorRevision===revision)invalid();
- if(kinds===productionPushWorkerMissingKinds&&run.run_number<=11||!exactKeys(a,pushApprovalExpected(kinds,pins))||!exactKeys(p,pushPermitExpected(kinds,{...p,approvalRecord:approval.id},pins)))invalid();
+ if(!pushRunAllowed(kinds,run.run_number)||!exactKeys(a,pushApprovalExpected(kinds,pins))||!exactKeys(p,pushPermitExpected(kinds,{...p,approvalRecord:approval.id},pins)))invalid();
  const approved=Date.parse(approval.created_at),created=Date.parse(permit.created_at),started=Date.parse(run.created_at),until=Date.parse(p.validUntil);
  if(![approved,created,started,until].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved>created||created>started||started>now||until<=now||until-created>3600000)invalid();
  const name='app-native-business-production',rules=environment?.protection_rules;
@@ -1003,7 +1012,7 @@ function verifyProductionPushEvidenceFor({revision,previousProductionRevision,ma
  if(jobs?.total_count!==3||!Array.isArray(jobs.jobs)||jobs.jobs.length!==3||new Set(jobs.jobs.map(j=>j.id)).size!==3||jobs.jobs.some(j=>!pos(j.id)||j.run_id!==run.id||j.run_attempt!==1||j.head_sha!==revision))invalid();
  const build=jobs.jobs.find(j=>j.name==='offline'),legacy=jobs.jobs.find(j=>j.name==='deploy_closed'),deploy=jobs.jobs.find(j=>j.name==='deploy_production_candidate');
  if(build?.status!=='completed'||build.conclusion!=='success'||legacy?.status!=='completed'||legacy.conclusion!=='skipped'||deploy?.status!=='in_progress'||deploy.conclusion!==null)invalid();
- return Object.freeze({revision,previousProductionRevision,runId:run.id,runNumber:run.run_number,approvalId:approval.id,permitId:permit.id,priorRevision:pins.priorRevision,priorVersionHash:pins.priorVersionHash,priorDeploymentHash:pins.priorDeploymentHash,validUntil:p.validUntil,...(kinds===productionPushWorkerMissingKinds?{initialReleaseWorkerMissingApproved:true}:{}),environmentReviewObserved:true,distinctHumanReviewerProven:false,branchProtectionDetailsVerified:!nativeObservation,nativeRulesObserved:nativeObservation,bypassConfigurationVerified:!nativeObservation,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
+ return Object.freeze({revision,previousProductionRevision,runId:run.id,runNumber:run.run_number,approvalId:approval.id,permitId:permit.id,priorRevision:pins.priorRevision,priorVersionHash:pins.priorVersionHash,priorDeploymentHash:pins.priorDeploymentHash,validUntil:p.validUntil,...(kinds===productionPushWorkerMissingKinds?{initialReleaseWorkerMissingApproved:true}:kinds===productionPushUnknownKinds?{initialReleaseUnknownQuotaApproved:true}:{}),environmentReviewObserved:true,distinctHumanReviewerProven:false,branchProtectionDetailsVerified:!nativeObservation,nativeRulesObserved:nativeObservation,bypassConfigurationVerified:!nativeObservation,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
 }
 // Proposed non-mutating production event evidence reader. No new token,
 // no Cloudflare requests, no CLI selection, no authorization claim. Locate
@@ -1034,7 +1043,7 @@ async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date
  }
  if(candidates.length!==1||!pos(candidates[0].c.id)||!pos(candidates[0].p.approvalRecord)||candidates[0].c.id===candidates[0].p.approvalRecord)invalid();
  const selected=pushKindForPermit(candidates[0].p);
- if(!selected||kinds&&!Array.isArray(kinds)&&kinds!==selected||Array.isArray(kinds)&&!kinds.includes(selected)||initialReleasePushKinds.includes(selected)&&runNumber<=10||selected===productionPushWorkerMissingKinds&&runNumber<=11)invalid();
+ if(!selected||kinds&&!Array.isArray(kinds)&&kinds!==selected||Array.isArray(kinds)&&!kinds.includes(selected)||!pushRunAllowed(selected,runNumber))invalid();
  const {c:permit,p}=candidates[0],approval=await get('/issues/comments/'+p.approvalRecord,'PUSH_APPROVAL');
  if(approval?.id!==p.approvalRecord)invalid();
  const main=await get('/branches/main','PUSH_MAIN'),production=await get('/branches/production','PUSH_PRODUCTION');
@@ -1120,4 +1129,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
