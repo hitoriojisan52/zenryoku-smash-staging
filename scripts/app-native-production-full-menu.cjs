@@ -87,9 +87,9 @@ async function prepareProductionMenuCandidate(input,options){
 async function prepareProductionLineMenuCandidate(options){
  return prepareMenuCatalog(productionLineMenuTarget,options);
 }
-async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,fetcher,assertScope,renderMenu,reportStage=()=>{}}={}){
+async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,fetcher,assertScope,renderMenu,inspectOnly=false,reportStage=()=>{}}={}){
  const fail=()=>{throw Error('PRODUCTION_MENU_PREPARATION_NO_GO')};
- if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof reportStage!=='function'||(connect!==undefined&&(typeof connect!=='function'||token!==undefined||linkedBotId!==undefined)))fail();
+ if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof reportStage!=='function'||typeof inspectOnly!=='boolean'||(connect!==undefined&&(typeof connect!=='function'||token!==undefined||linkedBotId!==undefined)))fail();
  reportStage('local_render');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  const {renderSky,checkPng}=require('./app-native-rich-menu-deploy.cjs'),sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
@@ -111,7 +111,7 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  const boundedFetch=createLineMenuTransport({fetcher,token,entries:entries.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}))});
  let calls=0,mutationCount=0;
  const api=async(path,o={})=>{
-  if(await assertScope()!==true||++calls>120)fail();
+  if(inspectOnly&&o.method!==undefined&&o.method!=='GET'||await assertScope()!==true||++calls>(inspectOnly?39:120))fail();
   if(o.method==='POST')mutationCount++;
   return m.menuApi(token,path,{...o,fetcher:boundedFetch});
  };
@@ -123,6 +123,24 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  };
  reportStage('initial_snapshot');
  const prior=await snapshot(),current=prior.records.filter(r=>names.has(r.name)),currentAliases=prior.links.filter(r=>aliases.has(r.richMenuAliasId)),created=new Map();
+ if(inspectOnly){
+  reportStage('inspect_existing');
+  const reservedRecords=prior.records.filter(r=>r.name.startsWith('ZS-D1-PRD-')),reservedAliases=prior.links.filter(r=>r.richMenuAliasId.startsWith('zs-prd-')),candidateIds=new Set(reservedRecords.map(r=>r.richMenuId));
+  const foreignLinks=prior.links.filter(a=>candidateIds.has(a.richMenuId)&&!aliases.has(a.richMenuAliasId)).length;
+  const defaultCandidate=prior.defaultMenu!==null&&candidateIds.has(prior.defaultMenu.richMenuId);
+  let state='partial_or_conflicting',verifiedImages=0;
+  if(reservedRecords.length===0&&reservedAliases.length===0)state='absent';
+  else if(current.length===25&&currentAliases.length===25&&reservedRecords.length===25&&reservedAliases.length===25&&!foreignLinks&&!defaultCandidate){
+   const pairs=entries.map(([k,d])=>({k,d,r:current.filter(x=>x.name===d.name),alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}));
+   if(pairs.every(({d,r,alias})=>r.length===1&&m.same(Object.fromEntries(Object.entries(r[0]).filter(([key])=>key!=='richMenuId')),d)&&currentAliases.some(a=>a.richMenuAliasId===alias&&a.richMenuId===r[0].richMenuId))){
+    for(const {k,r} of pairs){const bytes=await api('/richmenu/'+r[0].richMenuId+'/content');if(sha(bytes)===sha(images.get(groups.get(k))))verifiedImages++;}
+    if(verifiedImages===25)state='complete_verified';
+   }
+  }
+  if(!m.same(prior,await snapshot())||mutationCount!==0)fail();
+  // Current snapshot only; no historical assertion about old users or webhook.
+  return {inspectionState:state,candidateMenus:current.length,candidateAliases:currentAliases.length,reservedMenus:reservedRecords.length,reservedAliases:reservedAliases.length,foreignLinks,defaultCandidate,verifiedImages,stableDuringInspection:true,calls,mutationCount:0,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
+ }
  if(current.length||currentAliases.length){
   reportStage('reconcile_existing');
   // A complete matching catalog is reusable. Partial/colliding state is
