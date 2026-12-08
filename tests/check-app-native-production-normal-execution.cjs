@@ -55,7 +55,7 @@ mod.require=p=>{
  if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187}),materializeInitialReleaseBundle:()=>({...pack,main:r.initialReleaseModuleName,modules:{[r.initialReleaseModuleName]:source},assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
-};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureFriendshipAuthority=(a,p)=>initialFriendshipAuthorizations.set(a,{claim:()=>p});',filename);
+};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail('FRIENDSHIP_CONSUMED');used=true;return p}})};',filename);
 assert.equal(require(filename).fixtureInitialReleaseRunner,undefined);
 assert.equal(require(filename).fixtureInitialReleasePushAuthorization,undefined);
 assert.equal(require(filename).fixtureAuthorizedInitialReleasePushCandidate,undefined);
@@ -388,6 +388,51 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
  if(mode==='main-changed'){main=false;await assert.rejects(auth,/MAIN_CHANGED/);main=true;await assert.rejects(auth,/TERMINAL/);return}
  if(mode.startsWith('runner'))return {auth,authEnv,githubFetcher,proveMain:async x=>main&&x===revision,scope};
 }
+// GEN45 exact successful source, immutable new approval and single-run permit.
+// All GitHub responses are fixtures; the source commitments are nonsecret.
+async function friendshipAuthorizationFixture(){
+ const evidence={"kind":"zs-prod-initial-release-success-witness-v1","sourceRunId":47963666799,"sourceJobId":147132653071,"sourceRunNumber":13,"sourcePermitId":7502084825,"sourceApprovalId":7502079413,"soleIntentCount":1,"authorizedIntentCount":1,"witness":{"kind":"zs-initial-candidate-closed-put-witness-v1","targetHash":"de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667","revision":"bedbc67e635d4c30c442a9744777e0e9e0295eaa","priorRevision":"04990ae6ba6dbbfca6740d7357cc5f82d9c18b60","priorVersionHash":"542d5e704d7709aed39ed9ce65ada15f45a78aa3885031c6b227bf739533b10a","priorDeploymentHash":"bf704d733d9f2117724c37ab92151ba4b41ffa8f563c978769aae3e0a4ffd6c3","priorNumber":6,"versionCount":5,"deploymentCount":4,"versionHistory":"c725b76f6f8a39dc62efe95b0f26adbd1680e0ed3b4503833b551f8c33dbc14c","deploymentHistory":"3be0ca0a7654e50b526b0bb28759a0608b769215706181f27ee2dd1ce88ff5bb","priorBindingsHash":"2adb3265f9040a3aae4d9993ae81c50b2299c187db6e53df1bd9eb13fde9eacb","bindingsHash":"97a97e825283188ef333601dba4d001ee428125704885735aa0356b5618ac788","packageDigest":"dc8a300146a452a2e683f91c995e2ff191a8b2ef18584574281a15a39107cf82","packageBytes":7563017,"assetDigest":"4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99","schemaDigest":"5a6e26d340186a8fa46bf284f5d44031e5e280ac33d091c09006b7942f89e4d5","notBefore":1796693935722},"authorizationIntent":{"kind":"zs-prod-initial-release-authorized-intent-v1","sourceRunId":47963666799,"sourceRunNumber":13,"sourcePermitId":7502084825,"sourceApprovalId":7502079413,"sourceRevision":"bedbc67e635d4c30c442a9744777e0e9e0295eaa","targetHash":"de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667","witnessDigest":"134d8c6f95648b5e10843b99ed2c84992c623b91f6edbe0d408b413a0ff67670"},"result":{"priorNumber":6,"newNumber":7,"versionCount":6,"deploymentCount":5,"remoteAuthorized":false,"publicationAllowed":false,"releaseAllowed":false,"apiCalls":56,"rowsRead":708,"rowsWritten":0,"assetBuckets":0,"quotaMode":"INDIVIDUALLY_APPROVED_UNKNOWN","accountQuotaVerified":false,"accountUpperBoundProven":false}};
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442091881,runNumber=100,runId=91000010,permitId=91000011,approvalId=91000012,workflow='.github/workflows/app-native-production-last-access-schema.yml';
+ const at=Date.parse('2026-12-08T02:05:00Z'),rev='e'.repeat(40),plan=require('../scripts/app-native-production-last-access-schema.cjs').makeInitialFriendshipPlan(subject);
+ const authEnv={...env,GITHUB_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'add_schema',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
+ const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:rev,permit_record:String(permitId),initial_friendship:'true'},ref:'main'};
+ const scope={revision:rev,workflowId,runNumber,targetHash,sourceRunId:47963666799,evidenceRecord:7502619680,witnessDigest:evidence.authorizationIntent.witnessDigest,planDigest:plan.digest,maxSqlBatches:3,maxDdlBatches:1,maxDdlObjects:3,maxReportedRowsReadPerBatch:2048,maxReportedRowsWrittenPerBatch:32,maxWorkerPuts:0,measuredQuotaRequired:true};
+ const p={kind:'zs-prod-initial-friendship-schema-permit-v1',approvalRecord:approvalId,...scope,validUntil:'2026-12-08T02:30:00.000Z'},a={kind:'zs-prod-initial-friendship-schema-approval-v1',...scope};
+ const comment=(id,body,time)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:time,updated_at:time});
+ const run=(id,wf,n,revision,branch,ev,file)=>({id,workflow_id:wf,run_number:n,run_attempt:1,head_sha:revision,head_branch:branch,event:ev,path:file,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:'2026-12-08T02:00:00Z'});
+ const current=run(runId,workflowId,runNumber,rev,'main','workflow_dispatch',workflow),source={...run(47963666799,442113753,13,evidence.witness.revision,'production','push','.github/workflows/app-native-production-normal-closed.yml'),status:'completed',conclusion:'success',created_at:'2026-12-08T01:34:17Z',updated_at:'2026-12-08T01:39:13Z'};
+ const job={id:147132653071,run_id:47963666799,run_attempt:1,head_sha:evidence.witness.revision,name:'deploy_production_candidate',status:'completed',conclusion:'success'};
+ const paths=['/issues/comments/'+permitId,'/issues/comments/'+approvalId,'/issues/comments/7502619680','/actions/runs/'+runId,'/actions/runs/47963666799','/actions/jobs/147132653071'];
+ const rows=[comment(permitId,p,'2026-12-08T01:59:00Z'),comment(approvalId,a,'2026-12-08T01:58:00Z'),comment(7502619680,evidence,'2026-12-08T01:56:39Z'),current,source,job];
+ for(const mode of ['ok','old-kind','wrong-plan','overbroad','wrong-approval','old-evidence','changed-witness','source-failed','job-failed','replay','wrong-run','expired','denied','revoked']){
+  let seen=0,revoked=false;
+  const fetcher=async(url,o)=>{
+   assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const i=paths.indexOf(url.split(repo)[1]);assert.ok(i>=0);seen++;
+   let x=structuredClone(rows[i]);
+   if(i===0&&mode==='old-kind')x.body=JSON.stringify({...p,kind:'zs-prod-last-access-schema-permit-v1'});
+   if(i===0&&mode==='wrong-plan')x.body=JSON.stringify({...p,planDigest:'f'.repeat(64)});
+   if(i===0&&mode==='overbroad')x.body=JSON.stringify({...p,maxDdlObjects:4});
+   if(i===0&&mode==='expired')x.body=JSON.stringify({...p,validUntil:'2026-12-08T02:04:00.000Z'});
+   if(i===1&&mode==='wrong-approval')x.body=JSON.stringify({...a,measuredQuotaRequired:false});
+   if(i===1&&revoked)x.updated_at='2026-12-08T02:05:00Z';
+   if(i===2&&mode==='old-evidence')x.updated_at='2026-12-08T02:05:00Z';
+   if(i===2&&mode==='changed-witness')x.body=JSON.stringify({...evidence,witness:{...evidence.witness,packageDigest:'f'.repeat(64)}});
+   if(i===3&&mode==='wrong-run')x.run_number++;
+   if(i===4&&mode==='source-failed')x.conclusion='failure';
+   if(i===5&&mode==='job-failed')x.conclusion='failure';
+   return new Response(JSON.stringify(x),{status:mode==='denied'?403:200});
+  };
+  const make=()=>mod.exports.initialFriendshipAuthorization({env:{...authEnv,GITHUB_RUN_ATTEMPT:mode==='replay'?'2':'1'},event,proveMain:async x=>x===rev,fetcher,clock:()=>at});
+  if(mode==='ok'||mode==='revoked'){
+   const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);
+   if(mode==='revoked'){revoked=true;await assert.rejects(auth);const stop=seen;await assert.rejects(auth,/TERMINAL/);assert.equal(seen,stop)}
+  }else await assert.rejects(async()=> (await make())());
+ }
+ assert.equal(mod.exports.initialFriendshipMode({inputs:{initial_friendship:'false'}}),false);
+ assert.throws(()=>mod.exports.initialFriendshipMode({inputs:{initial_friendship:'yes'}}),/FRIENDSHIP_MODE/);
+ await assert.rejects(()=>mod.exports.runAuthorizedInitialFriendship({env:authEnv,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('must not call transport')}}),/FRIENDSHIP_AUTHORITY/);
+ console.log('GEN45 exact friendship authorization: fixed successful source, new immutable approval/permit, replay/expiry/drift/denial/revocation refusal PASS');
+}
 async function observeOrdinary(mode,initialRelease=false){
  const selectedPack=initialRelease?{...pack,main:require('../scripts/app-native-production-normal-package.cjs').initialReleaseModuleName,modules:{[require('../scripts/app-native-production-normal-package.cjs').initialReleaseModuleName]:source}}:pack;
  const {ordinarySchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
@@ -514,7 +559,7 @@ async function observeOrdinary(mode,initialRelease=false){
   assert.ok(witness);assert.equal(puts,1);assert.equal(sql,2);
   if(friendshipMode){
    at=now+7200000;const rev='e'.repeat(40),authEnv={...env,GITHUB_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev},a=async()=>true;a.assertLocal=()=>true;
-   const plan=require('../scripts/app-native-production-last-access-schema.cjs').makeInitialFriendshipPlan(subject);let claimed=false;
+   const plan=require('../scripts/app-native-production-last-access-schema.cjs').makeInitialFriendshipPlan(subject);
    const pin={revision:rev,witness,planDigest:plan.digest};
    mod.exports.fixtureFriendshipAuthority(a,pin);
    const run=()=>mod.exports.runAuthorizedInitialFriendship({env:authEnv,authorize:a,proveMain:async x=>x===rev,fetcher,githubFetcher:async()=>{throw Error('fixture GitHub unexpected')},clock:()=>at});
@@ -522,7 +567,7 @@ async function observeOrdinary(mode,initialRelease=false){
     if(mode.endsWith('-missing')){await assert.rejects(run,/NO_DATA/);assert.equal(sql,2)}
     else if(mode.endsWith('-unknown')){await assert.rejects(run,/FRIENDSHIP_DDL_RESULT_UNKNOWN_NO_RETRY/);assert.equal(sql,4)}
     else{const result=await run();assert.equal(result.state,'initial-friendship-schema-verified');assert.equal(result.activeVersion,5);assert.equal(result.sqlBatches,3);assert.equal(result.workerPuts,0);assert.equal(result.rowsWritten,0);assert.equal(result.publicationAllowed,false);assert.equal(sql,5);assert.ok(result.apiCalls<=60);assert.equal(friendshipDb.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'app_entry_friendship%'").get().n,3)}
-    assert.equal(puts,1);
+    assert.equal(puts,1);const stop=calls;await assert.rejects(run,/FRIENDSHIP_CONSUMED/);assert.equal(calls,stop);
    }finally{friendshipDb.close()}return;
   }
   const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,rbId=442284342,runNumber=unknownRecovery&&!reusableRecovery?8:99,runId=90000901,permitId=unknownRecovery&&!reusableRecovery?7472689050:90000902,sourceId=unknownRecovery&&!reusableRecovery?47751453628:90000903,sourcePermit=unknownRecovery&&!reusableRecovery?7472019144:90000904,approvalId=90000905,rb='.github/workflows/app-native-production-normal-readback.yml',wf='.github/workflows/app-native-production-normal-closed.yml';
@@ -812,6 +857,7 @@ async function observeOrdinary(mode,initialRelease=false){
  for(const mode of ['ok','prior','wrong-source','old-permit','wrong-intent','overbroad','revoked-before-sql','revoked-after-sql','evidence-after-sql'])await observeOrdinary('recovery-initial-auth-'+mode,true);
  for(const suffix of ['both','d1','worker','measured','prior','d1-high','worker-high','d1-denied','worker-denied','rate','malformed','transport','rows','write','wrong-source','wrong-intent','overbroad','wrong-approval','revoked-before-sql','revoked-after-sql','evidence-after-sql'])await observeOrdinary('recovery-initial-auth-unified-'+suffix,true);
  console.log('GEN42 unified NO_DATA readback: 21 lifecycle cases, separate source/approval, one catalog/no PUT, fail-closed errors/revocation/non-replay PASS');
+ await friendshipAuthorizationFixture();
  for(const suffix of ['ok','missing','unknown'])await observeOrdinary('recovery-initial-friendship-'+suffix,true);
  console.log('GEN45 initial friendship adapter: measured gate, exact 3 batches, unchanged active version, unknown DDL no retry PASS');
  console.log('GEN38 initial-release readback: separate source authorization, mid-run revocation, no repeat PASS');
