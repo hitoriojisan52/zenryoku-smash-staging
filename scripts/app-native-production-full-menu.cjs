@@ -74,4 +74,66 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
  if(messaging.includes('2012771887-50YzlwL5')||tabs.includes("'https://liff.line.me/'+tall"))fail();
  return Object.freeze({tabs,menus,messaging});
 }
-module.exports={prepareFullMenu};
+// GEN49: prepare the new production catalog additively on the reused bot.
+// No CLI, credentials or default fetch. The eventual real caller must bind
+// assertScope/fetcher to a separate approved, bounded production operation.
+// The existing legacy menu, aliases, default and webhook are never written.
+async function prepareProductionMenuCandidate(input,{menus,tabs,token,linkedBotId,fetcher,assertScope,renderMenu}={}){
+ const fail=()=>{throw Error('PRODUCTION_MENU_PREPARATION_NO_GO')};
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof token!=='string'||!/^\\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ const {renderSky,checkPng}=require('./app-native-rich-menu-deploy.cjs'),sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
+ const defs=menus.productionMenuDefinitions(),tiles=tabs.tabbedTiles(target.fullLiffId,null,12),entries=[['registration',defs.registration],...Object.entries(defs.tabs)],names=new Set(entries.map(([,v])=>v.name)),aliases=new Set(entries.map(([k])=>k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)));
+ if(entries.length!==25||names.size!==25||aliases.size!==25||!names.has('ZS-D1-PRD-sky-registration')||!aliases.has('zs-prd-sky-registration')||entries.some(([k,d])=>k!=='registration'&&!d.name.startsWith('ZS-D1-PRD-v12-')||d.areas.some(a=>a.action.type==='uri'&&!a.action.uri.startsWith('https://liff.line.me/'+target.fullLiffId+'?entry=')))||[...aliases].some(x=>!/^zs-prd-[a-z0-9_-]{1,25}$/.test(x)))fail();
+ const images=new Map(),groups=new Map(),render=renderMenu??renderSky;
+ for(const [k] of entries){
+  const group=k==='registration'?'registration':tabs.tabbedImageKey(k);
+  if(k!=='registration'&&group==='registration')fail();
+  groups.set(k,group);
+  if(!images.has(group)){const b=render(k==='registration'?m.legacyTiles.registration.map(t=>({...t,action:defs.registration.areas[0].action})):tiles[k]);checkPng(b);images.set(group,Buffer.from(b));}
+ }
+ if(images.size!==7)fail();
+ let calls=0,mutationCount=0;
+ const api=async(path,o={})=>{
+  if(await assertScope()!==true||++calls>120)fail();
+  if(o.method==='POST')mutationCount++;
+  return m.menuApi(token,path,{...o,fetcher});
+ };
+ const menuId=v=>typeof v==='string'&&/^richmenu-[a-f0-9]{32}$/.test(v),sort=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
+ const snapshot=async()=>{
+  const bot=await api('/info'),webhook=await api('/channel/webhook/endpoint',{missing:true}),records=(await api('/richmenu/list'))?.richmenus,links=(await api('/richmenu/alias/list'))?.aliases,defaultMenu=await api('/user/all/richmenu',{missing:true});
+  if(bot?.userId!==linkedBotId||bot.basicId!==target.legacyLine.botBasicId||webhook!==null&&(typeof webhook?.endpoint!=='string'||!webhook.endpoint.startsWith('https://')||typeof webhook.active!=='boolean')||!Array.isArray(records)||records.length>1000||records.some(r=>!menuId(r?.richMenuId)||typeof r.name!=='string')||new Set(records.map(r=>r.richMenuId)).size!==records.length||!Array.isArray(links)||links.length>1000||links.some(r=>typeof r?.richMenuAliasId!=='string'||!menuId(r.richMenuId))||new Set(links.map(r=>r.richMenuAliasId)).size!==links.length||defaultMenu!==null&&!menuId(defaultMenu?.richMenuId))fail();
+  return {bot:{userId:bot.userId,basicId:bot.basicId},webhook,records:sort(records,'richMenuId'),links:sort(links,'richMenuAliasId'),defaultMenu};
+ };
+ const prior=await snapshot(),current=prior.records.filter(r=>names.has(r.name)),currentAliases=prior.links.filter(r=>aliases.has(r.richMenuAliasId)),created=new Map();
+ if(current.length||currentAliases.length){
+  // A complete matching catalog is reusable. Partial/colliding state is
+  // evidence for reconciliation, not permission to retry creation.
+  if(current.length!==25||currentAliases.length!==25)fail();
+  for(const [k,d] of entries){
+   const r=current.filter(x=>x.name===d.name),alias=k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12);
+   if(r.length!==1)fail();const {richMenuId,...body}=r[0];
+   if(!m.same(body,d)||!currentAliases.some(a=>a.richMenuAliasId===alias&&a.richMenuId===richMenuId)||sha(await api('/richmenu/'+richMenuId+'/content'))!==sha(images.get(groups.get(k))))fail();
+   created.set(k,richMenuId);
+  }
+  if(!m.same(prior,await snapshot()))fail();
+  return {created:0,reused:25,aliasesCreated:0,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
+ }
+ if(prior.records.length+25>1000||prior.links.length+25>1000)fail();
+ for(const [k,d] of entries){
+  const id=(await api('/richmenu',{method:'POST',body:d}))?.richMenuId;
+  if(!menuId(id)||prior.records.some(r=>r.richMenuId===id)||[...created.values()].includes(id))fail();
+  created.set(k,id);const bytes=images.get(groups.get(k));
+  await api('/richmenu/'+id+'/content',{method:'POST',bytes});
+  if(sha(await api('/richmenu/'+id+'/content'))!==sha(bytes))fail();
+ }
+ const newRecords=entries.map(([k,d])=>({...d,richMenuId:created.get(k)}));
+ if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId')},await snapshot()))fail();
+ const newAliases=entries.map(([k])=>({richMenuAliasId:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12),richMenuId:created.get(k)}));
+ for(const body of newAliases)await api('/richmenu/alias',{method:'POST',body});
+ const final=await snapshot();
+ if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId'),links:sort([...prior.links,...newAliases],'richMenuAliasId')},final))fail();
+ return {created:25,reused:0,aliasesCreated:25,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
+}
+module.exports={prepareFullMenu,prepareProductionMenuCandidate};
