@@ -288,7 +288,8 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
     assert.deepEqual(restored.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND sql IS NOT NULL ORDER BY type,name").all().map(x=>[x.type,x.name,x.tbl_name,x.sql]),catalog());
     for(const o of tables)assert.deepEqual(rows(restored,o),rows(db,o),o.name);
     assert.equal(restored.prepare("SELECT operation_id FROM operation_audit WHERE operation='notification.setting' ORDER BY rowid DESC LIMIT 1").get().operation_id,'TEST-A');
-    assert.throws(()=>restored.prepare("DELETE FROM members WHERE member_id='M-TEST'").run(),/MEMBER_DELETE_GUARD/);
+    assert.throws(()=>restored.prepare("DELETE FROM members WHERE member_id='M-TEST'").run(),/P39_LAST_ADMIN_PROTECTED/);
+    assert.throws(()=>restored.prepare("DELETE FROM members WHERE member_id='M-FO'").run(),/MEMBER_DELETE_GUARD/);
     const {publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
     const nextDb='dddddddd-dddd-dddd-dddd-dddddddddddd';
     const prior=publicBindingPlan(input,{lastAccessSchemaVerified:true}).bindings;
