@@ -30,7 +30,7 @@ const otherModes=['ordinary_closed_update','initial_release_version_upload','ini
 function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-title-version-upload-permit-v1',approvalRecord,safetyRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
 async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>32&&id!==approvalRecord&&id!==safetyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>33&&id!==approvalRecord&&id!==safetyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  let original,deadline,checks=0;
  const check=async()=>{
@@ -106,12 +106,13 @@ function createParityRead(subject){
 // HTTP failures, invalid headers, low reserve or stale complete evidence.
 function createFreshRateRead({read,verify,clock,report=()=>{}}){
  let used=false;
- async function observe(){
-  const r=await read();
+ async function observe(readOnce){
+  const r=await readOnce();
   need(r?.status===200&&r.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'RATE_HEADER_REJECTED');
   const at=clock(),raw=r.headers.get('ratelimit'),policy=r.headers.get('ratelimit-policy');
-  const w=verify(await r.json());
-  if(raw!=null&&policy!=null){const sample=rateSample(r.headers,at);requireFresh(sample,clock());return {sample,w}}
+  const b=await r.json();need(b?.success!==false&&(b?.errors==null||empty(b.errors)),'RATE_HEADER_REJECTED');
+  const w=verify(b);
+  if(raw!=null&&policy!=null){const sample=rateSample(r.headers,at);requireFresh(sample,clock());return {sample,w,response:{status:r.status,ok:r.ok,redirected:r.redirected,headers:r.headers,json:async()=>b}}}
   // Validate whichever half exists; empty/malformed is not absent.
   let name=null;
   if(raw!=null){
@@ -124,14 +125,36 @@ function createFreshRateRead({read,verify,clock,report=()=>{}}){
   }
   return {missing:true,name,kind:raw==null&&policy==null?'both':raw==null?'remaining':'policy'};
  }
- return async()=>{
-  const first=await observe();if(!first.missing)return first;
+ return async(readOnce=read)=>{
+  const first=await observe(readOnce);if(!first.missing)return first;
   need(!used,'RATE_HEADER_MISSING');used=true;
   report('RATE_HEADER_REACQUIRE',{missing:first.kind});
-  const next=await observe();need(!next.missing,'RATE_HEADER_MISSING');
+  const next=await observe(readOnce);need(!next.missing,'RATE_HEADER_MISSING');
   need(first.name===null||first.name===next.sample.name,'RATE_HEADER_CONFLICT');
   requireFresh(next.sample,clock());
   report('RATE_HEADER_REACQUIRED',{remaining:next.sample.remaining});return next;
+ };
+}
+// #33: metadata and fresh rate checks use the identical fixed Worker-list
+// GET. Share the SAME once-per-run missing-header recovery instance; all
+// complete metadata responses still pass through the unmodified client.
+// Include the extra physical GET in the original metadata call ceiling.
+function createWorkerMetadataFetch({workerUrl,token,transport,fresh,report=()=>{}}){
+ let calls=0;
+ const send=(url,o)=>{need(++calls<=60,'CALL_LIMIT');return transport(url,o)};
+ return async(url,o)=>{
+  const r=await send(url,o);
+  if(url!==workerUrl||o?.method!=='GET'||o.redirect!=='manual'||o.body!==undefined||o.headers?.authorization!=='Bearer '+token||
+   r?.status!==200||r.ok!==true||r.redirected!==false||r.headers?.get('retry-after')!=null||
+   r.headers?.get('ratelimit')!=null&&r.headers?.get('ratelimit-policy')!=null)return r;
+  let first=true;
+  try{
+   const recovered=await fresh(async()=>{
+    if(first){first=false;return r}
+    return send(url,{...o,signal:AbortSignal.timeout(15000)});
+   });
+   return recovered.response;
+  }catch(e){report('METADATA_RATE_REJECTED',{reason:reasons.get(e?.message)||'UNKNOWN'});throw e}
  };
 }
 function assertSource(root,git=execFileSync){
@@ -171,14 +194,14 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   if(r?.ok!==true||r.redirected!==false||r.headers?.get('retry-after')!=null)report('TRANSPORT_REJECTED',{call:calls,method:o.method,status:Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:null,retryAfterPresent:r?.headers?.get('retry-after')!=null});
   need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
  };
- const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock,report:n=>{if(/^REST_(?:GET_REQUEST|HTTP_[1-5][0-9]{2}_CALL|LIMIT_MEASURED|LIMIT_MISSING|LIMIT_INVALID|POLICY_INVALID|LIMIT_GLOBAL_BRACKET_VERIFIED)_[0-9]{1,2}$/.test(n))report(n,{})}});
- const read=async p=>(await get({path:p})).result;
- const inventory=async()=>{const b=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(b);return b.result.find(x=>x.uuid===sourceId)};
  const fresh=createFreshRateRead({
   read:()=>transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)}),
   verify:b=>{const w=complete(b,1)[0];need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:sourceId})===targetHash&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false,'TARGET_OR_CLOSURE');return w},
   clock:tick,report
  });
+ const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:createWorkerMetadataFetch({workerUrl:prefix+wl,token,transport,fresh,report}),clock,report:n=>{if(/^REST_(?:GET_REQUEST|HTTP_[1-5][0-9]{2}_CALL|LIMIT_MEASURED|LIMIT_MISSING|LIMIT_INVALID|POLICY_INVALID|LIMIT_GLOBAL_BRACKET_VERIFIED)_[0-9]{1,2}$/.test(n))report(n,{})}});
+ const read=async p=>(await get({path:p})).result;
+ const inventory=async()=>{const b=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(b);return b.result.find(x=>x.uuid===sourceId)};
  const snapshot=async id=>{
   need([sourceId,targetId].includes(id),'DB_SCOPE');
   const pre=(await fresh()).sample;requireFresh(pre,tick());
@@ -270,5 +293,5 @@ async function main(){
  const proveMain=createMainProof(execFileSync),auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain});
  await execute({env,auth,proveMain,report:(name,data)=>console.log('PROD_APAC_VERSION_'+name+' '+JSON.stringify(data))});
 }
-module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead};
+module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead,createWorkerMetadataFetch};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_VERSION_STOP_NO_RETRY');process.exitCode=1});
