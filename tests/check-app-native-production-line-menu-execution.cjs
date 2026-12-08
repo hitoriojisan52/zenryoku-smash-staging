@@ -57,6 +57,34 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
  const refresh=fixture(),auth=await createLineMenuAuthorization(refresh.args);
  assert.equal(await auth(),true);const initialCalls=refresh.state.calls;assert.equal(await auth(),true);assert.equal(refresh.state.calls,initialCalls);
  refresh.state.now+=13000;refresh.entries.get('/issues/comments/'+permitId).updated_at='2026-12-08T09:33:00Z';await assert.rejects(auth);await assert.rejects(auth);
+ // GEN58: witness expiry is an absolute ceiling, even inside a cached proof.
+ const witnessExpiry=Date.parse('2026-12-09T08:30:53.489Z');
+ function boundaryFixture(){
+  const f=fixture(),p=f.entries.get('/issues/comments/'+permitId),a=f.entries.get('/issues/comments/'+approvalId),r=f.entries.get('/actions/runs/'+runId);
+  a.created_at=a.updated_at='2026-12-09T08:10:00.000Z';
+  p.created_at=p.updated_at='2026-12-09T08:11:00.000Z';
+  p.body=JSON.stringify({...JSON.parse(p.body),validUntil:'2026-12-09T08:50:00.000Z'});
+  r.created_at=r.updated_at='2026-12-09T08:12:00.000Z';
+  f.state.now=witnessExpiry-1;
+  return f;
+ }
+ const cachedBoundary=boundaryFixture(),cachedAuth=await createLineMenuAuthorization(cachedBoundary.args);
+ assert.equal(await cachedAuth(),true);assert.equal(cachedAuth.assertLocal(),true);
+ cachedBoundary.state.now=witnessExpiry;
+ assert.throws(()=>cachedAuth.assertLocal(),/LOCAL_PROOF/);await assert.rejects(cachedAuth,/AUTHORITY_TERMINAL/);
+ const asyncBoundary=boundaryFixture();
+ asyncBoundary.args.proveRefs=async()=>{asyncBoundary.state.now=witnessExpiry;return true};
+ const asyncAuth=await createLineMenuAuthorization(asyncBoundary.args);
+ await assert.rejects(asyncAuth,/WINDOW/);assert.throws(()=>asyncAuth.assertLocal());
+ const sourceBoundary=boundaryFixture(),sourceFetch=sourceBoundary.args.fetcher;
+ sourceBoundary.args.fetcher=async(u,o)=>{const r=await sourceFetch(u,o);if(u.endsWith('/attempts/1/jobs?per_page=100')&&u.includes('/48019871794/'))sourceBoundary.state.now=witnessExpiry;return r};
+ const sourceAuth=await createLineMenuAuthorization(sourceBoundary.args);
+ await assert.rejects(sourceAuth,/WINDOW/);assert.throws(()=>sourceAuth.assertLocal());
+ // A permit that expires first remains the effective limit.
+ const permitBoundary=fixture(),permitAuth=await createLineMenuAuthorization(permitBoundary.args);
+ permitBoundary.state.now=Date.parse('2026-12-08T09:58:59.999Z');
+ assert.equal(await permitAuth(),true);permitBoundary.state.now++;
+ assert.throws(()=>permitAuth.assertLocal(),/LOCAL_PROOF/);await assert.rejects(permitAuth,/AUTHORITY_TERMINAL/);
  // Exact V12 generator source pin contract; fixture git simulates no drift.
  const gen=fs.readFileSync(path.join(root,'scripts/app-native-production-full-menu.cjs'),'utf8').split('\n// GEN49:')[0]+'\nmodule.exports={prepareFullMenu};';
  const git=(cmd,args)=>{assert.equal(cmd,'git');if(args[0]==='rev-parse')return target.revision;if(args[0]==='show')return gen;if(args[0]==='status'||args[0]==='diff')return '';throw Error('unexpected git')};
@@ -124,8 +152,8 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
   }
   assert.equal(catalogPosts,0);assert.ok(lineCalls<=40);const count=lineCalls;await assert.rejects(run);assert.equal(lineCalls,count);
  }
- for(const mode of ['success','render-failure','rate-limit','unknown-ack','bad-ack','wrong-bot','default-known','default-404','default-429','default-retry','other-403','namespace-conflict','default-change']){
-  const f=fixture(),a=await createLineMenuAuthorization(f.args),oldRecord={richMenuId:old,name:'legacy'},oldAlias={richMenuAliasId:'legacy',richMenuId:old},records=[oldRecord],aliases=[oldAlias],images=new Map(),calls=[];
+ for(const mode of ['success','render-failure','rate-limit','unknown-ack','bad-ack','wrong-bot','default-known','default-404','default-429','default-retry','other-403','namespace-conflict','default-change','witness-before-post','witness-after-post']){
+  const f=mode.startsWith('witness-')?boundaryFixture():fixture(),a=await createLineMenuAuthorization(f.args),oldRecord={richMenuId:old,name:'legacy'},oldAlias={richMenuAliasId:'legacy',richMenuId:old},records=[oldRecord],aliases=[oldAlias],images=new Map(),calls=[];
   let mutation=0,rendered=0,stop=null,defaultReads=0;
   if(mode==='namespace-conflict')records.push({richMenuId:'richmenu-'+'e'.repeat(32),name:'ZS-D1-PRD-unexpected'});
   const png=Buffer.alloc(128);png.set([137,80,78,71,13,10,26,10]);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
@@ -144,6 +172,7 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
      if(mode==='default-404'||mode==='default-change'&&defaultReads>1)return new Response(null,{status:404});
      if(mode==='default-429')return new Response(null,{status:429});
      if(mode==='default-retry')return new Response(null,{status:403,headers:{'Retry-After':'2'}});
+     if(mode==='witness-before-post')f.state.now=witnessExpiry;
      return new Response(null,{status:403});
     }
     if(p.endsWith('/content'))return new Response(images.get(p.split('/')[4]));
@@ -152,7 +181,7 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
     mutation++;
     if(p==='/v2/bot/richmenu'){
      if(mode==='rate-limit')return new Response(null,{status:429});
-     const id='richmenu-'+records.length.toString(16).padStart(32,'0');records.push({...JSON.parse(o.body),richMenuId:id});return Response.json({richMenuId:id});
+     const id='richmenu-'+records.length.toString(16).padStart(32,'0');records.push({...JSON.parse(o.body),richMenuId:id});if(mode==='witness-after-post')f.state.now=witnessExpiry;return Response.json({richMenuId:id});
     }
     if(p.endsWith('/content')){images.set(p.split('/')[4],Buffer.from(o.body));if(mode==='unknown-ack')throw Error('unknown');if(mode==='bad-ack')return new Response('invalid');return Response.json({})}
     if(p==='/v2/bot/richmenu/alias'){aliases.push(JSON.parse(o.body));return Response.json({})}
@@ -162,7 +191,7 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
   const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:a,fetcher:provider,root,report:v=>{stop=v},renderMenu:tiles=>{rendered++;assert.equal(calls.length,0,'render must precede LINE token');if(mode==='render-failure')throw Error('fixture secret must not be logged');return realRender&&mode==='success'?require('../scripts/app-native-rich-menu-deploy.cjs').renderSky(tiles):png}});
   if(mode==='success'){
    const r=await run();assert.equal(r.created,25);assert.equal(r.defaultState,'unobservable_403');assert.equal(r.defaultIdentityVerified,false);assert.equal(r.defaultWriteAttempts,0);assert.equal(r.aliasesCreated,25);assert.equal(r.images,7);assert.equal(rendered,7);assert.equal(r.tokenIssues,1);assert.equal(r.lineCalls,116);assert.equal(mutation,75);assert.equal(r.cloudflareCalls,0);assert.equal(r.accountQuotaVerified,false);assert.equal(r.publicationAllowed,false);assert.equal(r.retryAllowed,false);assert.equal(records.length,26);assert.equal(aliases.length,26);
-  }else{await assert.rejects(run);assert.equal(mutation,['wrong-bot','render-failure','default-known','default-404','default-429','default-retry','other-403','namespace-conflict'].includes(mode)?0:mode==='rate-limit'?1:mode==='default-change'?50:2);assert.ok(stop);assert.equal(stop.postAttempts,mutation);assert.equal(stop.writeOutcome,mutation===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED');assert.equal(stop.retryAllowed,false);assert.ok(!JSON.stringify(stop).includes('fixture secret'));if(mode==='render-failure'){assert.equal(stop.phase,'local_render');assert.equal(stop.tokenIssues,0);assert.equal(calls.length,0)}if(mode==='default-retry'){assert.equal(stop.phase,'snapshot_default');assert.equal(stop.lastHttpStatus,403);assert.equal(mutation,0)}if(mode==='default-change'){assert.equal(stop.phase,'snapshot_default');assert.equal(stop.lastHttpStatus,404);assert.equal(mutation,50)}}
+  }else{await assert.rejects(run);assert.equal(mutation,['wrong-bot','render-failure','default-known','default-404','default-429','default-retry','other-403','namespace-conflict','witness-before-post'].includes(mode)?0:['rate-limit','witness-after-post'].includes(mode)?1:mode==='default-change'?50:2);assert.ok(stop);assert.equal(stop.postAttempts,mutation);assert.equal(stop.writeOutcome,mutation===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED');assert.equal(stop.retryAllowed,false);assert.ok(!JSON.stringify(stop).includes('fixture secret'));if(mode==='render-failure'){assert.equal(stop.phase,'local_render');assert.equal(stop.tokenIssues,0);assert.equal(calls.length,0)}if(mode==='default-retry'){assert.equal(stop.phase,'snapshot_default');assert.equal(stop.lastHttpStatus,403);assert.equal(mutation,0)}if(mode==='default-change'){assert.equal(stop.phase,'snapshot_default');assert.equal(stop.lastHttpStatus,404);assert.equal(mutation,50)}}
   const count=calls.length;await assert.rejects(run);assert.equal(calls.length,count);assert.deepEqual(records[0],oldRecord);assert.deepEqual(aliases[0],oldAlias);
   assert.ok(calls.every(([u])=>/^https:\/\/api(?:-data)?\.line\.me\//.test(u)));
   assert.ok(!calls.some(([u,m])=>m==='POST'&&/\/v2\/bot\/(?:user|channel|message)\//.test(u)));

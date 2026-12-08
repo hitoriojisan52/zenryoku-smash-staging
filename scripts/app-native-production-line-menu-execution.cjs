@@ -9,6 +9,7 @@ const workflow='.github/workflows/app-native-production-normal-closed.yml',workf
 const source=Object.freeze({run:47994715721,number:15,revision:'3b0e2c18ab21a2fed9aea951888f27f26819c923',record:7507792160,activeVersionHash:'25bdd6dfe032d9c0b0aa567d8c5cf3ec332e944354fe4280edbd159e17f21d2f',createdVersionHash:'119976c652d255c520176388d26adb56d059786d8e1c162e421ed31b5be9882c',activeDeploymentHash:'cea6a58b4f87f12531713f15e294e7ce7d7eba007d79814416305b99b32da553'});
 // GEN58: the exact successful read-only witness, not a generic 403 waiver.
 const inspection=Object.freeze({run:48019871794,number:18,revision:'a97940104d280b1bca1c1a5665bfc342e5923e86',record:7511044278,result:'{"inspectionState":"absent","candidateMenus":0,"candidateAliases":0,"reservedMenus":0,"reservedAliases":0,"foreignLinks":0,"defaultCandidate":null,"defaultState":"unobservable_403","verifiedImages":0,"stableDuringInspection":true,"calls":10,"mutationCount":0,"publicationAllowed":false,"remoteAuthorized":false,"retryAllowed":false,"state":"line-menu-inspection-only","tokenIssues":1,"lineCalls":11,"cloudflareCalls":0,"deploymentAllowed":false}'});
+const inspectionExpiresAt=Date.parse('2026-12-09T08:30:53.489Z');
 const fail=c=>{throw Error('PRODUCTION_LINE_MENU_NO_GO_'+c)};
 const pos=n=>Number.isSafeInteger(n)&&n>0,sha=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s);
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
@@ -63,9 +64,14 @@ async function createLineMenuAuthorization({env,event,proveRefs,fetcher,clock=Da
     const expected=new Map([[147318034225,['offline','success']],[147318815237,['prepare_line_menu','success']],[147318818009,['deploy_production_candidate','skipped']],[147318818595,['deploy_closed','skipped']]]);
     if(j?.total_count!==4||!Array.isArray(j.jobs)||j.jobs.length!==4||new Set(j.jobs.map(x=>x.id)).size!==4||j.jobs.some(x=>!expected.has(x.id)||expected.get(x.id)[0]!==x.name||expected.get(x.id)[1]!==x.conclusion||x.status!=='completed'||x.run_id!==inspection.run||x.head_sha!==inspection.revision||x.run_attempt!==undefined&&x.run_attempt!==1))fail('INSPECTION_JOBS');
    }
-   if(!inspectOnly&&now>=Date.parse('2026-12-09T08:30:53.489Z'))fail('INSPECTION_EXPIRED');
-   if(await proveRefs(rev,target.revision)!==true||terminal||!Number.isFinite(clock())||clock()>=until)fail('REFS');
-   immutable=records;proofAt=clock();deadline=until;return true;
+   // Bind every cached proof and every local send to the earlier of both
+   // deadlines. Re-read the clock after asynchronous refs/source checks.
+   const effectiveDeadline=inspectOnly?until:Math.min(until,inspectionExpiresAt);
+   if(now>=effectiveDeadline)fail('INSPECTION_EXPIRED');
+   if(await proveRefs(rev,target.revision)!==true||terminal)fail('REFS');
+   const checkedAt=clock();
+   if(!Number.isFinite(checkedAt)||checkedAt<now||checkedAt>=effectiveDeadline)fail('WINDOW');
+   immutable=records;proofAt=checkedAt;deadline=effectiveDeadline;return true;
   }catch(e){terminal=true;throw e}finally{busy=false}
  };
  const assertLocal=()=>{
