@@ -30,7 +30,7 @@ const otherModes=['ordinary_closed_update','initial_release_version_upload','ini
 function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-title-version-upload-permit-v1',approvalRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
 async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>29&&id!==approvalRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>30&&id!==approvalRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  let original,deadline,checks=0;
  const check=async()=>{
@@ -48,6 +48,28 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
  await check();return {check,local:()=>need(clock()<deadline,'WINDOW')};
 }
 
+// #30 stopped before UPLOAD_INTENT with a generic exception. Report only
+// a fixed stage and allowlisted reason; do not log provider bodies, URLs,
+// stack traces, business rows, bindings or exception text. No extra I/O.
+const stages=new Set(['QUOTA','PRIOR','BOOKMARKS','SOURCE_ROWS','TARGET_ROWS','REGISTRATION','STABILITY','PRIOR_RECHECK','CANDIDATE','AUTH','RATE','READBACK','FINAL']);
+const reasonGroups={
+ 'PRODUCTION_VERSION_RESET_NO_GO_':['REST_LIMIT_UNKNOWN','REST_LIMIT','REST_READ_FAILED','REST_SCOPE','REST_READ_SCOPE','REST_REPEAT','TARGET'],
+ 'PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_':['REST_RATE','REST_RATE_STALE'],
+ 'PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_':['INVENTORY'],
+ 'PRODUCTION_INIT_PACKAGE_NO_GO_':['QUOTA'],
+ 'PRODUCTION_INIT_PREFLIGHT_NO_GO_':['WORKER_ANALYTICS_HTTP','WORKER_ANALYTICS_UNAVAILABLE','WORKER_ANALYTICS_ERROR','WORKER_ANALYTICS_UNKNOWN','WORKER_NO_DATA','WORKER_RESERVE'],
+ 'ZS_APP_STAGE_QUOTA_PREFLIGHT_':['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE'],
+ 'PRODUCTION_NORMAL_EXECUTION_NO_GO_':['ORDINARY_TARGET','ORDINARY_SURFACE','ORDINARY_SETTINGS','RELEASE_UPLOAD_D1_MEASURED_REQUIRED','UNKNOWN_QUOTA_EVIDENCE','UNKNOWN_QUOTA_WORKER_RESERVE','REST_RATE','REST_RETRY_AFTER','REST_POLICY_PARTIAL','REST_POLICY_INVALID','REST_POLICY_RESERVE','REST_POLICY_GLOBAL_CONFLICT'],
+ 'PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_':['APAC_PACKAGE','APAC_TARGET','APAC_BINDINGS','APAC_PRIOR','APAC_PRIOR_CODE','ORDINARY_SCOPE','ORDINARY_ACTIVE_VERSION','ORDINARY_DEPLOYMENT_HISTORY','BINDINGS','PACKAGE','RELEASE_VERSION_READBACK','RELEASE_VERSION_HISTORY','RELEASE_VERSION_CODE','RELEASE_VERSION_BINDINGS'],
+ 'PROD_APAC_VERSION_':['HTTP','CALL_LIMIT','READ_SCOPE','SQL_SCOPE','SQL','SQL_METRICS','READ_BUDGET','RESPONSE_SIZE','BOOKMARK','DB_CHANGED','FK','ROWS_CHANGED','VERSION','TARGET','TARGET_OR_CLOSURE','PRIOR_CHANGED','CREATED_BINDINGS','CREATED_VERSION','READBACK_BUDGET','WINDOW','MAIN','AUTH','APPROVAL','PERMIT'],
+ 'PROD_APAC_':['DATABASES','DEPLOYMENT','QUOTA','DATA_MISMATCH','ROW_SHAPE','ROW_LIMIT','ROW_TYPE']
+};
+const reasons=new Map(Object.entries(reasonGroups).flatMap(([prefix,codes])=>codes.map(c=>[prefix+c,c])));
+async function stage(name,fn,report=()=>{}){
+ need(stages.has(name),'DIAGNOSTIC_SCOPE');
+ try{const result=await fn();report('CHECK_OK',{stage:name});return result}
+ catch(e){const reason=reasons.get(e?.message)||'UNKNOWN';report('CHECK_FAILED',{stage:name,reason});fail('CHECK_'+name+'_'+reason)}
+}
 const sourceTree='4ef2480f122b00ced8805994a225cbb0244d31f8';
 const catalogSql='SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY rowid LIMIT 512';
 function assertSource(root,git=execFileSync){
@@ -84,9 +106,11 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   else if(o.method==='POST'&&url===prefix+sp+'/versions?bindings_inherit=strict'){
    need(!sent&&armed!==null&&o.body===armed.form&&o.headers?.authorization==='Bearer '+token,'UPLOAD_SCOPE');sent=true;
   }else fail('TRANSPORT_SCOPE');
-  const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
+  let r;try{r=await fetcher(url,o)}catch(e){report('TRANSPORT_FAILED',{call:calls,method:o.method,reason:e?.name==='TimeoutError'||e?.name==='AbortError'?'TIMEOUT':'TRANSPORT'});fail('HTTP')}
+  if(r?.ok!==true||r.redirected!==false||r.headers?.get('retry-after')!=null)report('TRANSPORT_REJECTED',{call:calls,method:o.method,status:Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:null,retryAfterPresent:r?.headers?.get('retry-after')!=null});
+  need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
  };
- const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock});
+ const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock,report:n=>{if(/^REST_(?:GET_REQUEST|HTTP_[1-5][0-9]{2}_CALL|LIMIT_MEASURED|LIMIT_MISSING|LIMIT_INVALID|POLICY_INVALID|LIMIT_GLOBAL_BRACKET_VERIFIED)_[0-9]{1,2}$/.test(n))report(n,{})}});
  const read=async p=>(await get({path:p})).result;
  const inventory=async()=>{const b=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(b);return b.result.find(x=>x.uuid===sourceId)};
  const fresh=async()=>{const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const sample=rateSample(r.headers,tick());const w=complete(await r.json(),1)[0];need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:sourceId})===targetHash&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false,'TARGET_OR_CLOSURE');return {sample,w}};
@@ -152,19 +176,21 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   const q=await collectInitialQuotaEvidence({account,token:analytics,fetcher:fence.read,clock:tick,requireD1Measured:true});
   verifyReleaseUploadQuota(q,tick());quotaRoom(q.d1,tick(),{readEstimate:50000,writeEstimate:0});return q;
  };
- let quota=await measure();
- const before=await observe(),bookmarks=[await bookmark(sourceId),await bookmark(targetId)];
- const source=await snapshot(sourceId),target=await snapshot(targetId);compare(source,target);
- for(const id of [sourceId,targetId])verifyInitialFriendshipBatch(registration,2,await query(id,reg));
+ const check=(name,fn)=>stage(name,fn,report);
+ let quota=await check('QUOTA',measure);
+ const before=await check('PRIOR',observe),bookmarks=await check('BOOKMARKS',async()=>[await bookmark(sourceId),await bookmark(targetId)]);
+ const source=await check('SOURCE_ROWS',()=>snapshot(sourceId)),target=await check('TARGET_ROWS',async()=>{const rows=await snapshot(targetId);compare(source,rows);return rows});
+ await check('REGISTRATION',async()=>{for(const id of [sourceId,targetId])verifyInitialFriendshipBatch(registration,2,await query(id,reg))});
  const stable=async()=>{need(await bookmark(sourceId)===bookmarks[0]&&await bookmark(targetId)===bookmarks[1],'DB_CHANGED')};
- await stable();
- const prior=await observe();
- need(eq(prior.versions,before.versions)&&eq(prior.deployments,before.deployments),'PRIOR_CHANGED');
+ await check('STABILITY',stable);
+ const prior=await check('PRIOR_RECHECK',async()=>{const x=await observe();
+  // Compare the actual ordered immutable inventory and deployment history,
+  // as in the existing ordinary verifier, not incidental envelope messages.
+  need(eq(x.versions.result,before.versions.result)&&eq(x.deployments.result.deployments,before.deployments.result.deployments),'PRIOR_CHANGED');return x});
  // Exact active V8 bytes, binding/settings/secrets, preserved PDF digest.
- const candidate=prepareApacVersionCandidate({input,before:prior,pack});
- quota=await measure();await auth.check();
- const pre=(await fresh()).sample;requireFresh(pre,tick());verifyReleaseUploadQuota(quota,tick());
- need(calls+32<=120,'READBACK_BUDGET');
+ const candidate=await check('CANDIDATE',()=>prepareApacVersionCandidate({input,before:prior,pack}));
+ quota=await check('QUOTA',measure);await check('AUTH',()=>auth.check());
+ const pre=await check('RATE',async()=>{const sample=(await fresh()).sample;requireFresh(sample,tick());verifyReleaseUploadQuota(quota,tick());need(calls+32<=120,'READBACK_BUDGET');return sample});
  armed=candidate;report('UPLOAD_INTENT',{appRevision:apacVersionPins.revision,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,rows:60});
  let response,ack;
  try{
@@ -174,9 +200,9 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  need(ack?.success===true&&(ack.errors==null||empty(ack.errors))&&uuid(ack.result?.id)&&ack.result.number===9,'UPLOAD_ACK_UNKNOWN_NO_RETRY');
  report('UPLOAD_ACK_NOT_FINAL',{number:9,versionHash:versionHash(ack.result.id)});
  mutationRate(response.headers,pre,report,0);confirmBracket(pre,(await fresh()).sample,report);
- const after=await observe(ack.result.id);
- const result=verifyInitialReleaseVersionCreated({candidate,versions:after.versions,deployments:after.deployments,version:after.created,bindings:after.createdBindings,activeVersion:after.activeVersion,latestSecrets:after.secrets,now:tick()});
- await stable();await auth.check();await measure();
+ const result=await check('READBACK',async()=>{const after=await observe(ack.result.id);
+  return verifyInitialReleaseVersionCreated({candidate,versions:after.versions,deployments:after.deployments,version:after.created,bindings:after.createdBindings,activeVersion:after.activeVersion,latestSecrets:after.secrets,now:tick()})});
+ await check('FINAL',async()=>{await stable();await auth.check();await measure()});
  report('RESULT',{...result,appRevision:apacVersionPins.revision,builtAt,dbParityVerified:true,oldUnchanged:true,closureVerified:true,registrationPreserved:true,rowsRead,rowsWritten:0,apiCalls:calls,workerQuotaState:quota.worker.state,accountQuotaVerified:quota.accountQuotaVerified,versionUploads:1,deploymentPosts:0,lineCalls:0,retryAllowed:false});
 }
 async function main(){
@@ -185,5 +211,5 @@ async function main(){
  const proveMain=createMainProof(execFileSync),auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain});
  await execute({env,auth,proveMain,report:(name,data)=>console.log('PROD_APAC_VERSION_'+name+' '+JSON.stringify(data))});
 }
-module.exports={permitFor,authorize,assertSource,buildPinnedPack};
+module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_VERSION_STOP_NO_RETRY');process.exitCode=1});
