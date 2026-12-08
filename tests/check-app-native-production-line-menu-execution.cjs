@@ -1,0 +1,95 @@
+'use strict';
+const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
+const {lineMenuMode,scopeFor,createLineMenuAuthorization,runAuthorizedLineMenu,loadGeneratedMenus,provePinnedSources}=require('../scripts/app-native-production-line-menu-execution.cjs');
+const {productionLineMenuTarget:target}=require('../scripts/app-native-production-full-menu.cjs');
+const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflow='.github/workflows/app-native-production-normal-closed.yml',rev='c'.repeat(40);
+const sourceRev='3b0e2c18ab21a2fed9aea951888f27f26819c923',sourceRun=47994715721,sourceRecord=7507792160,runId=48009999999,permitId=880000001,approvalId=880000002;
+function fixture(){
+ const iso=s=>'2026-12-08T06:'+s+':00.000Z';
+ const scope=scopeFor(rev,16),env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'prepare_line_menu',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:'16',ZS_APP_PROD_EXPECTED_SHA:rev,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'g'.repeat(60),ZS_APP_PROD_MESSAGING_SECRET:'a'.repeat(32)};
+ const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},ref:'main',inputs:{expected_sha:rev,permit_record:String(permitId),ordinary_closed_update:'false',initial_release_version_upload:'false',initial_release_line_menu_prepare:'true'}};
+ const ownerComment=(id,body,created_at)=>({id,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at,updated_at:created_at,minimized:false,body:typeof body==='string'?body:JSON.stringify(body)});
+ const run=(id,n,head_sha,status,conclusion,created_at,updated_at)=>({id,workflow_id:442113753,run_number:n,run_attempt:1,head_sha,head_branch:'main',event:'workflow_dispatch',path:workflow,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},status,conclusion,created_at,updated_at});
+ const entries=new Map([
+  ['/issues/comments/'+permitId,ownerComment(permitId,{kind:'zs-prod-initial-release-line-menu-permit-v1',approvalRecord:approvalId,...scope,validUntil:iso('59')},iso('31'))],
+  ['/issues/comments/'+approvalId,ownerComment(approvalId,{kind:'zs-prod-initial-release-line-menu-approval-v1',...scope},iso('30'))],
+  ['/actions/runs/'+runId,run(runId,16,rev,'in_progress',null,iso('32'),iso('32'))],
+  ['/issues/comments/'+sourceRecord,ownerComment(sourceRecord,['run47994715721 workflow442113753 #15 attempt1',sourceRev,'activeVersion7 unchanged hash'+scope.activeVersionHash,'createdVersion8 hash'+scope.createdVersionHash,'activeDeploymentHash '+scope.activeDeploymentHash,'final release-version-created-not-deployed','lineBotIdentityVerified=true','deploymentAllowed/publicationAllowed/releaseAllowed/retryAllowed=false'].join(' '),iso('00'))],
+  ['/actions/runs/'+sourceRun,run(sourceRun,15,sourceRev,'completed','success','2026-12-08T05:30:00.000Z','2026-12-08T05:43:38.000Z')],
+  ['/actions/runs/'+sourceRun+'/attempts/1/jobs?per_page=100',{total_count:3,jobs:[[147235202133,'offline','success'],[147236237296,'deploy_closed','success'],[147236240234,'deploy_production_candidate','skipped']].map(([id,name,conclusion])=>({id,name,conclusion,status:'completed',run_id:sourceRun,head_sha:sourceRev,run_attempt:1}))}]
+ ]);
+ const state={now:Date.parse(iso('33')),calls:0,refs:true,httpFailure:false};
+ const args={env,event,clock:()=>state.now,proveRefs:async(m,p)=>state.refs&&m===rev&&p===target.revision,fetcher:async(u,o)=>{
+  state.calls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+env.GITHUB_TOKEN);
+  const key=u.slice(('https://api.github.com/repos/'+repo).length);assert.ok(entries.has(key),key);
+  return state.httpFailure?new Response(null,{status:429}):Response.json(entries.get(key));
+ }};
+ return {args,entries,state};
+}
+async function verifyLineMenuExecution(root=path.resolve(__dirname,'..')){
+ assert.equal(lineMenuMode({inputs:{}}),false);assert.equal(lineMenuMode({inputs:{initial_release_line_menu_prepare:'false'}}),false);
+ assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_prepare:'true',initial_release_version_upload:'true'}}));
+ assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_prepare:true}}));
+ for(const [key,value] of [['GITHUB_RUN_ATTEMPT','2'],['GITHUB_ACTOR_ID','1'],['GITHUB_JOB','deploy_closed'],['GITHUB_RUN_NUMBER','15'],['ZS_APP_PROD_FREE_CONFIRMED','false']]){
+  const f=fixture();f.args.env[key]=value;await assert.rejects(()=>createLineMenuAuthorization(f.args));assert.equal(f.state.calls,0);
+ }
+ for(const mode of ['old-permit','source-failed','ref-drift','expired','github-429']){
+  const f=fixture(),p=f.entries.get('/issues/comments/'+permitId);
+  if(mode==='old-permit')p.body=JSON.stringify({...JSON.parse(p.body),kind:'zs-prod-initial-release-version-upload-permit-v2'});
+  if(mode==='source-failed')f.entries.get('/actions/runs/'+sourceRun).conclusion='failure';
+  if(mode==='ref-drift')f.state.refs=false;
+  if(mode==='expired')f.state.now=Date.parse('2026-12-08T07:00:00Z');
+  if(mode==='github-429')f.state.httpFailure=true;
+  const a=await createLineMenuAuthorization(f.args);await assert.rejects(a);await assert.rejects(a);
+ }
+ const refresh=fixture(),auth=await createLineMenuAuthorization(refresh.args);
+ assert.equal(await auth(),true);const initialCalls=refresh.state.calls;assert.equal(await auth(),true);assert.equal(refresh.state.calls,initialCalls);
+ refresh.state.now+=13000;refresh.entries.get('/issues/comments/'+permitId).updated_at='2026-12-08T06:33:00Z';await assert.rejects(auth);await assert.rejects(auth);
+ // Exact V12 generator source pin contract; fixture git simulates no drift.
+ const gen=fs.readFileSync(path.join(root,'scripts/app-native-production-full-menu.cjs'),'utf8').split('\n// GEN49:')[0]+'\nmodule.exports={prepareFullMenu};';
+ const git=(cmd,args)=>{assert.equal(cmd,'git');if(args[0]==='rev-parse')return target.revision;if(args[0]==='show')return gen;if(args[0]==='status'||args[0]==='diff')return '';throw Error('unexpected git')};
+ assert.equal(provePinnedSources(root,git),true);
+ assert.throws(()=>provePinnedSources(root,(c,a)=>a[0]==='diff'?'d1-staging/drift':git(c,a)));
+ const wf=fs.readFileSync(path.join(root,workflow),'utf8'),job=wf.split('  prepare_line_menu:\n')[1].split('  # GEN38:')[0];
+ assert.match(job,/environment: app-native-business-production/);assert.match(wf,/group: app-native-business-production/);assert.match(job,/!inputs\.ordinary_closed_update && !inputs\.initial_release_version_upload/);
+ assert.match(wf,/!inputs\.initial_release_line_menu_prepare &&/);assert.doesNotMatch(job,/ZS_APP_PROD_(?:BOOTSTRAP_TOKEN|ACCOUNT_ID|ZONE_READ_TOKEN|ANALYTICS_TOKEN|GAS_CLASPRC_JSON)/);
+ const token='t'.repeat(60),bot='U'+'b'.repeat(32),old='richmenu-'+'f'.repeat(32);
+ for(const mode of ['success','rate-limit','unknown-ack','bad-ack','wrong-bot']){
+  const f=fixture(),a=await createLineMenuAuthorization(f.args),oldRecord={richMenuId:old,name:'legacy'},oldAlias={richMenuAliasId:'legacy',richMenuId:old},records=[oldRecord],aliases=[oldAlias],images=new Map(),calls=[];
+  let mutation=0,rendered=0;
+  const png=Buffer.alloc(128);png.set([137,80,78,71,13,10,26,10]);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
+  const provider=async(u,o)=>{
+   calls.push([u,o.method]);const p=new URL(u).pathname;
+   if(p==='/oauth2/v3/token'){assert.equal(new URLSearchParams(o.body).get('client_id'),target.messagingChannelId);return Response.json({access_token:token,token_type:'Bearer',expires_in:900})}
+   assert.equal(o.headers.authorization,'Bearer '+token);
+   if(o.method==='GET'){
+    if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:mode==='wrong-bot'?'@wrong':target.legacyLine.botBasicId});
+    if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:'https://old.invalid/webhook',active:true});
+    if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:records});
+    if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases});
+    if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:old});
+    if(p.endsWith('/content'))return new Response(images.get(p.split('/')[4]));
+   }
+   if(o.method==='POST'){
+    mutation++;
+    if(p==='/v2/bot/richmenu'){
+     if(mode==='rate-limit')return new Response(null,{status:429});
+     const id='richmenu-'+records.length.toString(16).padStart(32,'0');records.push({...JSON.parse(o.body),richMenuId:id});return Response.json({richMenuId:id});
+    }
+    if(p.endsWith('/content')){images.set(p.split('/')[4],Buffer.from(o.body));if(mode==='unknown-ack')throw Error('unknown');if(mode==='bad-ack')return new Response('invalid');return Response.json({})}
+    if(p==='/v2/bot/richmenu/alias'){aliases.push(JSON.parse(o.body));return Response.json({})}
+   }
+   throw Error('unexpected provider path');
+  };
+  const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:a,fetcher:provider,root,renderMenu:()=>{rendered++;return png}});
+  if(mode==='success'){
+   const r=await run();assert.equal(r.created,25);assert.equal(r.aliasesCreated,25);assert.equal(r.images,7);assert.equal(rendered,7);assert.equal(r.tokenIssues,1);assert.equal(r.lineCalls,116);assert.equal(mutation,75);assert.equal(r.cloudflareCalls,0);assert.equal(r.accountQuotaVerified,false);assert.equal(r.publicationAllowed,false);assert.equal(r.retryAllowed,false);assert.equal(records.length,26);assert.equal(aliases.length,26);
+  }else{await assert.rejects(run);assert.equal(mutation,mode==='wrong-bot'?0:mode==='rate-limit'?1:2)}
+  const count=calls.length;await assert.rejects(run);assert.equal(calls.length,count);assert.deepEqual(records[0],oldRecord);assert.deepEqual(aliases[0],oldAlias);
+  assert.ok(calls.every(([u])=>/^https:\/\/api(?:-data)?\.line\.me\//.test(u)));
+  assert.ok(!calls.some(([u,m])=>m==='POST'&&/\/v2\/bot\/(?:user|channel|message)\//.test(u)));
+ }
+ console.log('GEN54 isolated LINE owner authorization, exact source pin, workflow separation, full fixture 116 calls+token, 75 POST, old state preservation, terminal/replay denial PASS');
+}
+if(require.main===module)verifyLineMenuExecution().catch(e=>{console.error(e);process.exitCode=1});
+module.exports={verifyLineMenuExecution};

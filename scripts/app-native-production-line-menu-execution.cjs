@@ -1,0 +1,153 @@
+'use strict';
+// GEN54: distinct owner-approved, single-run LINE-only entry. No CF/GAS
+// credentials, Worker request, deployment, default/link/webhook mutation,
+// notification send, Cron, or public release. No permit is issued here.
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url'),{execFileSync}=require('node:child_process');
+const {prepareFullMenu,prepareProductionLineMenuCandidate,productionLineMenuTarget:target}=require('./app-native-production-full-menu.cjs');
+const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
+const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753;
+const source=Object.freeze({run:47994715721,number:15,revision:'3b0e2c18ab21a2fed9aea951888f27f26819c923',record:7507792160,activeVersionHash:'25bdd6dfe032d9c0b0aa567d8c5cf3ec332e944354fe4280edbd159e17f21d2f',createdVersionHash:'119976c652d255c520176388d26adb56d059786d8e1c162e421ed31b5be9882c',activeDeploymentHash:'cea6a58b4f87f12531713f15e294e7ce7d7eba007d79814416305b99b32da553'});
+const fail=c=>{throw Error('PRODUCTION_LINE_MENU_NO_GO_'+c)};
+const pos=n=>Number.isSafeInteger(n)&&n>0,sha=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s);
+const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
+const parse=c=>{try{return JSON.parse(c.body)}catch{fail('RECORD')}};
+const ownerRecord=(c,n)=>c?.id===n&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=8192;
+function lineMenuMode(event){
+ const i=event?.inputs,v=i?.initial_release_line_menu_prepare;
+ if(v===undefined||v==='false')return false;
+ if(v!=='true'||['ordinary_closed_update','initial_release_version_upload'].some(k=>i[k]!==undefined&&i[k]!=='false'))fail('MODE');
+ return true;
+}
+function scopeFor(revision,runNumber){
+ return Object.freeze({revision,workflowId,runNumber,sourceRunId:source.run,evidenceRecord:source.record,productionRevision:target.revision,activeVersionHash:source.activeVersionHash,createdVersionHash:source.createdVersionHash,activeDeploymentHash:source.activeDeploymentHash,maxLineCalls:120,maxLinePosts:75,maxTokenIssues:1,cloudflareCalls:0,publicationAllowed:false});
+}
+const identity=(r,id,n,rev)=>r?.id===id&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repositoryId&&r.repository?.full_name===repo&&r.head_repository?.id===repositoryId;
+const grants=new WeakMap();
+async function createLineMenuAuthorization({env,event,proveRefs,fetcher,clock=Date.now}={}){
+ const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),n=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
+ if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='prepare_line_menu'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!sha(rev)||env.ZS_APP_PROD_EXPECTED_SHA!==rev||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==rev||!['main','refs/heads/main'].includes(event.ref)||!lineMenuMode(event)||!pos(runId)||!pos(n)||n<=source.number||!pos(id)||id===source.record||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof proveRefs!=='function'||typeof fetcher!=='function')fail('AUTHORIZATION');
+ const scope=scopeFor(rev,n);
+ const get=async p=>{
+  let r;try{r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});if(r?.status!==200||r.ok!==true||r.redirected!==false||r.headers?.get('retry-after')!==null||r.headers?.get('x-ratelimit-remaining')==='0')fail('GITHUB_READ');return await r.json()}catch{fail('GITHUB_READ')}
+ };
+ let proofAt=null,deadline=null,immutable=null,claimed=false,terminal=false,busy=false;
+ const refresh=async()=>{
+  if(terminal||busy){terminal=true;fail('AUTHORITY_TERMINAL')}
+  busy=true;proofAt=null;
+  try{
+   const c=await get('/issues/comments/'+id);
+   if(!ownerRecord(c,id))fail('PERMIT');
+   const p=parse(c);
+   if(!pos(p?.approvalRecord)||[id,source.record].includes(p.approvalRecord)||!exact(p,{kind:'zs-prod-initial-release-line-menu-permit-v1',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('PERMIT');
+   const a=await get('/issues/comments/'+p.approvalRecord),r=await get('/actions/runs/'+runId);
+   if(!ownerRecord(a,p.approvalRecord)||!exact(parse(a),{kind:'zs-prod-initial-release-line-menu-approval-v1',...scope})||!identity(r,runId,n,rev)||r.status!=='in_progress'||r.conclusion!==null)fail('APPROVAL_RUN');
+   const now=clock(),until=Date.parse(p.validUntil),approved=Date.parse(a.created_at),created=Date.parse(c.created_at),started=Date.parse(r.created_at);
+   if(![now,until,approved,created,started].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved>created||created>started||started>now||until<=now||until-created>3600000)fail('WINDOW');
+   const records=JSON.stringify([c.body,c.created_at,a.body,a.created_at]);
+   if(immutable!==null&&immutable!==records)fail('REVOKED');
+   if(immutable===null){
+    const e=await get('/issues/comments/'+source.record),sr=await get('/actions/runs/'+source.run),j=await get('/actions/runs/'+source.run+'/attempts/1/jobs?per_page=100');
+    if(!ownerRecord(e,source.record)||!['run47994715721 workflow442113753 #15 attempt1',source.revision,'activeVersion7 unchanged hash'+source.activeVersionHash,'createdVersion8 hash'+source.createdVersionHash,'activeDeploymentHash '+source.activeDeploymentHash,'final release-version-created-not-deployed','lineBotIdentityVerified=true','deploymentAllowed/publicationAllowed/releaseAllowed/retryAllowed=false'].every(v=>e.body.includes(v))||!Number.isFinite(Date.parse(e.created_at))||Date.parse(e.created_at)>approved||!identity(sr,source.run,source.number,source.revision)||sr.status!=='completed'||sr.conclusion!=='success'||!Number.isFinite(Date.parse(sr.updated_at))||Date.parse(sr.updated_at)>Date.parse(e.created_at))fail('SOURCE');
+    const expected=new Map([[147235202133,['offline','success']],[147236237296,['deploy_closed','success']],[147236240234,['deploy_production_candidate','skipped']]]);
+    if(j?.total_count!==3||!Array.isArray(j.jobs)||j.jobs.length!==3||new Set(j.jobs.map(x=>x.id)).size!==3||j.jobs.some(x=>!expected.has(x.id)||expected.get(x.id)[0]!==x.name||expected.get(x.id)[1]!==x.conclusion||x.status!=='completed'||x.run_id!==source.run||x.head_sha!==source.revision||x.run_attempt!==undefined&&x.run_attempt!==1))fail('SOURCE_JOBS');
+   }
+   if(await proveRefs(rev,target.revision)!==true||terminal||!Number.isFinite(clock())||clock()>=until)fail('REFS');
+   immutable=records;proofAt=clock();deadline=until;return true;
+  }catch(e){terminal=true;throw e}finally{busy=false}
+ };
+ const assertLocal=()=>{
+  const now=clock();
+  if(terminal||busy||proofAt===null||!Number.isFinite(now)||now<proofAt||now-proofAt>15000||now>=deadline)fail('LOCAL_PROOF');
+  return true;
+ };
+ const authorize=async()=>{
+  const now=clock();
+  if(terminal||busy||proofAt!==null&&(!Number.isFinite(now)||now<proofAt||now>=deadline)){terminal=true;fail('AUTHORITY_TERMINAL')}
+  if(proofAt===null||now-proofAt>=12000)await refresh();
+  return assertLocal();
+ };
+ authorize.assertLocal=assertLocal;
+ authorize.finish=refresh;
+ grants.set(authorize,{claim:()=>{assertLocal();if(claimed)fail('CONSUMED');claimed=true}});
+ return authorize;
+}
+// Only the fixed source of the already-created Version 8 is acceptable.
+// Reuse the current generator only when its V12 generating prefix and all
+// stage modules/renderer inputs are byte-identical to that source.
+function provePinnedSources(root,git=execFileSync){
+ const run=args=>git('git',args,{cwd:root,encoding:'utf8',timeout:15000,stdio:['ignore','pipe','ignore']}).trim();
+ if(run(['rev-parse',target.revision+'^{commit}'])!==target.revision||run(['status','--porcelain','--untracked-files=no'])!=='')fail('SOURCE_PIN');
+ const sources=['d1-staging','scripts/app-native-rich-menu-deploy.cjs','scripts/sky-premium-art.cjs'];
+ if(run(['diff','--name-only',target.revision,'HEAD','--',...sources])!=='')fail('SOURCE_DRIFT');
+ const file='scripts/app-native-production-full-menu.cjs',old=run(['show',target.revision+':'+file]),current=fs.readFileSync(path.join(root,file),'utf8');
+ if(!old.endsWith('module.exports={prepareFullMenu};')||current.split('\n// GEN49:').length!==2||old.slice(0,-'module.exports={prepareFullMenu};'.length).trimEnd()!==current.split('\n// GEN49:')[0].trimEnd())fail('SOURCE_DRIFT');
+ return true;
+}
+function makeRefProof(root){
+ const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',timeout:15000,stdio:['ignore','pipe','ignore']}).trim();
+ return (main,production)=>{
+  try{
+   if(!['https://github.com/'+repo,'https://github.com/'+repo+'.git'].includes(git(['remote','get-url','origin']))||git(['rev-parse','HEAD'])!==main)return false;
+   const refs=git(['ls-remote','origin','refs/heads/main','refs/heads/production']).split('\n').sort();
+   return JSON.stringify(refs)===JSON.stringify([main+'\trefs/heads/main',production+'\trefs/heads/production'].sort());
+  }catch{return false}
+ };
+}
+async function loadGeneratedMenus(root,dir){
+ const base='d1-staging/app-native',read=n=>fs.readFileSync(path.join(root,base,n),'utf8');
+ const g=prepareFullMenu(target,read('rich-menu-tabs.mjs'),read('line-messaging.mjs'),12);
+ fs.cpSync(path.join(root,'d1-staging'),path.join(dir,'d1-staging'),{recursive:true});
+ for(const [name,content] of Object.entries({'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus}))fs.writeFileSync(path.join(dir,base,name),content);
+ const load=n=>import(pathToFileURL(path.join(dir,base,n)).href);
+ return {menus:await load('production-rich-menu.generated.mjs'),tabs:await load('production-rich-menu-tabs.generated.mjs')};
+}
+async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__dirname,'..'),renderMenu}={}){
+ const grant=grants.get(authorize),secret=env?.ZS_APP_PROD_MESSAGING_SECRET;
+ if(!grant||typeof fetcher!=='function'||!/^[a-f0-9]{32}$/i.test(secret||'')||env.ZS_APP_PROD_FREE_CONFIRMED!=='true')fail('RUNNER');
+ if(await authorize()!==true)fail('AUTHORITY');grant.claim();
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prd-line-menu-'));
+ try{
+  const {menus,tabs}=await loadGeneratedMenus(root,dir);
+  const {issueMessagingToken}=await import('../d1-staging/app-native/line-messaging.mjs');
+  let tokenIssues=0,lineCalls=0,posts=0,terminal=false;
+  const send=async(u,o)=>{
+   if(terminal)fail('TERMINAL');
+   try{
+    authorize.assertLocal();
+    if(o.redirect!=='manual')fail('HTTP_SCOPE');
+    if(u==='https://api.line.me/oauth2/v3/token'){
+     if(++tokenIssues!==1||o.method!=='POST'||o.headers?.['content-type']!=='application/x-www-form-urlencoded'||o.body!==new URLSearchParams({grant_type:'client_credentials',client_id:target.messagingChannelId,client_secret:secret}).toString())fail('TOKEN_SCOPE');
+    }else{
+     if(!/^https:\/\/api(?:-data)?\.line\.me\/v2\/bot\//.test(u)||++lineCalls>120||!['GET','POST'].includes(o.method)||o.method==='POST'&&++posts>75)fail('HTTP_SCOPE');
+    }
+    const r=await fetcher(u,o);
+    if(!r||r.redirected!==false||r.headers?.get('retry-after')!==null||r.status===429||!r.ok&&r.status!==404||u==='https://api.line.me/oauth2/v3/token'&&r.status!==200)fail('HTTP');
+    return r;
+   }catch{terminal=true;fail('HTTP_TERMINAL')}
+  };
+  if(await authorize()!==true)fail('AUTHORITY');
+  const token=await issueMessagingToken(target.messagingChannelId,secret,send);
+  if(!/^\S{40,500}$/.test(token))fail('TOKEN');
+  if(await authorize()!==true)fail('AUTHORITY');
+  const res=await send('https://api.line.me/v2/bot/info',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});
+  if(res.status!==200)fail('BOT');
+  const bot=await res.json();
+  if(bot?.basicId!==target.legacyLine.botBasicId||!/^U[0-9a-f]{32}$/i.test(bot?.userId||''))fail('BOT');
+  const result=await prepareProductionLineMenuCandidate({menus,tabs,token,linkedBotId:bot.userId,fetcher:send,assertScope:authorize,renderMenu});
+  if(await authorize.finish()!==true||tokenIssues!==1||lineCalls!==result.calls+1||posts!==result.mutationCount||result.created+result.reused!==25||result.images!==7||result.linked!==0||result.defaultChanged!==false||result.webhookChanged!==false)fail('RESULT');
+  return Object.freeze({...result,state:'line-menu-candidate-verified-not-public',tokenIssues,lineCalls,cloudflareCalls:0,quotaMode:'NOT_APPLICABLE_NON_CONSUMING',accountQuotaVerified:false,accountUpperBoundProven:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+}
+async function main(){
+ const env=process.env,root=path.resolve(__dirname,'..');
+ if(process.argv.length!==2||!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
+ // Deliberately reject the credentials used by other production modes.
+ if(Object.keys(env).some(k=>/^ZS_APP_PROD_(ACCOUNT_ID|BOOTSTRAP_TOKEN|ZONE_READ_TOKEN|ANALYTICS_TOKEN|KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|GAS_CLASPRC_JSON|OWNER_LINE_USER_ID)$/.test(k)))fail('UNRELATED_CREDENTIALS');
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+ provePinnedSources(root);
+ const authorize=await createLineMenuAuthorization({env,event,proveRefs:makeRefProof(root),fetcher:fetch});
+ const result=await runAuthorizedLineMenu({env,authorize,fetcher:fetch,root});
+ console.log('PRODUCTION_LINE_MENU_RESULT '+JSON.stringify(result));
+}
+if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO(?:_[A-Z_]+)?$/.test(e?.message||'')?e.message:'PRODUCTION_LINE_MENU_NO_GO_UNKNOWN');process.exitCode=1});
+module.exports={lineMenuMode,scopeFor,createLineMenuAuthorization,runAuthorizedLineMenu,loadGeneratedMenus,provePinnedSources};

@@ -271,7 +271,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const legacyInput={...input,messagingChannelId:'2012596717',legacyLine:{messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'}};
   const oldMenuId='richmenu-'+'f'.repeat(32),oldRecord={richMenuId:oldMenuId,name:'旧運用'};
   const oldAlias={richMenuAliasId:'legacy-menu',richMenuId:oldMenuId},oldWebhook={endpoint:'https://legacy.example.invalid/webhook',active:true};
-  for(const mode of ['create','partial','wrong-bot','unknown-upload','old-drift','reuse']){
+  for(const mode of ['create','partial','wrong-bot','unknown-upload','old-drift','reuse','rate-limit','retry-after','redirect','bad-create-id','old-create-id']){
    const records=[oldRecord],aliases=[oldAlias],pngs=new Map(),methods=[];let renderCalls=0,mutations=0;
    const png=Buffer.alloc(128);png.set([137,80,78,71,13,10,26,10]);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
    const entries=[['registration',menus.productionMenuDefinitions().registration],...Object.entries(menus.productionMenuDefinitions().tabs)];
@@ -287,7 +287,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
      if(p.endsWith('/content')){const id=p.split('/')[4];if(!pngs.has(id))return new Response(null,{status:404});return new Response(pngs.get(id));}
     }
     if(o.method==='POST'){mutations++;
-     if(p==='/v2/bot/richmenu'){const id='richmenu-'+records.length.toString(16).padStart(32,'0');records.push({...JSON.parse(o.body),richMenuId:id});return Response.json({richMenuId:id});}
+     if(p==='/v2/bot/richmenu'){if(mode==='rate-limit')return new Response(null,{status:429});if(mode==='retry-after')return Response.json({},{headers:{'retry-after':'1'}});if(mode==='redirect')return new Response(null,{status:302,headers:{location:'https://example.invalid/'}});if(mode==='bad-create-id')return Response.json({richMenuId:'invalid'});if(mode==='old-create-id')return Response.json({richMenuId:oldMenuId});const id='richmenu-'+records.length.toString(16).padStart(32,'0');records.push({...JSON.parse(o.body),richMenuId:id});return Response.json({richMenuId:id});}
      if(p.endsWith('/content')){const id=p.split('/')[4];pngs.set(id,Buffer.from(o.body));if(mode==='unknown-upload')throw Error('unknown');return Response.json({});}
      if(p==='/v2/bot/richmenu/alias'){aliases.push(JSON.parse(o.body));return Response.json({});}
     }
@@ -295,10 +295,12 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
    };
    const execute=()=>prepareProductionMenuCandidate(legacyInput,{menus,tabs,token:'t'.repeat(60),linkedBotId:bot,fetcher:fixture,assertScope:async()=>true,renderMenu:()=>{renderCalls++;return png}});
    if(mode==='create'||mode==='reuse'){const r=await execute();assert.equal(r.created,mode==='create'?25:0);assert.equal(r.reused,mode==='reuse'?25:0);assert.equal(r.mutationCount,mode==='create'?75:0);assert.equal(r.images,7);assert.equal(r.linked,0);assert.equal(r.remoteAuthorized,false);assert.equal(r.publicationAllowed,false);assert.equal(records.length,26);assert.equal(aliases.length,26);}
-   else{await assert.rejects(execute);assert.equal(mutations,mode==='unknown-upload'?2:mode==='old-drift'?50:0);}
+   else{await assert.rejects(execute);assert.equal(mutations,mode==='unknown-upload'?2:mode==='old-drift'?50:['rate-limit','retry-after','redirect','bad-create-id','old-create-id'].includes(mode)?1:0);}
    assert.equal(renderCalls,7);assert.deepEqual(records[0],oldRecord);assert.deepEqual(aliases[0],oldAlias);assert.ok(!methods.some(x=>/^(?:POST|PUT|DELETE) \/v2\/bot\/(?:user|channel|message)/.test(x)));
   }
-  console.log('GEN49 production menu candidate: 25 additive or complete reuse, 7 render groups, legacy preserved, partial/wrong bot/unknown/drift denied PASS');
+  await require('./check-app-native-production-line-menu-transport.cjs').verifyTransport();
+  await require('./check-app-native-production-line-menu-execution.cjs').verifyLineMenuExecution(root);
+  console.log('GEN49/54 production menu candidate: 25 additive or complete reuse, 7 render groups, legacy preserved, partial/wrong bot/unknown/drift denied PASS');
   const defs=menus.productionMenuDefinitions();assert.equal(Object.keys(defs.tabs).length,24);
   for(const d of Object.values(defs.tabs))assert.ok(d.areas.every(a=>!a.action.uri?.includes('tournamentEntry')));
   assert.equal((await live.default.fetch(req('/d1-app/'),noticeEnv)).status,503);
