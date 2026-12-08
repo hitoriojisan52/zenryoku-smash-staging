@@ -108,18 +108,37 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  if(connect!==undefined){const c=await connect();token=c?.token;linkedBotId=c?.linkedBotId;}
  if(typeof token!=='string'||!/^\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
  const {createLineMenuTransport}=require('./app-native-production-line-menu-transport.cjs');
- const boundedFetch=createLineMenuTransport({fetcher,token,entries:entries.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}))});
+ const boundedFetch=createLineMenuTransport({fetcher,token,inspectOnly,entries:entries.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}))});
  let calls=0,mutationCount=0;
  const api=async(path,o={})=>{
   if(inspectOnly&&o.method!==undefined&&o.method!=='GET'||await assertScope()!==true||++calls>(inspectOnly?39:120))fail();
   if(o.method==='POST')mutationCount++;
+  // LINE documents 403 on this exact GET when another channel owns the
+  // default. In inspection only, retain it as unobservable, never as absent.
+  // No write authorization follows from this observation.
+  if(inspectOnly&&path==='/user/all/richmenu'&&o.method===undefined){
+   const r=await boundedFetch('https://api.line.me/v2/bot/user/all/richmenu',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});
+   if(r.status===403)return {state:'unobservable_403',value:null};
+   if(r.status===404)return {state:'not_set',value:null};
+   if(r.status!==200)fail();
+   return {state:'api_set',value:await r.json()};
+  }
   return m.menuApi(token,path,{...o,fetcher:boundedFetch});
  };
  const menuId=v=>typeof v==='string'&&/^richmenu-[a-f0-9]{32}$/.test(v),sort=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
  const snapshot=async()=>{
-  const bot=await api('/info'),webhook=await api('/channel/webhook/endpoint',{missing:true}),records=(await api('/richmenu/list'))?.richmenus,links=(await api('/richmenu/alias/list'))?.aliases,defaultMenu=await api('/user/all/richmenu',{missing:true});
-  if(bot?.userId!==linkedBotId||bot.basicId!==target.legacyLine.botBasicId||webhook!==null&&(typeof webhook?.endpoint!=='string'||!webhook.endpoint.startsWith('https://')||typeof webhook.active!=='boolean')||!Array.isArray(records)||records.length>1000||records.some(r=>!menuId(r?.richMenuId)||typeof r.name!=='string')||new Set(records.map(r=>r.richMenuId)).size!==records.length||!Array.isArray(links)||links.length>1000||links.some(r=>typeof r?.richMenuAliasId!=='string'||!menuId(r.richMenuId))||new Set(links.map(r=>r.richMenuAliasId)).size!==links.length||defaultMenu!==null&&!menuId(defaultMenu?.richMenuId))fail();
-  return {bot:{userId:bot.userId,basicId:bot.basicId},webhook,records:sort(records,'richMenuId'),links:sort(links,'richMenuAliasId'),defaultMenu};
+  reportStage('snapshot_bot');const bot=await api('/info');
+  if(bot?.userId!==linkedBotId||bot.basicId!==target.legacyLine.botBasicId)fail();
+  reportStage('snapshot_webhook');const webhook=await api('/channel/webhook/endpoint',{missing:true});
+  if(webhook!==null&&(typeof webhook?.endpoint!=='string'||!webhook.endpoint.startsWith('https://')||typeof webhook.active!=='boolean'))fail();
+  reportStage('snapshot_menus');const records=(await api('/richmenu/list'))?.richmenus;
+  if(!Array.isArray(records)||records.length>1000||records.some(r=>!menuId(r?.richMenuId)||typeof r.name!=='string')||new Set(records.map(r=>r.richMenuId)).size!==records.length)fail();
+  reportStage('snapshot_aliases');const links=(await api('/richmenu/alias/list'))?.aliases;
+  if(!Array.isArray(links)||links.length>1000||links.some(r=>typeof r?.richMenuAliasId!=='string'||!menuId(r.richMenuId))||new Set(links.map(r=>r.richMenuAliasId)).size!==links.length)fail();
+  reportStage('snapshot_default');const observed=await api('/user/all/richmenu',{missing:true});
+  const defaultMenu=inspectOnly?observed.value:observed,defaultState=inspectOnly?observed.state:observed===null?'not_set':'api_set';
+  if(defaultState==='api_set'&&!menuId(defaultMenu?.richMenuId)||defaultState!=='api_set'&&defaultMenu!==null)fail();
+  return {bot:{userId:bot.userId,basicId:bot.basicId},webhook,records:sort(records,'richMenuId'),links:sort(links,'richMenuAliasId'),defaultMenu,defaultState};
  };
  reportStage('initial_snapshot');
  const prior=await snapshot(),current=prior.records.filter(r=>names.has(r.name)),currentAliases=prior.links.filter(r=>aliases.has(r.richMenuAliasId)),created=new Map();
@@ -127,19 +146,19 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
   reportStage('inspect_existing');
   const reservedRecords=prior.records.filter(r=>r.name.startsWith('ZS-D1-PRD-')),reservedAliases=prior.links.filter(r=>r.richMenuAliasId.startsWith('zs-prd-')),candidateIds=new Set(reservedRecords.map(r=>r.richMenuId));
   const foreignLinks=prior.links.filter(a=>candidateIds.has(a.richMenuId)&&!aliases.has(a.richMenuAliasId)).length;
-  const defaultCandidate=prior.defaultMenu!==null&&candidateIds.has(prior.defaultMenu.richMenuId);
+  const defaultCandidate=prior.defaultState==='unobservable_403'?null:prior.defaultMenu!==null&&candidateIds.has(prior.defaultMenu.richMenuId);
   let state='partial_or_conflicting',verifiedImages=0;
   if(reservedRecords.length===0&&reservedAliases.length===0)state='absent';
   else if(current.length===25&&currentAliases.length===25&&reservedRecords.length===25&&reservedAliases.length===25&&!foreignLinks&&!defaultCandidate){
    const pairs=entries.map(([k,d])=>({k,d,r:current.filter(x=>x.name===d.name),alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}));
    if(pairs.every(({d,r,alias})=>r.length===1&&m.same(Object.fromEntries(Object.entries(r[0]).filter(([key])=>key!=='richMenuId')),d)&&currentAliases.some(a=>a.richMenuAliasId===alias&&a.richMenuId===r[0].richMenuId))){
     for(const {k,r} of pairs){const bytes=await api('/richmenu/'+r[0].richMenuId+'/content');if(sha(bytes)===sha(images.get(groups.get(k))))verifiedImages++;}
-    if(verifiedImages===25)state='complete_verified';
+    if(verifiedImages===25)state=defaultCandidate===null?'complete_catalog_default_unverified':'complete_verified';
    }
   }
   if(!m.same(prior,await snapshot())||mutationCount!==0)fail();
   // Current snapshot only; no historical assertion about old users or webhook.
-  return {inspectionState:state,candidateMenus:current.length,candidateAliases:currentAliases.length,reservedMenus:reservedRecords.length,reservedAliases:reservedAliases.length,foreignLinks,defaultCandidate,verifiedImages,stableDuringInspection:true,calls,mutationCount:0,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
+  return {inspectionState:state,candidateMenus:current.length,candidateAliases:currentAliases.length,reservedMenus:reservedRecords.length,reservedAliases:reservedAliases.length,foreignLinks,defaultCandidate,defaultState:prior.defaultState,verifiedImages,stableDuringInspection:true,calls,mutationCount:0,publicationAllowed:false,remoteAuthorized:false,retryAllowed:false};
  }
  if(current.length||currentAliases.length){
   reportStage('reconcile_existing');

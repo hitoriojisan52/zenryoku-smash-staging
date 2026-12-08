@@ -111,13 +111,14 @@ async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__
  if(await authorize()!==true)fail('AUTHORITY');grant.claim();
  const inspectOnly=grant.inspectOnly;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prd-line-menu-'));
- let phase='source_generation',tokenIssues=0,lineCalls=0,posts=0,postHttpOk=0,terminal=false,lastOperation='none';
+ let phase='source_generation',tokenIssues=0,lineCalls=0,posts=0,postHttpOk=0,terminal=false,lastOperation='none',lastHttpStatus=null;
  try{
   const {menus,tabs}=await loadGeneratedMenus(root,dir);
   const {issueMessagingToken}=await import('../d1-staging/app-native/line-messaging.mjs');
   const send=async(u,o)=>{
    if(terminal)fail('TERMINAL');
    try{
+    lastHttpStatus=null;
     authorize.assertLocal();
     if(o.redirect!=='manual')fail('HTTP_SCOPE');
     if(u==='https://api.line.me/oauth2/v3/token'){
@@ -128,7 +129,9 @@ async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__
      if(!/^https:\/\/api(?:-data)?\.line\.me\/v2\/bot\//.test(u)||++lineCalls>(inspectOnly?40:120)||!['GET','POST'].includes(o.method)||o.method==='POST'&&(inspectOnly||++posts>75))fail('HTTP_SCOPE');
     }
     const r=await fetcher(u,o);
-    if(!r||r.redirected!==false||r.headers?.get('retry-after')!==null||r.status===429||!r.ok&&r.status!==404||u==='https://api.line.me/oauth2/v3/token'&&r.status!==200)fail('HTTP');
+    if(Number.isInteger(r?.status)&&r.status>=100&&r.status<=599)lastHttpStatus=r.status;
+    const observeDefaultForbidden=inspectOnly&&u==='https://api.line.me/v2/bot/user/all/richmenu'&&o.method==='GET'&&r?.status===403;
+    if(!r||r.redirected!==false||r.headers?.get('retry-after')!==null||r.status===429||!r.ok&&r.status!==404&&!observeDefaultForbidden||u==='https://api.line.me/oauth2/v3/token'&&r.status!==200)fail('HTTP');
     if(lastOperation==='line_write'&&r.status===200)postHttpOk++;
     return r;
    }catch{terminal=true;fail('HTTP_TERMINAL')}
@@ -149,12 +152,12 @@ async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__
   const result=await prepareProductionLineMenuCandidate({menus,tabs,connect,fetcher:send,assertScope:authorize,renderMenu,inspectOnly,reportStage:s=>{phase=s}});
   phase='final_authority';
   if(await authorize.finish()!==true||tokenIssues!==1||lineCalls!==result.calls+1||posts!==result.mutationCount)fail('RESULT');
-  if(inspectOnly){if(posts!==0||!['absent','complete_verified','partial_or_conflicting'].includes(result.inspectionState)||result.stableDuringInspection!==true)fail('RESULT');return Object.freeze({...result,state:'line-menu-inspection-only',tokenIssues,lineCalls,cloudflareCalls:0,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});}
+  if(inspectOnly){if(posts!==0||!['absent','complete_verified','complete_catalog_default_unverified','partial_or_conflicting'].includes(result.inspectionState)||result.stableDuringInspection!==true)fail('RESULT');return Object.freeze({...result,state:'line-menu-inspection-only',tokenIssues,lineCalls,cloudflareCalls:0,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});}
   if(result.created+result.reused!==25||result.images!==7||result.linked!==0||result.defaultChanged!==false||result.webhookChanged!==false)fail('RESULT');
   return Object.freeze({...result,state:'line-menu-candidate-verified-not-public',tokenIssues,lineCalls,cloudflareCalls:0,quotaMode:'NOT_APPLICABLE_NON_CONSUMING',accountQuotaVerified:false,accountUpperBoundProven:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
  }catch(e){
   // No URL, token, response body, user ID or provider error string in logs.
-  report(Object.freeze({phase,lastOperation,tokenIssues,lineCalls,postAttempts:posts,postHttpOk,writeOutcome:posts===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED',retryAllowed:false}));
+  report(Object.freeze({phase,lastOperation,lastHttpStatus,tokenIssues,lineCalls,postAttempts:posts,postHttpOk,writeOutcome:posts===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED',retryAllowed:false}));
   throw e;
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }
