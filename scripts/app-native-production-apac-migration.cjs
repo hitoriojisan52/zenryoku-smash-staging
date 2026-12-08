@@ -190,7 +190,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
   if(matched){
    const target=await snapshot(targetId);targetRows=usage(p,target).count;
    foreignKeysVerified=empty((await query(targetId,['PRAGMA foreign_key_check'])).result[0].results);
-   state=eq(target,source)&&foreignKeysVerified?'copied-and-verified':'data-or-integrity-mismatch';
+   state=reconcileState(source,target,foreignKeysVerified);
   }
  }
  need(await bookmark(sourceId)===before,'SOURCE_CHANGED');
@@ -202,6 +202,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  report('RECONCILE_RESULT',{state,sourceRows:estimate.count,targetRows,tables:state==='copied-and-verified'?p.length:null,objects:state==='copied-and-verified'?166:null,rowsRead,sourceBookmarkStable:true,targetBookmarkStable:true,versionUnchanged:true,closureVerified:true,foreignKeysVerified,rowsMatch:state==='copied-and-verified',connectionChanged:false,publicationAllowed:false,retryAllowed:false,apiCalls:calls});
 
 }
+function reconcileState(source,target,foreignKeysVerified){return eq(source,target)&&foreignKeysVerified===true?'copied-and-verified':'data-or-integrity-mismatch'}
 async function main(){
  const env=process.env;
  need(/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
@@ -209,5 +210,5 @@ async function main(){
  const auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain:createMainProof(execFileSync)});
  await execute({env,auth,report:(name,data)=>console.log('PROD_APAC_'+name+' '+JSON.stringify(data))});
 }
-module.exports={plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,verifyDeployment,wranglerConfig,commands,permitFor,authorize,remoteStage};
+module.exports={plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,verifyDeployment,wranglerConfig,commands,permitFor,authorize,remoteStage,reconcileState};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_STOP_NO_RETRY');process.exitCode=1});

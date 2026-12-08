@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const {initialFriendshipSchemaPlan}=require('../scripts/app-native-production-last-access-schema.cjs');
-const {plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,wranglerConfig,commands,permitFor,authorize,remoteStage}=require('../scripts/app-native-production-apac-migration.cjs');
+const {plan,normalize,compare,usage,quotaRoom,checkLocalDump,verifyDatabases,wranglerConfig,commands,permitFor,authorize,remoteStage,reconcileState}=require('../scripts/app-native-production-apac-migration.cjs');
 const {spec}=require('../scripts/app-native-production-target.cjs');
 (async()=>{
  const p=plan(),objects=initialFriendshipSchemaPlan().objects;assert.equal(p.length,61);
@@ -17,6 +17,10 @@ const {spec}=require('../scripts/app-native-production-target.cjs');
  assert.throws(()=>checkLocalDump(schema+'\n'+data,p,rows.map((r,i)=>i===0?[[['text','FF']]]:r)),/DATA_MISMATCH/);
  assert.throws(()=>compare([[['integer','31']]],[[['text','31']]]),/DATA_MISMATCH/);
  assert.throws(()=>compare([[1],[2]],[[2],[1]]),/DATA_MISMATCH/);
+ assert.equal(reconcileState(rows,rows,true),'copied-and-verified');
+ assert.equal(reconcileState(rows,rows,false),'data-or-integrity-mismatch');
+ assert.equal(reconcileState([[1],[2]],[[2],[1]],true),'data-or-integrity-mismatch');
+ assert.equal(reconcileState([[['integer','31']]],[[['text','31']]],true),'data-or-integrity-mismatch');
  assert.throws(()=>normalize(Array.from({length:2001},()=>({v:'[]'}))),/ROW_LIMIT/);
  assert.throws(()=>usage(p,p.map(()=>Array(2000).fill([]))),/ROW_LIMIT/);
  const now=Date.parse('2026-12-08T13:00:00Z'),q={observedAt:new Date(now).toISOString(),day:'2026-12-08',rowsRead:100,rowsWritten:100,withinReserve:true};
