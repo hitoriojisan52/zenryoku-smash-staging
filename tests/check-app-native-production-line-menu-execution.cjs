@@ -26,7 +26,7 @@ function fixture(){
  }};
  return {args,entries,state};
 }
-async function verifyLineMenuExecution(root=path.resolve(__dirname,'..')){
+async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRender=false}={}){
  assert.equal(lineMenuMode({inputs:{}}),false);assert.equal(lineMenuMode({inputs:{initial_release_line_menu_prepare:'false'}}),false);
  assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_prepare:'true',initial_release_version_upload:'true'}}));
  assert.throws(()=>lineMenuMode({inputs:{initial_release_line_menu_prepare:true}}));
@@ -54,9 +54,9 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..')){
  assert.match(job,/environment: app-native-business-production/);assert.match(wf,/group: app-native-business-production/);assert.match(job,/!inputs\.ordinary_closed_update && !inputs\.initial_release_version_upload/);
  assert.match(wf,/!inputs\.initial_release_line_menu_prepare &&/);assert.doesNotMatch(job,/ZS_APP_PROD_(?:BOOTSTRAP_TOKEN|ACCOUNT_ID|ZONE_READ_TOKEN|ANALYTICS_TOKEN|GAS_CLASPRC_JSON)/);
  const token='t'.repeat(60),bot='U'+'b'.repeat(32),old='richmenu-'+'f'.repeat(32);
- for(const mode of ['success','rate-limit','unknown-ack','bad-ack','wrong-bot']){
+ for(const mode of ['success','render-failure','rate-limit','unknown-ack','bad-ack','wrong-bot']){
   const f=fixture(),a=await createLineMenuAuthorization(f.args),oldRecord={richMenuId:old,name:'legacy'},oldAlias={richMenuAliasId:'legacy',richMenuId:old},records=[oldRecord],aliases=[oldAlias],images=new Map(),calls=[];
-  let mutation=0,rendered=0;
+  let mutation=0,rendered=0,stop=null;
   const png=Buffer.alloc(128);png.set([137,80,78,71,13,10,26,10]);png.writeUInt32BE(1200,16);png.writeUInt32BE(810,20);
   const provider=async(u,o)=>{
    calls.push([u,o.method]);const p=new URL(u).pathname;
@@ -81,15 +81,15 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..')){
    }
    throw Error('unexpected provider path');
   };
-  const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:a,fetcher:provider,root,renderMenu:()=>{rendered++;return png}});
+  const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:a,fetcher:provider,root,report:v=>{stop=v},renderMenu:tiles=>{rendered++;assert.equal(calls.length,0,'render must precede LINE token');if(mode==='render-failure')throw Error('fixture secret must not be logged');return realRender&&mode==='success'?require('../scripts/app-native-rich-menu-deploy.cjs').renderSky(tiles):png}});
   if(mode==='success'){
    const r=await run();assert.equal(r.created,25);assert.equal(r.aliasesCreated,25);assert.equal(r.images,7);assert.equal(rendered,7);assert.equal(r.tokenIssues,1);assert.equal(r.lineCalls,116);assert.equal(mutation,75);assert.equal(r.cloudflareCalls,0);assert.equal(r.accountQuotaVerified,false);assert.equal(r.publicationAllowed,false);assert.equal(r.retryAllowed,false);assert.equal(records.length,26);assert.equal(aliases.length,26);
-  }else{await assert.rejects(run);assert.equal(mutation,mode==='wrong-bot'?0:mode==='rate-limit'?1:2)}
+  }else{await assert.rejects(run);assert.equal(mutation,['wrong-bot','render-failure'].includes(mode)?0:mode==='rate-limit'?1:2);assert.ok(stop);assert.equal(stop.postAttempts,mutation);assert.equal(stop.writeOutcome,mutation===0?'NO_MENU_POST_ATTEMPT':'RECONCILE_REQUIRED');assert.equal(stop.retryAllowed,false);assert.ok(!JSON.stringify(stop).includes('fixture secret'));if(mode==='render-failure'){assert.equal(stop.phase,'local_render');assert.equal(stop.tokenIssues,0);assert.equal(calls.length,0)}}
   const count=calls.length;await assert.rejects(run);assert.equal(calls.length,count);assert.deepEqual(records[0],oldRecord);assert.deepEqual(aliases[0],oldAlias);
   assert.ok(calls.every(([u])=>/^https:\/\/api(?:-data)?\.line\.me\//.test(u)));
   assert.ok(!calls.some(([u,m])=>m==='POST'&&/\/v2\/bot\/(?:user|channel|message)\//.test(u)));
  }
  console.log('GEN54 isolated LINE owner authorization, exact source pin, workflow separation, full fixture 116 calls+token, 75 POST, old state preservation, terminal/replay denial PASS');
 }
-if(require.main===module)verifyLineMenuExecution().catch(e=>{console.error(e);process.exitCode=1});
+if(require.main===module)verifyLineMenuExecution(undefined,{realRender:process.argv.includes('--real-render')}).catch(e=>{console.error(e);process.exitCode=1});
 module.exports={verifyLineMenuExecution};
