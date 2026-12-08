@@ -11,7 +11,8 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  // expose the historic credentialed job to them. Keep this explicit fence.
  const workflow=read('.github/workflows/app-native-production-normal-closed.yml');
  const [offlineYaml,restYaml]=workflow.split('\n  deploy_closed:\n');
- const [deployYaml,observerYaml]=restYaml.split('\n  deploy_production_candidate:\n');
+ const [deployYaml,remainingYaml]=restYaml.split('\n  deploy_production_candidate:\n');
+ const [observerYaml,migrationYaml]=remainingYaml.split('\n  migrate_apac:\n');
  assert.ok(deployYaml);
  assert.match(offlineYaml,/push:\s*\n\s*branches: \[production\]/);
  assert.match(offlineYaml,/github\.event\.after == github\.sha && github\.run_attempt == '1'/);
@@ -46,6 +47,22 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.equal((initialYaml.match(/^\s+run:/gm)||[]).length,2);
  assert.doesNotMatch(observerYaml,/\bwrite\b|continue-on-error/);
  assert.match(observerYaml,/persist-credentials: false/);
+ assert.ok(migrationYaml);
+ const [deployJob,lineJob]=deployYaml.split('\n  prepare_line_menu:\n');
+ for(const job of [deployJob,lineJob])assert.match(job,/!inputs\.apac_data_migration/);
+ assert.match(migrationYaml,/github\.event_name == 'workflow_dispatch'/);
+ assert.match(migrationYaml,/github\.ref == 'refs\/heads\/main'/);
+ assert.match(migrationYaml,/github\.run_attempt == '1'/);
+ assert.match(migrationYaml,/github\.actor_id == '357278270'/);
+ assert.match(migrationYaml,/github\.event\.sender\.id == 357278270/);
+ assert.match(migrationYaml,/inputs\.expected_sha == github\.sha/);
+ assert.match(migrationYaml,/inputs\.apac_data_migration/);
+ for(const mode of ['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'])assert.ok(migrationYaml.includes('!inputs.'+mode));
+ assert.match(migrationYaml,/environment: app-native-business-production/);
+ assert.match(migrationYaml,/persist-credentials: false/);
+ assert.match(migrationYaml,/node scripts\/app-native-production-apac-migration\.cjs/);
+ assert.doesNotMatch(migrationYaml,/ZS_APP_PROD_(?:OWNER_LINE_USER_ID|KEY_SEED|LINE_LOGIN_CHANNEL_SECRET|MESSAGING_SECRET|GAS_CLASPRC_JSON)/);
+ assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,2);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{
