@@ -610,7 +610,19 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.doesNotMatch(assets['live.js'],/openDirectD1Entry_/);
  assert.equal((await handleBusinessStage(req('/d1-app/liff/attendance.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/liff/visitor.html'),setupEnv,{legacyAssets:assets})).status,404);
- assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/static.line-scdn|src="runtime-config/);
+ assert.match(assets['registration.html'],/id="registrationForm"/);assert.match(assets['registration.html'],/d1-registration-transport.js/);assert.doesNotMatch(assets['registration.html'],/src="runtime-config/);
+ assert.match(assets['registration.html'],/https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" defer/);
+ // Exercise the actual generated registration close callback without LINE or writes.
+ {
+  const vm=require('node:vm'),match=assets['registration.js'].match(/^\$\('registrationClose'\)\.addEventListener\('click',.*\);$/m);
+  assert.ok(match,'native registration close handler');
+  for(const [client,throws,length,expected] of [[true,false,2,'liff'],[true,true,2,'back'],[false,false,2,'back'],[false,false,1,'window,warning']]){
+   const events=[];let click;
+   vm.runInNewContext(match[0],{$:()=>({addEventListener:(_event,fn)=>{click=fn;}}),window:{liff:{isInClient:()=>client,closeWindow:()=>{if(throws)throw Error('fixture');events.push('liff');}},close:()=>events.push('window')},history:{length,back:()=>events.push('back')},setStatus:kind=>events.push(kind)});
+   click();assert.equal(events.join(','),expected);
+  }
+  new vm.Script(assets['registration.js']);
+ }
  assert.equal((await handleBusinessStage(req('/d1-app/liff/registration.html'),setupEnv,{legacyAssets:assets})).status,404);
  assert.equal((await handleBusinessStage(req('/d1-app/d1-live-transport.js'),setupEnv,{legacyAssets:assets})).status,200);
  const sky=require('../scripts/sky-premium-art.cjs'),skyFile=sky.art(),skyResponse=await handleBusinessStage(req('/d1-app/sky-premium-icons.webp'),setupEnv,{legacyAssets:assets});
