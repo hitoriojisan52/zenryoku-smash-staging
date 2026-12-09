@@ -68,6 +68,7 @@ jobs:
           node tests/check-app-native-production-developer.cjs
           node --check scripts/app-native-production-developer-reservation-execution.cjs
           node tests/check-app-native-production-developer-reservation.cjs
+          node tests/check-app-native-production-line-menu-cutover.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-initialization-preflight.cjs
