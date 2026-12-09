@@ -66,7 +66,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.match(migrationYaml,/path: apac-approved-source/);
  assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,2);
  assert.doesNotMatch(migrationYaml,/d1\s+(?:execute|export)|node scripts\/app-native-production-apac-migration\.cjs/i);
- assert.match(migrationYaml,/Create one undeployed APAC\/title version with existing secrets and assets/);
+ assert.match(migrationYaml,/One fixed APAC Version 9 operation with existing secrets and assets/);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{

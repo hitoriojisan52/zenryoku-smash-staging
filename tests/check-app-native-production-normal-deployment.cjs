@@ -335,6 +335,34 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  ])assert.throws(()=>prepareApacVersionCandidateFor({...apacArgs,...change}));
  for(const change of [{bindings:newBindings},{bindings:apacBindings.map(b=>b.name==='ZS_APP_PRODUCTION_MENU_ENABLED'?{...b,text:'false'}:b)},{version:{...apacVersion,modules:newRelease.modules}},{latestSecrets:apacBefore.secrets.slice(1)},{deployments:deps([di(21,deployedAt+1000,777),...existingHistory])}])assert.throws(()=>verifyInitialReleaseVersionCreated({...apacReadback,...change}));
  assert.throws(()=>prepareApacVersionCandidate(apacArgs));assert.equal(apacVersionPins.activeNumber,8);
+ // Reuse the exact APAC fixture for the new closed activation and
+ // read-only unknown-result contracts. Never accept a different live
+ // setting, bundle, version hash, history or public route.
+ const {inspectApacVersionFor}=require('../scripts/app-native-production-apac-version.cjs');
+ const apacEvidence={builtAt:new Date(deployedAt).toISOString(),packageDigest:apacPack.digest,assetDigest:apacPack.pdf.digest,versionHash:apacResult.createdVersionHash};
+ const observeV9={...apacBefore,activeVersion:apacBefore.version,created:apacVersion,createdBindings:apacBindings,versions:apacReadback.versions,now:deployedAt+2000};
+ const inspectArgs={input,observation:observeV9,pack:apacPack,evidence:apacEvidence,pins:apacPins};
+ const planned=inspectApacVersionFor(inspectArgs);assert.equal(planned.verified.createdVersionHash,apacResult.createdVersionHash);
+ assert.deepEqual(JSON.parse(planned.plan.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+ const activeAt=deployedAt+3000,afterDeploy=deps([di(21,activeAt,777),...existingHistory]);
+ const live={...observeV9,settings:{bindings:apacBindings},deployments:afterDeploy,now:activeAt+1000};
+ inspectApacVersionFor({...inspectArgs,observation:live,after:true});
+ const activated=verifyExistingVersionDeployment({plan:planned.plan,versions:live.versions,deployments:live.deployments,notBefore:activeAt,now:live.now});
+ assert.equal(activated.activeVersion,21);assert.equal(activated.versionHash,apacEvidence.versionHash);
+ for(const patch of [
+  {observation:{...observeV9,settings:{bindings:apacBindings}}},
+  {observation:{...observeV9,createdBindings:newBindings}},
+  {observation:{...observeV9,created:{...apacVersion,urls:['public']}}},
+  {observation:{...observeV9,created:{...apacVersion,modules:newRelease.modules}}},
+  {evidence:{...apacEvidence,versionHash:'0'.repeat(64)}},
+  {evidence:{...apacEvidence,packageDigest:'0'.repeat(64)}},
+  {observation:live},
+  {observation:{...live,settings:{bindings:newBindings}},after:true}
+ ])assert.throws(()=>inspectApacVersionFor({...inspectArgs,...patch}));
+ const absent=inspectApacVersionFor({...inspectArgs,observation:{...apacBefore,activeVersion:apacBefore.version},evidence:{...apacEvidence,versionHash:null},allowAbsent:true});
+ assert.equal(absent.state,'version-absent-observed');assert.equal(absent.plan,null);
+ assert.throws(()=>inspectApacVersionFor({...inspectArgs,observation:{...apacBefore,activeVersion:apacBefore.version}}));
+ console.log('APAC immutable pair/activation history, exact live bindings, absent/unknown reconciliation PASS');
  console.log('APAC/title immutable version upload/readback contract PASS; no remote authority');
  console.log('GEN59 existing-version activation/rollback inventory and fixed 100% deployment body PASS');
  console.log('GEN50 upload-only release version: retained bundle/assets/6 secrets, new version not active, 6 preparation and 12 readback rejections PASS');

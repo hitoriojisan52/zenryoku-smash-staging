@@ -1,23 +1,24 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path');
-const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead,recordMutationRate}=require('../scripts/app-native-production-apac-version.cjs');
+const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead,recordMutationRate,verifyApacQuota,verifyUploadEvidence,verifyFailureEvidence,bookmarkHashes,requireBookmarks}=require('../scripts/app-native-production-apac-version.cjs');
 (async()=>{
  const now=Date.parse('2026-12-09T00:00:00Z');
- const revision='a'.repeat(40),permit=permitFor(revision,34,new Date(now+1800000).toISOString());
- assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);assert.equal(permit.safetyRecord,7534514351);assert.equal(permit.ratePolicyRecord,7535234424);
+ const revision='a'.repeat(40),permit=permitFor(revision,35,new Date(now+1800000).toISOString());
+ assert.equal(permit.kind,'zs-prod-apac-v9-upload-permit-v2');assert.equal(permit.copyRun,48174998049);assert.equal(permit.safetyRecord,7534514351);assert.equal(permit.ratePolicyRecord,7535234424);assert.equal(permit.completionPolicyRecord,7536391441);
  const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-production-normal-closed.yml',id=357278270,rid=1459765623;
- const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'34',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'35',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
  const event={repository:{id:rid},sender:{id,login:'hitoriojisan52'},ref:'main',inputs:{expected_sha:revision,permit_record:'123',apac_data_migration:'true',ordinary_closed_update:'false',initial_release_version_upload:'false',initial_release_existing_version_deploy:'false',initial_release_line_menu_prepare:'false',initial_release_line_menu_inspect:'false'}};
  const iso=t=>new Date(t).toISOString(),comment=(i,body,at)=>({id:i,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id,login:'hitoriojisan52',type:'User'},created_at:iso(at),updated_at:iso(at),body});
- const run={id:100,workflow_id:442113753,run_number:34,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
+ const run={id:100,workflow_id:442113753,run_number:35,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
  const prior={id:48174998049,workflow_id:442113753,run_number:29,run_attempt:1,head_sha:'868c7d2749851e8bd89c9da9e29dd584162880d3',status:'completed',conclusion:'success',updated_at:iso(now-6000)};
  const proof=comment(7533155922,"run48174998049 #29 state:'copied-and-verified' rowsMatch:true retryAllowed:false",now-5000);
- const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/7534514351')?comment(7534514351,'DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。',now-3000):p.endsWith('/7535234424')?comment(7535234424,'利用制限情報の欠落対策について、利用量取得障害対策と同様の考え方で抜本的に見直す方針を承認します。',now-2500):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
+ const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/7534514351')?comment(7534514351,'DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。',now-3000):p.endsWith('/7535234424')?comment(7535234424,'利用制限情報の欠落対策について、利用量取得障害対策と同様の考え方で抜本的に見直す方針を承認します。',now-2500):p.endsWith('/7536391441')?comment(7536391441,'本番移行残工程の一括再発防止対策について、提示されたVersion 9作成・閉鎖配備・読戻しに限定するD1真正NO_DATA対策およびREST利用制限欠落対策の適用を承認します。',now-2200):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
  const args={env,event,get,proveMain:()=>true,clock:()=>now};const auth=await authorize(args);await auth.check();auth.local();
  await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}),/AUTH/);
  await assert.rejects(()=>authorize({...args,event:{...event,inputs:{...event.inputs,ordinary_closed_update:'true'}}}),/AUTH/);
  await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'33'}}));
  await assert.rejects(()=>authorize({...args,proveMain:()=>false}),/MAIN/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7536391441')?comment(7536391441,'not approved',now-2200):get(p)}),/COMPLETION_POLICY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7535234424')?comment(7535234424,'not approved',now-2500):get(p)}),/RATE_POLICY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7534514351')?comment(7534514351,'not approved',now-3000):get(p)}),/SAFETY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,targetId:permit.sourceId}),now-2000):get(p)}),/PERMIT/);
@@ -26,6 +27,37 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7533155922')?{...proof,body:'state=unknown'}:get(p)}),/RECONCILE_RUN/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,kind:'zs-prod-apac-reconcile-permit-v2'}),now-2000):get(p)}),/PERMIT/);
 
+ // Exact source evidence/phase authorizations and typed D1/Worker
+ // NO_DATA policy, distinct from the old modes.
+ const day=iso(now).slice(0,10),missingQuota={state:'NO_DATA',day,observedAt:iso(now)},measuredQuota={state:'observed',day,observedAt:iso(now),rowsRead:1000,rowsWritten:5,withinReserve:true};
+ const quota=(d1,worker=missingQuota)=>({day,d1,worker,accountQuotaVerified:d1.state==='observed'&&worker.state==='observed',deploymentAllowed:false});
+ for(const phase of ['upload','deploy']){
+  assert.equal(verifyApacQuota(quota(missingQuota),now,phase).d1.state,'NO_DATA');
+  assert.equal(verifyApacQuota(quota(measuredQuota),now,phase).d1.state,'observed');
+  assert.throws(()=>verifyApacQuota(quota({...missingQuota,rowsRead:0}),now,phase));
+  assert.throws(()=>verifyApacQuota(quota({...measuredQuota,rowsRead:3499999}),now,phase));
+  assert.throws(()=>verifyApacQuota(quota({...missingQuota,state:'ACCESS_DENIED'}),now,phase));
+ }
+ const bookmarks=bookmarkHashes(['a'.repeat(30),'b'.repeat(30)]);
+ const e={kind:'zs-prod-apac-v9-upload-evidence-v1',state:'created',runId:101,runNumber:35,revision:'c'.repeat(40),builtAt:iso(now-1800),packageDigest:'d'.repeat(64),assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',...bookmarks,versionHash:'e'.repeat(64),reconciledFrom:null};
+ assert.deepEqual(verifyUploadEvidence(e),e);assert.throws(()=>verifyUploadEvidence({...e,versionHash:null}));assert.throws(()=>verifyUploadEvidence({...e,sql:'SELECT 1'}));requireBookmarks(['a'.repeat(30),'b'.repeat(30)],e);assert.throws(()=>requireBookmarks(['b'.repeat(30),'a'.repeat(30)],e),/DB_CHANGED/);
+ const failure={kind:'zs-prod-apac-v9-deploy-unknown-v1',runId:102,runNumber:36,revision:'f'.repeat(40),uploadRecord:124,versionHash:e.versionHash};
+ assert.deepEqual(verifyFailureEvidence(failure,124,e),failure);
+ const deployPermit=permitFor(revision,36,permit.validUntil,'deploy',124);
+ const deployArgs={...args,env:{...env,GITHUB_RUN_NUMBER:'36'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(deployPermit),now-1000):p.endsWith('/124')?comment(124,JSON.stringify(e),now-1200):p.endsWith('/101')?{...run,id:101,run_number:35,head_sha:e.revision,status:'completed',conclusion:'success',created_at:iso(now-1900),updated_at:iso(now-1300)}:p.endsWith('/100')?{...run,run_number:36,created_at:iso(now-900)}:get(p)};
+ const deployAuth=await authorize(deployArgs);assert.equal(deployAuth.phase,'deploy');assert.deepEqual(deployAuth.evidence,e);
+ await assert.rejects(()=>authorize({...deployArgs,get:async p=>p.endsWith('/101')?{...run,id:101,run_number:35,head_sha:e.revision,status:'completed',conclusion:'failure',created_at:iso(now-1900),updated_at:iso(now-1300)}:deployArgs.get(p)}),/EVIDENCE_RUN/);
+ const latePermit=permitFor(revision,37,permit.validUntil,'deploy',124);
+ await assert.rejects(()=>authorize({...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'37'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(latePermit),now-1000):p.endsWith('/100')?{...run,run_number:37,created_at:iso(now-900)}:deployArgs.get(p)}),/EVIDENCE/);
+ const reconcilePermit=permitFor(revision,37,permit.validUntil,'reconcile',124,125);
+ const reconcileArgs={...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'37'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(reconcilePermit),now-400):p.endsWith('/100')?{...run,run_number:37,created_at:iso(now-300)}:p.endsWith('/125')?comment(125,JSON.stringify(failure),now-500):p.endsWith('/102')?{...run,id:102,run_number:36,head_sha:failure.revision,status:'completed',conclusion:'failure',created_at:iso(now-1100),updated_at:iso(now-600)}:deployArgs.get(p)};
+ const reconciliation=await authorize(reconcileArgs);assert.equal(reconciliation.phase,'reconcile');assert.deepEqual(reconciliation.failure,failure);
+ const recovered={...e,state:'reconciled-created',runId:103,runNumber:36,revision:'f'.repeat(40),reconciledFrom:126};
+ const oldUnknown={...e,state:'upload-unknown',versionHash:null};
+ const recoverPermit=permitFor(revision,37,permit.validUntil,'deploy',124);
+ const recoverArgs={...args,env:{...env,GITHUB_RUN_NUMBER:'37'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(recoverPermit),now-400):p.endsWith('/124')?comment(124,JSON.stringify(recovered),now-500):p.endsWith('/126')?comment(126,JSON.stringify(oldUnknown),now-1200):p.endsWith('/103')?{...run,id:103,run_number:36,head_sha:recovered.revision,status:'completed',conclusion:'success',created_at:iso(now-1100),updated_at:iso(now-600)}:p.endsWith('/101')?{...run,id:101,run_number:35,head_sha:e.revision,status:'completed',conclusion:'failure',created_at:iso(now-1900),updated_at:iso(now-1300)}:p.endsWith('/100')?{...run,run_number:37,created_at:iso(now-300)}:get(p)};
+ const recoveredAuth=await authorize(recoverArgs);assert.equal(recoveredAuth.evidence.state,'reconciled-created');
+ await assert.rejects(()=>authorize({...recoverArgs,get:async p=>p.endsWith('/126')?comment(126,JSON.stringify({...oldUnknown,packageDigest:'0'.repeat(64)}),now-1200):recoverArgs.get(p)}),/EVIDENCE/);
  const root=path.resolve(__dirname,'..'),tree='4ef2480f122b00ced8805994a225cbb0244d31f8',sha='fdded946e2b460e18ccfc5411cbea626c7a66460';
  const git=(cmd,args)=>{assert.equal(cmd,'git');assert.equal(args[1],path.join(root,'apac-approved-source'));return args[2]==='status'?'':args[3]==='HEAD'?sha:tree};
  assert.equal(assertSource(root,git),path.join(root,'apac-approved-source'));
