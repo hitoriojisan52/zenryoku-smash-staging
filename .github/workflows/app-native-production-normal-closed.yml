@@ -6,6 +6,11 @@ on:
     branches: [production]
   workflow_dispatch:
     inputs:
+      initial_release_surface:
+        description: 'One separately authorized fixed V9 Cron and Production URL publication (no deployment or LINE changes).'
+        required: false
+        type: boolean
+        default: false
       initial_release_line_cutover:
         description: 'One separately approved fixed V9 LINE-only inspection, default activation or candidate rollback (permit selects operation).'
         required: false
@@ -86,6 +91,8 @@ jobs:
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-developer-reservation.cjs
+          node tests/check-app-native-production-release-surface.cjs
+          node tests/check-app-native-production-release-execution.cjs
           node tests/check-app-native-production-line-menu-cutover.cjs
           node tests/check-app-native-production-target.cjs
           node tests/check-app-native-production-registration-evidence.cjs
@@ -96,7 +103,7 @@ jobs:
           path: apac-approved-source
           persist-credentials: false
       - name: Prepare existing pinned build and PDF toolchain
-        if: ${{ github.event_name != 'workflow_dispatch' || !(inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect || inputs.initial_developer_reserve || inputs.initial_release_line_cutover) }}
+        if: ${{ github.event_name != 'workflow_dispatch' || !(inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect || inputs.initial_developer_reserve || inputs.initial_release_line_cutover || inputs.initial_release_surface) }}
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
           "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
@@ -104,7 +111,7 @@ jobs:
           bash scripts/native-receipt-pdf-fetch.sh
           npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
       - name: Exact bundled multipart and real local workerd (closed)
-        if: ${{ github.event_name != 'workflow_dispatch' || !(inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect || inputs.initial_developer_reserve || inputs.initial_release_line_cutover) }}
+        if: ${{ github.event_name != 'workflow_dispatch' || !(inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect || inputs.initial_developer_reserve || inputs.initial_release_line_cutover || inputs.initial_release_surface) }}
         env:
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
         run: node tests/check-app-native-production-normal-workerd.cjs
@@ -119,6 +126,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.initial_release_surface &&
       !inputs.initial_release_line_cutover &&
       !inputs.initial_developer_reserve &&
       !inputs.apac_data_migration &&
@@ -178,6 +186,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.initial_release_surface &&
       !inputs.initial_developer_reserve &&
       !inputs.apac_data_migration &&
       ((inputs.initial_release_line_cutover && !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect) || (!inputs.initial_release_line_cutover && (inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect))) &&
@@ -299,6 +308,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.initial_release_surface &&
       !inputs.initial_release_line_cutover &&
       !inputs.initial_developer_reserve &&
       inputs.apac_data_migration &&
@@ -357,6 +367,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.initial_release_surface &&
       !inputs.initial_release_line_cutover &&
       inputs.initial_developer_reserve &&
       !inputs.apac_data_migration && !inputs.ordinary_closed_update &&
@@ -387,3 +398,43 @@ jobs:
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
         run: node scripts/app-native-production-developer-reservation-execution.cjs
+
+  # Existing shared production Environment/lock, one fixed first-publication mode.
+  publish_initial_surface:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha &&
+      inputs.initial_release_surface &&
+      !inputs.initial_release_line_cutover && !inputs.initial_developer_reserve &&
+      !inputs.apac_data_migration && !inputs.ordinary_closed_update &&
+      !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy &&
+      !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: app-native-business-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed initial release surface only (exact separate permit)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-release-execution.cjs
