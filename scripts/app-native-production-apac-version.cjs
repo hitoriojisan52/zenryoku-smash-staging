@@ -5,7 +5,7 @@
 const {createHash}=require('node:crypto');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{execFileSync}=require('node:child_process');
 const {spec}=require('./app-native-production-target.cjs');
-const {apacVersionPins,prepareApacVersionCandidate,verifyInitialReleaseVersionCreated,prepareExistingVersionDeployment,verifyExistingVersionDeployment,sameNormalizedBindings}=require('./app-native-production-normal-deployment.cjs');
+const {apacVersionPins,prepareApacVersionCandidate,prepareApacVersionCandidateFor,verifyInitialReleaseVersionCreated,prepareExistingVersionDeployment,verifyExistingVersionDeployment,sameNormalizedBindings}=require('./app-native-production-normal-deployment.cjs');
 const {verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,mutationRate,confirmBracket}=require('./app-native-production-normal-execution.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
 const {createClient,createBoundedReadRate,targetHash,versionHash,parseLimits}=require('./app-native-production-version-reset.cjs');
@@ -41,7 +41,7 @@ function verifyUploadEvidence(e){
  return Object.freeze({...e});
 }
 function verifyFailureEvidence(e,uploadRecord,upload){
- need(exact(e,{kind:'zs-prod-apac-v9-deploy-unknown-v1',runId:e?.runId,runNumber:e?.runNumber,revision:e?.revision,uploadRecord,versionHash:upload.versionHash})&&pos(e.runId)&&pos(e.runNumber)&&e.runNumber>upload.runNumber&&sha(e.revision)&&upload.state==='created','EVIDENCE');
+ need(exact(e,{kind:'zs-prod-apac-v9-deploy-unknown-v1',runId:e?.runId,runNumber:e?.runNumber,revision:e?.revision,uploadRecord,versionHash:upload.versionHash})&&pos(e.runId)&&pos(e.runNumber)&&e.runNumber===upload.runNumber+1&&sha(e.revision)&&upload.state==='created','EVIDENCE');
  return Object.freeze({...e});
 }
 function verifyEvidenceRun(r,e,created,success){
@@ -75,7 +75,7 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
    const er=await get('/actions/runs/'+evidence.runId);
    const at=verifyEvidenceRun(er,evidence,Date.parse(c.created_at),evidence.state==='created');
    need(evidence.runNumber<n&&Date.parse(evidence.builtAt)>=at&&Date.parse(evidence.builtAt)<=Date.parse(er.updated_at),'EVIDENCE_RUN');
-   need(phase==='deploy'?evidence.state==='created':v.failureRecord===null?evidence.state==='upload-unknown':evidence.state==='created','EVIDENCE');
+   need(phase==='deploy'?evidence.state==='created'&&n===evidence.runNumber+1:v.failureRecord===null?evidence.state==='upload-unknown':evidence.state==='created','EVIDENCE');
    if(v.failureRecord!==null){
     const fc=await get('/issues/comments/'+v.failureRecord);
     need(ownerComment(fc,v.failureRecord)&&(failureBody===undefined||failureBody===fc.body)&&Date.parse(c.created_at)<=Date.parse(fc.created_at)&&Date.parse(fc.created_at)<=Date.parse(p.created_at),'EVIDENCE');
@@ -203,28 +203,29 @@ function requireBookmarks(bookmarks,e){
 // Project only the verified historical subset to reuse the upload verifier.
 // Live settings and active binding evidence are checked separately and are
 // NEVER replaced in the actual observation. No upload is sent here.
-function inspectApacVersion({input,observation:x,pack,evidence,planAt,after=false,allowAbsent=false}){
+function inspectApacVersion(options){return inspectApacVersionFor({...options,pins:apacVersionPins})}
+function inspectApacVersionFor({input,observation:x,pack,evidence,planAt,after=false,allowAbsent=false,pins}){
  need(x&&pack.digest===evidence.packageDigest&&pack.pdf.digest===evidence.assetDigest&&iso(evidence.builtAt),'EVIDENCE');
  const vs=x.versions.result,ds=x.deployments.result.deployments;
- need(Array.isArray(vs)&&Array.isArray(ds)&&[7,8].includes(vs.length)&&ds.length===(after?7:6)&&x.version?.number===8&&x.activeVersion?.number===8,'VERSION');
- const actual=vs.find(v=>v.number===9),old=vs.filter(v=>v.number!==9);
- need(old.length===7&&versionHash(x.version.id)===activeHash&&x.version.id===x.activeVersion.id,'VERSION');
- const historical={...x.versions,result:old,result_info:{page:1,count:7,total_count:7,total_pages:1}};
- const oldDeployments=after?{...x.deployments,result:{...x.deployments.result,deployments:ds.slice(1)},...(x.deployments.result_info===undefined?{}:{result_info:{page:1,count:6,total_count:6,total_pages:1}})}:x.deployments;
- verifyDeployment(oldDeployments,x.version.id);
+ const n=pins.activeNumber,m=pins.versionCount,k=pins.deploymentCount;
+ need(Array.isArray(vs)&&Array.isArray(ds)&&[m,m+1].includes(vs.length)&&ds.length===k+(after?1:0)&&x.version?.number===n&&x.activeVersion?.number===n,'VERSION');
+ const actual=vs.find(v=>v.number===n+1),old=vs.filter(v=>v.number!==n+1);
+ need(old.length===m&&versionHash(x.version.id)===pins.activeVersionHash&&x.version.id===x.activeVersion.id,'VERSION');
+ const historical={...x.versions,result:old,result_info:{page:1,count:m,total_count:m,total_pages:1}};
+ const oldDeployments=after?{...x.deployments,result:{...x.deployments.result,deployments:ds.slice(1)},...(x.deployments.result_info===undefined?{}:{result_info:{page:1,count:k,total_count:k,total_pages:1}})}:x.deployments;
  const before={...x,versions:historical,deployments:oldDeployments,settings:{...x.settings,bindings:x.bindings},now:Date.parse(evidence.builtAt)};
- const candidate=prepareApacVersionCandidate({input,before,pack});
+ const candidate=prepareApacVersionCandidateFor({input,before,pack,pins});
  if(!actual){
-  need(allowAbsent&&!after&&evidence.versionHash===null&&vs.length===7&&!x.created&&sameNormalizedBindings(x.settings.bindings,x.bindings),'CREATED_VERSION');
+  need(allowAbsent&&!after&&evidence.versionHash===null&&vs.length===m&&!x.created&&sameNormalizedBindings(x.settings.bindings,x.bindings),'CREATED_VERSION');
   // Validate actual (not projected) inventory even on the absent branch.
-  prepareApacVersionCandidate({input,before:x,pack});
+  prepareApacVersionCandidateFor({input,before:x,pack,pins});
   return {state:'version-absent-observed',plan:null};
  }
- need(vs.length===8&&uuid(actual.id)&&x.created?.id===actual.id&&x.created.number===9&&(evidence.versionHash===null||versionHash(actual.id)===evidence.versionHash),'CREATED_VERSION');
+ need(vs.length===m+1&&uuid(actual.id)&&x.created?.id===actual.id&&x.created.number===n+1&&(evidence.versionHash===null||versionHash(actual.id)===evidence.versionHash),'CREATED_VERSION');
  const verified=verifyInitialReleaseVersionCreated({candidate,versions:x.versions,deployments:oldDeployments,version:x.created,bindings:x.createdBindings,activeVersion:x.activeVersion,latestSecrets:x.secrets,now:x.now});
  need(sameNormalizedBindings(x.settings.bindings,after?x.createdBindings:x.bindings),'CREATED_BINDINGS');
- const pins={activeNumber:8,createdNumber:9,activeVersionHash:activeHash,createdVersionHash:verified.createdVersionHash,activeDeploymentHash:deploymentHash,versionCount:8,deploymentCount:6};
- const plan=prepareExistingVersionDeployment({...pins,versions:x.versions,deployments:oldDeployments,now:planAt??x.now});
+ const activationPins={activeNumber:n,createdNumber:n+1,activeVersionHash:pins.activeVersionHash,createdVersionHash:verified.createdVersionHash,activeDeploymentHash:pins.activeDeploymentHash,versionCount:m+1,deploymentCount:k};
+ const plan=prepareExistingVersionDeployment({...activationPins,versions:x.versions,deployments:oldDeployments,now:planAt??x.now});
  return {state:verified.state,verified,plan};
 }
 function assertSource(root,git=execFileSync){
@@ -375,7 +376,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
    active=z.activeVersion;observedHash=z.versionHash;observedDeployment=z.deploymentHash;
   }
   await check('FINAL',async()=>{requireBookmarks(await readBookmarks(),evidence);await auth.check()});
-  report('RECONCILE_RESULT',{state:inspected.state,activeVersion:active,activeVersionHash:observedHash,activeDeploymentHash:observedDeployment,createdVersionHash:inspected.verified?.createdVersionHash??null,closureVerified:true,bookmarksVerified:true,apiCalls:calls,rowsRead:0,rowsWritten:0,versionUploads:0,deploymentPosts:0,accountQuotaVerified:false,accountUpperBoundProven:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+  report('RECONCILE_RESULT',{state:after?'existing-version-deployment-observed':inspected.state,activeVersion:active,activeVersionHash:observedHash,activeDeploymentHash:observedDeployment,createdVersionHash:inspected.verified?.createdVersionHash??null,closureVerified:true,bookmarksVerified:true,apiCalls:calls,rowsRead:0,rowsWritten:0,versionUploads:0,deploymentPosts:0,accountQuotaVerified:false,accountUpperBoundProven:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
   return;
  }
  if(phase==='deploy'){
@@ -394,7 +395,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   try{response=await transport(prefix+sp+'/deployments',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:armed.body,signal:AbortSignal.timeout(60000)});ack=await response.json()}
   catch{fail('DEPLOYMENT_RESULT_UNKNOWN_NO_RETRY')}finally{armed=null}
   need(ack?.success===true&&(ack.errors===null||empty(ack.errors))&&uuid(ack.result?.id),'DEPLOYMENT_ACK_UNKNOWN_NO_RETRY');
-  const deploymentCommitment=require('./app-native-production-initialization-execution.cjs').deploymentCommitment;
+  const deploymentCommitment=require('./app-native-production-initialization-package.cjs').deploymentCommitment;
   const ackDigest=deploymentCommitment(ack.result.id);
   report('DEPLOYMENT_ACK_NOT_FINAL',{deploymentHash:ackDigest});
   const rateAfterVerified=await postRate(pre,response);
@@ -444,5 +445,5 @@ async function main(){
  const proveMain=createMainProof(execFileSync),auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain});
  await execute({env,auth,proveMain,report:(name,data)=>console.log('PROD_APAC_VERSION_'+name+' '+JSON.stringify(data))});
 }
-module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead,recordMutationRate,verifyApacQuota,verifyUploadEvidence,verifyFailureEvidence,inspectApacVersion,bookmarkHashes,requireBookmarks};
+module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead,recordMutationRate,verifyApacQuota,verifyUploadEvidence,verifyFailureEvidence,inspectApacVersion,inspectApacVersionFor,bookmarkHashes,requireBookmarks};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_VERSION_STOP_NO_RETRY');process.exitCode=1});

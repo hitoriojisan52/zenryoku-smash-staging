@@ -47,6 +47,11 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  const deployArgs={...args,env:{...env,GITHUB_RUN_NUMBER:'36'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(deployPermit),now-1000):p.endsWith('/124')?comment(124,JSON.stringify(e),now-1200):p.endsWith('/101')?{...run,id:101,run_number:35,head_sha:e.revision,status:'completed',conclusion:'success',created_at:iso(now-1900),updated_at:iso(now-1300)}:p.endsWith('/100')?{...run,run_number:36,created_at:iso(now-900)}:get(p)};
  const deployAuth=await authorize(deployArgs);assert.equal(deployAuth.phase,'deploy');assert.deepEqual(deployAuth.evidence,e);
  await assert.rejects(()=>authorize({...deployArgs,get:async p=>p.endsWith('/101')?{...run,id:101,run_number:35,head_sha:e.revision,status:'completed',conclusion:'failure',created_at:iso(now-1900),updated_at:iso(now-1300)}:deployArgs.get(p)}),/EVIDENCE_RUN/);
+ const latePermit=permitFor(revision,37,permit.validUntil,'deploy',124);
+ await assert.rejects(()=>authorize({...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'37'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(latePermit),now-1000):p.endsWith('/100')?{...run,run_number:37,created_at:iso(now-900)}:deployArgs.get(p)}),/EVIDENCE/);
+ const reconcilePermit=permitFor(revision,37,permit.validUntil,'reconcile',124,125);
+ const reconcileArgs={...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'37'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(reconcilePermit),now-400):p.endsWith('/100')?{...run,run_number:37,created_at:iso(now-300)}:p.endsWith('/125')?comment(125,JSON.stringify(failure),now-500):p.endsWith('/102')?{...run,id:102,run_number:36,head_sha:failure.revision,status:'completed',conclusion:'failure',created_at:iso(now-1100),updated_at:iso(now-600)}:deployArgs.get(p)};
+ const reconciliation=await authorize(reconcileArgs);assert.equal(reconciliation.phase,'reconcile');assert.deepEqual(reconciliation.failure,failure);
  const root=path.resolve(__dirname,'..'),tree='4ef2480f122b00ced8805994a225cbb0244d31f8',sha='fdded946e2b460e18ccfc5411cbea626c7a66460';
  const git=(cmd,args)=>{assert.equal(cmd,'git');assert.equal(args[1],path.join(root,'apac-approved-source'));return args[2]==='status'?'':args[3]==='HEAD'?sha:tree};
  assert.equal(assertSource(root,git),path.join(root,'apac-approved-source'));
