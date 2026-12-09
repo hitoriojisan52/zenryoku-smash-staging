@@ -111,7 +111,7 @@ function createFreshRateRead({read,verify,clock,report=()=>{}}){
   const r=await read();
   need(r?.status===200&&r.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'RATE_HEADER_REJECTED');
   const at=clock(),raw=r.headers.get('ratelimit'),policy=r.headers.get('ratelimit-policy');
-  const b=await r.json();need(b?.success!==false&&(b?.errors==null||empty(b.errors)),'RATE_HEADER_REJECTED');
+  const b=await r.json();need(b?.success===true&&(b.errors===null||empty(b.errors)),'RATE_HEADER_REJECTED');
   const w=verify(b);
   if(raw!=null&&policy!=null){const sample=rateSample(r.headers,at);requireFresh(sample,clock());return {sample,w}}
   // Validate whichever half exists; empty/malformed is not absent.
@@ -135,6 +135,12 @@ function createFreshRateRead({read,verify,clock,report=()=>{}}){
   requireFresh(next.sample,clock());
   report('RATE_HEADER_REACQUIRED',{remaining:next.sample.remaining});return next;
  };
+}
+// The validated mutation response may contain a newer, lower reserve.
+// Record it before even the first readback GET; absent remains unknown.
+function recordMutationRate(response,pre,readRate,report=()=>{}){
+ mutationRate(response.headers,pre,report,0);
+ readRate.afterMutation({headers:response.headers,status:response.status});
 }
 function assertSource(root,git=execFileSync){
  const cwd=path.join(root,'apac-approved-source'),run=args=>git('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:10000}).trim();
@@ -265,7 +271,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  }catch{fail('UPLOAD_RESULT_UNKNOWN_NO_RETRY')}finally{armed=null}
  need(ack?.success===true&&(ack.errors==null||empty(ack.errors))&&uuid(ack.result?.id)&&ack.result.number===9,'UPLOAD_ACK_UNKNOWN_NO_RETRY');
  report('UPLOAD_ACK_NOT_FINAL',{number:9,versionHash:versionHash(ack.result.id)});
- mutationRate(response.headers,pre,report,0);
+ recordMutationRate(response,pre,readRate,report);
  let rateAfterVerified=true;
  try{confirmBracket(pre,(await fresh()).sample,report)}catch(e){
   if(!(e instanceof ApacFailure)||e.message!=='PROD_APAC_VERSION_RATE_HEADER_MISSING')throw e;
@@ -282,5 +288,5 @@ async function main(){
  const proveMain=createMainProof(execFileSync),auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain});
  await execute({env,auth,proveMain,report:(name,data)=>console.log('PROD_APAC_VERSION_'+name+' '+JSON.stringify(data))});
 }
-module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead};
+module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead,recordMutationRate};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_VERSION_STOP_NO_RETRY');process.exitCode=1});

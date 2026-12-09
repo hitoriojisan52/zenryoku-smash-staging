@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path');
-const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead}=require('../scripts/app-native-production-apac-version.cjs');
+const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead,recordMutationRate}=require('../scripts/app-native-production-apac-version.cjs');
 (async()=>{
  const now=Date.parse('2026-12-09T00:00:00Z');
  const revision='a'.repeat(40),permit=permitFor(revision,34,new Date(now+1800000).toISOString());
@@ -88,7 +88,7 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
   ]){const bad=structuredClone(b);mutate(bad);assert.throws(()=>parity.verify(bad))}
  }finally{db.close()}
  const full={'ratelimit':'"global";r=100;t=10','ratelimit-policy':'"global";q=1200;w=300'};
- const result=(headers,status=200,valid=true)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>({valid})});
+ const result=(headers,status=200,valid=true)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>({valid,success:true,errors:null})});
  const scenario=items=>{
   let calls=0;const logs=[];
   const fresh=createFreshRateRead({read:async()=>{const x=items[calls++];if(x instanceof Error)throw x;return x},verify:b=>{assert.equal(b.valid,true);return b},clock:()=>now,report:(name,data)=>logs.push([name,data])});
@@ -105,6 +105,12 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
   result({...full,'retry-after':'1'}),result({},429),result({},401),result({},403),result({},200,false),
   new Error('transport failed')
  ]){const x=scenario([bad,result(full)]);await assert.rejects(x.fresh);assert.equal(x.count(),1)}
+ // Missing or invalid success/errors is not a valid response, even
+ // when another request could return a complete rate sample.
+ for(const body of [{valid:true,success:true},{valid:true,errors:null},{valid:true,success:false,errors:null},{valid:true,success:true,errors:[{}]}]){
+  const x=scenario([{...result({}),json:async()=>body},result(full)]);
+  await assert.rejects(x.fresh,/RATE_HEADER_REJECTED/);assert.equal(x.count(),1);
+ }
  const missing=scenario([result({}),result({}),result(full)]);await assert.rejects(missing.fresh,/RATE_HEADER_MISSING/);assert.equal(missing.count(),2);
  const mismatch=scenario([result({ratelimit:'"other";r=100;t=10'}),result(full)]);await assert.rejects(mismatch.fresh,/RATE_HEADER_CONFLICT/);assert.equal(mismatch.count(),2);
  // The actual metadata client permits repeated absent headers only
@@ -143,6 +149,20 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  guard.before();guard.after({headers:new Headers(),credential:'zone',status:200});
  guard.before();guard.after({headers:new Headers(),credential:'analytics',status:200});
  assert.throws(guard.before,/REST_LIMIT/);
+ // Actual mutation-response helper: a newer measured low reserve
+ // prevents all subsequent GETs, even if their headers would be absent.
+ for(const status of [200,201]){
+  const g=createBoundedReadRate();g.before();g.after({headers:new Headers(full),credential:'bootstrap',status:200});g.before();
+  recordMutationRate({status,headers:new Headers({...full,ratelimit:'"global";r=70;t=10'})},{name:'global',remaining:100},g);
+  assert.throws(g.before,/REST_LIMIT/);
+ }
+ const after=createBoundedReadRate();after.before();after.after({headers:new Headers(full),credential:'bootstrap',status:200});after.before();
+ recordMutationRate({status:200,headers:new Headers({...full,ratelimit:'"global";r=71;t=10'})},{name:'global',remaining:100},after);
+ after.before();after.after({headers:new Headers(),credential:'bootstrap',status:200});
+ assert.throws(after.before,/REST_LIMIT/);
+ const absent=createBoundedReadRate();absent.before();absent.after({headers:new Headers(full),credential:'bootstrap',status:200});absent.before();
+ recordMutationRate({status:200,headers:new Headers()},{name:'global',remaining:100},absent);absent.before();
+ assert.throws(()=>recordMutationRate({status:200,headers:new Headers({ratelimit:full.ratelimit})},{name:'global',remaining:100},absent),/REST_POLICY_PARTIAL/);
  const cap=createBoundedReadRate();for(let i=0;i<120;i++)cap.before();assert.throws(cap.before,/REST_SCOPE/);
  const noMutationProof=scenario([result({}),result({})]);await assert.rejects(noMutationProof.fresh,/RATE_HEADER_MISSING/);
  console.log('APAC bounded read-only metadata/known reserve/cap and strict mutation rate gate PASS');

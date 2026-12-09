@@ -167,8 +167,8 @@ function createBoundedReadRate({report=()=>{}}={}){
    if(x.remaining<=70)fail('REST_LIMIT');x.remaining--;
   }
  };
- const after=({headers,credential,status})=>{
-  if(status!==200||!['bootstrap','zone','analytics'].includes(credential)||typeof headers?.get!=='function'||headers.get('retry-after')!=null)fail('REST_READ_FAILED');
+ const record=({headers,credential,status},mutation=false)=>{
+  if((status!==200&&!(mutation&&status===201))||!['bootstrap','zone','analytics'].includes(credential)||typeof headers?.get!=='function'||headers.get('retry-after')!=null)fail('REST_READ_FAILED');
   const raw=headers.get('ratelimit'),policyRaw=headers.get('ratelimit-policy');
   const limits=raw==null?null:parseLimits(raw,['r','t']),policies=policyRaw==null?null:parseLimits(policyRaw,['q','w']);
   if(limits&&policies&&(limits.size!==policies.size||[...limits.keys()].some(n=>!policies.has(n))))fail('REST_LIMIT_UNKNOWN');
@@ -186,7 +186,7 @@ function createBoundedReadRate({report=()=>{}}={}){
   }
   if(raw==null||policyRaw==null){missing++;report('READ_RATE_UNMEASURED',{calls,missing});}
  };
- const guard=Object.freeze({before,after,summary:()=>({calls,missing})});boundedReadRates.add(guard);return guard;
+ const guard=Object.freeze({before,after:x=>record(x),afterMutation:({headers,status})=>record({headers,status,credential:'bootstrap'},true),summary:()=>({calls,missing})});boundedReadRates.add(guard);return guard;
 }
 function d1Metadata(path){
  return path==='d1/database?page=1&per_page=100'||/^d1\/database\/[a-f0-9-]{36}$/.test(path);
