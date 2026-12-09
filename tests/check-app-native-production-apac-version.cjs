@@ -29,14 +29,14 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
 
  // Exact source evidence/phase authorizations and typed D1/Worker
  // NO_DATA policy, distinct from the old modes.
- const day=iso(now).slice(0,10),missing={state:'NO_DATA',day,observedAt:iso(now)},measured={state:'observed',day,observedAt:iso(now),rowsRead:1000,rowsWritten:5,withinReserve:true};
- const quota=(d1,worker=missing)=>({day,d1,worker,accountQuotaVerified:d1.state==='observed'&&worker.state==='observed',deploymentAllowed:false});
+ const day=iso(now).slice(0,10),missingQuota={state:'NO_DATA',day,observedAt:iso(now)},measuredQuota={state:'observed',day,observedAt:iso(now),rowsRead:1000,rowsWritten:5,withinReserve:true};
+ const quota=(d1,worker=missingQuota)=>({day,d1,worker,accountQuotaVerified:d1.state==='observed'&&worker.state==='observed',deploymentAllowed:false});
  for(const phase of ['upload','deploy']){
-  assert.equal(verifyApacQuota(quota(missing),now,phase).d1.state,'NO_DATA');
-  assert.equal(verifyApacQuota(quota(measured),now,phase).d1.state,'observed');
-  assert.throws(()=>verifyApacQuota(quota({...missing,rowsRead:0}),now,phase));
-  assert.throws(()=>verifyApacQuota(quota({...measured,rowsRead:3499999}),now,phase));
-  assert.throws(()=>verifyApacQuota(quota({...missing,state:'ACCESS_DENIED'}),now,phase));
+  assert.equal(verifyApacQuota(quota(missingQuota),now,phase).d1.state,'NO_DATA');
+  assert.equal(verifyApacQuota(quota(measuredQuota),now,phase).d1.state,'observed');
+  assert.throws(()=>verifyApacQuota(quota({...missingQuota,rowsRead:0}),now,phase));
+  assert.throws(()=>verifyApacQuota(quota({...measuredQuota,rowsRead:3499999}),now,phase));
+  assert.throws(()=>verifyApacQuota(quota({...missingQuota,state:'ACCESS_DENIED'}),now,phase));
  }
  const bookmarks=bookmarkHashes(['a'.repeat(30),'b'.repeat(30)]);
  const e={kind:'zs-prod-apac-v9-upload-evidence-v1',state:'created',runId:101,runNumber:35,revision:'c'.repeat(40),builtAt:iso(now-1800),packageDigest:'d'.repeat(64),assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',...bookmarks,versionHash:'e'.repeat(64),reconciledFrom:null};
