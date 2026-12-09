@@ -7,7 +7,7 @@ const {spec}=require('./app-native-production-target.cjs');
 const {apacVersionPins,prepareApacVersionCandidate,verifyInitialReleaseVersionCreated}=require('./app-native-production-normal-deployment.cjs');
 const {verifyOrdinaryClosedMetadata,verifyReleaseUploadQuota,mutationRate,confirmBracket}=require('./app-native-production-normal-execution.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
-const {createClient,targetHash,versionHash,parseLimits}=require('./app-native-production-version-reset.cjs');
+const {createClient,createBoundedReadRate,targetHash,versionHash,parseLimits}=require('./app-native-production-version-reset.cjs');
 const {createMainProof,createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
 const {complete}=require('./app-native-production-upload-diagnostic.cjs');
 const {rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
@@ -17,7 +17,7 @@ const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {plan,normalize,compare,usage,quotaRoom,verifyDatabases,verifyDeployment}=require('./app-native-production-apac-migration.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repoId=1459765623;
-const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753,approvalRecord=7533247001,safetyRecord=7534514351;
+const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753,approvalRecord=7533247001,safetyRecord=7534514351,ratePolicyRecord=7535234424;
 const sourceId='f53689ca-9164-4255-9164-6be17cd031e2',targetId='8c1b5f39-966a-441b-87ba-e57d07ab44a7',targetName=spec.database+'-apac';
 const activeHash='119976c652d255c520176388d26adb56d059786d8e1c162e421ed31b5be9882c',deploymentHash='586ce0396b1ca5b21e9beb3ced531acdf94d3bc1fd32b8bc167866f0063942f2';
 class ApacFailure extends Error{}
@@ -27,23 +27,24 @@ const pos=v=>Number.isSafeInteger(v)&&v>0,nonnegative=v=>Number.isSafeInteger(v)
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
 const otherModes=['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
-function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-title-version-upload-permit-v1',approvalRecord,safetyRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
+function permitFor(revision,runNumber,validUntil){return {kind:'zs-prod-apac-title-version-upload-permit-v1',approvalRecord,safetyRecord,ratePolicyRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,validUntil}}
 async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>32&&id!==approvalRecord&&id!==safetyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>33&&id!==approvalRecord&&id!==safetyRecord&&id!==ratePolicyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  let original,deadline,checks=0;
  const check=async()=>{
   need(++checks<=4&&await proveMain(rev)===true,'MAIN');
-  const a=await get('/issues/comments/'+approvalRecord),safety=await get('/issues/comments/'+safetyRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48174998049'),proof=await get('/issues/comments/7533155922');
+  const a=await get('/issues/comments/'+approvalRecord),safety=await get('/issues/comments/'+safetyRecord),ratePolicy=await get('/issues/comments/'+ratePolicyRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48174998049'),proof=await get('/issues/comments/7533155922');
   need(f?.id===48174998049&&f.workflow_id===workflowId&&f.run_number===29&&f.run_attempt===1&&f.head_sha==='868c7d2749851e8bd89c9da9e29dd584162880d3'&&f.status==='completed'&&f.conclusion==='success'&&ownerComment(proof,7533155922)&&proof.body.includes('run48174998049 #29')&&proof.body.includes("state:'copied-and-verified'")&&proof.body.includes('rowsMatch:true')&&proof.body.includes('retryAllowed:false'),'RECONCILE_RUN');
   need(ownerComment(safety,safetyRecord)&&safety.body.includes('DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。'),'SAFETY_APPROVAL');
+  need(ownerComment(ratePolicy,ratePolicyRecord)&&ratePolicy.body.includes('利用制限情報の欠落対策について、利用量取得障害対策と同様の考え方で抜本的に見直す方針を承認します。'),'RATE_POLICY_APPROVAL');
   need(ownerComment(a,approvalRecord)&&a.body.includes('新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。')&&ownerComment(p,id)&&(original===undefined||original===p.body),'APPROVAL');
   need(r?.id===run&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId,'RUN');
   let v;try{v=JSON.parse(p.body)}catch{fail('PERMIT')}
   need(exact(v,permitFor(rev,n,v?.validUntil)),'PERMIT');
   const now=clock(),approved=Date.parse(a.created_at),created=Date.parse(p.created_at),started=Date.parse(r.created_at),until=Date.parse(v.validUntil);
-  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&Date.parse(f.updated_at)<=Date.parse(proof.created_at)&&Date.parse(proof.created_at)<=approved&&approved<=Date.parse(safety.created_at)&&Date.parse(safety.created_at)<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
+  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&Date.parse(f.updated_at)<=Date.parse(proof.created_at)&&Date.parse(proof.created_at)<=approved&&approved<=Date.parse(safety.created_at)&&Date.parse(safety.created_at)<=Date.parse(ratePolicy.created_at)&&Date.parse(ratePolicy.created_at)<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
   original=p.body;deadline=until;return true;
  };
  await check();return {check,local:()=>need(clock()<deadline,'WINDOW')};
@@ -63,7 +64,7 @@ const reasonGroups={
  'ZS_APP_STAGE_QUOTA_PREFLIGHT_':['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE'],
  'PRODUCTION_NORMAL_EXECUTION_NO_GO_':['ORDINARY_TARGET','ORDINARY_SURFACE','ORDINARY_SETTINGS','RELEASE_UPLOAD_D1_MEASURED_REQUIRED','UNKNOWN_QUOTA_EVIDENCE','UNKNOWN_QUOTA_WORKER_RESERVE','REST_RATE','REST_RETRY_AFTER','REST_POLICY_PARTIAL','REST_POLICY_INVALID','REST_POLICY_RESERVE','REST_POLICY_GLOBAL_CONFLICT'],
  'PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_':['APAC_PACKAGE','APAC_TARGET','APAC_BINDINGS','APAC_PRIOR','APAC_PRIOR_CODE','ORDINARY_SCOPE','ORDINARY_ACTIVE_VERSION','ORDINARY_DEPLOYMENT_HISTORY','BINDINGS','PACKAGE','RELEASE_VERSION_READBACK','RELEASE_VERSION_HISTORY','RELEASE_VERSION_CODE','RELEASE_VERSION_BINDINGS'],
- 'PROD_APAC_VERSION_':['HTTP','CALL_LIMIT','READ_SCOPE','SQL_SCOPE','SQL','SQL_METRICS','READ_BUDGET','RESPONSE_SIZE','RESPONSE_JSON','BOOKMARK','DB_CHANGED','FK','ROWS_CHANGED','VERSION','TARGET','TARGET_OR_CLOSURE','PRIOR_CHANGED','CREATED_BINDINGS','CREATED_VERSION','READBACK_BUDGET','RATE_HEADER_MISSING','RATE_HEADER_CONFLICT','RATE_HEADER_REJECTED','SAFETY_APPROVAL','WINDOW','MAIN','AUTH','APPROVAL','PERMIT'],
+ 'PROD_APAC_VERSION_':['HTTP','CALL_LIMIT','READ_SCOPE','SQL_SCOPE','SQL','SQL_METRICS','READ_BUDGET','RESPONSE_SIZE','RESPONSE_JSON','BOOKMARK','DB_CHANGED','FK','ROWS_CHANGED','VERSION','TARGET','TARGET_OR_CLOSURE','PRIOR_CHANGED','CREATED_BINDINGS','CREATED_VERSION','READBACK_BUDGET','RATE_HEADER_MISSING','RATE_HEADER_CONFLICT','RATE_HEADER_REJECTED','SAFETY_APPROVAL','RATE_POLICY_APPROVAL','WINDOW','MAIN','AUTH','APPROVAL','PERMIT'],
  'PROD_APAC_':['DATABASES','DEPLOYMENT','QUOTA','DATA_MISMATCH','ROW_SHAPE','ROW_LIMIT','ROW_TYPE']
 };
 const reasons=new Map(Object.entries(reasonGroups).flatMap(([prefix,codes])=>codes.map(c=>[prefix+c,c])));
@@ -110,7 +111,8 @@ function createFreshRateRead({read,verify,clock,report=()=>{}}){
   const r=await read();
   need(r?.status===200&&r.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'RATE_HEADER_REJECTED');
   const at=clock(),raw=r.headers.get('ratelimit'),policy=r.headers.get('ratelimit-policy');
-  const w=verify(await r.json());
+  const b=await r.json();need(b?.success===true&&(b.errors===null||empty(b.errors)),'RATE_HEADER_REJECTED');
+  const w=verify(b);
   if(raw!=null&&policy!=null){const sample=rateSample(r.headers,at);requireFresh(sample,clock());return {sample,w}}
   // Validate whichever half exists; empty/malformed is not absent.
   let name=null;
@@ -133,6 +135,12 @@ function createFreshRateRead({read,verify,clock,report=()=>{}}){
   requireFresh(next.sample,clock());
   report('RATE_HEADER_REACQUIRED',{remaining:next.sample.remaining});return next;
  };
+}
+// The validated mutation response may contain a newer, lower reserve.
+// Record it before even the first readback GET; absent remains unknown.
+function recordMutationRate(response,pre,readRate,report=()=>{}){
+ mutationRate(response.headers,pre,report,0);
+ readRate.afterMutation({headers:response.headers,status:response.status,globalName:pre.name});
 }
 function assertSource(root,git=execFileSync){
  const cwd=path.join(root,'apac-approved-source'),run=args=>git('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:10000}).trim();
@@ -171,28 +179,33 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   if(r?.ok!==true||r.redirected!==false||r.headers?.get('retry-after')!=null)report('TRANSPORT_REJECTED',{call:calls,method:o.method,status:Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:null,retryAfterPresent:r?.headers?.get('retry-after')!=null});
   need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
  };
- const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock,report:n=>{if(/^REST_(?:GET_REQUEST|HTTP_[1-5][0-9]{2}_CALL|LIMIT_MEASURED|LIMIT_MISSING|LIMIT_INVALID|POLICY_INVALID|LIMIT_GLOBAL_BRACKET_VERIFIED)_[0-9]{1,2}$/.test(n))report(n,{})}});
- const read=async p=>(await get({path:p})).result;
- const inventory=async()=>{const b=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(b);return b.result.find(x=>x.uuid===sourceId)};
+ const readRate=createBoundedReadRate({report});
+ const boundedRead=async(url,o)=>{
+  const credential=o.headers?.authorization==='Bearer '+token?'bootstrap':o.headers?.authorization==='Bearer '+analytics?'analytics':null;
+  need(credential!==null&&(o.method==='GET'||o.method==='POST'&&(queryPaths.includes(url)||url===api+'graphql')),'READ_SCOPE');
+  readRate.before();const r=await transport(url,o);readRate.after({headers:r.headers,credential,status:r.status});return r;
+ };
  const fresh=createFreshRateRead({
-  read:()=>transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)}),
+  read:()=>boundedRead(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)}),
   verify:b=>{const w=complete(b,1)[0];need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:sourceId})===targetHash&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false,'TARGET_OR_CLOSURE');return w},
   clock:tick,report
  });
+ const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,boundedReadRate:readRate,clock,report:n=>{if(/^REST_(?:GET_REQUEST|HTTP_[1-5][0-9]{2}_CALL|LIMIT_MEASURED|LIMIT_MISSING|LIMIT_INVALID|POLICY_INVALID|LIMIT_GLOBAL_BRACKET_VERIFIED)_[0-9]{1,2}$/.test(n))report(n,{})}});
+ const read=async p=>(await get({path:p})).result;
+ const inventory=async()=>{const b=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(b);return b.result.find(x=>x.uuid===sourceId)};
  const snapshot=async id=>{
   need([sourceId,targetId].includes(id),'DB_SCOPE');
-  const pre=(await fresh()).sample;requireFresh(pre,tick());
-  const r=await transport(prefix+'d1/database/'+id+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:parity.body,signal:AbortSignal.timeout(30000)});
+  const r=await boundedRead(prefix+'d1/database/'+id+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:parity.body,signal:AbortSignal.timeout(30000)});
   const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');
   let body;try{body=JSON.parse(raw)}catch{fail('RESPONSE_JSON')}
   const result=parity.verify(body,report);rowsRead+=result.reads;need(rowsRead<=50000,'READ_BUDGET');
-  confirmBracket(pre,(await fresh()).sample,report);return result;
+  return result;
  };
  const bookmark=async id=>{
-  const pre=(await fresh()).sample;requireFresh(pre,tick());
-  const r=await transport(prefix+'d1/database/'+id+'/time_travel/bookmark',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)}),b=await r.json();
+  need([sourceId,targetId].includes(id),'DB_SCOPE');
+  const r=await boundedRead(prefix+'d1/database/'+id+'/time_travel/bookmark',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)}),b=await r.json();
   need(b?.success===true&&(b.errors==null||empty(b.errors))&&typeof b.result?.bookmark==='string'&&/^[a-f0-9-]{20,128}$/.test(b.result.bookmark),'BOOKMARK');
-  confirmBracket(pre,(await fresh()).sample,report);return b.result.bookmark;
+  return b.result.bookmark;
  };
  // Reuse existing metadata read, including protected-environment identities
  // and receipt metadata. The new two-DB state is explicit; old modes retain
@@ -231,7 +244,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  // Closed operation: use existing typed quota policy for genuine Worker
  // NO_DATA only, never D1 NO_DATA or known-over-limit evidence.
  const measure=async()=>{
-  const fence=createReadOnlyFetch(account,transport,buildPlan());
+  const fence=createReadOnlyFetch(account,boundedRead,buildPlan());
   const q=await collectInitialQuotaEvidence({account,token:analytics,fetcher:fence.read,clock:tick,requireD1Measured:true});
   verifyReleaseUploadQuota(q,tick());quotaRoom(q.d1,tick(),{readEstimate:50000,writeEstimate:0});return q;
  };
@@ -249,7 +262,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  // Exact active V8 bytes, binding/settings/secrets, preserved PDF digest.
  const candidate=await check('CANDIDATE',()=>prepareApacVersionCandidate({input,before:prior,pack}));
  quota=await check('QUOTA',measure);await check('AUTH',()=>auth.check());
- const pre=await check('RATE',async()=>{const sample=(await fresh()).sample;requireFresh(sample,tick());verifyReleaseUploadQuota(quota,tick());need(calls+32<=120,'READBACK_BUDGET');return sample});
+ const pre=await check('RATE',async()=>{const sample=(await fresh()).sample;requireFresh(sample,tick());verifyReleaseUploadQuota(quota,tick());need(calls+32<=120,'READBACK_BUDGET');readRate.before();return sample});
  armed=candidate;report('UPLOAD_INTENT',{appRevision:apacVersionPins.revision,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,rows:60});
  let response,ack;
  try{
@@ -258,11 +271,16 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  }catch{fail('UPLOAD_RESULT_UNKNOWN_NO_RETRY')}finally{armed=null}
  need(ack?.success===true&&(ack.errors==null||empty(ack.errors))&&uuid(ack.result?.id)&&ack.result.number===9,'UPLOAD_ACK_UNKNOWN_NO_RETRY');
  report('UPLOAD_ACK_NOT_FINAL',{number:9,versionHash:versionHash(ack.result.id)});
- mutationRate(response.headers,pre,report,0);confirmBracket(pre,(await fresh()).sample,report);
+ recordMutationRate(response,pre,readRate,report);
+ let rateAfterVerified=true;
+ try{confirmBracket(pre,(await fresh()).sample,report)}catch(e){
+  if(!(e instanceof ApacFailure)||e.message!=='PROD_APAC_VERSION_RATE_HEADER_MISSING')throw e;
+  rateAfterVerified=false;report('POST_RATE_UNMEASURED',{readbackOnly:true,retryAllowed:false});
+ }
  const result=await check('READBACK',async()=>{const after=await observe(ack.result.id);
   return verifyInitialReleaseVersionCreated({candidate,versions:after.versions,deployments:after.deployments,version:after.created,bindings:after.createdBindings,activeVersion:after.activeVersion,latestSecrets:after.secrets,now:tick()})});
  await check('FINAL',async()=>{await stable();await auth.check();await measure()});
- report('RESULT',{...result,appRevision:apacVersionPins.revision,builtAt,dbParityVerified:true,oldUnchanged:true,closureVerified:true,registrationPreserved:true,rowsRead,rowsWritten:0,apiCalls:calls,workerQuotaState:quota.worker.state,accountQuotaVerified:quota.accountQuotaVerified,versionUploads:1,deploymentPosts:0,lineCalls:0,retryAllowed:false});
+ report('RESULT',{...result,appRevision:apacVersionPins.revision,builtAt,dbParityVerified:true,oldUnchanged:true,closureVerified:true,registrationPreserved:true,rowsRead,rowsWritten:0,apiCalls:calls,rateBeforeVerified:true,rateAfterVerified,readRateMissing:readRate.summary().missing,workerQuotaState:quota.worker.state,accountQuotaVerified:quota.accountQuotaVerified,versionUploads:1,deploymentPosts:0,lineCalls:0,retryAllowed:false});
 }
 async function main(){
  const env=process.env;need(/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
@@ -270,5 +288,5 @@ async function main(){
  const proveMain=createMainProof(execFileSync),auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain});
  await execute({env,auth,proveMain,report:(name,data)=>console.log('PROD_APAC_VERSION_'+name+' '+JSON.stringify(data))});
 }
-module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead};
+module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead,recordMutationRate};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_VERSION_STOP_NO_RETRY');process.exitCode=1});

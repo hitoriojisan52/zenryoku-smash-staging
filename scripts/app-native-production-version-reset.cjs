@@ -154,15 +154,61 @@ function createRestBudget({clock=Date.now,budget=60,report=()=>{}}={}){
  };
  return {beforeD1,finishD1,beforeDelete,after};
 }
+// Fixed bounded read-only policy. Missing headers are UNKNOWN, never
+// a measured reserve or mutation permit. Debit every physical call against
+// all previously observed policies (even across credentials); only a new
+// valid measurement can update it. All other client modes stay unchanged.
+const boundedReadRates=new WeakSet();
+function createBoundedReadRate({report=()=>{}}={}){
+ const known=new Map();let calls=0,missing=0;
+ const before=()=>{
+  if(++calls>120)fail('REST_SCOPE');
+  for(const x of known.values())if(x.remaining!==null){
+   if(x.remaining<=70)fail('REST_LIMIT');x.remaining--;
+  }
+ };
+ const record=({headers,credential,status},mutationGlobal=null)=>{
+  const mutation=mutationGlobal!==null;
+  if((status!==200&&!(mutation&&status===201))||!['bootstrap','zone','analytics'].includes(credential)||typeof headers?.get!=='function'||headers.get('retry-after')!=null)fail('REST_READ_FAILED');
+  const raw=headers.get('ratelimit'),policyRaw=headers.get('ratelimit-policy');
+  const limits=raw==null?null:parseLimits(raw,['r','t']),policies=policyRaw==null?null:parseLimits(policyRaw,['q','w']);
+  if(limits&&policies&&(limits.size!==policies.size||[...limits.keys()].some(n=>!policies.has(n))))fail('REST_LIMIT_UNKNOWN');
+  if((limits?.size||0)>8||(policies?.size||0)>8)fail('REST_LIMIT_UNKNOWN');
+  const names=new Set([...(limits?.keys()||[]),...(policies?.keys()||[])]);
+  // A mutation endpoint's service policy does not establish a GET
+  // reserve. The caller validates every mutation policy using the existing
+  // mutationRate contract; only the named global sample updates read budget.
+  if(mutation){
+   if((raw==null)!==(policyRaw==null))fail('REST_LIMIT_UNKNOWN');
+   if(names.has(mutationGlobal)&&(policies?.get(mutationGlobal)?.q!==1200||policies?.get(mutationGlobal)?.w!==300))fail('REST_LIMIT_UNKNOWN');
+  }
+  for(const name of names){
+   if(mutation&&name!==mutationGlobal)continue;
+   const key=JSON.stringify([credential,name]),old=known.get(key),l=limits?.get(name),p=policies?.get(name);
+   if(p&&(p.q<=0||p.w<=0||old?.policy&&(p.q!==old.policy.q||p.w!==old.policy.w)))fail('REST_LIMIT_UNKNOWN');
+   const policy=p||old?.policy||null;
+   if(l&&(l.t<=0||policy&&(l.r>policy.q||l.t>policy.w)))fail('REST_LIMIT_UNKNOWN');
+   if(l&&l.r<70||policy&&policy.q<70)fail('REST_LIMIT');
+   const remaining=l?(p?l.r:Math.min(l.r,old?.remaining??l.r)):old?.remaining??null;
+   if(remaining!==null&&remaining<70)fail('REST_LIMIT');
+   known.set(key,{policy,remaining});
+  }
+  if(raw==null||policyRaw==null||mutation&&!names.has(mutationGlobal)){missing++;report('READ_RATE_UNMEASURED',{calls,missing});}
+ };
+ const guard=Object.freeze({before,after:x=>record(x),afterMutation:({headers,status,globalName})=>{
+  if(typeof globalName!=='string'||!globalName)fail('REST_LIMIT_UNKNOWN');
+  return record({headers,status,credential:'bootstrap'},globalName);
+ },summary:()=>({calls,missing})});boundedReadRates.add(guard);return guard;
+}
 function d1Metadata(path){
  return path==='d1/database?page=1&per_page=100'||/^d1\/database\/[a-f0-9-]{36}$/.test(path);
 }
-function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins,report=()=>{},clock=Date.now,closureReadOnly=false}){
+function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedPins=pins,report=()=>{},clock=Date.now,closureReadOnly=false,boundedReadRate=null}){
  if(!hex32(account)||![token,zoneToken].every(x=>/^\S{20,500}$/.test(x||''))||budget!==60)fail('CONFIG');
  let calls=0;const attempted=new Set(),approved=new Set(expectedPins.map(p=>p.hash));
  const rate=createRestBudget({clock,budget,report});
  const fixedReads=new Set(['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100','workers/subdomain','workers/domains?service='+encodeURIComponent(spec.worker),'workers/scripts','workers/scripts/'+spec.worker+'/schedules','workers/scripts/'+spec.worker+'/deployments?page=1&per_page=100','pages/projects?page=1&per_page=10']);
- if(typeof closureReadOnly!=='boolean')fail('CONFIG');
+ if(typeof closureReadOnly!=='boolean'||boundedReadRate!==null&&(!closureReadOnly||!boundedReadRates.has(boundedReadRate)))fail('CONFIG');
  if(closureReadOnly)for(const suffix of ['settings','secrets','subdomain'])fixedReads.add('workers/scripts/'+spec.worker+'/'+suffix);
  const root='https://api.cloudflare.com/client/v4/';
  const base=root+'accounts/'+account+'/';
@@ -176,7 +222,8 @@ function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedP
    rate.beforeDelete({credential:'bootstrap',calls,path});
    attempted.add(h);
   }
-  if(method==='GET'&&!zone&&d1Metadata(path))rate.beforeD1({credential:'bootstrap',calls,path});
+  if(method==='GET'&&!zone&&d1Metadata(path)&&!boundedReadRate)rate.beforeD1({credential:'bootstrap',calls,path});
+  if(boundedReadRate)boundedReadRate.before();
   report('REST_'+method+'_REQUEST_'+calls);
   let r,b;try{r=await fetcher((zone?root:base)+path,{method,redirect:'manual',headers:{authorization:'Bearer '+(zone?zoneToken:token),accept:'application/json'},signal:AbortSignal.timeout(15000)});}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
   const measuredAt=clock();
@@ -185,7 +232,8 @@ function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedP
   if(r?.ok!==true||r.redirected!==false)fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
   try{b=await r.json()}catch{fail(method==='DELETE'?'DELETE_RESULT_UNKNOWN':'REST_READ_FAILED')}
   if(b?.success!==true||!noErrors(b.errors))fail(method==='DELETE'?'DELETE_NOT_CONFIRMED':'REST_READ_FAILED');
-  rate.after({headers:r.headers,credential:zone?'zone':'bootstrap',calls,method,path,measuredAt});
+  if(boundedReadRate)boundedReadRate.after({headers:r.headers,credential:zone?'zone':'bootstrap',status:r.status});
+  else rate.after({headers:r.headers,credential:zone?'zone':'bootstrap',calls,method,path,measuredAt});
   return b;
  };
  let busy=false,failed=false;
@@ -193,7 +241,7 @@ function createClient({account,token,zoneToken,fetcher=fetch,budget=60,expectedP
   if(busy||failed)fail('REST_REPEAT');
   busy=true;
   try{
-   if((p?.method===undefined||p.method==='GET')&&!p.zone&&d1Metadata(p.path)){
+   if(!boundedReadRate&&(p?.method===undefined||p.method==='GET')&&!p.zone&&d1Metadata(p.path)){
     const path='workers/workers?page=1&per_page=100';
     const before=complete(await perform({path}),1)[0];
     if(before?.name!==spec.worker||!hex32(before.id))fail('TARGET');
@@ -294,4 +342,4 @@ async function main(){
  console.log('PRODUCTION_VERSION_RESET_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_VERSION_RESET_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={createReset,createClient,createAuthorization,validateVersion,inventory,remaining,parseLimits,createRestBudget,versionHash,snapshot,targetHash,pins};
+module.exports={createReset,createClient,createBoundedReadRate,createAuthorization,validateVersion,inventory,remaining,parseLimits,createRestBudget,versionHash,snapshot,targetHash,pins};

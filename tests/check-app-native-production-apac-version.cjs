@@ -1,23 +1,24 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path');
-const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead}=require('../scripts/app-native-production-apac-version.cjs');
+const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead,recordMutationRate}=require('../scripts/app-native-production-apac-version.cjs');
 (async()=>{
  const now=Date.parse('2026-12-09T00:00:00Z');
- const revision='a'.repeat(40),permit=permitFor(revision,33,new Date(now+1800000).toISOString());
- assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);assert.equal(permit.safetyRecord,7534514351);
+ const revision='a'.repeat(40),permit=permitFor(revision,34,new Date(now+1800000).toISOString());
+ assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);assert.equal(permit.safetyRecord,7534514351);assert.equal(permit.ratePolicyRecord,7535234424);
  const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-production-normal-closed.yml',id=357278270,rid=1459765623;
- const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'33',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'34',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
  const event={repository:{id:rid},sender:{id,login:'hitoriojisan52'},ref:'main',inputs:{expected_sha:revision,permit_record:'123',apac_data_migration:'true',ordinary_closed_update:'false',initial_release_version_upload:'false',initial_release_existing_version_deploy:'false',initial_release_line_menu_prepare:'false',initial_release_line_menu_inspect:'false'}};
  const iso=t=>new Date(t).toISOString(),comment=(i,body,at)=>({id:i,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id,login:'hitoriojisan52',type:'User'},created_at:iso(at),updated_at:iso(at),body});
- const run={id:100,workflow_id:442113753,run_number:33,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
+ const run={id:100,workflow_id:442113753,run_number:34,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
  const prior={id:48174998049,workflow_id:442113753,run_number:29,run_attempt:1,head_sha:'868c7d2749851e8bd89c9da9e29dd584162880d3',status:'completed',conclusion:'success',updated_at:iso(now-6000)};
  const proof=comment(7533155922,"run48174998049 #29 state:'copied-and-verified' rowsMatch:true retryAllowed:false",now-5000);
- const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/7534514351')?comment(7534514351,'DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。',now-3000):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
+ const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/7534514351')?comment(7534514351,'DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。',now-3000):p.endsWith('/7535234424')?comment(7535234424,'利用制限情報の欠落対策について、利用量取得障害対策と同様の考え方で抜本的に見直す方針を承認します。',now-2500):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
  const args={env,event,get,proveMain:()=>true,clock:()=>now};const auth=await authorize(args);await auth.check();auth.local();
  await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}),/AUTH/);
  await assert.rejects(()=>authorize({...args,event:{...event,inputs:{...event.inputs,ordinary_closed_update:'true'}}}),/AUTH/);
- await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'32'}}));
+ await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'33'}}));
  await assert.rejects(()=>authorize({...args,proveMain:()=>false}),/MAIN/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7535234424')?comment(7535234424,'not approved',now-2500):get(p)}),/RATE_POLICY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7534514351')?comment(7534514351,'not approved',now-3000):get(p)}),/SAFETY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,targetId:permit.sourceId}),now-2000):get(p)}),/PERMIT/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,kind:'zs-prod-apac-rest-batch-permit-v1'}),now-2000):get(p)}),/PERMIT/);
@@ -87,7 +88,7 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
   ]){const bad=structuredClone(b);mutate(bad);assert.throws(()=>parity.verify(bad))}
  }finally{db.close()}
  const full={'ratelimit':'"global";r=100;t=10','ratelimit-policy':'"global";q=1200;w=300'};
- const result=(headers,status=200,valid=true)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>({valid})});
+ const result=(headers,status=200,valid=true)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>({valid,success:true,errors:null})});
  const scenario=items=>{
   let calls=0;const logs=[];
   const fresh=createFreshRateRead({read:async()=>{const x=items[calls++];if(x instanceof Error)throw x;return x},verify:b=>{assert.equal(b.valid,true);return b},clock:()=>now,report:(name,data)=>logs.push([name,data])});
@@ -104,8 +105,79 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
   result({...full,'retry-after':'1'}),result({},429),result({},401),result({},403),result({},200,false),
   new Error('transport failed')
  ]){const x=scenario([bad,result(full)]);await assert.rejects(x.fresh);assert.equal(x.count(),1)}
+ // Missing or invalid success/errors is not a valid response, even
+ // when another request could return a complete rate sample.
+ for(const body of [{valid:true,success:true},{valid:true,errors:null},{valid:true,success:false,errors:null},{valid:true,success:true,errors:[{}]}]){
+  const x=scenario([{...result({}),json:async()=>body},result(full)]);
+  await assert.rejects(x.fresh,/RATE_HEADER_REJECTED/);assert.equal(x.count(),1);
+ }
  const missing=scenario([result({}),result({}),result(full)]);await assert.rejects(missing.fresh,/RATE_HEADER_MISSING/);assert.equal(missing.count(),2);
  const mismatch=scenario([result({ratelimit:'"other";r=100;t=10'}),result(full)]);await assert.rejects(mismatch.fresh,/RATE_HEADER_CONFLICT/);assert.equal(mismatch.count(),2);
+ // The actual metadata client permits repeated absent headers only
+ // in the explicit fixed read-only mode; the default still fails closed.
+ const {createClient,createBoundedReadRate}=require('../scripts/app-native-production-version-reset.cjs');
+ const {spec}=require('../scripts/app-native-production-target.cjs');
+ const account='a'.repeat(32),token='fictional-bootstrap-token',zoneToken='fictional-zone-read-token',prefix='https://api.cloudflare.com/client/v4/accounts/'+account+'/';
+ const wl='workers/workers?page=1&per_page=100',dl='d1/database?page=1&per_page=100';
+ const worker={name:spec.worker,id:'b'.repeat(32),subdomain:{enabled:false,previews_enabled:false}},envelope={success:true,errors:null,result:[worker],result_info:{page:1,count:1,total_count:1,total_pages:1}};
+ const workerResponse=(headers,body=envelope,status=200)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>structuredClone(body)});
+ function metadataScenario(items,bounded=true){
+  let calls=0;const events=[],paths=[];
+  const guard=createBoundedReadRate({report:(n,d)=>events.push([n,d])});
+  const transport=async(u,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);paths.push(u);return items[calls++]};
+  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock:()=>now,...(bounded?{boundedReadRate:guard}:{})});
+  return {get,guard,calls:()=>calls,events,paths};
+ }
+ const m=metadataScenario([workerResponse({}),workerResponse({}),workerResponse(full),workerResponse({})]);
+ assert.deepEqual(await m.get({path:wl}),envelope);assert.deepEqual(await m.get({path:dl}),envelope);
+ assert.deepEqual(await m.get({path:wl}),envelope);assert.deepEqual(await m.get({path:wl}),envelope);
+ assert.deepEqual(m.paths,[prefix+wl,prefix+dl,prefix+wl,prefix+wl]);assert.equal(m.guard.summary().missing,3);
+ const legacy=metadataScenario([workerResponse({})],false);await assert.rejects(()=>legacy.get({path:wl}),/REST_LIMIT_UNKNOWN/);
+ const denied=metadataScenario([workerResponse({})]);await assert.rejects(()=>denied.get({path:wl,method:'DELETE'}),/REST_READ_SCOPE/);assert.equal(denied.calls(),0);
+ assert.throws(()=>createClient({account,token,zoneToken,boundedReadRate:createBoundedReadRate()}),/CONFIG/);
+ assert.throws(()=>createClient({account,token,zoneToken,closureReadOnly:true,boundedReadRate:{before(){},after(){}}}),/CONFIG/);
+ for(const bad of [
+  workerResponse({ratelimit:'"global";r=69;t=10'}),workerResponse({ratelimit:'broken'}),
+  workerResponse({'ratelimit-policy':'"global";q=0;w=300'}),
+  workerResponse({...full,'ratelimit-policy':'"other";q=1200;w=300'}),
+  workerResponse({...full,'retry-after':'1'}),workerResponse({},envelope,429),
+  workerResponse({},envelope,403),workerResponse({},envelope,401),
+  workerResponse({}, {...envelope,success:false})
+ ]){const x=metadataScenario([bad]);await assert.rejects(()=>x.get({path:wl}));assert.equal(x.calls(),1)}
+ const guard=createBoundedReadRate();
+ guard.before();guard.after({headers:new Headers({...full,ratelimit:'"global";r=72;t=10'}),credential:'bootstrap',status:200});
+ guard.before();guard.after({headers:new Headers(),credential:'zone',status:200});
+ guard.before();guard.after({headers:new Headers(),credential:'analytics',status:200});
+ assert.throws(guard.before,/REST_LIMIT/);
+ // Actual mutation-response helper: a newer measured low reserve
+ // prevents all subsequent GETs, even if their headers would be absent.
+ for(const status of [200,201]){
+  const g=createBoundedReadRate();g.before();g.after({headers:new Headers(full),credential:'bootstrap',status:200});g.before();
+  recordMutationRate({status,headers:new Headers({...full,ratelimit:'"global";r=70;t=10'})},{name:'global',remaining:100},g);
+  assert.throws(g.before,/REST_LIMIT/);
+ }
+ const after=createBoundedReadRate();after.before();after.after({headers:new Headers(full),credential:'bootstrap',status:200});after.before();
+ recordMutationRate({status:200,headers:new Headers({...full,ratelimit:'"global";r=71;t=10'})},{name:'global',remaining:100},after);
+ after.before();after.after({headers:new Headers(),credential:'bootstrap',status:200});
+ assert.throws(after.before,/REST_LIMIT/);
+ const absent=createBoundedReadRate();absent.before();absent.after({headers:new Headers(full),credential:'bootstrap',status:200});absent.before();
+ recordMutationRate({status:200,headers:new Headers()},{name:'global',remaining:100},absent);absent.before();
+ assert.throws(()=>recordMutationRate({status:200,headers:new Headers({ratelimit:full.ratelimit})},{name:'global',remaining:100},absent),/REST_POLICY_PARTIAL/);
+ // Mutation-only service limits retain the existing mutation reserve of
+ // one; do not import them as a global GET reserve. The observed global
+ // sample is still consumed, and a service-only response is not a new
+ // global measurement.
+ const serviceHeaders={'ratelimit':'"global";r=100;t=10, "version";r=9;t=10','ratelimit-policy':'"global";q=1200;w=300, "version";q=10;w=60'};
+ const service=createBoundedReadRate();service.before();service.after({headers:new Headers(full),credential:'bootstrap',status:200});service.before();
+ recordMutationRate({status:201,headers:new Headers(serviceHeaders)},{name:'global',remaining:100},service);
+ service.before();service.after({headers:new Headers(),credential:'bootstrap',status:200});
+ const serviceOnly=createBoundedReadRate();serviceOnly.before();serviceOnly.after({headers:new Headers({...full,ratelimit:'"global";r=72;t=10'}),credential:'bootstrap',status:200});serviceOnly.before();
+ recordMutationRate({status:201,headers:new Headers({'ratelimit':'"version";r=9;t=10','ratelimit-policy':'"version";q=10;w=60'})},{name:'global',remaining:72},serviceOnly);
+ serviceOnly.before();assert.throws(serviceOnly.before,/REST_LIMIT/);
+ assert.throws(()=>recordMutationRate({status:201,headers:new Headers({...serviceHeaders,ratelimit:'"global";r=100;t=10, "version";r=0;t=10'})},{name:'global',remaining:100},service),/REST_POLICY_RESERVE/);
+ const cap=createBoundedReadRate();for(let i=0;i<120;i++)cap.before();assert.throws(cap.before,/REST_SCOPE/);
+ const noMutationProof=scenario([result({}),result({})]);await assert.rejects(noMutationProof.fresh,/RATE_HEADER_MISSING/);
+ console.log('APAC bounded read-only metadata/known reserve/cap and strict mutation rate gate PASS');
  console.log('APAC fixed 66-statement parity, zero writes and one missing-header GET recovery PASS');
  console.log('APAC title fixed permit, clean source pin and bounded stage diagnostics PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
