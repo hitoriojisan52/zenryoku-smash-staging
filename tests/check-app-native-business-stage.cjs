@@ -24,6 +24,14 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   for(const p of [{...proof,basicId:'@other'},{...proof,bot:'U'+'c'.repeat(32)},{...proof,prior:{active:false}},{...proof,endpoint:'https://wrong.invalid'}])assert.throws(()=>f.verifyProof(c,bot,p),/LINK_PROOF/);
   console.log('Member friendship linked validation bot / exact single activation / binding readback / wrong bot and wrong environment refusal PASS');
  }
+ // #517: ordinary upload ACK gets one bounded settling interval; never resends.
+ {
+  const calls=[],logs=[];
+  await d.settleOrdinaryStageUpload(async ms=>calls.push(ms),x=>logs.push(x));
+  assert.deepEqual(calls,[10000]);
+  assert.deepEqual(logs,['ZS_APP_STAGE_ORDINARY_POST_ACK_SETTLE: 10000ms; no retry']);
+  await assert.rejects(d.settleOrdinaryStageUpload(async()=>{throw Error('interrupted');},()=>{}),/interrupted/);
+ }
  // #899: fixed public GET retry only; error classification is deliberately redacted.
  {
   const origin='https://example.invalid',asset=origin+'/d1-app/liff/d1-tournament-ui.js';
@@ -379,6 +387,14 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   assert.notEqual(v,null);return Response.json({success:true,result:v});
  };
  await d.proveDb(c,good);await d.proveWorker(c,{fresh:true,fetcher:good});
+ // Invalid metadata still stops, one GET per endpoint, no raw values logged.
+ for(const [endpoint,result] of [['/settings',{bindings:null,privateValue:'PRIVATE'}],['/secrets',{privateValue:'PRIVATE'}],['/schedules',{schedules:[{cron:'PRIVATE'}]}]]){
+  const calls=[],logs=[],log=console.log;
+  try{console.log=x=>logs.push(x);
+   await assert.rejects(d.proveWorker({...c,postUploadRecovery:true},{fresh:false,allowCron:true,fetcher:async(u,o)=>{calls.push(u);assert.equal(o.method,'GET');return u.endsWith(endpoint)?Response.json({success:true,result}):good(u,o);}}),/WORKER_SURFACE_NOT_VERIFIED/);
+   assert.equal(calls.length,4);assert.equal(logs.length,1);assert.ok(logs[0].startsWith('ZS_APP_STAGE_WORKER_SURFACE_SHAPE: '));assert.ok(!logs[0].includes('PRIVATE'));
+  }finally{console.log=log;}
+ }
  await assert.rejects(d.proveDb(c,async()=>Response.json({success:true,result:{name:'wrong',uuid:c.id}})),/DB_NAME_UUID_MISMATCH/);
  await assert.rejects(d.proveWorker(c,{fresh:true,fetcher:async(u,o)=>u.endsWith('/settings')?Response.json({success:true,result:settings}):good(u,o)}),/WORKER_NOT_FRESH/);
  // Check the current provider limit on UTF-8 bytes, not obsolete compressed size.
