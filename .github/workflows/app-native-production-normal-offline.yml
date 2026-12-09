@@ -6,6 +6,8 @@ on:
       - 'scripts/app-native-production-last-access-schema.cjs'
       - 'tests/check-app-native-production-last-access-schema.cjs'
       - 'scripts/shared-quota-continuity.cjs'
+      - 'scripts/app-native-production-release-surface.cjs'
+      - 'tests/check-app-native-production-release-surface.cjs'
       - 'scripts/app-native-production-normal.cjs'
       - 'scripts/app-native-production-apac-migration.cjs'
       - 'scripts/app-native-production-apac-version.cjs'
@@ -68,6 +70,7 @@ jobs:
           node tests/check-app-native-production-developer.cjs
           node --check scripts/app-native-production-developer-reservation-execution.cjs
           node tests/check-app-native-production-developer-reservation.cjs
+          node tests/check-app-native-production-release-surface.cjs
           node tests/check-app-native-production-line-menu-cutover.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
