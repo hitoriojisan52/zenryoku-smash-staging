@@ -344,9 +344,22 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const inspectArgs={input,observation:observeV9,pack:apacPack,evidence:apacEvidence,pins:apacPins};
  const planned=inspectApacVersionFor(inspectArgs);assert.equal(planned.verified.createdVersionHash,apacResult.createdVersionHash);
  assert.deepEqual(JSON.parse(planned.plan.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+ // The exact candidate settings are a supported pre-activation shape
+ // only in the approved recovery, never a mixture or a third binding set.
+ const settingsEvents=[],settingsReport=(name,data)=>settingsEvents.push([name,data]);
+ const candidateSettings={...observeV9,settings:{bindings:apacBindings}};
+ assert.equal(inspectApacVersionFor({...inspectArgs,observation:candidateSettings,allowCandidateSettingsBefore:true,report:settingsReport}).verified.createdVersionHash,apacResult.createdVersionHash);
+ assert.deepEqual(settingsEvents,[['SETTINGS_BINDINGS',{phase:'before',match:'candidate'}]]);
+ inspectApacVersionFor({...inspectArgs,allowCandidateSettingsBefore:true});
+ const mixed=apacBindings.map(b=>b.name==='APP_NATIVE_BFF_DB'?newBindings.find(x=>x.name===b.name):b);
+ for(const bad of [mixed,apacBindings.slice(1),apacBindings.concat({name:'UNEXPECTED',type:'plain_text',text:'fictional'}),apacBindings.map(b=>b.name==='APP_NATIVE_BFF_DB'?{...b,id:'dddddddd-dddd-dddd-dddd-dddddddddddd'}:b),null,[{name:'bad',type:'unknown'}]]){
+  assert.throws(()=>inspectApacVersionFor({...inspectArgs,observation:{...observeV9,settings:{bindings:bad}},allowCandidateSettingsBefore:true,report:settingsReport}),/CREATED_BINDINGS/);
+ }
+ assert.ok(settingsEvents.every(([name,data])=>name==='SETTINGS_BINDINGS'&&Object.keys(data).length===2&&['prior','candidate','other','invalid'].includes(data.match)));
  const activeAt=deployedAt+3000,afterDeploy=deps([di(21,activeAt,777),...existingHistory]);
  const live={...observeV9,settings:{bindings:apacBindings},deployments:afterDeploy,now:activeAt+1000};
- inspectApacVersionFor({...inspectArgs,observation:live,after:true});
+ inspectApacVersionFor({...inspectArgs,observation:live,after:true,allowCandidateSettingsBefore:true,report:settingsReport});
+ assert.throws(()=>inspectApacVersionFor({...inspectArgs,observation:{...live,settings:{bindings:newBindings}},after:true,allowCandidateSettingsBefore:true}),/CREATED_BINDINGS/);
  const activated=verifyExistingVersionDeployment({plan:planned.plan,versions:live.versions,deployments:live.deployments,notBefore:activeAt,now:live.now});
  assert.equal(activated.activeVersion,21);assert.equal(activated.versionHash,apacEvidence.versionHash);
  for(const patch of [

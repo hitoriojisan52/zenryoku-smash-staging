@@ -68,6 +68,22 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  await assert.rejects(()=>authorize({...recoveryArgs,get:async p=>p.endsWith('/48221593355')?{...run,id:48221593355,run_number:37,head_sha:actualRevision,status:'completed',conclusion:'success',created_at:iso(now-1400),updated_at:iso(now-1000)}:recoveryArgs.get(p)}),/EVIDENCE_RUN/);
  await assert.rejects(()=>authorize({...recoveryArgs,env:{...recoveryArgs.env,GITHUB_RUN_NUMBER:'39'}}));
  await assert.rejects(()=>authorize({...recoveryArgs,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...recoveryPermit,kind:'zs-prod-apac-v9-deploy-permit-v2'}),now-300):recoveryArgs.get(p)}),/PERMIT/);
+ // #39 specifically binds the second known pre-mutation stop and approval.
+ const settingsPermit=permitFor(revision,39,permit.validUntil,'deploy',7539277359);
+ assert.equal(settingsPermit.kind,'zs-prod-apac-v9-deploy-permit-v4');
+ assert.equal(settingsPermit.settingsPolicyRecord,7539961886);assert.equal(settingsPermit.settingsFailureRecord,7539831967);assert.equal(settingsPermit.settingsFailureRun,48224043223);
+ const settingsArgs={...recoveryArgs,env:{...env,GITHUB_RUN_NUMBER:'39'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(settingsPermit),now-100):
+ p.endsWith('/48224043223')?{...run,id:48224043223,run_number:38,head_sha:'040bd5ae0ff612e5926928c40bbc89f7f8e491a9',status:'completed',conclusion:'failure',created_at:iso(now-750),updated_at:iso(now-600)}:
+ p.endsWith('/7539831967')?comment(7539831967,'旧permit7539684642消費済。CANDIDATE_CREATED_BINDINGSで停止、DEPLOYMENT_INTENT/POSTなし',now-500):
+ p.endsWith('/7539961886')?comment(7539961886,'配備前の共通設定についてVersion 8またはVersion 9との完全一致を許容し、配備後はVersion 9との完全一致を必須とする対策を承認します。',now-400):
+ p.endsWith('/100')?{...run,run_number:39,created_at:iso(now-50)}:recoveryArgs.get(p)};
+ const settingsAuth=await authorize(settingsArgs);assert.equal(settingsAuth.settingsRecovery,true);assert.equal(settingsAuth.bookmarkRecovery,true);await settingsAuth.check();
+ assert.equal(recoveryAuth.settingsRecovery,false);
+ await assert.rejects(()=>authorize({...settingsArgs,get:async p=>p.endsWith('/7539831967')?comment(7539831967,'deployment result unknown',now-500):settingsArgs.get(p)}),/SETTINGS_RECOVERY_APPROVAL/);
+ await assert.rejects(()=>authorize({...settingsArgs,get:async p=>p.endsWith('/7539961886')?comment(7539961886,'not approved',now-400):settingsArgs.get(p)}),/SETTINGS_RECOVERY_APPROVAL/);
+ await assert.rejects(()=>authorize({...settingsArgs,get:async p=>p.endsWith('/48224043223')?{...run,id:48224043223,run_number:38,head_sha:'040bd5ae0ff612e5926928c40bbc89f7f8e491a9',status:'completed',conclusion:'success',created_at:iso(now-750),updated_at:iso(now-600)}:settingsArgs.get(p)}),/EVIDENCE_RUN/);
+ await assert.rejects(()=>authorize({...settingsArgs,env:{...settingsArgs.env,GITHUB_RUN_NUMBER:'40'}}));
+ await assert.rejects(()=>authorize({...settingsArgs,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(recoveryPermit),now-100):settingsArgs.get(p)}),/PERMIT/);
  const reconcilePermit=permitFor(revision,38,permit.validUntil,'reconcile',124,125);
  const reconcileArgs={...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'38'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(reconcilePermit),now-400):p.endsWith('/100')?{...run,run_number:38,created_at:iso(now-300)}:p.endsWith('/125')?comment(125,JSON.stringify(failure),now-500):p.endsWith('/102')?{...run,id:102,run_number:37,head_sha:failure.revision,status:'completed',conclusion:'failure',created_at:iso(now-1100),updated_at:iso(now-600)}:deployArgs.get(p)};
  const reconciliation=await authorize(reconcileArgs);assert.equal(reconciliation.phase,'reconcile');assert.deepEqual(reconciliation.failure,failure);
