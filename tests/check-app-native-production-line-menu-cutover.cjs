@@ -13,13 +13,15 @@ const root=path.resolve(__dirname,'..'),rev='a'.repeat(40),bot='U'+'b'.repeat(32
  const groups=new Map(),bytes=entries.map(([k])=>{const g=k==='registration'?'registration':tabs.tabbedImageKey(k);if(!groups.has(g)){const b=Buffer.alloc(100);Buffer.from([137,80,78,71,13,10,26,10]).copy(b);b.writeUInt32BE(1200,16);b.writeUInt32BE(810,20);b[99]=groups.size;groups.set(g,b)}return groups.get(g)});
  function fixture({mode='inspect',digest=null,initial='manager',hook=old,phase='succeeded',fault=null,tabSwitchRace=false}={}){
   const calls=[],reports=[];let current=initial,claimed=false,remainingCandidateLink=null;
-  const auth={scope:scopeFor(rev,42,mode,digest,mode==='status'?'request-1':null),claim(){assert.equal(claimed,false);claimed=true},local(){},async refresh(){return true}};
+  const auth={scope:mode==='publish'?{...scopeFor(rev,44,'publish','e51d26aa12656c8b29098b5c619a1dc4a1eabd33b29d98434f471d0aaac5dd2c',null,999,888),catalogDigest:digest}:scopeFor(rev,42,mode,digest,mode==='status'?'request-1':null),claim(){assert.equal(claimed,false);claimed=true},local(){},async refresh(){return true}};
   const fetcher=async(u,o)=>{
    assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);calls.push([o.method,u,o.body]);
    let v=new URL(u),p=v.pathname.replace('/v2/bot','');const method=o.method;
    const res=(s,b={},h={})=>new Response(JSON.stringify(b),{status:s,headers:h});
    if(p==='/info')return res(200,{userId:bot,basicId:'@983lkprz'});
-   if(p==='/channel/webhook/endpoint')return res(200,{active:true,endpoint:hook});
+   if(method==='GET'&&p==='/channel/webhook/endpoint')return res(200,{active:true,endpoint:hook});
+   if(method==='PUT'&&p==='/channel/webhook/endpoint'){assert.deepEqual(JSON.parse(o.body),{endpoint:next});hook=next;if(fault==='webhook-put')throw Error('network');return res(200)}
+   if(method==='POST'&&p==='/channel/webhook/test'){const body=JSON.parse(o.body);assert.deepEqual(body,hook===old?{endpoint:next}:{});return res(200,{success:fault!==(hook===old?'webhook-pretest':'webhook-posttest'),statusCode:200})}
    if(p==='/richmenu/list')return res(200,{richmenus:fault==='catalog'?[...records,records[0]]:records});
    if(p==='/richmenu/alias/list')return res(200,{aliases});
    if(method==='GET'&&p==='/user/all/richmenu')return current==='manager'?res(403):current==='foreign'?res(200,{richMenuId:'richmenu-'+'f'.repeat(32)}):res(200,{richMenuId:records[0].richMenuId});
@@ -39,6 +41,12 @@ const root=path.resolve(__dirname,'..'),rev='a'.repeat(40),bot='U'+'b'.repeat(32
  const activate=fixture({mode:'activate',digest,hook:next});assert.equal((await activate.run()).state,'default_activated');assert.equal(activate.calls.filter(x=>x[0]==='POST').length,1);
  for(const f of [fixture({mode:'activate',digest,hook:old}),fixture({mode:'activate',digest:'0'.repeat(64),hook:next}),fixture({mode:'activate',digest,hook:next,initial:'foreign'}),fixture({fault:'catalog'}),fixture({fault:'image'})]){await assert.rejects(f.run);assert.equal(f.calls.every(x=>x[0]==='GET'),true)}
  const unknown=fixture({mode:'activate',digest,hook:next,fault:'post'});await assert.rejects(unknown.run);assert.equal(unknown.calls.filter(x=>x[0]==='POST').length,1);assert.ok(unknown.reports.some(x=>x.stage==='result_requires_reconciliation'));
+ const publication=fixture({mode:'publish',digest});const pub=await publication.run();assert.equal(pub.state,'webhook_and_default_activated');assert.equal(pub.webhookWrites,1);assert.equal(pub.webhookTestRequests,2);assert.equal(pub.mutations,2);assert.equal(pub.workerCalls,null);
+ assert.deepEqual(publication.calls.filter(x=>x[0]!=='GET').map(x=>[x[0],new URL(x[1]).pathname]),[
+  ['POST','/v2/bot/channel/webhook/test'],['PUT','/v2/bot/channel/webhook/endpoint'],['POST','/v2/bot/channel/webhook/test'],['POST','/v2/bot/user/all/richmenu/'+records[0].richMenuId]]);
+ for(const fault of ['webhook-pretest','webhook-put','webhook-posttest']){const f=fixture({mode:'publish',digest,fault});await assert.rejects(f.run);assert.equal(f.calls.filter(x=>x[0]==='PUT').length,fault==='webhook-pretest'?0:1);assert(!f.calls.some(x=>x[0]==='POST'&&x[1].includes('/user/all/richmenu/')))}
+ const already=fixture({mode:'publish',digest,hook:next});await assert.rejects(already.run);assert(already.calls.every(x=>x[0]==='GET'));
+ assert.throws(()=>scopeFor(rev,44,'publish',digest,null,999,888),/SURFACE_SCOPE/);
  const rollback=fixture({mode:'rollback',digest,initial:'candidate'});const rb=await rollback.run();assert.equal(rb.state,'batch_completed');assert.equal(rb.candidateLinksVerified,false);assert.equal(rb.reconciliationRequired,true);assert.equal(rb.retryAllowed,false);assert.equal(rb.mutations,2);assert.equal(rollback.calls.filter(x=>x[0]==='DELETE').length,1);assert.equal(rollback.calls.filter(x=>x[0]==='POST'&&x[1].endsWith('/richmenu/batch')).length,1);
  const raced=fixture({mode:'rollback',digest,initial:'candidate',tabSwitchRace:true});const race=await raced.run();assert.equal(raced.remainingCandidateLink(),records[1].richMenuId);assert.equal(race.state,'batch_completed');assert.equal(race.candidateLinksVerified,false);assert.equal(race.reconciliationRequired,true);assert.equal(race.retryAllowed,false);assert.equal(raced.calls.filter(x=>x[1].endsWith('/richmenu/batch')).length,1);
  const pending=fixture({mode:'rollback',digest,phase:'ongoing'});const pend=await pending.run();assert.equal(pend.state,'batch_pending');assert.equal(pend.candidateLinksVerified,false);assert.equal(pend.reconciliationRequired,true);assert.equal(pend.retryAllowed,false);assert.equal(pending.calls.filter(x=>x[1].endsWith('/richmenu/batch')).length,1);

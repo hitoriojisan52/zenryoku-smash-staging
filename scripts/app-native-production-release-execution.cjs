@@ -84,10 +84,10 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{},obse
  const fresh=async()=>{
   rate.before();
   const r=await send(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});
-  rate.after({headers:r.headers,credential:'bootstrap',status:r.status});
+  const measuredAt=tick();rate.after({headers:r.headers,credential:'bootstrap',status:r.status});
   const w=complete(await r.json(),1)[0];
   need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:pins.sourceDb})===targetHash&&w.subdomain?.previews_enabled===false&&(!workerId||workerId===w.id),'TARGET');
-  workerId=w.id;return rateSample(r.headers,tick());
+  workerId=w.id;return rateSample(r.headers,measuredAt);
  };
  const authorizeMutation=async phase=>{
   need(allowedWrites[attempts]?.phase===phase&&armed===null&&safeCronWindow(tick()),'PHASE_OR_CRON_WINDOW');
