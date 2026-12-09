@@ -117,7 +117,7 @@ async function checkInitialNrCatalog(){
  await assert.rejects(changeMySmashAdmin(ctx(b,{source:'liff',sub:'U'+'b'.repeat(32),memberBinding:'M-A'})),/forbidden/);
  const {initialization,...legacy}=b;await assert.rejects(changeMySmashAdmin(ctx(legacy)),/conflict/);
  await assert.rejects(changeMySmashAdmin(ctx({...b,expectedVersion:2})),/conflict/);
- sql.exec("INSERT INTO app_smash_cards VALUES('N-01','N',NULL,0')");
+ sql.exec("INSERT INTO app_smash_cards VALUES('N-01','N',NULL,0)");
  assert.equal((await read()).nrRefresh.ready,false);await assert.rejects(changeMySmashAdmin(ctx(b)),/conflict/);
  sql.exec("DELETE FROM app_smash_cards WHERE card_id='N-01'; UPDATE app_smash_ticket_program SET state='active'");
  assert.equal((await read()).nrRefresh.ready,false);await assert.rejects(changeMySmashAdmin(ctx(b)),/conflict/);
