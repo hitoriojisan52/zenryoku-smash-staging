@@ -335,6 +335,84 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  ])assert.throws(()=>prepareApacVersionCandidateFor({...apacArgs,...change}));
  for(const change of [{bindings:newBindings},{bindings:apacBindings.map(b=>b.name==='ZS_APP_PRODUCTION_MENU_ENABLED'?{...b,text:'false'}:b)},{version:{...apacVersion,modules:newRelease.modules}},{latestSecrets:apacBefore.secrets.slice(1)},{deployments:deps([di(21,deployedAt+1000,777),...existingHistory])}])assert.throws(()=>verifyInitialReleaseVersionCreated({...apacReadback,...change}));
  assert.throws(()=>prepareApacVersionCandidate(apacArgs));assert.equal(apacVersionPins.activeNumber,8);
+ // Ordinary public code update: real existing binding, upload and deployment
+ // fixtures; no provider, no credentials, no configuration/DB writes.
+ const pub=require('../scripts/app-native-production-normal-deployment.cjs');
+ const publicInput={...input,revision:newRevision,databaseId:input.databaseId};
+ const publicPins={...apacPins,targetHash:releaseTargetHash,priorTagPrefix:'zs-initial-release-'};
+ const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database+'-apac'},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:friendshipSchema,activeVersion:apacBefore.version};
+ const publicArgs={input:publicInput,workerId:releaseWorker,before:publicBefore,pack:apacPack,pins:publicPins};
+ const publicCandidate=pub.preparePublicOrdinaryUpdate(publicArgs),publicMeta=JSON.parse(await publicCandidate.form.get('metadata').text());
+ const publicBindings=newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:newRevision}:b);
+ assert.equal(publicMeta.keep_assets,true);assert.equal(publicCandidate.remoteAuthorized,false);assert.equal(publicCandidate.deploymentAllowed,false);
+ assert.equal(publicMeta.bindings.filter(b=>b.type==='inherit').length,7);
+ assert.deepEqual(publicMeta.bindings.filter(b=>b.type!=='inherit').sort((a,b)=>a.name.localeCompare(b.name)),publicBindings.filter(b=>b.type!=='secret_text').sort((a,b)=>a.name.localeCompare(b.name)));
+ assert.equal(await publicCandidate.form.get(initialReleaseModuleName).text(),apacCode);
+ const publicNew={...apacVersion,annotations:{'workers/tag':publicCandidate.tag},resources:{bindings:publicBindings}};
+ const publicCreated={...publicBefore,created:publicNew,createdBindings:publicBindings,versions:apacReadback.versions,now:deployedAt+2000};
+ assert.equal(pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:publicCreated}).createdVersion,21);
+ assert.equal(pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,settings:{bindings:publicBindings}}}).activeVersion,20);
+ const publicPlan=pub.preparePublicOrdinaryActivation({candidate:publicCandidate,observation:publicCreated});
+ assert.deepEqual(JSON.parse(publicPlan.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+ const publicAt=deployedAt+3000,publicHistory=[di(21,publicAt,778),...existingHistory],publicAfter={...publicCreated,version:publicNew,activeVersion:publicNew,bindings:publicBindings,settings:{bindings:publicBindings},deployments:deps(publicHistory),now:publicAt};
+ const publicResult=pub.verifyPublicOrdinaryActivation({plan:publicPlan,observation:publicAfter,notBefore:publicCreated.now});
+ assert.equal(publicResult.activeVersion,21);assert.equal(publicResult.surfaceConfigurationVerified,true);assert.equal(publicResult.healthVerified,false);assert.equal(publicResult.remoteAuthorized,false);
+ const rollbackPublicAt=publicAt+1000,rollbackPublic={...publicBefore,versions:publicCreated.versions,deployments:deps([di(20,rollbackPublicAt,779),...publicHistory]),now:rollbackPublicAt};
+ const rolledPublic=pub.verifyPublicOrdinaryActivation({plan:publicResult.rollbackPlan,observation:rollbackPublic,notBefore:publicAt});
+ assert.equal(rolledPublic.activeVersion,20);assert.equal(rolledPublic.state,'public-code-rollback-observed');assert.equal(rolledPublic.rollbackPlan,undefined);
+ for(const change of [{subdomain:{enabled:false,previews_enabled:false}},{subdomain:{enabled:true,previews_enabled:true}},{schedules:[]},{schedules:[{cron:'0 15 * * *'},{cron:'0 15 * * *'}]},{database:{uuid:newDatabase,name:spec.database+'-apac'}},{database:{uuid:input.databaseId,name:spec.database}},{domains:['unexpected']},{schema:schemaEnvelope(ordinarySchemaPlan().objects)},{settings:{bindings:newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_CRON_ENABLED'?{...b,text:'false'}:b)}},{secrets:apacBefore.secrets.slice(1)},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,...change}}));
+ for(const change of [{input:{...publicInput,databaseId:newDatabase}},{pins:{...publicPins,targetHash:'0'.repeat(64)}},{pins:{...publicPins,assetDigest:'0'.repeat(64)}},{pack:releasePack}])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,...change}));
+ for(const change of [{createdBindings:newBindings},{created:{...publicNew,modules:[]}},{deployments:deps(publicHistory)},{schedules:[]},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.preparePublicOrdinaryActivation({candidate:publicCandidate,observation:{...publicCreated,...change}}));
+ for(const change of [{subdomain:{enabled:false,previews_enabled:false}},{schedules:[]},{settings:{bindings:newBindings}},{version:publicBefore.version},{deployments:deps([di(21,publicAt,778),...existingHistory.slice(1)])}])assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:publicPlan,observation:{...publicAfter,...change},notBefore:publicCreated.now}));
+ // Codex P2: the actual APAC DB name is required even with the correct
+ // UUID. Test settings contradictions at all phases, including rollback.
+ const badSettings=[{compatibility_date:'2026-01-01'},{compatibility_flags:['nodejs_compat']},{cache_options:{enabled:true}},{observability:{enabled:true}},{logpush:true}];
+ for(const patch of badSettings){
+  assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,settings:{...publicBefore.settings,...patch}}}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,settings:{...publicCreated.settings,...patch}}}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.preparePublicOrdinaryActivation({candidate:publicCandidate,observation:{...publicCreated,settings:{...publicCreated.settings,...patch}}}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:publicPlan,observation:{...publicAfter,settings:{...publicAfter.settings,...patch}},notBefore:publicCreated.now}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:publicResult.rollbackPlan,observation:{...rollbackPublic,settings:{...rollbackPublic.settings,...patch}},notBefore:publicAt}),/PUBLIC_SETTINGS/);
+ }
+ for(const runtimeVersions of [null,[null],[{compatibility_date:'2026-01-01'}],[{resources:{script_runtime:{cache_options:{enabled:true}}}}]])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,runtimeVersions}}),/PUBLIC_SETTINGS/);
+ assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,created:{...publicNew,resources:{...publicNew.resources,script_runtime:{compatibility_flags:['nodejs_compat']}}}}}),/PUBLIC_SETTINGS/);
+ console.log('Public ordinary code-only version/upload/activation/rollback: preserved APAC surface/bindings/schema, settings contradictions rejected; no remote authorization');
+
+ // Exercise the actual two-mutation sequence with the already verified
+ // fictional inventory. No live transport, no credential or config write.
+ const {createPublicOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+ const runPublicSequence=async(fault)=>{
+  let time=deployedAt,posts=[],gets=[],reports=[],measures=0,reads=0;
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const quota=()=>{const date=new Date(time).toISOString(),day=date.slice(0,10);return {d1:{day,observedAt:date,withinReserve:true,rowsRead:100,rowsWritten:5},worker:{day,observedAt:date,withinReserve:true,requests:100}}};
+  const seq=createPublicOrdinaryUpdateSequence({...publicArgs,clock:()=>time,authorize,
+   measure:async()=>{measures++;const q=quota();if(fault==='quota'&&measures===2)q.worker.withinReserve=false;return q},
+   reserve:()=>fault!=='budget',fresh:async()=>({name:'default',at:time,remaining:1100,seconds:60}),
+   readBefore:async()=>publicBefore,
+   readCreated:async id=>{reads++;assert.equal(id,vId(21));time=deployedAt+2000;return fault==='created-drift'?{...publicCreated,schedules:[]}:publicCreated},
+   readAfter:async id=>{reads++;assert.equal(id,vId(21));time=publicAt;return fault==='final-drift'?{...publicAfter,schedules:[]}:publicAfter},
+   request:async(url,o,kind)=>{posts.push(kind);assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
+    const upload=kind==='PUBLIC_UPLOAD';
+    assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+input.accountId+'/workers/scripts/'+spec.worker+(upload?'/versions?bindings_inherit=strict':'/deployments'));
+    if(upload){const meta=JSON.parse(await o.body.get('metadata').text());assert.equal(meta.keep_assets,true);assert.equal(meta.bindings.find(b=>b.name==='APP_NATIVE_BFF_DB').id,input.databaseId)}
+    else assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+    if(fault==='upload-unknown'&&upload||fault==='deploy-unknown'&&!upload)throw Error('fictional transport');
+    return new Response(JSON.stringify({success:true,errors:[],result:upload?{id:fault==='upload-ack'?vId(22):vId(21),number:21}:{id:fault==='deploy-ack'?vId(999):publicHistory[0].id}}),{status:200,headers:{ratelimit:'"default";r=1100;t=60','ratelimit-policy':'"default";q=1200;w=300'}});
+   },
+   publicGet:async(url,o)=>{gets.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const isHealth=url===input.origin+'/d1-app/v1/health';if(isHealth)return new Response(JSON.stringify({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:!(fault==='health'&&posts.length===2)}),{status:200});
+    assert.equal(url,input.origin+'/d1-app/v1/auth/session');return new Response(JSON.stringify({ok:false,error:'unauthorized'}),{status:401})},
+   report:(name,data)=>reports.push({name,data})});
+  let result;
+  if(fault)await assert.rejects(seq);else result=await seq();
+  await assert.rejects(seq,/PUBLIC_REPEAT_NO_RETRY/);
+  const expected=['quota','budget'].includes(fault)?0:['upload-unknown','upload-ack','created-drift'].includes(fault)?1:2;
+  assert.equal(posts.length,expected);
+  if(expected>0&&fault)assert.ok(reports.some(r=>r.name==='PUBLIC_STOP_NO_RETRY'));
+  if(!fault){assert.equal(reads,2);assert.equal(gets.length,4);assert.equal(result.healthVerified,true);assert.equal(result.unauthenticatedRefused,true);assert.equal(result.versionUploads,1);assert.equal(result.deploymentPosts,1);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);assert.equal(result.rollbackPlan,undefined);}
+ };
+ for(const fault of [null,'quota','budget','upload-unknown','upload-ack','created-drift','deploy-unknown','deploy-ack','final-drift','health'])await runPublicSequence(fault);
+ console.log('Public ordinary execution sequence: one success, nine stop/no-retry scenarios, strict quota and fixed GET/POST scope PASS');
+
  // Reuse the exact APAC fixture for the new closed activation and
  // read-only unknown-result contracts. Never accept a different live
  // setting, bundle, version hash, history or public route.

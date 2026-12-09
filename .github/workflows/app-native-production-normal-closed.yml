@@ -32,6 +32,11 @@ on:
       permit_record:
         required: true
         type: string
+      ordinary_public_update:
+        description: 'One separately approved ordinary public code update; existing public URL, Cron, D1 and LINE settings unchanged.'
+        required: false
+        type: boolean
+        default: false
       ordinary_closed_update:
         description: 'One separately approved ordinary closed code update (not public release).'
         required: false
@@ -131,6 +136,7 @@ jobs:
       !inputs.initial_developer_reserve &&
       !inputs.apac_data_migration &&
       !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect &&
+      !(inputs.ordinary_public_update && (inputs.ordinary_closed_update || inputs.initial_release_version_upload || inputs.initial_release_existing_version_deploy)) &&
       !(inputs.ordinary_closed_update && inputs.initial_release_version_upload) &&
       !(inputs.initial_release_existing_version_deploy && (inputs.ordinary_closed_update || inputs.initial_release_version_upload))
     runs-on: ubuntu-latest
@@ -156,7 +162,7 @@ jobs:
       - name: Reuse existing read-only GAS metadata tool for version upload
         if: ${{ inputs.initial_release_version_upload || inputs.initial_release_existing_version_deploy }}
         run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
-      - name: One approved closed deployment with exact pre/post witnesses
+      - name: One approved normal deployment with exact pre/post witnesses
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
@@ -191,7 +197,7 @@ jobs:
       !inputs.apac_data_migration &&
       ((inputs.initial_release_line_cutover && !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect) || (!inputs.initial_release_line_cutover && (inputs.initial_release_line_menu_prepare || inputs.initial_release_line_menu_inspect))) &&
       !(inputs.initial_release_line_menu_prepare && inputs.initial_release_line_menu_inspect) &&
-      !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy
+      !inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: app-native-business-production
@@ -312,7 +318,7 @@ jobs:
       !inputs.initial_release_line_cutover &&
       !inputs.initial_developer_reserve &&
       inputs.apac_data_migration &&
-      !inputs.ordinary_closed_update && !inputs.initial_release_version_upload &&
+      !inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload &&
       !inputs.initial_release_existing_version_deploy &&
       !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect
     runs-on: ubuntu-latest
@@ -370,7 +376,7 @@ jobs:
       !inputs.initial_release_surface &&
       !inputs.initial_release_line_cutover &&
       inputs.initial_developer_reserve &&
-      !inputs.apac_data_migration && !inputs.ordinary_closed_update &&
+      !inputs.apac_data_migration && !inputs.ordinary_public_update && !inputs.ordinary_closed_update &&
       !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy &&
       !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect
     runs-on: ubuntu-latest
@@ -413,7 +419,7 @@ jobs:
       inputs.expected_sha == github.sha &&
       inputs.initial_release_surface &&
       !inputs.initial_release_line_cutover && !inputs.initial_developer_reserve &&
-      !inputs.apac_data_migration && !inputs.ordinary_closed_update &&
+      !inputs.apac_data_migration && !inputs.ordinary_public_update && !inputs.ordinary_closed_update &&
       !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy &&
       !inputs.initial_release_line_menu_prepare && !inputs.initial_release_line_menu_inspect
     runs-on: ubuntu-latest
