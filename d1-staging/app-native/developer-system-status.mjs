@@ -1,6 +1,7 @@
 /** Developer-only read projection. No configuration mutation or provider calls. */
 import {notificationEnabled,notificationSendEnabled,notificationFollowSendEnabled,applicationNotificationSendEnabled,readAdminNoticeSetting,adminRecipientEnabledSql,notificationGroupTarget} from './notifications.mjs';
 import {messagingReady} from './line-messaging.mjs';
+import {runtimeStatusEnvironment,runtimeStatusCronEnabled} from './runtime-identity.mjs';
 import {mySmashPoolReady,mySmashPoolQuery} from './my-smash-store.mjs';
 import {autoMemberPendingSql} from './my-smash-member-init.mjs';
 const first=async(db,sql,...args)=>{const q=db.prepare(sql);const r=await (args.length?q.bind(...args):q).first();if(!r)throw Error('unavailable');return r;};
@@ -17,8 +18,8 @@ export async function readSystemStatus({db,env,features,now,buildInfo}){
  const items=[];
  const add=(key,label,state,reason)=>items.push({key,label,state,reason});
  const configured=(key,label,enabled,reason='サーバーの業務機能が有効です。実際の操作結果は別途確認してください。')=>add(key,label,enabled?'configured':'stopped',enabled?reason:'サーバー側の機能が無効です。');
- const cron=env.ZS_APP_STAGE_CRON_ENABLED==='true';
- add('environment','稼働環境',env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'?'configured':'unknown',env.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'?'専用D1検証環境の構成です。':'環境の識別情報がありません。');
+ const environment=runtimeStatusEnvironment(env),cron=runtimeStatusCronEnabled(env);
+ add('environment','稼働環境',environment==='unknown'?'unknown':'configured',environment==='production'?'本番環境の識別情報が一致しています。':environment==='stage'?'専用D1検証環境の識別情報が一致しています。':'環境の識別情報が不足、または一致しません。');
  add('worker','Worker応答','healthy','この稼働状況APIが応答しました。他のAPIや外部サービスの正常性は保証しません。');
  try{const r=await first(db,'SELECT 1 AS ok');if(r.ok!==1)throw Error();add('database','D1接続','healthy','読取クエリの応答を確認しました。書込や全テーブルの正常性は未確認です。');}catch{add('database','D1接続','error','読取クエリに失敗しました。');}
  const revision=typeof buildInfo?.revision==='string'&&/^[a-f0-9]{40}$/.test(buildInfo.revision)?buildInfo.revision:null,built=stamp(buildInfo?.builtAt);
@@ -58,7 +59,7 @@ export async function readSystemStatus({db,env,features,now,buildInfo}){
  else add('noticeRun','定時通知の最終実行記録','stopped','通常の定時配信設定が無効または限定検証中です。');
  for(const [key,label,hour,monthly] of [['follow','開催3日前の個別フォロー通知',12,false],['group','毎月25日のグループ受付開始通知',12,true]]){const item=items.find(x=>x.key===key);if(item?.state==='configured'){if(!cron){item.state='stopped';item.reason+=' 定時処理設定OFF。';}else item.reason+=' 次回 '+nextSlot(now,hour,monthly)+'。';}}
  for(const [key,label,op,enabled] of [['scheduleAuto','日程自動確定','schedule.auto',features.schedule],['absenceAuto','未定回答の自動欠席化','attendance.auto_absent',features.participation]]){
-  if(!enabled||env.ZS_APP_STAGE_CRON_ENABLED!=='true'){add(key,label,'stopped','定時処理のサーバー設定が無効です。');continue;}
+  if(!enabled||!cron){add(key,label,'stopped','定時処理のサーバー設定が無効です。');continue;}
   try{const row=await first(db,"SELECT MAX(timestamp_raw) AS at FROM operation_audit WHERE operation='"+op+"'");
    const at=row.at===null?'処理対象の監査記録なし':typeof row.at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(row.at)&&Number.isFinite(Date.parse(row.at))?'最終業務記録 '+new Date(row.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'記録日時不明';
    add(key,label,'configured','定時処理許可あり。'+at+'。次回 '+nextSlot(now,0,key==='scheduleAuto')+'。対象なしの実行記録・トリガー登録は未確認。');
