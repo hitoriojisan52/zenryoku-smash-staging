@@ -1,10 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path');
-const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead,createWorkerMetadataFetch}=require('../scripts/app-native-production-apac-version.cjs');
+const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead}=require('../scripts/app-native-production-apac-version.cjs');
 (async()=>{
  const now=Date.parse('2026-12-09T00:00:00Z');
  const revision='a'.repeat(40),permit=permitFor(revision,34,new Date(now+1800000).toISOString());
- assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);assert.equal(permit.safetyRecord,7534514351);
+ assert.equal(permit.kind,'zs-prod-apac-title-version-upload-permit-v1');assert.equal(permit.copyRun,48174998049);assert.equal(permit.safetyRecord,7534514351);assert.equal(permit.ratePolicyRecord,7535234424);
  const repo='hitoriojisan52/zenryoku-smash-staging',wf='.github/workflows/app-native-production-normal-closed.yml',id=357278270,rid=1459765623;
  const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'migrate_apac',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,GITHUB_RUN_ID:'100',GITHUB_RUN_NUMBER:'34',ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
  const event={repository:{id:rid},sender:{id,login:'hitoriojisan52'},ref:'main',inputs:{expected_sha:revision,permit_record:'123',apac_data_migration:'true',ordinary_closed_update:'false',initial_release_version_upload:'false',initial_release_existing_version_deploy:'false',initial_release_line_menu_prepare:'false',initial_release_line_menu_inspect:'false'}};
@@ -12,12 +12,13 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  const run={id:100,workflow_id:442113753,run_number:34,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:wf,status:'in_progress',conclusion:null,actor:{id},triggering_actor:{id},repository:{id:rid},head_repository:{id:rid},created_at:iso(now-1000)};
  const prior={id:48174998049,workflow_id:442113753,run_number:29,run_attempt:1,head_sha:'868c7d2749851e8bd89c9da9e29dd584162880d3',status:'completed',conclusion:'success',updated_at:iso(now-6000)};
  const proof=comment(7533155922,"run48174998049 #29 state:'copied-and-verified' rowsMatch:true retryAllowed:false",now-5000);
- const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/7534514351')?comment(7534514351,'DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。',now-3000):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
+ const get=async p=>p.endsWith('/48174998049')?prior:p.endsWith('/7533155922')?proof:p.endsWith('/7533247001')?comment(7533247001,'新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。',now-4000):p.endsWith('/7534514351')?comment(7534514351,'DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。',now-3000):p.endsWith('/7535234424')?comment(7535234424,'利用制限情報の欠落対策について、利用量取得障害対策と同様の考え方で抜本的に見直す方針を承認します。',now-2500):p.endsWith('/123')?comment(123,JSON.stringify(permit),now-2000):run;
  const args={env,event,get,proveMain:()=>true,clock:()=>now};const auth=await authorize(args);await auth.check();auth.local();
  await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}),/AUTH/);
  await assert.rejects(()=>authorize({...args,event:{...event,inputs:{...event.inputs,ordinary_closed_update:'true'}}}),/AUTH/);
  await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_NUMBER:'33'}}));
  await assert.rejects(()=>authorize({...args,proveMain:()=>false}),/MAIN/);
+ await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7535234424')?comment(7535234424,'not approved',now-2500):get(p)}),/RATE_POLICY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/7534514351')?comment(7534514351,'not approved',now-3000):get(p)}),/SAFETY_APPROVAL/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,targetId:permit.sourceId}),now-2000):get(p)}),/PERMIT/);
  await assert.rejects(()=>authorize({...args,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...permit,kind:'zs-prod-apac-rest-batch-permit-v1'}),now-2000):get(p)}),/PERMIT/);
@@ -106,37 +107,45 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  ]){const x=scenario([bad,result(full)]);await assert.rejects(x.fresh);assert.equal(x.count(),1)}
  const missing=scenario([result({}),result({}),result(full)]);await assert.rejects(missing.fresh,/RATE_HEADER_MISSING/);assert.equal(missing.count(),2);
  const mismatch=scenario([result({ratelimit:'"other";r=100;t=10'}),result(full)]);await assert.rejects(mismatch.fresh,/RATE_HEADER_CONFLICT/);assert.equal(mismatch.count(),2);
- // Exercise the actual metadata-client path with the shared fresh limiter.
- const {createClient}=require('../scripts/app-native-production-version-reset.cjs');
+ // The actual metadata client permits repeated absent headers only
+ // in the explicit fixed read-only mode; the default still fails closed.
+ const {createClient,createBoundedReadRate}=require('../scripts/app-native-production-version-reset.cjs');
  const {spec}=require('../scripts/app-native-production-target.cjs');
- const account='a'.repeat(32),token='fictional-bootstrap-token',zoneToken='fictional-zone-read-token',url='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/workers?page=1&per_page=100';
+ const account='a'.repeat(32),token='fictional-bootstrap-token',zoneToken='fictional-zone-read-token',prefix='https://api.cloudflare.com/client/v4/accounts/'+account+'/';
+ const wl='workers/workers?page=1&per_page=100',dl='d1/database?page=1&per_page=100';
  const worker={name:spec.worker,id:'b'.repeat(32),subdomain:{enabled:false,previews_enabled:false}},envelope={success:true,errors:null,result:[worker],result_info:{page:1,count:1,total_count:1,total_pages:1}};
- const workerResponse=(headers,body=envelope)=>({status:200,ok:true,redirected:false,headers:new Headers(headers),json:async()=>structuredClone(body)});
- function metadataScenario(items){
-  let calls=0;const events=[];
-  const transport=async(u,o)=>{assert.equal(u,url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);return items[calls++]};
-  const opts={method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token}};
-  const verify=b=>{assert.deepEqual(b,envelope);return b.result[0]};
-  const fresh=createFreshRateRead({read:()=>transport(url,opts),verify,clock:()=>now,report:(n,d)=>events.push([n,d])});
-  const fetcher=createWorkerMetadataFetch({workerUrl:url,token,transport,fresh,report:(n,d)=>events.push([n,d])});
-  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher,clock:()=>now});
-  return {get:()=>get({path:'workers/workers?page=1&per_page=100'}),fresh,calls:()=>calls,events};
+ const workerResponse=(headers,body=envelope,status=200)=>({status,ok:status===200,redirected:false,headers:new Headers(headers),json:async()=>structuredClone(body)});
+ function metadataScenario(items,bounded=true){
+  let calls=0;const events=[],paths=[];
+  const guard=createBoundedReadRate({report:(n,d)=>events.push([n,d])});
+  const transport=async(u,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);paths.push(u);return items[calls++]};
+  const get=createClient({account,token,zoneToken,closureReadOnly:true,fetcher:transport,clock:()=>now,...(bounded?{boundedReadRate:guard}:{})});
+  return {get,guard,calls:()=>calls,events,paths};
  }
- const meta=metadataScenario([workerResponse({}),workerResponse(full),workerResponse({})]);
- assert.deepEqual(await meta.get(),envelope);assert.equal(meta.calls(),2);
- await assert.rejects(meta.fresh,/RATE_HEADER_MISSING/);assert.equal(meta.calls(),3);
- assert.equal(meta.events.filter(x=>x[0]==='RATE_HEADER_REACQUIRE').length,1);
- const freshFirst=metadataScenario([workerResponse({}),workerResponse(full),workerResponse({})]);
- assert.equal((await freshFirst.fresh()).sample.remaining,100);
- await assert.rejects(freshFirst.get,/REST_READ_FAILED/);assert.equal(freshFirst.calls(),3);
- const normal=metadataScenario([workerResponse(full)]);assert.deepEqual(await normal.get(),envelope);assert.equal(normal.calls(),1);
- const low=metadataScenario([workerResponse({ratelimit:'"global";r=69;t=10'}),workerResponse(full)]);
- await assert.rejects(low.get,/REST_READ_FAILED/);assert.equal(low.calls(),1);
- const wrong=metadataScenario([workerResponse({}, {...envelope,result:[]}),workerResponse(full)]);
- await assert.rejects(wrong.get,/REST_READ_FAILED/);assert.equal(wrong.calls(),1);
- const persistent=metadataScenario([workerResponse({}),workerResponse({})]);
- await assert.rejects(persistent.get,/REST_READ_FAILED/);assert.equal(persistent.calls(),2);
- console.log('APAC shared missing-header GET limit across metadata and fresh rate checks PASS');
+ const m=metadataScenario([workerResponse({}),workerResponse({}),workerResponse(full),workerResponse({})]);
+ assert.deepEqual(await m.get({path:wl}),envelope);assert.deepEqual(await m.get({path:dl}),envelope);
+ assert.deepEqual(await m.get({path:wl}),envelope);assert.deepEqual(await m.get({path:wl}),envelope);
+ assert.deepEqual(m.paths,[prefix+wl,prefix+dl,prefix+wl,prefix+wl]);assert.equal(m.guard.summary().missing,3);
+ const legacy=metadataScenario([workerResponse({})],false);await assert.rejects(()=>legacy.get({path:wl}),/REST_LIMIT_UNKNOWN/);
+ const denied=metadataScenario([workerResponse({})]);await assert.rejects(()=>denied.get({path:wl,method:'DELETE'}),/REST_READ_SCOPE/);assert.equal(denied.calls(),0);
+ assert.throws(()=>createClient({account,token,zoneToken,boundedReadRate:createBoundedReadRate()}),/CONFIG/);
+ assert.throws(()=>createClient({account,token,zoneToken,closureReadOnly:true,boundedReadRate:{before(){},after(){}}}),/CONFIG/);
+ for(const bad of [
+  workerResponse({ratelimit:'"global";r=69;t=10'}),workerResponse({ratelimit:'broken'}),
+  workerResponse({'ratelimit-policy':'"global";q=0;w=300'}),
+  workerResponse({...full,'ratelimit-policy':'"other";q=1200;w=300'}),
+  workerResponse({...full,'retry-after':'1'}),workerResponse({},envelope,429),
+  workerResponse({},envelope,403),workerResponse({},envelope,401),
+  workerResponse({}, {...envelope,success:false})
+ ]){const x=metadataScenario([bad]);await assert.rejects(()=>x.get({path:wl}));assert.equal(x.calls(),1)}
+ const guard=createBoundedReadRate();
+ guard.before();guard.after({headers:new Headers({...full,ratelimit:'"global";r=72;t=10'}),credential:'bootstrap',status:200});
+ guard.before();guard.after({headers:new Headers(),credential:'zone',status:200});
+ guard.before();guard.after({headers:new Headers(),credential:'analytics',status:200});
+ assert.throws(guard.before,/REST_LIMIT/);
+ const cap=createBoundedReadRate();for(let i=0;i<120;i++)cap.before();assert.throws(cap.before,/REST_SCOPE/);
+ const noMutationProof=scenario([result({}),result({})]);await assert.rejects(noMutationProof.fresh,/RATE_HEADER_MISSING/);
+ console.log('APAC bounded read-only metadata/known reserve/cap and strict mutation rate gate PASS');
  console.log('APAC fixed 66-statement parity, zero writes and one missing-header GET recovery PASS');
  console.log('APAC title fixed permit, clean source pin and bounded stage diagnostics PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
