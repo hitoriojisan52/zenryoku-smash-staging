@@ -85,7 +85,7 @@ window.ledgerTest={
  const visitorAdminBoot=`window.SMStageRead={open:async(id,label,fn)=>{const d=document.getElementById(id);if(!d.open)d.showModal();await fn(()=>true)}};
  (async()=>{await SMD1Transport.call('/api/visitor/request',{requestId:'VR-pending',name:'架空管理対象',nameKana:'カクウ',memo:'備考あり',practiceId:'PR-fictional',requestedByName:'架空申請者'});SMVisitor.setup({api:SMD1Transport.call,actor:{role:'admin'}});await SMVisitor.loadMine();await SMVisitor.loadAdmin();document.getElementById('visitorAdminDialog').showModal();window.visitorAdminReady=true;})();`;
  const attendanceMock=`window.attendanceTest={calls:[],closed:false};
-window.liff={isInClient:()=>true,closeWindow:()=>{attendanceTest.closed=true}};
+window.liff={isInClient:()=>true,init:async config=>{attendanceTest.sdkInit=config},openWindow:opts=>{if(attendanceTest.failOpen)throw Error('fixture open error');attendanceTest.calendarOpened=opts;},closeWindow:()=>{attendanceTest.closed=true}};
 const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',hours:4,remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00',hours:4}];
 const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,category:i===0?'member':'duty',categoryLocked:i!==0,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
 window.SMD1Transport={call:async(path,body)=>{
@@ -108,7 +108,7 @@ window.SMD1Transport={call:async(path,body)=>{
  }
  throw Error('unexpected API');
 }};`;
- const attendanceHtml=generated['attendance.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"');
+ const attendanceHtml=generated['attendance.html'].replace('data-liff-id=""','data-liff-id="1234567890-Abcdefgh"').replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"');
  const rosterDialog=generated['live.html'].match(/<dialog id="participantDialog"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
  const rosterStart=source.indexOf('function participantDates_(){'),rosterEnd=source.indexOf('function openParticipantEditor_(p){',rosterStart);
  assert.ok(rosterDialog&&rosterStart>=0&&rosterEnd>rosterStart);
@@ -426,6 +426,10 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.querySelector(".attendance-calendar-link").click()');
   assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open'),true);
   assert.equal(await evalInPage('document.querySelectorAll(".attendance-calendar-providers button").length'),4);
+  assert.equal(await evalInPage('attendanceTest.sdkInit.liffId'),"1234567890-Abcdefgh");
+  await evalInPage('attendanceTest.failOpen=true;document.getElementById("attendanceCalendarProvider-google").click();document.getElementById("attendanceCalendarRemember").checked=false;document.getElementById("attendanceCalendarApply").click()');
+  assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open&&!document.getElementById("attendanceCalendarFallback").hidden&&document.getElementById("attendanceCalendarFallback").href.startsWith("https://calendar.google.com/")'),true);
+  await evalInPage('attendanceTest.failOpen=false');
   await evalInPage('document.getElementById("attendanceCalendarDialogClose").click()');
   assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open'),false);
   assert.equal(await evalInPage('attendanceTest.calls.length'),calendarStart+1);
