@@ -39,7 +39,7 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
   assert.throws(()=>verifyApacQuota(quota({...missing,state:'ACCESS_DENIED'}),now,phase));
  }
  const bookmarks=bookmarkHashes(['a'.repeat(30),'b'.repeat(30)]);
- const e={kind:'zs-prod-apac-v9-upload-evidence-v1',state:'created',runId:101,runNumber:35,revision:'c'.repeat(40),builtAt:iso(now-1800),packageDigest:'d'.repeat(64),assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',...bookmarks,versionHash:'e'.repeat(64)};
+ const e={kind:'zs-prod-apac-v9-upload-evidence-v1',state:'created',runId:101,runNumber:35,revision:'c'.repeat(40),builtAt:iso(now-1800),packageDigest:'d'.repeat(64),assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',...bookmarks,versionHash:'e'.repeat(64),reconciledFrom:null};
  assert.deepEqual(verifyUploadEvidence(e),e);assert.throws(()=>verifyUploadEvidence({...e,versionHash:null}));assert.throws(()=>verifyUploadEvidence({...e,sql:'SELECT 1'}));requireBookmarks(['a'.repeat(30),'b'.repeat(30)],e);assert.throws(()=>requireBookmarks(['b'.repeat(30),'a'.repeat(30)],e),/DB_CHANGED/);
  const failure={kind:'zs-prod-apac-v9-deploy-unknown-v1',runId:102,runNumber:36,revision:'f'.repeat(40),uploadRecord:124,versionHash:e.versionHash};
  assert.deepEqual(verifyFailureEvidence(failure,124,e),failure);
@@ -52,6 +52,12 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  const reconcilePermit=permitFor(revision,37,permit.validUntil,'reconcile',124,125);
  const reconcileArgs={...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'37'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(reconcilePermit),now-400):p.endsWith('/100')?{...run,run_number:37,created_at:iso(now-300)}:p.endsWith('/125')?comment(125,JSON.stringify(failure),now-500):p.endsWith('/102')?{...run,id:102,run_number:36,head_sha:failure.revision,status:'completed',conclusion:'failure',created_at:iso(now-1100),updated_at:iso(now-600)}:deployArgs.get(p)};
  const reconciliation=await authorize(reconcileArgs);assert.equal(reconciliation.phase,'reconcile');assert.deepEqual(reconciliation.failure,failure);
+ const recovered={...e,state:'reconciled-created',runId:103,runNumber:36,revision:'f'.repeat(40),reconciledFrom:126};
+ const oldUnknown={...e,state:'upload-unknown',versionHash:null};
+ const recoverPermit=permitFor(revision,37,permit.validUntil,'deploy',124);
+ const recoverArgs={...args,env:{...env,GITHUB_RUN_NUMBER:'37'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(recoverPermit),now-400):p.endsWith('/124')?comment(124,JSON.stringify(recovered),now-500):p.endsWith('/126')?comment(126,JSON.stringify(oldUnknown),now-1200):p.endsWith('/103')?{...run,id:103,run_number:36,head_sha:recovered.revision,status:'completed',conclusion:'success',created_at:iso(now-1100),updated_at:iso(now-600)}:p.endsWith('/101')?{...run,id:101,run_number:35,head_sha:e.revision,status:'completed',conclusion:'failure',created_at:iso(now-1900),updated_at:iso(now-1300)}:p.endsWith('/100')?{...run,run_number:37,created_at:iso(now-300)}:get(p)};
+ const recoveredAuth=await authorize(recoverArgs);assert.equal(recoveredAuth.evidence.state,'reconciled-created');
+ await assert.rejects(()=>authorize({...recoverArgs,get:async p=>p.endsWith('/126')?comment(126,JSON.stringify({...oldUnknown,packageDigest:'0'.repeat(64)}),now-1200):recoverArgs.get(p)}),/EVIDENCE/);
  const root=path.resolve(__dirname,'..'),tree='4ef2480f122b00ced8805994a225cbb0244d31f8',sha='fdded946e2b460e18ccfc5411cbea626c7a66460';
  const git=(cmd,args)=>{assert.equal(cmd,'git');assert.equal(args[1],path.join(root,'apac-approved-source'));return args[2]==='status'?'':args[3]==='HEAD'?sha:tree};
  assert.equal(assertSource(root,git),path.join(root,'apac-approved-source'));

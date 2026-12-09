@@ -36,23 +36,23 @@ function permitFor(revision,runNumber,validUntil,phase='upload',evidenceRecord=n
 // Only an exact owner-authored record of a prior run is accepted; no
 // runtime code, SQL, target IDs or request bodies can be supplied by it.
 function verifyUploadEvidence(e){
- const expected={kind:'zs-prod-apac-v9-upload-evidence-v1',state:e?.state,runId:e?.runId,runNumber:e?.runNumber,revision:e?.revision,builtAt:e?.builtAt,packageDigest:e?.packageDigest,assetDigest:apacVersionPins.assetDigest,sourceBookmarkHash:e?.sourceBookmarkHash,targetBookmarkHash:e?.targetBookmarkHash,versionHash:e?.versionHash};
- need(exact(e,expected)&&['created','upload-unknown'].includes(e.state)&&pos(e.runId)&&pos(e.runNumber)&&e.runNumber>34&&sha(e.revision)&&iso(e.builtAt)&&[e.packageDigest,e.sourceBookmarkHash,e.targetBookmarkHash].every(hex)&&(e.state==='created'?hex(e.versionHash):e.versionHash===null||hex(e.versionHash)),'EVIDENCE');
+ const expected={kind:'zs-prod-apac-v9-upload-evidence-v1',state:e?.state,runId:e?.runId,runNumber:e?.runNumber,revision:e?.revision,builtAt:e?.builtAt,packageDigest:e?.packageDigest,assetDigest:apacVersionPins.assetDigest,sourceBookmarkHash:e?.sourceBookmarkHash,targetBookmarkHash:e?.targetBookmarkHash,versionHash:e?.versionHash,reconciledFrom:e?.reconciledFrom};
+ need(exact(e,expected)&&['created','upload-unknown','reconciled-created'].includes(e.state)&&pos(e.runId)&&pos(e.runNumber)&&e.runNumber>34&&sha(e.revision)&&iso(e.builtAt)&&[e.packageDigest,e.sourceBookmarkHash,e.targetBookmarkHash].every(hex)&&(e.state==='upload-unknown'?e.versionHash===null||hex(e.versionHash):hex(e.versionHash))&&(e.state==='reconciled-created'?pos(e.reconciledFrom):e.reconciledFrom===null),'EVIDENCE');
  return Object.freeze({...e});
 }
 function verifyFailureEvidence(e,uploadRecord,upload){
- need(exact(e,{kind:'zs-prod-apac-v9-deploy-unknown-v1',runId:e?.runId,runNumber:e?.runNumber,revision:e?.revision,uploadRecord,versionHash:upload.versionHash})&&pos(e.runId)&&pos(e.runNumber)&&e.runNumber===upload.runNumber+1&&sha(e.revision)&&upload.state==='created','EVIDENCE');
+ need(exact(e,{kind:'zs-prod-apac-v9-deploy-unknown-v1',runId:e?.runId,runNumber:e?.runNumber,revision:e?.revision,uploadRecord,versionHash:upload.versionHash})&&pos(e.runId)&&pos(e.runNumber)&&e.runNumber===upload.runNumber+1&&sha(e.revision)&&['created','reconciled-created'].includes(upload.state),'EVIDENCE');
  return Object.freeze({...e});
 }
 function verifyEvidenceRun(r,e,created,success){
- need(r?.id===e.runId&&r.workflow_id===workflowId&&r.run_number===e.runNumber&&r.run_attempt===1&&r.head_sha===e.revision&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId&&r.status==='completed'&&(success?r.conclusion==='success':['failure','cancelled','timed_out'].includes(r.conclusion))&&Number.isFinite(Date.parse(r.created_at))&&Date.parse(r.created_at)<=Date.parse(r.updated_at)&&Date.parse(r.updated_at)<=created,'EVIDENCE_RUN');
+ need(r?.id===e.runId&&r.workflow_id===workflowId&&r.run_number===e.runNumber&&r.run_attempt===1&&r.head_sha===e.revision&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId&&r.status==='completed'&&(success?r.conclusion==='success':['failure','cancelled','timed_out'].includes(r.conclusion))&&Number.isFinite(Date.parse(r.created_at))&&Date.parse(r.created_at)<=Date.parse(r.updated_at)&&Date.parse(r.updated_at)<=created,'EVIDENCE_RUN');
  return Date.parse(r.created_at);
 }
 async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
  need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>34&&id!==approvalRecord&&id!==safetyRecord&&id!==ratePolicyRecord&&id!==completionPolicyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
- let original,deadline,checks=0,phase,evidence=null,failure=null,priorAttemptAt=null,evidenceBody,failureBody;
+ let original,deadline,checks=0,phase,evidence=null,failure=null,priorAttemptAt=null,evidenceBody,failureBody,reconciledBody;
  const check=async()=>{
   need(++checks<=4&&await proveMain(rev)===true,'MAIN');
   const a=await get('/issues/comments/'+approvalRecord),safety=await get('/issues/comments/'+safetyRecord),ratePolicy=await get('/issues/comments/'+ratePolicyRecord),completion=await get('/issues/comments/'+completionPolicyRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48174998049'),proof=await get('/issues/comments/7533155922');
@@ -73,9 +73,20 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
    let e;try{e=JSON.parse(c.body)}catch{fail('EVIDENCE')}
    evidence=verifyUploadEvidence(e);evidenceBody=c.body;
    const er=await get('/actions/runs/'+evidence.runId);
-   const at=verifyEvidenceRun(er,evidence,Date.parse(c.created_at),evidence.state==='created');
-   need(evidence.runNumber<n&&Date.parse(evidence.builtAt)>=at&&Date.parse(evidence.builtAt)<=Date.parse(er.updated_at),'EVIDENCE_RUN');
-   need(phase==='deploy'?evidence.state==='created'&&n===evidence.runNumber+1:v.failureRecord===null?evidence.state==='upload-unknown':evidence.state==='created','EVIDENCE');
+   const created=evidence.state!=='upload-unknown';
+   const at=verifyEvidenceRun(er,evidence,Date.parse(c.created_at),created);
+   need(evidence.runNumber<n&&Date.parse(evidence.builtAt)<=Date.parse(er.updated_at),'EVIDENCE_RUN');
+   if(evidence.state==='reconciled-created'){
+    need(!ids.includes(evidence.reconciledFrom),'EVIDENCE');
+    const rc=await get('/issues/comments/'+evidence.reconciledFrom);
+    need(ownerComment(rc,evidence.reconciledFrom)&&(reconciledBody===undefined||reconciledBody===rc.body)&&Date.parse(completion.created_at)<=Date.parse(rc.created_at)&&Date.parse(rc.created_at)<=at,'EVIDENCE');
+    let re;try{re=JSON.parse(rc.body)}catch{fail('EVIDENCE')}
+    const previous=verifyUploadEvidence(re);reconciledBody=rc.body;
+    need(previous.state==='upload-unknown'&&previous.runNumber<evidence.runNumber&&['builtAt','packageDigest','assetDigest','sourceBookmarkHash','targetBookmarkHash'].every(k=>previous[k]===evidence[k])&&(previous.versionHash===null||previous.versionHash===evidence.versionHash),'EVIDENCE');
+    const rr=await get('/actions/runs/'+previous.runId),rt=verifyEvidenceRun(rr,previous,Date.parse(rc.created_at),false);
+    need(Date.parse(previous.builtAt)>=rt&&Date.parse(previous.builtAt)<=Date.parse(rr.updated_at),'EVIDENCE_RUN');
+   }else need(Date.parse(evidence.builtAt)>=at,'EVIDENCE_RUN');
+   need(phase==='deploy'?created&&n===evidence.runNumber+1:v.failureRecord===null?!created:created,'EVIDENCE');
    if(v.failureRecord!==null){
     const fc=await get('/issues/comments/'+v.failureRecord);
     need(ownerComment(fc,v.failureRecord)&&(failureBody===undefined||failureBody===fc.body)&&Date.parse(c.created_at)<=Date.parse(fc.created_at)&&Date.parse(fc.created_at)<=Date.parse(p.created_at),'EVIDENCE');
@@ -376,7 +387,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
    active=z.activeVersion;observedHash=z.versionHash;observedDeployment=z.deploymentHash;
   }
   await check('FINAL',async()=>{requireBookmarks(await readBookmarks(),evidence);await auth.check()});
-  report('RECONCILE_RESULT',{state:after?'existing-version-deployment-observed':inspected.state,activeVersion:active,activeVersionHash:observedHash,activeDeploymentHash:observedDeployment,createdVersionHash:inspected.verified?.createdVersionHash??null,closureVerified:true,bookmarksVerified:true,apiCalls:calls,rowsRead:0,rowsWritten:0,versionUploads:0,deploymentPosts:0,accountQuotaVerified:false,accountUpperBoundProven:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+  report('RECONCILE_RESULT',{state:after?'existing-version-deployment-observed':inspected.state,activeVersion:active,activeVersionHash:observedHash,activeDeploymentHash:observedDeployment,createdVersionHash:inspected.verified?.createdVersionHash??null,packageDigest:pack.digest,assetDigest:pack.pdf.digest,builtAt,sourceBookmarkHash:evidence.sourceBookmarkHash,targetBookmarkHash:evidence.targetBookmarkHash,closureVerified:true,bookmarksVerified:true,apiCalls:calls,rowsRead:0,rowsWritten:0,versionUploads:0,deploymentPosts:0,accountQuotaVerified:false,accountUpperBoundProven:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
   return;
  }
  if(phase==='deploy'){
