@@ -10,11 +10,8 @@
  const drafts=new Map(),headers=[];let openCard=null;
  let calendarMode=false,calendar=null,calendarMonth='',calendarMonths=[],calendarReceivedAt=0;
  const calendarToggle=$('attendanceCalendarToggle'),calendarSelect=$('attendanceCalendarMonth'),calendarPrev=$('attendanceCalendarPrev'),calendarNext=$('attendanceCalendarNext');
- const calendarSettings=$('attendanceCalendarSettings'),calendarDialog=$('attendanceCalendarDialog'),calendarRemember=$('attendanceCalendarRemember'),calendarApply=$('attendanceCalendarApply'),calendarDialogStatus=$('attendanceCalendarDialogStatus');
- const providers={google:'Googleカレンダー',apple:'Appleカレンダー',galaxy:'Galaxyカレンダー',other:'その他のカレンダー'};
- const providerButtons=Object.fromEntries(Object.keys(providers).map(k=>[k,$('attendanceCalendarProvider-'+k)]));
- const calendarPreferenceKey='zs-attendance-calendar-provider-v1',calendarLinks=[];
- let calendarRevision=0,dialogIntent=null,dialogProvider='',memoryPreference='',storageUnavailable=false,transferEpoch=0;
+ const calendarDialog=$('attendanceCalendarDialog'),calendarDialogStatus=$('attendanceCalendarDialogStatus'),calendarFallback=$('attendanceCalendarFallback'),calendarLinks=[];
+ let calendarRevision=0,dialogIntent=null;
  // The authenticated BFF session is independent of this optional SDK preparation.
  // Do not await initialization in a user click or request LINE login.
  let preparedSdk=null,readySdk=null;
@@ -32,8 +29,6 @@
  function hideCalendarFallback(){
   const a=$('attendanceCalendarFallback');a.hidden=true;a.href='';
  }
- function preference(){if(storageUnavailable)return memoryPreference;try{const v=window.localStorage.getItem(calendarPreferenceKey);return Object.hasOwn(providers,v)?v:'';}catch{return memoryPreference;}}
- function savePreference(v){memoryPreference=v;try{if(v)window.localStorage.setItem(calendarPreferenceKey,v);else window.localStorage.removeItem(calendarPreferenceKey);storageUnavailable=false;return true;}catch{storageUnavailable=true;return false;}}
  const setStatus=(kind,text)=>{notice.className='stage-system-message stage-system-message--'+kind;notice.textContent=text;notice.hidden=!text;};
  const answer=()=>answers.find(x=>x.practiceId===selected);
  const dateOk=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
@@ -57,7 +52,6 @@
   reload.disabled=busy||closed;close.disabled=closed;auth.disabled=busy||closed;$('attendanceParticipants').disabled=busy||closed||uncertain||!actor;
   calendarToggle.disabled=busy||closed||!actor||(!calendarMode&&uncertain);calendarSelect.disabled=busy||closed||!calendarMode||!calendar;
   calendarPrev.disabled=calendarSelect.disabled||calendarMonths.indexOf(calendarMonth)<=0;calendarNext.disabled=calendarSelect.disabled||calendarMonths.indexOf(calendarMonth)>=calendarMonths.length-1;
-  calendarSettings.hidden=!calendarMode;calendarSettings.disabled=calendarSelect.disabled||uncertain;
   for(const link of calendarLinks)link.disabled=busy||closed||uncertain||!calendarMode||!calendar;
  }
  function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value,category:choice==='attend'?category.value:undefined});}
@@ -106,103 +100,47 @@
   controls();
  }
  const calendarTitle='全力☆スマッシュ 練習';
- const icalTime=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
- const calendarTime=(p,t)=>icalTime(new Date(p.date+'T'+t+':00+09:00'));
+ const calendarTime=(p,t)=>new Date(p.date+'T'+t+':00+09:00').toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
  function googleCalendarUrl(p){
   const params={action:'TEMPLATE',text:calendarTitle,dates:calendarTime(p,p.startTime)+'/'+calendarTime(p,p.endTime),stz:'Asia/Tokyo',etz:'Asia/Tokyo',location:p.place,details:p.remark};
   return 'https://calendar.google.com/calendar/r/eventedit?'+Object.entries(params).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
  }
- const icalText=s=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').replace(/\\/g,'\\\\').replace(/\r\n|\r|\n/g,'\\n').replace(/;/g,'\\;').replace(/,/g,'\\,');
- function foldIcal(line){
-  let out='',size=0;for(const c of line){const cp=c.codePointAt(0),n=cp<128?1:cp<2048?2:cp<65536?3:4;if(size+n>75){out+='\r\n ';size=1;}out+=c;size+=n;}return out;
- }
- function calendarFile(p){
-  const uidHost=location.hostname;
-  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Zenryoku Smash//Attendance Calendar//JA','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:zenryoku-smash-'+p.date+'@'+uidHost,'DTSTAMP:'+icalTime(new Date()),'DTSTART:'+calendarTime(p,p.startTime),'DTEND:'+calendarTime(p,p.endTime),'SUMMARY:'+icalText(calendarTitle),'LOCATION:'+icalText(p.place),'DESCRIPTION:'+icalText(p.remark),'END:VEVENT','END:VCALENDAR'].map(foldIcal).join('\r\n')+'\r\n';
- }
  function dismissCalendarDialog(){dialogIntent=null;hideCalendarFallback();if(calendarDialog.open)calendarDialog.close();}
- function resetCalendarInteraction(){dismissCalendarDialog();calendarRevision++;transferEpoch++;calendarLinks.length=0;}
+ function resetCalendarInteraction(){dismissCalendarDialog();calendarRevision++;calendarLinks.length=0;}
  function calendarReady(intent){
   if(!intent||closed||busy||uncertain||!actor||!calendarMode||!calendar||intent.revision!==calendarRevision)return false;
-  if(!intent.p)return true;
+  if(!intent.p)return false;
   const now=Date.parse(calendar.asOf)+Math.max(0,Date.now()-calendarReceivedAt);
   if(Date.parse(intent.p.date+'T'+intent.p.endTime+':00+09:00')<=now){renderCalendar();return false;}
   return true;
  }
- function chooseProvider(v){
-  dialogProvider=Object.hasOwn(providers,v)?v:'';
-  for(const [k,b] of Object.entries(providerButtons))b.setAttribute('aria-pressed',String(k===dialogProvider));
-  calendarApply.disabled=!dialogProvider&&(!!dialogIntent?.p||calendarRemember.checked);
- }
- function openCalendarDialog(intent,rememberOverride){
+ function showCalendarFallback(intent){
   if(!calendarReady(intent))return;
-  transferEpoch++;dialogIntent=intent;const saved=preference();
-  $('attendanceCalendarDialogTitle').textContent=intent.p?'📅 マイカレンダー連携':'⚙ 連携設定';
-  $('attendanceCalendarEvent').hidden=!intent.p;
-  $('attendanceCalendarEvent').textContent=intent.p?window.SMDate.date(intent.p.date)+' '+intent.p.startTime+'～'+intent.p.endTime+'\n'+intent.p.place+(intent.p.remark?'\n'+intent.p.remark:''):'';
-  calendarRemember.checked=typeof rememberOverride==='boolean'?rememberOverride:(intent.p?true:!!saved);
-  calendarApply.textContent=intent.p?'カレンダーに追加':'設定を保存';
-  calendarDialogStatus.textContent='';calendarDialogStatus.hidden=true;$('attendanceCalendarExternal').hidden=true;hideCalendarFallback();
-  chooseProvider(saved);if(!calendarDialog.open)calendarDialog.showModal();
+  dialogIntent=intent;
+  $('attendanceCalendarEvent').textContent=window.SMDate.date(intent.p.date)+' '+intent.p.startTime+'～'+intent.p.endTime+'\n'+intent.p.place+(intent.p.remark?'\n'+intent.p.remark:'');
+  calendarFallback.href=googleCalendarUrl(intent.p);calendarFallback.hidden=false;
+  calendarDialogStatus.textContent='LINEから直接カレンダーを開けませんでした。下のリンクから開いてください。開けない場合はLINEのメニューから外部ブラウザで開き直してください。';
+  if(!calendarDialog.open)calendarDialog.showModal();
  }
- function calendarDialogWarning(text){calendarDialogStatus.className='stage-system-message stage-system-message--warning';calendarDialogStatus.textContent=text;calendarDialogStatus.hidden=false;}
- function openCalendarExternal(){
+ function transferCalendar(intent){
+  if(!calendarReady(intent))return;
   const sdk=window.liff;
-  if(!inCalendarClient()||!calendarSdkReady())return false;
-  // No event data, credentials or personal data in the external URL. Use the existing login entry.
-  sdk.openWindow({url:location.origin+'/d1-app/liff/?entry=attendance',external:true});return true;
- }
- function showCalendarFallback(intent,provider,remember){
-  if(!calendarReady(intent))return;
-  openCalendarDialog(intent,remember);chooseProvider(provider);
-  const a=$('attendanceCalendarFallback');
-  a.href=provider==='google'?googleCalendarUrl(intent.p):location.origin+'/d1-app/liff/?entry=attendance';
-  a.textContent=provider==='google'?'Googleカレンダーをブラウザで開く':'日程確認をブラウザで開く';
-  a.hidden=false;
-  calendarDialogWarning(provider==='google'?'LINEから直接カレンダーを開けませんでした。下のリンクから開いてください。開けない場合はLINEのメニューから外部ブラウザで開き直してください。':'LINEから外部ブラウザを直接開けませんでした。LINEのメニューから外部ブラウザで開き直すか、下のリンクから日程確認を開いてください。必要に応じて本人認証後、日程を選択してください。');
- }
- function transferCalendar(intent,provider,remember=preference()===provider){
-  if(!calendarReady(intent)||!intent.p||!Object.hasOwn(providers,provider))return;
-  const p=intent.p,sdk=window.liff,epoch=++transferEpoch;
   try{
-   if(provider==='google'){
-    const url=googleCalendarUrl(p);
-    if(inCalendarClient()){if(calendarSdkReady())sdk.openWindow({url,external:true});else showCalendarFallback(intent,provider,remember);}
-    else {const a=node('a','');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';a.click();}
-    return;
-   }
-   const filename='zenryoku-smash-'+p.date+'.ics',data=calendarFile(p),nav=window.navigator;
-   if(inCalendarClient()){
-    if(typeof window.File==='function'&&typeof nav?.share==='function'&&typeof nav.canShare==='function'){
-     const file=new window.File([data],filename,{type:'text/calendar'}),payload={files:[file]};
-     if(nav.canShare(payload)){
-      Promise.resolve(nav.share(payload)).catch(e=>{if(e?.name!=='AbortError'&&epoch===transferEpoch&&calendarReady(intent))showCalendarExternalOption(intent,provider,remember);});return;
-     }
-    }
-    showCalendarExternalOption(intent,provider,remember);return;
-   }
-   const blob=new window.Blob([data],{type:'text/calendar;charset=utf-8'}),url=window.URL.createObjectURL(blob),a=node('a','');
-   a.href=url;a.download=filename;document.body.append(a);
-   try{a.click();}finally{a.remove();setTimeout(()=>window.URL.revokeObjectURL(url),60000);}
-   setStatus('neutral','カレンダーファイルを開き、'+providers[provider]+'で予定を保存してください。');
+   const url=googleCalendarUrl(intent.p);
+   if(inCalendarClient()){if(calendarSdkReady()){dismissCalendarDialog();sdk.openWindow({url,external:true});}else showCalendarFallback(intent);}
+   else {const a=node('a','');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';a.click();}
   }catch{if(calendarReady(intent)){
-   if(inCalendarClient()){if(provider==='google')showCalendarFallback(intent,provider,remember);else showCalendarExternalOption(intent,provider,remember);}
-   else setStatus('warning',provider==='google'?'Googleカレンダーを開けませんでした。ブラウザで新しいタブを開けるか確認してください。':'カレンダーファイルを作成または開けませんでした。ブラウザのダウンロード設定を確認してください。');
+   if(inCalendarClient())showCalendarFallback(intent);
+   else setStatus('warning','Googleカレンダーを開けませんでした。ブラウザで新しいタブを開けるか確認してください。');
   }}
- }
- function showCalendarExternalOption(intent,provider,remember){
-  if(!calendarReady(intent))return;
-  openCalendarDialog(intent,remember);chooseProvider(provider);
-  calendarDialogWarning('LINE内ではカレンダーファイルを開けない場合があります。「外部ブラウザで開く」から日程確認を開き直し、必要に応じてLINE認証後、日程と連携先を選択してください。');
-  $('attendanceCalendarExternal').hidden=false;
  }
  function calendarFinalRow(card,detail,p,ended){
   if(ended){card.append(detail);return;}
-  const row=node('div','attendance-calendar-final-row'),link=node('button','attendance-calendar-link','📅 マイカレンダー連携'),intent={p,revision:calendarRevision};
-  link.type='button';link.setAttribute('aria-label',window.SMDate.date(p.date)+' マイカレンダー連携');
+  const row=node('div','attendance-calendar-final-row'),link=node('button','attendance-calendar-link','📅 Googleカレンダーに追加'),intent={p,revision:calendarRevision};
+  link.type='button';link.setAttribute('aria-label',window.SMDate.date(p.date)+' Googleカレンダーに追加');
   link.addEventListener('click',()=>{
    if(link.disabled||!calendarReady(intent))return;
-   const saved=preference();if(saved)transferCalendar(intent,saved);else openCalendarDialog(intent);
+   transferCalendar(intent);
   });
   calendarLinks.push(link);row.append(detail,link);card.append(row);
  }
@@ -300,26 +238,10 @@
  memo.addEventListener('input',()=>memo.setCustomValidity(''));
  cancel.addEventListener('click',()=>{if(!busy&&!closed){drafts.delete(selected);selected='';render();readyStatus();}});
  $('attendanceParticipants').addEventListener('click',()=>{if(!busy&&!closed&&!uncertain&&actor)window.SMD1ParticipantView?.open();});
- calendarSettings.addEventListener('click',()=>{if(!calendarSettings.disabled)openCalendarDialog({p:null,revision:calendarRevision});});
- for(const [v,b] of Object.entries(providerButtons))b.addEventListener('click',()=>{if(calendarDialog.open&&calendarReady(dialogIntent)){chooseProvider(v);$('attendanceCalendarExternal').hidden=true;calendarDialogStatus.hidden=true;hideCalendarFallback();}});
- calendarRemember.addEventListener('change',()=>chooseProvider(dialogProvider));
  $('attendanceCalendarDialogClose').addEventListener('click',dismissCalendarDialog);
  calendarDialog.addEventListener('cancel',e=>{e.preventDefault();dismissCalendarDialog();});
- calendarApply.addEventListener('click',()=>{
-  const intent=dialogIntent;if(!calendarDialog.open||calendarApply.disabled||!calendarReady(intent))return;
-  const v=dialogProvider,remember=calendarRemember.checked,stored=savePreference(remember?v:'');
-  dismissCalendarDialog();
-  if(intent.p)transferCalendar(intent,v,remember);
-  else setStatus(stored?'success':'warning',stored?'カレンダー連携設定を保存しました。':'このブラウザでは連携先を永続保存できません。画面を閉じるまで有効です。');
-  if(intent.p&&!stored)setStatus('warning','このブラウザでは連携先を永続保存できません。画面を閉じるまで有効です。');
- });
- $('attendanceCalendarExternal').addEventListener('click',()=>{
-  if(!calendarDialog.open||!calendarReady(dialogIntent)||$('attendanceCalendarExternal').hidden)return;
-  const intent=dialogIntent,provider=dialogProvider,remember=calendarRemember.checked;
-  try{if(openCalendarExternal())dismissCalendarDialog();else showCalendarFallback(intent,provider,remember);}catch{showCalendarFallback(intent,provider,remember);}
- });
- $('attendanceCalendarFallback').addEventListener('click',e=>{
-  if(!calendarDialog.open||$('attendanceCalendarFallback').hidden||!calendarReady(dialogIntent)||!dialogIntent.p||!Object.hasOwn(providers,dialogProvider))e.preventDefault();
+ calendarFallback.addEventListener('click',e=>{
+  if(!calendarDialog.open||calendarFallback.hidden||!calendarReady(dialogIntent))e.preventDefault();
  });
  // The SDK is async: initialize immediately if loaded, otherwise on its load event.
  document.querySelector?.('script[src="https://static.line-scdn.net/liff/edge/2/sdk.js"]')?.addEventListener('load',prepareCalendarSdk,{once:true});

@@ -1707,25 +1707,14 @@ const {DatabaseSync}=require('node:sqlite');
  const en=await lc('developer/enroll',headers(devLogin,pendingDev.csrfToken),{phrase},devEnv);assert.equal(en.status,200);assert.equal((await en.json()).data.enrolled,true);
  const devInfo=await session(devLogin,devEnv);assert.equal(devInfo.developerAvailable,true);assert.equal(devInfo.developerEnrollmentAvailable,false);assert.equal(devInfo.role,'admin');
  assert.equal((await lc('developer/enroll',headers(devLogin,devInfo.csrfToken),{phrase:'2'.repeat(32)},devEnv)).status,403);
- // #963: fixed fictional calendar probe requires stage identity and live LIFF developer authority.
+ // #963: retired probe is no longer served, even to a current LIFF developer.
  {
   const probeOrigin='https://zenryoku-smash-app-native-business-stage.fictional.workers.dev',probePath='/d1-app/liff/calendar-probe.html';
   const probeEnv={...devEnv,APP_NATIVE_BFF_ORIGIN:probeOrigin,LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_LIFF_ID:'2012771887-TestApp123',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',ZS_APP_STAGE_SETUP_ONLY:'true'};
-  const head=headers(devLogin,devInfo.csrfToken),probe=(h={},e=probeEnv,suffix='',method='GET')=>worker(new Request(e.APP_NATIVE_BFF_ORIGIN+probePath+suffix,{headers:h,method}),e,{clock:()=>now});
-  assert.equal((await probe()).status,401);
-  assert.equal((await probe(headers(oidcDev,oidcInfo.csrfToken))).status,403);
-  for(const change of [{ZS_APP_PRODUCTION_RELEASE_ENABLED:'true'},{ZS_APP_STAGE_SETUP_ONLY:undefined},{ZS_APP_STAGE_AUTOMATED_PROVISION:undefined},{APP_NATIVE_DEVELOPER_ENABLED:'false'},{APP_NATIVE_BFF_ORIGIN:origin}])assert.equal((await probe(head,{...probeEnv,...change})).status,404);
-  assert.equal((await probe(head,probeEnv,'?date=2026-12-31')).status,404);assert.equal((await probe(head,probeEnv,'','POST')).status,404);
-  const page=await probe(head);assert.equal(page.status,200);assert.match(page.headers.get('cache-control'),/no-store/);assert.match(page.headers.get('content-security-policy'),/default-src 'none'/);
-  const html=await page.text(),uris=[...html.matchAll(/href="(intent:[^"]+)"/g)].map(m=>m[1]);assert.equal(uris.length,2);
-  assert.equal(uris[0],"intent://com.android.calendar/events#Intent;scheme=content;action=android.intent.action.INSERT;package=com.samsung.android.calendar;l.beginTime=1798675200000;l.endTime=1798689600000;S.title=%E5%85%A8%E3%82%B9%E3%83%9E%20%E9%80%A3%E6%90%BA%E6%A4%9C%E8%A8%BC%EF%BC%88%E6%9E%B6%E7%A9%BA%EF%BC%89;S.eventLocation=%E6%9E%B6%E7%A9%BA%E4%BD%93%E8%82%B2%E9%A4%A8;S.description=%E6%9E%B6%E7%A9%BA%E5%82%99%E8%80%83%EF%BC%9A%E4%BF%9D%E5%AD%98%E3%81%97%E3%81%AA%E3%81%84%E3%81%A7%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84%E3%80%82;end");assert.equal(uris[1],"intent://com.android.calendar/events#Intent;scheme=content;action=android.intent.action.INSERT;l.beginTime=1798675200000;l.endTime=1798689600000;S.title=%E5%85%A8%E3%82%B9%E3%83%9E%20%E9%80%A3%E6%90%BA%E6%A4%9C%E8%A8%BC%EF%BC%88%E6%9E%B6%E7%A9%BA%EF%BC%89;S.eventLocation=%E6%9E%B6%E7%A9%BA%E4%BD%93%E8%82%B2%E9%A4%A8;S.description=%E6%9E%B6%E7%A9%BA%E5%82%99%E8%80%83%EF%BC%9A%E4%BF%9D%E5%AD%98%E3%81%97%E3%81%AA%E3%81%84%E3%81%A7%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84%E3%80%82;end");assert.doesNotMatch(html,/<script|browser_fallback_url|<form/);
-  for(const uri of uris){const parts=Object.fromEntries(uri.split('#Intent;')[1].split(';').filter(x=>x.includes('=')).map(x=>{const i=x.indexOf('=');return [x.slice(0,i),decodeURIComponent(x.slice(i+1))];}));assert.equal(parts.action,'android.intent.action.INSERT');assert.equal(new Date(Number(parts['l.beginTime'])).toISOString(),'2026-12-31T00:00:00.000Z');assert.equal(new Date(Number(parts['l.endTime'])).toISOString(),'2026-12-31T04:00:00.000Z');assert.equal(parts['S.eventLocation'],'架空体育館');}
-  const menu=async(h,e=probeEnv)=>worker(new Request(e.APP_NATIVE_BFF_ORIGIN+'/d1-app/liff/live.html',{headers:h}),e,{clock:()=>now,legacyAssets:{'live.html':'<body><button id="d1PerfOpen">通信時間</button></body>'}});
-  assert.match(await (await menu(head)).text(),/id="calendarProbeOpen"/);
-  sql.exec('UPDATE app_developer_accounts SET elevated=0');
-  try{assert.equal((await probe(head)).status,403);assert.doesNotMatch(await (await menu(head)).text(),/calendarProbeOpen/);}
-  finally{sql.exec('UPDATE app_developer_accounts SET elevated=1');}
-  assert.doesNotMatch(await (await menu(head,{...probeEnv,ZS_APP_STAGE_AUTOMATED_PROVISION:undefined})).text(),/calendarProbeOpen/);
+  const head=headers(devLogin,devInfo.csrfToken);
+  for(const headers of [{},head])assert.equal((await worker(new Request(probeOrigin+probePath,{headers}),probeEnv,{clock:()=>now})).status,404);
+  const menu=await worker(new Request(probeOrigin+'/d1-app/liff/live.html',{headers:head}),probeEnv,{clock:()=>now,legacyAssets:{'live.html':'<body><button id="d1PerfOpen">通信時間</button></body>'}});
+  assert.equal(menu.status,200);assert.doesNotMatch(await menu.text(),/calendarProbeOpen|calendar-probe\.html/);
  }
  // Receipt management stays closed until separately enabled, with real HTTP/session/CSRF fencing.
  {const receiptEnv={...devEnv,APP_NATIVE_RECEIPT_ENABLED:'true',APP_NATIVE_RECEIPT_GAS_URL:'https://script.google.com/macros/s/'+'a'.repeat(60)+'/exec',APP_NATIVE_RECEIPT_GAS_KEY:'c'.repeat(64)},on={...receiptEnv,APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED:'true'},head=headers(devLogin,devInfo.csrfToken),routes=['manage-list','manage-preview','manage-trash','manage-reconcile'];
