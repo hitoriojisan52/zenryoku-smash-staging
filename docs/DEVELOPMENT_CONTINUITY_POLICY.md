@@ -2,6 +2,10 @@
 
 採用日：2026-11-22／機能完成優先へ改訂：2026-11-23。適用先：検証用 `hitoriojisan52/zenryoku-smash-staging` のGitHubと、通常のChatGPTおよび利用可能なCodex/ChatGPT Workでの開発。**確定済み業務仕様・D1移行承認境界・本番承認制を変更しない**。優先順位は [SPEC_PRIORITY_POLICY.md](SPEC_PRIORITY_POLICY.md) が上位。
 
+## 2026/12/09 最新承認：設定操作のAI実行原則（D方式共通）
+
+[#789 確定方針](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789#issuecomment-7548969323)・[#517 実行方式](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7548970330)・[実装承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7549125639)。Cron、公開入口、LINE Webhook・リッチメニュー、GAS/LIFF等の外部設定はユーザーがチャット上で承認、AIが調査・設定・読戻し・保存・復旧を担当。既存直接連携→標準API/既存自動実行→既存実行器の最小適合を優先し、直接管理画面操作不可だけを理由に手動依頼しない。新規汎用実行器・起動専用コミット・無断拡権・課金なし。同一承認の再要求不要、現行owner/独立Environment/単回認可/排他/非再送/実データ・無料運用保護は承認済代替の実装検証まで維持。本人作業不可避時のみ事前可否と具体手順。初回V9公開の限定欠測条件を通常運用へ拡大しない。設定実績・読戻し・復旧可能性と手動操作削減を確認し、未実証は明記する。
+
 ## 2026/12/09 最新承認：本番残工程の既知障害一括再発防止
 
 [#517 一括照合・具体条件](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7536368614)、[承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7536391441)。残工程ごとに既知失敗・成功・承認済み対策と現行実行経路を実行前に照合し、既知の不要停止を防ぐ回帰・独立評価を完成条件とする。既存実装再利用、不要な管理機構・観測・全経路改修禁止。今回は閉鎖V9作成/配備/読戻しだけの真正D1/Worker NO_DATA・REST欠測対策、固定read/zero write/報告予算/既知不足/実変異直前完全rate/単回許可/排他/非再送を維持。欠測0/日次上界と扱わない。公開・実機開放・LINE・書込・費用は別扱い。実環境結果は別確認。

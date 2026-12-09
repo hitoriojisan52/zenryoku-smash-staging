@@ -1,6 +1,7 @@
 'use strict';
 // Fixed V9 LINE-only cutover. No application deployment, notification, D1,
-// menu creation, foreign link writes, webhook mutation, or automatic retry.
+// menu creation, foreign link writes, or automatic retry. Only the separate
+// initial-publication permit may set the fixed new webhook and default.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{execFileSync}=require('node:child_process'),{createHash}=require('node:crypto');
 const {loadGeneratedMenus}=require('./app-native-production-line-menu-execution.cjs');
 const {productionLineMenuTarget:target}=require('./app-native-production-full-menu.cjs');
@@ -13,31 +14,47 @@ const sha=v=>createHash('sha256').update(v).digest('hex'),digestOk=v=>typeof v==
 const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
 const same=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&same(a,b);
-const operations=['inspect','activate','rollback','status'];
-function scopeFor(revision,runNumber,operation,catalogDigest=null,requestId=null){
+const operations=['inspect','activate','rollback','status','publish'];
+const initialDigest='e51d26aa12656c8b29098b5c619a1dc4a1eabd33b29d98434f471d0aaac5dd2c';
+function scopeFor(revision,runNumber,operation,catalogDigest=null,requestId=null,surfaceRun=null,surfaceRecord=null){
  need(/^[a-f0-9]{40}$/.test(revision)&&pos(runNumber)&&runNumber>41&&operations.includes(operation),'SCOPE');
  need(operation==='inspect'?catalogDigest===null:digestOk(catalogDigest),'DIGEST');
  need(operation==='status'?requestOk(requestId):requestId===null,'REQUEST_ID');
- return {revision,workflowId,runNumber,operation,catalogDigest,requestId,designRecord,appRevision:version,menuPreparationRun:48023809125,registrationRun:48244364910,botBasicId:target.legacyLine.botBasicId,expectedWebhook:operation==='activate'?'new':operation==='inspect'?'observe':'old',operatorPreconditions:operation==='activate'?'public-ready-reviewed':operation==='rollback'?'closed-cron-off-old-webhook-restored':operation==='status'?'closed-cron-off-old-webhook-restored':'read-only',maxMutations:operation==='activate'?1:operation==='rollback'?2:0,maxLineCalls:64,maxTokenIssues:1};
+ need(operation==='publish'?runNumber>43&&catalogDigest===initialDigest&&pos(surfaceRun)&&pos(surfaceRecord):surfaceRun===null&&surfaceRecord===null,'SURFACE_SCOPE');
+ return {revision,workflowId,runNumber,operation,catalogDigest,requestId,designRecord,appRevision:version,menuPreparationRun:48023809125,registrationRun:48244364910,botBasicId:target.legacyLine.botBasicId,expectedWebhook:operation==='activate'?'new':operation==='inspect'?'observe':'old',operatorPreconditions:operation==='publish'?'surface-health-and-device-reviewed':operation==='activate'?'public-ready-reviewed':operation==='rollback'?'closed-cron-off-old-webhook-restored':operation==='status'?'closed-cron-off-old-webhook-restored':'read-only',maxMutations:operation==='activate'?1:['rollback','publish'].includes(operation)?2:0,maxLineCalls:64,maxTokenIssues:1,...(operation==='publish'?{surfaceRun,surfaceRecord,maxWebhookTests:2,releaseRecord:7548754815,settingsDesignRecord:7549125639}:{})};
 }
 const ownerRecord=(c,n)=>c?.id===n&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=8192;
 function parse(c){try{return JSON.parse(c.body)}catch{fail('RECORD')}}
 async function createAuthorization({env,event,get,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),runId=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record),i=event?.inputs;
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='prepare_line_menu'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repositoryId&&event.sender?.id===ownerId&&event.sender.login===owner&&i?.expected_sha===rev&&i?.initial_release_line_cutover==='true'&&modes.every(k=>i[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,runId,id].every(pos)&&n>41&&env.ZS_APP_PROD_FREE_CONFIRMED==='true'&&env.ZS_APP_PROD_SCOPE_CONFIRMED==='true','AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='prepare_line_menu'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repositoryId&&event.sender?.id===ownerId&&event.sender.login===owner&&i?.expected_sha===rev&&i?.initial_release_line_cutover==='true'&&(!Object.hasOwn(i,'initial_release_surface')||i.initial_release_surface==='false')&&modes.every(k=>i[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,runId,id].every(pos)&&n>41&&env.ZS_APP_PROD_FREE_CONFIRMED==='true'&&env.ZS_APP_PROD_SCOPE_CONFIRMED==='true','AUTH');
  let immutable=null,scope=null,deadline=0,terminal=false,claimed=false;
  async function refresh(){
   need(!terminal,'AUTH_TERMINAL');
   try{
    const p=await get('/issues/comments/'+id);need(ownerRecord(p,id),'PERMIT');const v=parse(p);
-   const s=scopeFor(rev,n,v.operation,v.catalogDigest,v.requestId);
+   const s=scopeFor(rev,n,v.operation,v.catalogDigest,v.requestId,v.surfaceRun??null,v.surfaceRecord??null);
    need(pos(v.approvalRecord)&&v.approvalRecord!==id&&exact(v,{kind:'zs-prod-line-cutover-permit-v1',approvalRecord:v.approvalRecord,...s,validUntil:v.validUntil}),'PERMIT');
    const a=await get('/issues/comments/'+v.approvalRecord),r=await get('/actions/runs/'+runId),m=await get('/branches/main'),prod=await get('/branches/production');
    need(ownerRecord(a,v.approvalRecord)&&exact(parse(a),{kind:'zs-prod-line-cutover-approval-v1',...s})&&m?.commit?.sha===rev&&prod?.commit?.sha===production,'APPROVAL');
    need(r?.id===runId&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repositoryId&&r.head_repository?.id===repositoryId,'RUN');
    const now=clock(),approved=Date.parse(a.created_at),created=Date.parse(p.created_at),started=Date.parse(r.created_at),until=Date.parse(v.validUntil);
    need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&approved<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000,'WINDOW');
-   const mark=JSON.stringify([p.body,p.created_at,a.body,a.created_at]);need(immutable===null||immutable===mark,'CHANGED');
+   let surfaceMark=null;
+   if(s.operation==='publish'){
+    // Require the same main, a completed, separately authorized surface run,
+    // and owner evidence after log readback and the required real-device check.
+    // A successful job alone is not a substitute for that evidence.
+    const c=await get('/issues/comments/'+s.surfaceRecord),sr=await get('/actions/runs/'+s.surfaceRun);
+    need(ownerRecord(c,s.surfaceRecord)&&exact(parse(c),{kind:'zs-prod-release-surface-witness-v1',revision:rev,runId:s.surfaceRun,appRevision:version,activeVersion:9,cronCount:2,publicEnabled:true,previewEnabled:false,healthVerified:true,unauthenticatedRefused:true,realDeviceVerified:true,retryAllowed:false}),'SURFACE_RECORD');
+    need(sr?.id===s.surfaceRun&&sr.workflow_id===workflowId&&sr.run_number>42&&sr.run_number<n&&sr.run_attempt===1&&sr.head_sha===rev&&sr.head_branch==='main'&&sr.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(sr.path)&&sr.status==='completed'&&sr.conclusion==='success'&&sr.actor?.id===ownerId&&sr.triggering_actor?.id===ownerId&&sr.repository?.id===repositoryId&&sr.head_repository?.id===repositoryId,'SURFACE_RUN');
+    const finished=Date.parse(sr.updated_at),witnessAt=Date.parse(c.created_at);
+    need(Number.isFinite(finished)&&Number.isFinite(witnessAt)&&finished<=witnessAt&&witnessAt<=approved&&started-finished<=3600000,'SURFACE_AGE');
+    const jobs=await get('/actions/runs/'+s.surfaceRun+'/jobs?per_page=10');
+    need(Array.isArray(jobs?.jobs)&&jobs.total_count===jobs.jobs.length&&new Set(jobs.jobs.map(j=>j.name)).size===jobs.jobs.length&&jobs.jobs.filter(j=>j.name==='publish_initial_surface'&&j.status==='completed'&&j.conclusion==='success').length===1&&jobs.jobs.filter(j=>j.name==='offline'&&j.status==='completed'&&j.conclusion==='success').length===1&&jobs.jobs.every(j=>['publish_initial_surface','offline'].includes(j.name)||j.conclusion==='skipped'),'SURFACE_JOBS');
+    surfaceMark=[c.body,c.created_at,sr.updated_at];
+   }
+   const mark=JSON.stringify([p.body,p.created_at,a.body,a.created_at,surfaceMark]);need(immutable===null||immutable===mark,'CHANGED');
    immutable=mark;scope=s;deadline=until;return true;
   }catch(e){terminal=true;throw e}
  }
@@ -47,11 +64,12 @@ async function createAuthorization({env,event,get,clock=Date.now}){
 async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),oldHash=oldWebhookHash}){
  const scope=auth.scope,mode=scope.operation;auth.claim();
  need(operations.includes(mode)&&typeof fetcher==='function'&&/^\S{30,500}$/.test(token||''),'RUNNER');
- let calls=0,writes=0,requestId=null;
+ let calls=0,writes=0,requestId=null,webhookWrites=0,webhookWriteAttempts=0,webhookTests=0;
  const api=async(method,p,{body,allowed=[200],image=false,mutation=false}={})=>{
   auth.local();need(++calls<=scope.maxLineCalls,'CALL_LIMIT');
   if(mutation){await auth.refresh();auth.local();need(++writes<=scope.maxMutations,'MUTATION_LIMIT');report({stage:'mutation_intent',operation:mode,mutation:writes});}
   const host=image?'https://api-data.line.me':'https://api.line.me',headers={authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})};
+  if(method==='PUT'&&p==='/channel/webhook/endpoint'){need(mode==='publish'&&mutation&&++webhookWriteAttempts===1,'WEBHOOK_SCOPE');}
   const r=await fetcher(host+'/v2/bot'+p,{method,headers,redirect:'manual',signal:AbortSignal.timeout(12000),...(body?{body:JSON.stringify(body)}:{})});
   need(r?.redirected===false&&r.headers?.get('retry-after')===null&&allowed.includes(r.status),'HTTP');
   if(image)return Buffer.from(await r.arrayBuffer());
@@ -73,7 +91,7 @@ async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>
   return selected;
  };
  try{
-  const who=await bot(),hook=await webhook(),cat=await metadata(),registration=cat[0].id,initial=await defaultState(registration);
+  const who=await bot();let hook=await webhook();const cat=await metadata(),registration=cat[0].id,initial=await defaultState(registration);
   need(hook!=='foreign'&&initial!=='foreign','FOREIGN_STATE');
   const groups=new Map(),images=[];
   for(const x of cat){
@@ -93,6 +111,24 @@ async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>
    need(initial==='manager_unobservable','DEFAULT_BASELINE');await verify(initial);
    await api('POST','/user/all/richmenu/'+registration,{mutation:true});
    await verify('candidate');result={state:'default_activated',defaultState:'candidate',webhookState:hook};
+  }else if(mode==='publish'){
+   need(initial==='manager_unobservable'&&hook==='old'&&scope.maxWebhookTests===2,'PUBLICATION_BASELINE');
+   const test=async body=>{
+    await auth.refresh();auth.local();need(++webhookTests<=scope.maxWebhookTests,'TEST_LIMIT');
+    report({stage:'webhook_test_intent',test:webhookTests});
+    const v=(await api('POST','/channel/webhook/test',{body})).value;
+    need(v?.success===true&&v.statusCode===200,'WEBHOOK_TEST');
+   };
+   await verify(initial);await test({endpoint:newWebhook});await verify(initial);
+   // The old endpoint is validated by its retained hash; do not log the URL.
+   // A failure after PUT is never retried, and requires explicit reconciliation.
+   await api('PUT','/channel/webhook/endpoint',{body:{endpoint:newWebhook},mutation:true});
+   // LINE documents that the endpoint update may take a minute to propagate.
+   await wait(60000);auth.local();hook='new';await verify(initial);webhookWrites=1;
+   await test({});await verify(initial);
+   await api('POST','/user/all/richmenu/'+registration,{mutation:true});
+   await verify('candidate');
+   result={state:'webhook_and_default_activated',defaultState:'candidate',webhookState:hook,webhookVerified:true};
   }else if(mode==='rollback'){
    need(['candidate','manager_unobservable'].includes(initial),'ROLLBACK_BASELINE');
    const body={operations:cat.map(x=>({type:'unlink',from:x.id}))};
@@ -114,8 +150,8 @@ async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>
    need(['ongoing','succeeded','failed'].includes(phase),'BATCH_PHASE');await verify(initial);
    result={state:'batch_status',phase,requestId:scope.requestId,candidateLinksVerified:false,reconciliationRequired:true,defaultState:initial,webhookState:hook};
   }
-  await auth.refresh();return {...result,catalogDigest,menuCount:25,imageGroups:7,lineCalls:calls,mutations:writes,notificationSends:0,webhookWrites:0,workerCalls:0,databaseCalls:0,foreignIndividualLinksObserved:false,retryAllowed:false};
- }catch(e){report({stage:writes?'result_requires_reconciliation':'pre_mutation_stop',calls,writes,requestId,retryAllowed:false});throw e}
+  await auth.refresh();return {...result,catalogDigest,menuCount:25,imageGroups:7,lineCalls:calls,mutations:writes,notificationSends:0,webhookWrites,workerCalls:mode==='publish'?null:0,databaseCalls:mode==='publish'?null:0,...(mode==='publish'?{webhookTestRequests:webhookTests,directDatabaseCalls:0,accountQuotaVerified:false}:{}),foreignIndividualLinksObserved:false,retryAllowed:false};
+ }catch(e){report({stage:writes?'result_requires_reconciliation':'pre_mutation_stop',calls,writes,requestId,webhookWrites,webhookWriteAttempts,webhookTests,retryAllowed:false});throw e}
 }
 async function main(){
  const env=process.env,root=path.resolve(__dirname,'..'),pinned=path.join(root,'apac-approved-source');
