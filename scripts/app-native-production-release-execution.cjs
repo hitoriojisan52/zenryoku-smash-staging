@@ -116,7 +116,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{},obse
  const origin=productionLineMenuTarget.origin;
  const check=async(path,status)=>{
   tick();need(++publicChecks<=auth.scope.maxPublicChecks,'PUBLIC_BUDGET');
-  const r=await fetcher(origin+path,{method:'GET',redirect:'manual',headers:{accept:'application/json',origin},signal:AbortSignal.timeout(15000)});
+  const r=await fetcher(origin+path,{method:'GET',redirect:'manual',headers:{accept:'application/json',origin,'x-zs-request':'1'},signal:AbortSignal.timeout(15000)});
   need(r.status===status&&r.redirected===false&&r.headers?.get('retry-after')==null,'PUBLIC_HTTP');
   const b=await r.json();return b;
  };

@@ -32,6 +32,66 @@ function fixture(){
  // No fictional identifier can pass the real fixed account/worker hash.
  f=fixture();a=await authorize(f.args);let calls=0;
  await assert.rejects(execute({env:{ZS_APP_PROD_ACCOUNT_ID:'5817f07a73dbb56011012074ce1b11c5',ZS_APP_PROD_BOOTSTRAP_TOKEN:'x'.repeat(40),ZS_APP_PROD_ZONE_READ_TOKEN:'y'.repeat(40)},auth:a,fetcher:async()=>{calls++;throw Error('unexpected')},clock:()=>now}),/CONFIG/);assert.equal(calls,0);
+
+ // Test the real HTTP transport with a fictional identity commitment only.
+ // No production identifier, token or actual network request is used.
+ const initPath=require.resolve('../scripts/app-native-production-initialization-execution.cjs'),execPath=require.resolve('../scripts/app-native-production-release-execution.cjs');
+ const init=require(initPath),original=init.targetCommitment,originalModule=require.cache[execPath];
+ const {targetHash}=require('../scripts/app-native-production-version-reset.cjs');
+ const {cron}=require('../scripts/app-native-production-release-surface.cjs');
+ const fakeAccount='a'.repeat(32),fakeWorker='b'.repeat(32),fakeToken='t'.repeat(40),fakeZone='z'.repeat(40);
+ let fixtureExecute;
+ try{
+  init.targetCommitment=x=>x.accountId===fakeAccount&&x.workerId===fakeWorker&&x.databaseId===pins.sourceDb?targetHash:'wrong';
+  delete require.cache[execPath];fixtureExecute=require(execPath).execute;
+ }finally{init.targetCommitment=original;require.cache[execPath]=originalModule}
+ const origin='https://zenryoku-smash-app-prd.zensuma.workers.dev',prefix='https://api.cloudflare.com/client/v4/accounts/'+fakeAccount+'/',sp='workers/scripts/'+pins.worker,wl=prefix+'workers/workers?page=1&per_page=100';
+ async function transport(fault){
+  const f=fixture(),auth=await authorize(f.args),calls=[],reports=[];
+  let publicEnabled=false,scheduled=[];
+  const observed=()=>({worker:pins.worker,appRevision:pins.appRevision,database:pins.database,version:9,versionCount:8,deploymentCount:7,
+   versionHash:pins.versionHash,deploymentHash:pins.deploymentHash,percentage:100,publicEnabled,previewEnabled:false,isolated:true,bindingsVerified:true,cron:scheduled});
+  const rateHeaders={ratelimit:'"default";r=1100;t=60','ratelimit-policy':'"default";q=1200;w=300'};
+  const response=(body,status=200,rate=true)=>new Response(JSON.stringify(body),{status,headers:rate?rateHeaders:{}});
+  const fetcher=async(url,o)=>{
+   calls.push([o.method,url]);assert.equal(o.redirect,'manual');
+   if(url===wl&&o.method==='GET'){
+    assert.equal(o.headers.authorization,'Bearer '+fakeToken);
+    return response({success:true,result:[{name:pins.worker,id:fakeWorker,subdomain:{enabled:publicEnabled,previews_enabled:false}}],result_info:{page:1,count:1,total_count:1,total_pages:1}},200,fault!=='rate-missing');
+   }
+   if(url===prefix+sp+'/schedules'&&o.method==='PUT'){
+    assert.equal(o.headers.authorization,'Bearer '+fakeToken);assert.deepEqual(JSON.parse(o.body),cron.map(x=>({cron:x})));
+    scheduled=[...cron];if(fault==='cron-unknown')throw Error('transport');
+    return response({success:true,errors:[],result:{schedules:scheduled.map(cron=>({cron}))}});
+   }
+   if(url===prefix+sp+'/subdomain'&&o.method==='POST'){
+    assert.equal(o.headers.authorization,'Bearer '+fakeToken);assert.deepEqual(JSON.parse(o.body),{enabled:true,previews_enabled:false});
+    publicEnabled=true;if(fault==='open-unknown')throw Error('transport');
+    return response({success:true,errors:[],result:{enabled:true,previews_enabled:false}});
+   }
+   if(url===origin+'/d1-app/v1/health'&&o.method==='GET'){
+    assert.equal(o.headers.authorization,undefined);
+    return response({ok:fault!=='health',service:'production-normal-candidate',d1:true,businessEnabled:true,setupEnabled:false,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true});
+   }
+   if(url===origin+'/d1-app/v1/auth/session'&&o.method==='GET'){
+    assert.equal(o.headers['x-zs-request'],'1');assert.equal(o.headers.cookie,undefined);assert.equal(o.headers.authorization,undefined);
+    return response({ok:false,error:'unauthorized'},401,false);
+   }
+   assert.fail('unexpected request '+o.method+' '+url);
+  };
+  const run=()=>fixtureExecute({env:{ZS_APP_PROD_ACCOUNT_ID:fakeAccount,ZS_APP_PROD_BOOTSTRAP_TOKEN:fakeToken,ZS_APP_PROD_ZONE_READ_TOKEN:fakeZone},auth,fetcher,clock:()=>now,observer:async()=>observed(),report:(name,value)=>reports.push({name,value})});
+  return {run,calls,reports};
+ }
+ let tr=await transport(),result=await tr.run();
+ assert.equal(result.state,'surface-configured-health-verified');assert.equal(result.healthVerified,true);assert.equal(result.unauthenticatedRefused,true);assert.equal(result.realDeviceVerified,false);assert.equal(result.accountQuotaVerified,false);
+ assert.deepEqual(tr.calls.filter(c=>c[0]!=='GET').map(c=>c[0]),['PUT','POST']);
+ await assert.rejects(tr.run,/REPLAY/);
+ for(const fault of ['rate-missing','cron-unknown','open-unknown','health']){
+  tr=await transport(fault);await assert.rejects(tr.run);
+  const writes=tr.calls.filter(c=>c[0]!=='GET').map(c=>c[0]);
+  assert.deepEqual(writes,fault==='rate-missing'?[]:fault==='cron-unknown'?['PUT']:['PUT','POST']);
+  await assert.rejects(tr.run,/REPLAY/);
+ }
  const wf=fs.readFileSync(path.resolve(__dirname,'..',workflow),'utf8');
  for(const name of ['deploy_closed','prepare_line_menu','migrate_apac','reserve_initial_developer']){
   const part=wf.split('\n  '+name+':\n')[1].split(/\n  [a-z_]+:\n/)[0];assert.match(part,/!inputs\.initial_release_surface/);
