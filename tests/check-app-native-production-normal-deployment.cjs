@@ -378,6 +378,41 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,created:{...publicNew,resources:{...publicNew.resources,script_runtime:{compatibility_flags:['nodejs_compat']}}}}}),/PUBLIC_SETTINGS/);
  console.log('Public ordinary code-only version/upload/activation/rollback: preserved APAC surface/bindings/schema, settings contradictions rejected; no remote authorization');
 
+ // Exercise the actual two-mutation sequence with the already verified
+ // fictional inventory. No live transport, no credential or config write.
+ const {createPublicOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+ const runPublicSequence=async(fault)=>{
+  let time=deployedAt,posts=[],gets=[],reports=[],measures=0,reads=0;
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const quota=()=>{const date=new Date(time).toISOString(),day=date.slice(0,10);return {d1:{day,observedAt:date,withinReserve:true,rowsRead:100,rowsWritten:5},worker:{day,observedAt:date,withinReserve:true,requests:100}}};
+  const seq=createPublicOrdinaryUpdateSequence({...publicArgs,clock:()=>time,authorize,
+   measure:async()=>{measures++;const q=quota();if(fault==='quota'&&measures===2)q.worker.withinReserve=false;return q},
+   reserve:()=>fault!=='budget',fresh:async()=>({name:'default',at:time,remaining:1100,seconds:60}),
+   readBefore:async()=>publicBefore,
+   readCreated:async id=>{reads++;assert.equal(id,vId(21));time=deployedAt+2000;return fault==='created-drift'?{...publicCreated,schedules:[]}:publicCreated},
+   readAfter:async id=>{reads++;assert.equal(id,vId(21));time=publicAt;return fault==='final-drift'?{...publicAfter,schedules:[]}:publicAfter},
+   request:async(url,o,kind)=>{posts.push(kind);assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
+    const upload=kind==='PUBLIC_UPLOAD';
+    assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+input.accountId+'/workers/scripts/'+spec.worker+(upload?'/versions?bindings_inherit=strict':'/deployments'));
+    if(upload){const meta=JSON.parse(await o.body.get('metadata').text());assert.equal(meta.keep_assets,true);assert.equal(meta.bindings.find(b=>b.name==='APP_NATIVE_BFF_DB').id,input.databaseId)}
+    else assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+    if(fault==='upload-unknown'&&upload||fault==='deploy-unknown'&&!upload)throw Error('fictional transport');
+    return new Response(JSON.stringify({success:true,errors:[],result:upload?{id:fault==='upload-ack'?vId(22):vId(21),number:21}:{id:fault==='deploy-ack'?vId(999):publicHistory[0].id}}),{status:200,headers:{ratelimit:'"default";r=1100;t=60','ratelimit-policy':'"default";q=1200;w=300'}});
+   },
+   publicGet:async(url,o)=>{gets.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const isHealth=url===input.origin+'/d1-app/v1/health';if(isHealth)return new Response(JSON.stringify({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:!(fault==='health'&&posts.length===2)}),{status:200});
+    assert.equal(url,input.origin+'/d1-app/v1/auth/session');return new Response(JSON.stringify({ok:false,error:'unauthorized'}),{status:401})},
+   report:(name,data)=>reports.push({name,data})});
+  let result;
+  if(fault)await assert.rejects(seq);else result=await seq();
+  await assert.rejects(seq,/PUBLIC_REPEAT_NO_RETRY/);
+  const expected=['quota','budget'].includes(fault)?0:['upload-unknown','upload-ack','created-drift'].includes(fault)?1:2;
+  assert.equal(posts.length,expected);
+  if(expected>0&&fault)assert.ok(reports.some(r=>r.name==='PUBLIC_STOP_NO_RETRY'));
+  if(!fault){assert.equal(reads,2);assert.equal(gets.length,4);assert.equal(result.healthVerified,true);assert.equal(result.unauthenticatedRefused,true);assert.equal(result.versionUploads,1);assert.equal(result.deploymentPosts,1);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);assert.equal(result.rollbackPlan,undefined);}
+ };
+ for(const fault of [null,'quota','budget','upload-unknown','upload-ack','created-drift','deploy-unknown','deploy-ack','final-drift','health'])await runPublicSequence(fault);
+ console.log('Public ordinary execution sequence: one success, nine stop/no-retry scenarios, strict quota and fixed GET/POST scope PASS');
+
  // Reuse the exact APAC fixture for the new closed activation and
  // read-only unknown-result contracts. Never accept a different live
  // setting, bundle, version hash, history or public route.
