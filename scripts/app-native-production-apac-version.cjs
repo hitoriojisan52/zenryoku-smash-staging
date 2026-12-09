@@ -12,13 +12,13 @@ const {createClient,createBoundedReadRate,targetHash,versionHash,parseLimits}=re
 const {createMainProof,createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
 const {complete}=require('./app-native-production-upload-diagnostic.cjs');
 const {rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
-const {makeInitialFriendshipPlan,verifyInitialFriendshipBatch,verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
+const {makeRegisteredReadPlan,verifyRegisteredRead,verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
 const {collectInitialQuotaEvidence}=require('./app-native-production-initialization-evidence.cjs');
 const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {plan,normalize,compare,usage,quotaRoom,verifyDatabases,verifyDeployment}=require('./app-native-production-apac-migration.cjs');
 const {buildPlan}=require('./app-native-production-schema.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repoId=1459765623;
-const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753,approvalRecord=7533247001,safetyRecord=7534514351,ratePolicyRecord=7535234424,completionPolicyRecord=7536391441;
+const workflow='.github/workflows/app-native-production-normal-closed.yml',workflowId=442113753,approvalRecord=7533247001,safetyRecord=7534514351,ratePolicyRecord=7535234424,completionPolicyRecord=7536391441,registrationPolicyRecord=7537347152;
 const sourceId='f53689ca-9164-4255-9164-6be17cd031e2',targetId='8c1b5f39-966a-441b-87ba-e57d07ab44a7',targetName=spec.database+'-apac';
 const activeHash='119976c652d255c520176388d26adb56d059786d8e1c162e421ed31b5be9882c',deploymentHash='586ce0396b1ca5b21e9beb3ced531acdf94d3bc1fd32b8bc167866f0063942f2';
 class ApacFailure extends Error{}
@@ -31,7 +31,7 @@ const hash=v=>createHash('sha256').update(v).digest('hex'),hex=v=>typeof v==='st
 const otherModes=['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
 function permitFor(revision,runNumber,validUntil,phase='upload',evidenceRecord=null,failureRecord=null){
  need(['upload','deploy','reconcile'].includes(phase)&&(phase==='upload'?evidenceRecord===null&&failureRecord===null:pos(evidenceRecord)&&(phase==='reconcile'?failureRecord===null||pos(failureRecord):failureRecord===null)),'PERMIT');
- return {kind:'zs-prod-apac-v9-'+phase+'-permit-v2',approvalRecord,safetyRecord,ratePolicyRecord,completionPolicyRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,phase,evidenceRecord,failureRecord,validUntil};
+ return {kind:'zs-prod-apac-v9-'+phase+'-permit-v2',approvalRecord,safetyRecord,ratePolicyRecord,completionPolicyRecord,registrationPolicyRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,phase,evidenceRecord,failureRecord,validUntil};
 }
 // Only an exact owner-authored record of a prior run is accepted; no
 // runtime code, SQL, target IDs or request bodies can be supplied by it.
@@ -50,23 +50,24 @@ function verifyEvidenceRun(r,e,created,success){
 }
 async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>34&&id!==approvalRecord&&id!==safetyRecord&&id!==ratePolicyRecord&&id!==completionPolicyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>35&&id!==registrationPolicyRecord&&id!==approvalRecord&&id!==safetyRecord&&id!==ratePolicyRecord&&id!==completionPolicyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
  let original,deadline,checks=0,phase,evidence=null,failure=null,priorAttemptAt=null,evidenceBody,failureBody,reconciledBody;
  const check=async()=>{
   need(++checks<=4&&await proveMain(rev)===true,'MAIN');
-  const a=await get('/issues/comments/'+approvalRecord),safety=await get('/issues/comments/'+safetyRecord),ratePolicy=await get('/issues/comments/'+ratePolicyRecord),completion=await get('/issues/comments/'+completionPolicyRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48174998049'),proof=await get('/issues/comments/7533155922');
+  const a=await get('/issues/comments/'+approvalRecord),safety=await get('/issues/comments/'+safetyRecord),ratePolicy=await get('/issues/comments/'+ratePolicyRecord),completion=await get('/issues/comments/'+completionPolicyRecord),registrationPolicy=await get('/issues/comments/'+registrationPolicyRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48174998049'),proof=await get('/issues/comments/7533155922');
   need(f?.id===48174998049&&f.workflow_id===workflowId&&f.run_number===29&&f.run_attempt===1&&f.head_sha==='868c7d2749851e8bd89c9da9e29dd584162880d3'&&f.status==='completed'&&f.conclusion==='success'&&ownerComment(proof,7533155922)&&proof.body.includes('run48174998049 #29')&&proof.body.includes("state:'copied-and-verified'")&&proof.body.includes('rowsMatch:true')&&proof.body.includes('retryAllowed:false'),'RECONCILE_RUN');
   need(ownerComment(safety,safetyRecord)&&safety.body.includes('DB照合処理の一括化およびAPI利用制限情報欠落時の読取り専用GETの限定的な再取得を承認します。'),'SAFETY_APPROVAL');
   need(ownerComment(ratePolicy,ratePolicyRecord)&&ratePolicy.body.includes('利用制限情報の欠落対策について、利用量取得障害対策と同様の考え方で抜本的に見直す方針を承認します。'),'RATE_POLICY_APPROVAL');
   need(ownerComment(completion,completionPolicyRecord)&&completion.body.includes('本番移行残工程の一括再発防止対策について、提示されたVersion 9作成・閉鎖配備・読戻しに限定するD1真正NO_DATA対策およびREST利用制限欠落対策の適用を承認します。'),'COMPLETION_POLICY_APPROVAL');
+  need(ownerComment(registrationPolicy,registrationPolicyRecord)&&registrationPolicy.body.includes('初期登録直後の固定件数による確認を、登録済み本番データの整合性・保全確認へ変更する対策を承認します。'),'REGISTRATION_POLICY_APPROVAL');
   need(ownerComment(a,approvalRecord)&&a.body.includes('新APAC DBへの本番接続先変更およびアプリケーション名称変更を一括で実施する方針を承認します。')&&ownerComment(p,id)&&(original===undefined||original===p.body),'APPROVAL');
   need(r?.id===run&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId,'RUN');
   let v;try{v=JSON.parse(p.body)}catch{fail('PERMIT')}
   need(exact(v,permitFor(rev,n,v?.validUntil,v?.phase,v?.evidenceRecord,v?.failureRecord)),'PERMIT');
   phase=v.phase;
   if(phase!=='upload'){
-   const ids=[id,approvalRecord,safetyRecord,ratePolicyRecord,completionPolicyRecord,7533155922,v.evidenceRecord,...(v.failureRecord===null?[]:[v.failureRecord])];
+   const ids=[id,approvalRecord,safetyRecord,ratePolicyRecord,completionPolicyRecord,registrationPolicyRecord,7533155922,v.evidenceRecord,...(v.failureRecord===null?[]:[v.failureRecord])];
    need(new Set(ids).size===ids.length,'EVIDENCE');
    const c=await get('/issues/comments/'+v.evidenceRecord);
    need(ownerComment(c,v.evidenceRecord)&&(evidenceBody===undefined||evidenceBody===c.body)&&Date.parse(completion.created_at)<=Date.parse(c.created_at)&&Date.parse(c.created_at)<=Date.parse(p.created_at),'EVIDENCE');
@@ -98,7 +99,7 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
    }
   }
   const now=clock(),approved=Date.parse(a.created_at),created=Date.parse(p.created_at),started=Date.parse(r.created_at),until=Date.parse(v.validUntil);
-  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&Date.parse(f.updated_at)<=Date.parse(proof.created_at)&&Date.parse(proof.created_at)<=approved&&approved<=Date.parse(safety.created_at)&&Date.parse(safety.created_at)<=Date.parse(ratePolicy.created_at)&&Date.parse(ratePolicy.created_at)<=Date.parse(completion.created_at)&&Date.parse(completion.created_at)<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
+  need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&Date.parse(f.updated_at)<=Date.parse(proof.created_at)&&Date.parse(proof.created_at)<=approved&&approved<=Date.parse(safety.created_at)&&Date.parse(safety.created_at)<=Date.parse(ratePolicy.created_at)&&Date.parse(ratePolicy.created_at)<=Date.parse(completion.created_at)&&Date.parse(completion.created_at)<=Date.parse(registrationPolicy.created_at)&&Date.parse(registrationPolicy.created_at)<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
   original=p.body;deadline=until;return true;
  };
  await check();return Object.freeze({check,phase,evidence,failure,priorAttemptAt,local:()=>need(clock()<deadline,'WINDOW')});
@@ -111,14 +112,14 @@ const stages=new Set(['QUOTA','PRIOR','BOOKMARKS','SOURCE_ROWS','TARGET_ROWS','R
 const reasonGroups={
  'PRODUCTION_VERSION_RESET_NO_GO_':['REST_LIMIT_UNKNOWN','REST_LIMIT','REST_READ_FAILED','REST_SCOPE','REST_READ_SCOPE','REST_REPEAT','TARGET'],
  'PRODUCTION_REGISTRATION_EVIDENCE_NO_GO_':['REST_RATE','REST_RATE_STALE','SQL_UNKNOWN_NO_RETRY','SQL_METRICS_OR_SHAPE'],
- 'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_':['SQL_RESULT','SQL_METRICS','SQL_BUDGET','CATALOG','CATALOG_INCOMPLETE','FRIENDSHIP_SCHEMA_SOURCE','REGISTRATION','NOT_EMPTY'],
+ 'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_':['SQL_RESULT','SQL_METRICS','SQL_BUDGET','CATALOG','CATALOG_INCOMPLETE','FRIENDSHIP_SCHEMA_SOURCE','REGISTRATION','NOT_EMPTY','REGISTERED_SHAPE','REGISTERED_FRIENDSHIP'],
  'PRODUCTION_UPLOAD_DIAGNOSTIC_NO_GO_':['INVENTORY'],
  'PRODUCTION_INIT_PACKAGE_NO_GO_':['QUOTA'],
  'PRODUCTION_INIT_PREFLIGHT_NO_GO_':['WORKER_ANALYTICS_HTTP','WORKER_ANALYTICS_UNAVAILABLE','WORKER_ANALYTICS_ERROR','WORKER_ANALYTICS_UNKNOWN','WORKER_NO_DATA','WORKER_RESERVE'],
  'ZS_APP_STAGE_QUOTA_PREFLIGHT_':['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE'],
  'PRODUCTION_NORMAL_EXECUTION_NO_GO_':['ORDINARY_TARGET','ORDINARY_SURFACE','ORDINARY_SETTINGS','RELEASE_UPLOAD_D1_MEASURED_REQUIRED','UNKNOWN_QUOTA_EVIDENCE','UNKNOWN_QUOTA_WORKER_RESERVE','REST_RATE','REST_RETRY_AFTER','REST_POLICY_PARTIAL','REST_POLICY_INVALID','REST_POLICY_RESERVE','REST_POLICY_GLOBAL_CONFLICT'],
  'PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_':['APAC_PACKAGE','APAC_TARGET','APAC_BINDINGS','APAC_PRIOR','APAC_PRIOR_CODE','ORDINARY_SCOPE','ORDINARY_ACTIVE_VERSION','ORDINARY_DEPLOYMENT_HISTORY','BINDINGS','PACKAGE','RELEASE_VERSION_READBACK','RELEASE_VERSION_HISTORY','RELEASE_VERSION_CODE','RELEASE_VERSION_BINDINGS'],
- 'PROD_APAC_VERSION_':['HTTP','CALL_LIMIT','READ_SCOPE','SQL_SCOPE','SQL','SQL_METRICS','READ_BUDGET','RESPONSE_SIZE','RESPONSE_JSON','BOOKMARK','DB_CHANGED','FK','ROWS_CHANGED','VERSION','TARGET','TARGET_OR_CLOSURE','PRIOR_CHANGED','CREATED_BINDINGS','CREATED_VERSION','READBACK_BUDGET','RATE_HEADER_MISSING','RATE_HEADER_CONFLICT','RATE_HEADER_REJECTED','SAFETY_APPROVAL','RATE_POLICY_APPROVAL','COMPLETION_POLICY_APPROVAL','EVIDENCE','EVIDENCE_RUN','WINDOW','MAIN','AUTH','APPROVAL','PERMIT'],
+ 'PROD_APAC_VERSION_':['HTTP','CALL_LIMIT','READ_SCOPE','SQL_SCOPE','SQL','SQL_METRICS','READ_BUDGET','RESPONSE_SIZE','RESPONSE_JSON','BOOKMARK','DB_CHANGED','FK','ROWS_CHANGED','VERSION','TARGET','TARGET_OR_CLOSURE','PRIOR_CHANGED','CREATED_BINDINGS','CREATED_VERSION','READBACK_BUDGET','RATE_HEADER_MISSING','RATE_HEADER_CONFLICT','RATE_HEADER_REJECTED','SAFETY_APPROVAL','RATE_POLICY_APPROVAL','COMPLETION_POLICY_APPROVAL','REGISTRATION_POLICY_APPROVAL','EVIDENCE','EVIDENCE_RUN','WINDOW','MAIN','AUTH','APPROVAL','PERMIT'],
  'PROD_APAC_':['DATABASES','DEPLOYMENT','QUOTA','DATA_MISMATCH','ROW_SHAPE','ROW_LIMIT','ROW_TYPE']
 };
 const reasons=new Map(Object.entries(reasonGroups).flatMap(([prefix,codes])=>codes.map(c=>[prefix+c,c])));
@@ -132,7 +133,7 @@ const catalogSql='SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY rowi
 // Fixed 66 read-only statements per database: exact same checks and bounds
 // as the old 4 snapshot batches + 1 registration batch, no arbitrary SQL.
 function createParityRead(subject){
- const p=plan(),registration=makeInitialFriendshipPlan(subject),reg=registration.batches[2];
+ const p=plan(),reg=makeRegisteredReadPlan(subject);
  const batch=[catalogSql,...p.map(t=>t.sql),'PRAGMA foreign_key_check'].map(sql=>({sql,params:[]})).concat(reg);
  need(p.length===61&&reg.length===3&&batch.length===66,'SQL_SCOPE');
  const body=JSON.stringify({batch});
@@ -148,9 +149,7 @@ function createParityRead(subject){
   need(rows.every((rs,i)=>rs.every(row=>row.length===p[i].columns.length)),'SQL');
   need(usage(p,rows).count===60,'ROWS_CHANGED');
   report('PARITY_ROWS_VERIFIED',{tables:61,rows:60,foreignKeysVerified:true});
-  // The existing registration verifier is deliberately unchanged. Its
-  // exact fixed failure codes now survive the outer stage sanitizer.
-  const registrationResult=verifyInitialFriendshipBatch(registration,2,{success:true,result:b.result.slice(63)});
+  const registrationResult=verifyRegisteredRead({success:true,result:b.result.slice(63)},report);
   report('PARITY_REGISTRATION_VERIFIED',{rowsRead:registrationResult.rowsRead,rowsWritten:registrationResult.rowsWritten});
   return {rows,reads,registrationVerified:true};
  }
@@ -261,7 +260,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  const start=clock(),day=new Date(start).toISOString().slice(0,10),api='https://api.cloudflare.com/client/v4/',prefix=api+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,zone='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const tick=()=>{auth.local();const t=clock();need(t>=start&&t-start<540000&&new Date(t).toISOString().slice(0,10)===day,'WINDOW');return t};
  const phase=auth.phase,evidence=auth.evidence;need(['upload','deploy','reconcile'].includes(phase),'AUTH');
- const parity=createParityRead(env.ZS_APP_PROD_OWNER_LINE_USER_ID),registration=makeInitialFriendshipPlan(env.ZS_APP_PROD_OWNER_LINE_USER_ID),registrationBody=JSON.stringify({batch:registration.batches[2]}),queryPaths=[sourceId,targetId].map(id=>prefix+'d1/database/'+id+'/query');
+ const parity=createParityRead(env.ZS_APP_PROD_OWNER_LINE_USER_ID),registration=makeRegisteredReadPlan(env.ZS_APP_PROD_OWNER_LINE_USER_ID),registrationBody=JSON.stringify({batch:registration}),queryPaths=[sourceId,targetId].map(id=>prefix+'d1/database/'+id+'/query');
  const readDatabases=new Set();let registrationCalls=0;
  let calls=0,rowsRead=0,armed=null,sent=false;
  const transport=async(url,o)=>{
@@ -362,7 +361,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   const r=await boundedRead(queryPaths[1],{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:registrationBody,signal:AbortSignal.timeout(30000)});
   const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');
   let b;try{b=JSON.parse(raw)}catch{fail('RESPONSE_JSON')}
-  const result=verifyInitialFriendshipBatch(registration,2,b);rowsRead+=result.rowsRead;need(rowsRead<=4096&&result.rowsWritten===0,'READ_BUDGET');
+  const result=verifyRegisteredRead(b,report);rowsRead+=result.rowsRead;need(rowsRead<=4096&&result.rowsWritten===0,'READ_BUDGET');
   return true;
  };
  const check=(name,fn)=>stage(name,fn,report);

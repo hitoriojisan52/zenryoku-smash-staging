@@ -126,6 +126,38 @@ function verifyInitialFriendshipBatch(plan,index,body){
  }
  return {rowsRead:reads,rowsWritten:writes};
 }
+// Fixed read-only registration anchors for the already accepted, closed
+// APAC migration. Do not change the first-registration/DDL predicates.
+// Scope is limited to the two V9 paths; the entire 60-row snapshot and
+// bookmarks remain mandatory. No identities or monetary values returned.
+const registeredSql="WITH s AS (SELECT singleton_key,state,generation,bootstrap_admin_member_id,opening_row_id,operation_id FROM app_setup_state LIMIT 2) SELECT (SELECT COUNT(*) FROM s)=1 AND EXISTS(SELECT 1 FROM s WHERE singleton_key='app' AND state='ready' AND generation=2) AS setupReady,EXISTS(SELECT 1 FROM s JOIN members m ON m.member_id=s.bootstrap_admin_member_id WHERE m.line_user_id=? AND m.active=1 AND m.is_admin=1) AS ownerAdmin,EXISTS(SELECT 1 FROM s JOIN ledger_rows l ON l.row_id=s.opening_row_id WHERE l.ledger_date='2026-12-05' AND l.kind='opening' AND l.status='confirmed' AND l.version=1 AND l.income_yen=0 AND l.expense_yen=0 AND l.balance_yen=0 AND l.adjustment_yen=0 AND l.practice_id IS NULL AND l.created_by_member_id=s.bootstrap_admin_member_id) AS openingVerified,(SELECT COUNT(*) FROM (SELECT a.operation_id FROM s JOIN operation_audit a ON a.actor_member_id=s.bootstrap_admin_member_id WHERE a.operation='setup.admin' AND a.target_id='app' AND a.operation_id<>s.operation_id LIMIT 2))=1 AS adminAuditVerified,(SELECT COUNT(*) FROM (SELECT a.operation_id FROM s JOIN operation_audit a ON a.actor_member_id=s.bootstrap_admin_member_id WHERE a.operation='setup.opening' AND a.target_id=s.opening_row_id AND a.operation_id=s.operation_id LIMIT 2))=1 AS openingAuditVerified";
+const friendshipIntegritySql="SELECT NOT EXISTS(SELECT 1 FROM app_entry_friendship f LEFT JOIN members m ON m.member_id=f.member_id WHERE m.member_id IS NULL OR m.active IS NOT 1 OR m.line_user_id IS NULL OR length(m.line_user_id)<>33 OR substr(m.line_user_id,1,1)<>'U' OR lower(substr(m.line_user_id,2)) GLOB '*[^0-9a-f]*' OR typeof(f.subject_hash)<>'text' OR length(f.subject_hash)<>64 OR lower(f.subject_hash) GLOB '*[^0-9a-f]*' OR typeof(f.observed_ms)<>'integer' OR f.observed_ms<0 OR f.source NOT IN ('follow','unfollow','liff','unknown') OR NOT ((f.source='follow' AND f.following IS 1) OR (f.source='unfollow' AND f.following IS 0) OR (f.source='liff' AND (f.following IS 0 OR f.following IS 1)) OR (f.source='unknown' AND f.following IS NULL))) AS friendshipVerified";
+function makeRegisteredReadPlan(subject){
+ if(!/^U[0-9a-f]{32}$/i.test(subject||''))fail('SOURCE');
+ return [q(ordinaryCatalogSql),q(registeredSql,subject),q(friendshipIntegritySql)];
+}
+function verifyRegisteredRead(body,report=()=>{}){
+ const rs=body?.result;
+ if(body?.success!==true||!(body.errors===null||body.errors===undefined||empty(body.errors))||!Array.isArray(rs)||rs.length!==3)fail('SQL_RESULT');
+ let reads=0;
+ for(const r of rs){
+  if(r?.success!==true||!Array.isArray(r.results)||!Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||r.meta.rows_written!==0)fail('SQL_METRICS');
+  reads+=r.meta.rows_read;
+ }
+ if(reads>2048)fail('SQL_BUDGET');
+ verifyInitialFriendshipSchema({success:true,result:[rs[0]]});
+ const keys=['setupReady','ownerAdmin','openingVerified','adminAuditVerified','openingAuditVerified'],friend=['friendshipVerified'];
+ const flags=(r,ks)=>{
+  const row=r.results[0];
+  if(r.results.length!==1||!row||Object.keys(row).length!==ks.length||!ks.every(k=>Object.hasOwn(row,k)&&[0,1].includes(row[k])))fail('REGISTERED_SHAPE');
+  return Object.fromEntries(ks.map(k=>[k,row[k]===1]));
+ };
+ const status={...flags(rs[1],keys),...flags(rs[2],friend)};
+ report('REGISTERED_ANCHORS',status);
+ if(!keys.every(k=>status[k]))fail('REGISTRATION');
+ if(!status.friendshipVerified)fail('REGISTERED_FRIENDSHIP');
+ return {rowsRead:reads,rowsWritten:0,registrationVerified:true};
+}
 async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const rev=env.GITHUB_SHA,runId=Number(env.GITHUB_RUN_ID),runNumber=Number(env.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
  if(env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='add_schema'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!/^[a-f0-9]{40}$/.test(rev||'')||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs.expected_sha!==rev||!['main','refs/heads/main'].includes(event.ref)||!pos(id)||!pos(runId)||!pos(runNumber)||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true'||env.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED!=='true'||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||''))fail('AUTHORIZATION');
@@ -212,5 +244,5 @@ async function main(){
  const result=await run({env,authorize,report:(n,d)=>console.log('PRODUCTION_LAST_ACCESS_SCHEMA_PHASE '+n+' '+JSON.stringify(d))});
  console.log('PRODUCTION_LAST_ACCESS_SCHEMA_RESULT '+JSON.stringify(result));
 }
-module.exports={ordinarySchemaPlan,verifyOrdinarySchema,initialFriendshipSchemaPlan,verifyInitialFriendshipSchema,makeInitialFriendshipPlan,verifyInitialFriendshipBatch,makePlan,verifyBatch,authorization,run};
+module.exports={ordinarySchemaPlan,verifyOrdinarySchema,initialFriendshipSchemaPlan,verifyInitialFriendshipSchema,makeInitialFriendshipPlan,verifyInitialFriendshipBatch,makeRegisteredReadPlan,verifyRegisteredRead,makePlan,verifyBatch,authorization,run};
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_LAST_ACCESS_SCHEMA_NO_GO_UNKNOWN');process.exitCode=1});
