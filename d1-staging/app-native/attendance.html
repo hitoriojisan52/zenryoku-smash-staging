@@ -10,7 +10,7 @@
  <div id="attendanceNameRow" class="attendance-name-row"><p id="attendanceName" class="attendance-name"></p><button id="attendanceParticipants" class="btn-blue" type="button" disabled>参加者一覧</button></div>
  <form id="attendanceForm" hidden>
   <section class="attendance-summary" aria-label="回答状況">
-   <div class="attendance-summary-heading"><p id="attendanceSummary" aria-live="polite"></p><div class="attendance-calendar-heading-actions"><button id="attendanceCalendarSettings" class="btn-outline" type="button" hidden disabled>連携設定</button><button id="attendanceCalendarToggle" class="btn-blue" type="button" aria-controls="attendanceCards" disabled>📅 日程確認</button></div></div>
+   <div class="attendance-summary-heading"><p id="attendanceSummary" aria-live="polite"></p><button id="attendanceCalendarToggle" class="btn-blue" type="button" aria-controls="attendanceCards" disabled>📅 日程確認</button></div>
    <div id="attendanceCalendarMonths" class="attendance-calendar-months" hidden><select id="attendanceCalendarMonth" class="dialog-select" aria-label="対象月" disabled></select><button id="attendanceCalendarPrev" class="btn-outline" type="button" disabled>‹ 前月</button><button id="attendanceCalendarNext" class="btn-outline" type="button" disabled>次月 ›</button></div>
    <progress id="attendanceProgress" max="1" value="0" aria-label="回答済み件数"></progress>
    <p id="attendanceUrgent" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p>
@@ -33,20 +33,10 @@
   </div>
  </form>
  <dialog id="attendanceCalendarDialog" class="stage-has-toolbar attendance-calendar-dialog" aria-labelledby="attendanceCalendarDialogTitle">
-  <div class="stage-dialog-toolbar"><h2 id="attendanceCalendarDialogTitle">📅 マイカレンダー連携</h2><div class="stage-dialog-toolbar-actions"><button id="attendanceCalendarDialogClose" class="btn-outline stage-dialog-top-close" type="button">✕ 閉じる</button></div></div>
+  <div class="stage-dialog-toolbar"><h2 id="attendanceCalendarDialogTitle">📅 Googleカレンダー連携</h2><div class="stage-dialog-toolbar-actions"><button id="attendanceCalendarDialogClose" class="btn-outline stage-dialog-top-close" type="button">✕ 閉じる</button></div></div>
   <p id="attendanceCalendarDialogStatus" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p>
-  <p id="attendanceCalendarEvent" class="attendance-calendar-event" hidden></p>
-  <p class="attendance-hint">登録先のカレンダーを選択してください。</p>
-  <div class="attendance-calendar-providers" role="group" aria-label="カレンダー連携先">
-   <button id="attendanceCalendarProvider-google" class="btn-outline" type="button" aria-pressed="false">Googleカレンダー<span>予定登録画面を開く</span></button>
-   <button id="attendanceCalendarProvider-apple" class="btn-outline" type="button" aria-pressed="false">Appleカレンダー<span>カレンダーファイル（.ics）</span></button>
-   <button id="attendanceCalendarProvider-galaxy" class="btn-outline" type="button" aria-pressed="false">Galaxyカレンダー<span>カレンダーファイル（.ics）</span></button>
-   <button id="attendanceCalendarProvider-other" class="btn-outline" type="button" aria-pressed="false">その他のカレンダー<span>カレンダーファイル（.ics）</span></button>
-  </div>
-  <label class="attendance-calendar-remember"><input id="attendanceCalendarRemember" type="checkbox"> 次回からこのカレンダーを使用する</label>
-  <button id="attendanceCalendarApply" type="button" class="btn-blue" disabled>カレンダーに追加</button>
-  <button id="attendanceCalendarExternal" type="button" class="btn-outline" hidden>外部ブラウザで開く</button>
-  <a id="attendanceCalendarFallback" class="btn-outline" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>ブラウザで開く</a>
+  <p id="attendanceCalendarEvent" class="attendance-calendar-event"></p>
+  <a id="attendanceCalendarFallback" class="btn-outline" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Googleカレンダーをブラウザで開く</a>
  </dialog>
  <button id="attendanceAuth" type="button" hidden>LINE本人認証をやり直す</button>
  <p id="attendanceClosed" class="registration-description" hidden>画面を閉じました。ブラウザのタブを閉じるか、LINEのリッチメニューから開き直してください。</p>

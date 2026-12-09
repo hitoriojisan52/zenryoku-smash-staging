@@ -423,15 +423,20 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("attendanceSummary").textContent'),'📅 日程確認');
   assert.equal(await evalInPage('document.querySelector(".registration-description").textContent'),'日程を選択をして、参加予定を連絡してください。');
   assert.equal(await evalInPage('(()=>{const p=document.getElementById("attendanceProgress"),u=document.getElementById("attendanceUrgent"),m=document.getElementById("attendanceUndecided"),c=document.querySelector(".attendance-calendar-card.is-ended");return p.hidden&&u.hidden&&m.hidden&&c.textContent.includes("終了")&&getComputedStyle(c).backgroundColor==="rgb(233, 238, 242)"&&!c.querySelector("button")&&[...document.querySelectorAll(".attendance-calendar-card:not(.is-ended)")].every(card=>!!card.querySelector("button.attendance-calendar-link:not(:disabled)"))&&document.querySelectorAll(".attendance-calendar-link").length===document.querySelectorAll(".attendance-calendar-card:not(.is-ended)").length&&document.getElementById("attendanceEditor").hidden})()'),true);
-  await evalInPage('document.querySelector(".attendance-calendar-link").click()');
-  assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open'),true);
-  assert.equal(await evalInPage('document.querySelectorAll(".attendance-calendar-providers button").length'),4);
+  assert.equal(await evalInPage('document.querySelector(".attendance-calendar-link").textContent'),"📅 Googleカレンダー連携");
+  assert.equal(await evalInPage('document.querySelectorAll("#attendanceCalendarSettings,#attendanceCalendarRemember,#attendanceCalendarApply,#attendanceCalendarExternal,.attendance-calendar-providers").length'),0);
   assert.equal(await evalInPage('attendanceTest.sdkInit.liffId'),"1234567890-Abcdefgh");
-  await evalInPage('attendanceTest.failOpen=true;document.getElementById("attendanceCalendarProvider-google").click();document.getElementById("attendanceCalendarRemember").checked=false;document.getElementById("attendanceCalendarApply").click()');
-  assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open&&!document.getElementById("attendanceCalendarFallback").hidden&&document.getElementById("attendanceCalendarFallback").href.startsWith("https://calendar.google.com/")'),true);
-  assert.equal(await evalInPage('document.getElementById("attendanceCalendarRemember").checked'),false);
-  await evalInPage('attendanceTest.failOpen=false');
-  await evalInPage('document.getElementById("attendanceCalendarDialogClose").click()');
+  for(const width of [320,360,400]){
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   assert.equal(await evalInPage('(()=>{const cards=[...document.querySelectorAll(".attendance-calendar-card:not(.is-ended)")];return cards.length>0&&cards.every(c=>{const row=c.lastElementChild,b=row.querySelector("button"),r=row.getBoundingClientRect(),x=b.getBoundingClientRect();return x.width>0&&x.left>=r.left-1&&x.right<=r.right+1&&b.scrollWidth<=b.clientWidth+1&&r.right<=innerWidth+1;})})()'),true,'Google calendar button fits '+width+'px');
+  }
+  await evalInPage('localStorage.setItem("zs-attendance-calendar-provider-v1","galaxy");document.querySelector(".attendance-calendar-link").click()');
+  assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open'),false);
+  assert.equal(await evalInPage('attendanceTest.calendarOpened.external&&attendanceTest.calendarOpened.url.startsWith("https://calendar.google.com/calendar/r/eventedit?")'),true);
+  assert.equal(await evalInPage('localStorage.getItem("zs-attendance-calendar-provider-v1")'),"galaxy");
+  await evalInPage('localStorage.removeItem("zs-attendance-calendar-provider-v1");attendanceTest.failOpen=true;document.querySelector(".attendance-calendar-link").click()');
+  assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open&&!document.getElementById("attendanceCalendarFallback").hidden&&document.getElementById("attendanceCalendarFallback").href===attendanceTest.calendarOpened.url'),true);
+  await evalInPage('attendanceTest.failOpen=false;document.getElementById("attendanceCalendarDialogClose").click()');
   assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open'),false);
   assert.equal(await evalInPage('attendanceTest.calls.length'),calendarStart+1);
   assert.equal(await evalInPage('document.getElementById("attendanceCalendarMonth").value'),'2099-12');assert.equal(await evalInPage('document.getElementById("attendanceCalendarPrev").disabled'),true);
