@@ -51,7 +51,7 @@ async function createAuthorization({env,event,get,clock=Date.now}){
     const finished=Date.parse(sr.updated_at),witnessAt=Date.parse(c.created_at);
     need(Number.isFinite(finished)&&Number.isFinite(witnessAt)&&finished<=witnessAt&&witnessAt<=approved&&started-finished<=3600000,'SURFACE_AGE');
     const jobs=await get('/actions/runs/'+s.surfaceRun+'/jobs?per_page=10');
-    need(Array.isArray(jobs?.jobs)&&jobs.jobs.filter(j=>j.name==='publish_initial_surface'&&j.status==='completed'&&j.conclusion==='success').length===1&&jobs.jobs.filter(j=>j.name==='offline'&&j.status==='completed'&&j.conclusion==='success').length===1&&jobs.jobs.every(j=>['publish_initial_surface','offline'].includes(j.name)||j.conclusion==='skipped'),'SURFACE_JOBS');
+    need(Array.isArray(jobs?.jobs)&&jobs.total_count===jobs.jobs.length&&new Set(jobs.jobs.map(j=>j.name)).size===jobs.jobs.length&&jobs.jobs.filter(j=>j.name==='publish_initial_surface'&&j.status==='completed'&&j.conclusion==='success').length===1&&jobs.jobs.filter(j=>j.name==='offline'&&j.status==='completed'&&j.conclusion==='success').length===1&&jobs.jobs.every(j=>['publish_initial_surface','offline'].includes(j.name)||j.conclusion==='skipped'),'SURFACE_JOBS');
     surfaceMark=[c.body,c.created_at,sr.updated_at];
    }
    const mark=JSON.stringify([p.body,p.created_at,a.body,a.created_at,surfaceMark]);need(immutable===null||immutable===mark,'CHANGED');
@@ -64,11 +64,12 @@ async function createAuthorization({env,event,get,clock=Date.now}){
 async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>new Promise(r=>setTimeout(r,ms)),oldHash=oldWebhookHash}){
  const scope=auth.scope,mode=scope.operation;auth.claim();
  need(operations.includes(mode)&&typeof fetcher==='function'&&/^\S{30,500}$/.test(token||''),'RUNNER');
- let calls=0,writes=0,requestId=null,webhookWrites=0,webhookTests=0;
+ let calls=0,writes=0,requestId=null,webhookWrites=0,webhookWriteAttempts=0,webhookTests=0;
  const api=async(method,p,{body,allowed=[200],image=false,mutation=false}={})=>{
   auth.local();need(++calls<=scope.maxLineCalls,'CALL_LIMIT');
   if(mutation){await auth.refresh();auth.local();need(++writes<=scope.maxMutations,'MUTATION_LIMIT');report({stage:'mutation_intent',operation:mode,mutation:writes});}
   const host=image?'https://api-data.line.me':'https://api.line.me',headers={authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})};
+  if(method==='PUT'&&p==='/channel/webhook/endpoint'){need(mode==='publish'&&mutation&&++webhookWriteAttempts===1,'WEBHOOK_SCOPE');}
   const r=await fetcher(host+'/v2/bot'+p,{method,headers,redirect:'manual',signal:AbortSignal.timeout(12000),...(body?{body:JSON.stringify(body)}:{})});
   need(r?.redirected===false&&r.headers?.get('retry-after')===null&&allowed.includes(r.status),'HTTP');
   if(image)return Buffer.from(await r.arrayBuffer());
@@ -121,10 +122,9 @@ async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>
    await verify(initial);await test({endpoint:newWebhook});await verify(initial);
    // The old endpoint is validated by its retained hash; do not log the URL.
    // A failure after PUT is never retried, and requires explicit reconciliation.
-   webhookWrites=1;
    await api('PUT','/channel/webhook/endpoint',{body:{endpoint:newWebhook},mutation:true});
    // LINE documents that the endpoint update may take a minute to propagate.
-   await wait(60000);auth.local();hook='new';await verify(initial);
+   await wait(60000);auth.local();hook='new';await verify(initial);webhookWrites=1;
    await test({});await verify(initial);
    await api('POST','/user/all/richmenu/'+registration,{mutation:true});
    await verify('candidate');
@@ -151,7 +151,7 @@ async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>
    result={state:'batch_status',phase,requestId:scope.requestId,candidateLinksVerified:false,reconciliationRequired:true,defaultState:initial,webhookState:hook};
   }
   await auth.refresh();return {...result,catalogDigest,menuCount:25,imageGroups:7,lineCalls:calls,mutations:writes,notificationSends:0,webhookWrites,workerCalls:mode==='publish'?null:0,databaseCalls:mode==='publish'?null:0,...(mode==='publish'?{webhookTestRequests:webhookTests,directDatabaseCalls:0,accountQuotaVerified:false}:{}),foreignIndividualLinksObserved:false,retryAllowed:false};
- }catch(e){report({stage:writes?'result_requires_reconciliation':'pre_mutation_stop',calls,writes,requestId,webhookWrites,webhookTests,retryAllowed:false});throw e}
+ }catch(e){report({stage:writes?'result_requires_reconciliation':'pre_mutation_stop',calls,writes,requestId,webhookWrites,webhookWriteAttempts,webhookTests,retryAllowed:false});throw e}
 }
 async function main(){
  const env=process.env,root=path.resolve(__dirname,'..'),pinned=path.join(root,'apac-approved-source');

@@ -61,6 +61,24 @@ const root=path.resolve(__dirname,'..'),rev='a'.repeat(40),bot='U'+'b'.repeat(32
  const comment=(id,body,t)=>({id,body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:iso(t),updated_at:iso(t)});
  const map={'/issues/comments/123':comment(123,{kind:'zs-prod-line-cutover-permit-v1',approvalRecord:124,...s,validUntil:iso(100000)},-20000),'/issues/comments/124':comment(124,{kind:'zs-prod-line-cutover-approval-v1',...s},-30000),'/actions/runs/999':{id:999,workflow_id:442113753,run_number:42,run_attempt:1,head_sha:rev,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repoId},head_repository:{id:repoId},created_at:iso(-10000)},'/branches/main':{commit:{sha:rev}},'/branches/production':{commit:{sha:'bedbc67e635d4c30c442a9744777e0e9e0295eaa'}}};
  const args={env,event,get:async p=>map[p],clock:()=>now},a=await createAuthorization(args);a.claim();assert.throws(()=>a.claim());await assert.rejects(createAuthorization({...args,event:{...event,inputs:{...event.inputs,initial_developer_reserve:'true'}}}));map['/branches/main'].commit.sha='b'.repeat(40);await assert.rejects(a.refresh);assert.throws(()=>a.local());
+
+ // Real publication authorization uses the pinned digest, previous run
+ // evidence and fresh owner witness; synthetic catalogs never authorize it.
+ const pubScope=scopeFor(rev,44,'publish','e51d26aa12656c8b29098b5c619a1dc4a1eabd33b29d98434f471d0aaac5dd2c',null,998,125);
+ const pubEnv={...env,GITHUB_RUN_NUMBER:'44'};
+ const pubEvent={...event,inputs:{...event.inputs,initial_release_surface:'false'}};
+ const sr={...map['/actions/runs/999'],id:998,run_number:43,status:'completed',conclusion:'success',updated_at:iso(-50000)};
+ const witness={kind:'zs-prod-release-surface-witness-v1',revision:rev,runId:998,appRevision:'fdded946e2b460e18ccfc5411cbea626c7a66460',activeVersion:9,cronCount:2,publicEnabled:true,previewEnabled:false,healthVerified:true,unauthenticatedRefused:true,realDeviceVerified:true,retryAllowed:false};
+ const pubMap={...map,'/branches/main':{commit:{sha:rev}},'/actions/runs/999':{...map['/actions/runs/999'],run_number:44},'/actions/runs/998':sr,
+ '/actions/runs/998/jobs?per_page=10':{total_count:3,jobs:[{name:'offline',status:'completed',conclusion:'success'},{name:'publish_initial_surface',status:'completed',conclusion:'success'},{name:'prepare_line_menu',status:'completed',conclusion:'skipped'}]},
+ '/issues/comments/125':comment(125,witness,-40000),'/issues/comments/123':comment(123,{kind:'zs-prod-line-cutover-permit-v1',approvalRecord:124,...pubScope,validUntil:iso(100000)},-20000),
+ '/issues/comments/124':comment(124,{kind:'zs-prod-line-cutover-approval-v1',...pubScope},-30000)};
+ const pa={env:pubEnv,event:pubEvent,get:async p=>pubMap[p],clock:()=>now};
+ assert.equal((await createAuthorization(pa)).scope.operation,'publish');
+ await assert.rejects(createAuthorization({...pa,event:{...pubEvent,inputs:{...pubEvent.inputs,initial_release_surface:'true'}}}),/AUTH/);
+ pubMap['/issues/comments/125']=comment(125,{...witness,realDeviceVerified:false},-40000);await assert.rejects(createAuthorization(pa),/SURFACE_RECORD/);
+ pubMap['/issues/comments/125']=comment(125,witness,-40000);sr.updated_at=iso(-3700000);await assert.rejects(createAuthorization(pa),/SURFACE_AGE/);
+ sr.updated_at=iso(-50000);pubMap['/actions/runs/998/jobs?per_page=10'].jobs[1].conclusion='failure';await assert.rejects(createAuthorization(pa),/SURFACE_JOBS/);
  console.log('LINE cutover: exact catalog, bounded read/activate/rollback/status, foreign preservation, no replay, partial failure, owner and workflow separation PASS');
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

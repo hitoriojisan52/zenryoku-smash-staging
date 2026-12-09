@@ -13,7 +13,12 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  const [offlineYaml,restYaml]=workflow.split('\n  deploy_closed:\n');
  const [deployYaml,remainingYaml]=restYaml.split('\n  deploy_production_candidate:\n');
  const [observerYaml,migrationAndReservationYaml]=remainingYaml.split('\n  migrate_apac:\n');
- const [migrationYaml,reservationYaml]=migrationAndReservationYaml.split('\n  reserve_initial_developer:\n');
+ const [migrationYaml,reservationAndPublicationYaml]=migrationAndReservationYaml.split('\n  reserve_initial_developer:\n');
+ const [reservationYaml,publicationYaml]=reservationAndPublicationYaml.split('\n  publish_initial_surface:\n');
+ assert.ok(publicationYaml);
+ assert.match(publicationYaml,/inputs\.initial_release_surface/);
+ assert.match(publicationYaml,/node scripts\/app-native-production-release-execution\.cjs/);
+ assert.match(publicationYaml,/environment: app-native-business-production/);
  assert.ok(deployYaml);
  assert.match(offlineYaml,/push:\s*\n\s*branches: \[production\]/);
  assert.match(offlineYaml,/github\.event\.after == github\.sha && github\.run_attempt == '1'/);
