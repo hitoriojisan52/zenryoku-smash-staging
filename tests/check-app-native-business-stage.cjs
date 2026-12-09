@@ -101,6 +101,30 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   }finally{console.log=log;}
   console.log('PASS original upload digest acknowledgment / redacted version mismatch classification (offline)');
  }
+ // #1066: exact ACK, no quota exception or historical permit reuse.
+ {
+  const p=require('../scripts/d1-quota-preflight.cjs'),tm=Date.parse('2026-12-09T15:30:00Z'),clock=()=>tm;
+  const env={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_ID:'1234',GITHUB_SHA:'a'.repeat(40),GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_ENTRY_HEADROOM:p.V9_READBACK_MARKER};
+  const commit='tree '+'b'.repeat(40)+'\nparent 364a592bd033167071af9135845ceab915f30fc2\n\napproved-v9-stage-readback-20261210: #517 #1066 read-only recovery\n';
+  assert.equal(p.v9ReadbackRequested(env,'update-schedule',commit,tm),true);
+  for(const bad of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_REF:'refs/heads/production'},{...env,GITHUB_EVENT_NAME:'workflow_dispatch'},{...env,ZS_APP_STAGE_FINANCE_RECOVERY:'approved'},{...env,ZS_RECEIPT_RECOVERY_DIAGNOSE:'anything'}])assert.throws(()=>p.v9ReadbackRequested(bad,'update-schedule',commit,tm),/QUOTA_SCOPE/);
+  assert.throws(()=>p.v9ReadbackRequested(env,'update-schedule',commit.replace('364a592bd033167071af9135845ceab915f30fc2','c'.repeat(40)),tm),/QUOTA_SCOPE/);
+  assert.throws(()=>p.v9ReadbackRequested(env,'update-schedule',commit,Date.parse('2026-12-10T15:00:00Z')),/QUOTA_SCOPE/);
+  assert.equal(p.postUploadRecoveryRequested(env,'update-schedule',commit,tm),false);
+  const q={day:'2026-12-09',observedAt:new Date(tm).toISOString(),rowsRead:157612,rowsWritten:78};
+  const b=p.createV9ReadbackBudget(q,clock);b.note({rowsRead:130701,rowsWritten:0});b.assertReadOnly(['d1','execute','DB','--remote','--command','SELECT 1','--json']);
+  assert.throws(()=>p.createV9ReadbackBudget({...q,rowsRead:3300000},clock),/QUOTA_RESERVE/);
+  assert.throws(()=>p.createV9ReadbackBudget({...q,rowsWritten:70000},clock),/QUOTA_RESERVE/);
+  assert.throws(()=>p.createV9ReadbackBudget({...q,rowsRead:null},clock),/QUOTA_UNKNOWN/);
+  assert.throws(()=>p.createV9ReadbackBudget(q,clock).assertReadOnly(['d1','execute','DB','--file','x.sql','--json']),/WRITE_FORBIDDEN/);
+  const active='11111111-2222-4333-8444-555555555555',deployment='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const a={deployments:[{id:deployment,versions:[{percentage:100,version_id:active}]}]};
+  const version={id:active,created_on:'2026-12-09T15:15:15Z',main_module:'worker.mjs',modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from('rebuilt code').toString('base64')}]};
+  let calls=0;
+  await assert.rejects(d.proveV9ReadbackVersion({account:'a'.repeat(32),workerToken:'s'.repeat(43)},async(url,opt)=>{assert.equal(opt.method,'GET');calls++;return Response.json({success:true,result:calls===1?a:version});}),/POST_UPLOAD_VERSION_NOT_PROVEN_DIGEST/);
+  assert.equal(calls,2);
+  console.log('PASS #1066 fixed ACK recovery refuses rebuilt bytes, wrong parent/replay and ordinary 70% reserve');
+ }
  // #899 GEN7: new permit is single-parent, fixed-title, first-run and day bound.
  {
   const p=require('../scripts/d1-quota-preflight.cjs'),tm=Date.parse('2026-12-03T18:10:00Z'),clock=()=>tm;

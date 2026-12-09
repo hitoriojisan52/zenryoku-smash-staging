@@ -73,6 +73,25 @@ function postUploadRecoveryRequested(env,mode,commitObject,now=Date.now()){
  if(!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(clean,mode)||env.GITHUB_EVENT_NAME!=='push'||env.ZS_RECEIPT_RECOVERY_DIAGNOSE||parents.length!==1||parents[0]!=='parent '+POST_UPLOAD_RECOVERY_PARENT||body?.split('\n')[0]!==POST_UPLOAD_RECOVERY_SUBJECT||!Number.isFinite(now)||new Date(now).toISOString().slice(0,10)!==POST_UPLOAD_RECOVERY_DAY)entryFail('SCOPE');
  return true;
 }
+// #517/#1066: fixed ACK readback, ordinary 70% policy, no PUT/DDL/LINE mutation.
+// Original source run 48333073017/job148407722947; prior #899 permit untouched.
+const V9_READBACK_MARKER='approved-v9-stage-readback-20261210';
+const V9_READBACK_PARENT='364a592bd033167071af9135845ceab915f30fc2';
+const V9_READBACK_SUBJECT='approved-v9-stage-readback-20261210: #517 #1066 read-only recovery';
+function v9ReadbackRequested(env,mode,commitObject,now=Date.now()){
+ if(env.ZS_APP_STAGE_ENTRY_HEADROOM!==V9_READBACK_MARKER)return false;
+ const clean={...env};delete clean.ZS_APP_STAGE_ENTRY_HEADROOM;delete clean.ZS_APP_STAGE_ANALYTICS_TOKEN;
+ const [headers,body]=String(commitObject||'').split(/\n\n(?=[\s\S]*$)/,2);
+ const parents=(headers||'').split('\n').filter(x=>x.startsWith('parent '));
+ if(!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(clean,mode)||env.GITHUB_EVENT_NAME!=='push'||env.ZS_RECEIPT_RECOVERY_DIAGNOSE||parents.length!==1||parents[0]!=='parent '+V9_READBACK_PARENT||body?.split('\n')[0]!==V9_READBACK_SUBJECT||!Number.isFinite(now)||now<Date.parse('2026-12-09T15:15:22Z')||now>=Date.parse('2026-12-10T15:00:00Z'))entryFail('SCOPE');
+ return true;
+}
+function createV9ReadbackBudget(q,clock=Date.now){
+ // Reserve 200k reads within the stricter existing 70% gate (not a special allowance).
+ if(!Number.isSafeInteger(q?.rowsRead)||!Number.isSafeInteger(q?.rowsWritten)||!Number.isFinite(clock()))entryFail('UNKNOWN');
+ if(q.rowsRead+200000>=3500000||q.rowsWritten>=70000)entryFail('RESERVE');
+ return createScopedReadBudget(q,clock,new Date(clock()).toISOString().slice(0,10),200000,30000);
+}
 // #899 GEN7: separately approved fresh code-only deployment, not a replay of GEN5.
 const REPAIR_DEPLOY_MARKER='approved-899-repair-deploy-20261204';
 const REPAIR_DEPLOY_PARENT='fb52c36172725d3a0318a0ec1d77b4df7af7b0be';
@@ -113,4 +132,4 @@ if(require.main===module){
   if(!result.withinReserve)fail('RESERVE');
  })().catch(e=>{console.error(/^ZS_APP_STAGE_QUOTA_PREFLIGHT_[A-Z_]+$/.test(e?.message||'')?e.message:'ZS_APP_STAGE_QUOTA_PREFLIGHT_UNKNOWN');process.exitCode=1;});
 }
-module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget,postUploadRecoveryRequested,createPostUploadRecoveryBudget,POST_UPLOAD_RECOVERY_MARKER,repairDeployRequested,createRepairDeployBudget,REPAIR_DEPLOY_MARKER};
+module.exports={checkQuota,requireOrdinaryQuota,ordinaryQuotaFailureCode,ordinaryHeadroomRequested,createOrdinaryHeadroomBudget,postUploadRecoveryRequested,createPostUploadRecoveryBudget,POST_UPLOAD_RECOVERY_MARKER,v9ReadbackRequested,createV9ReadbackBudget,V9_READBACK_MARKER,repairDeployRequested,createRepairDeployBudget,REPAIR_DEPLOY_MARKER};
