@@ -62,9 +62,17 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  need(/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))&&/^U[0-9a-f]{32}$/.test(subject||'')&&/^[A-Za-z0-9_-]{43,128}$/.test(seed||''),'CONFIG');
  const start=clock(),day=new Date(start).toISOString().slice(0,10),root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,queryUrl=prefix+'d1/database/'+targetId+'/query';
  const tick=()=>{auth.local();const t=clock();need(t>=start&&t-start<300000&&new Date(t).toISOString().slice(0,10)===day,'WINDOW');return t};
- let calls=0,reads=0,sent=false;
+ let calls=0,reads=0,sent=false,writeDispatched=false,armedWriteBody=null,activeReadBody=null,quotaInProgress=false;
+ const zoneUrl=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const send=async(url,o)=>{
   tick();need(++calls<=60&&o.redirect==='manual','CALL_LIMIT');
+  if(o.method==='GET')need(o.body===undefined&&(url.startsWith(prefix)||url===zoneUrl),'GET_SCOPE');
+  else if(o.method==='POST'&&url===root+'graphql')need(quotaInProgress&&o.headers?.authorization==='Bearer '+analytics,'QUOTA_SCOPE');
+  else if(o.method==='POST'&&url===queryUrl){
+   need(o.headers?.authorization==='Bearer '+token&&typeof o.body==='string','SQL_SCOPE');
+   if(activeReadBody!==null&&o.body===activeReadBody){} // fixed reads only
+   else{need(sent&&!writeDispatched&&armedWriteBody!==null&&o.body===armedWriteBody,'WRITE_SCOPE');writeDispatched=true}
+  }else fail('HTTP_SCOPE');
   const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
  };
  const rate=createBoundedReadRate({report});
@@ -74,11 +82,19 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
   rate.before();const r=await send(url,o);rate.after({headers:r.headers,credential,status:r.status});return r;
  };
  const headers={authorization:'Bearer '+token,'content-type':'application/json'};
- const query=async(batch)=>{
-  need(!sent||Array.isArray(batch),'SQL_SCOPE');
-  const r=await bounded(queryUrl,{method:'POST',redirect:'manual',headers,body:JSON.stringify({batch}),signal:AbortSignal.timeout(30000)},'bootstrap');
-  const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');
-  const b=JSON.parse(raw),v=verifyBatch(b,batch.length);reads+=v.reads;need(reads<=150000,'READ_BUDGET');return b;
+ let snapshotCalls=0,proofCalls=0,readbackCalls=0,operation=null;
+ const query=async(kind)=>{
+  let batch;
+  if(kind==='snapshot'){need(++snapshotCalls===(sent?2:1),'SQL_SCOPE');batch=snapshotBatch}
+  else if(kind==='proof'){need(!sent&&++proofCalls===1,'SQL_SCOPE');batch=[proofRead(subject)]}
+  else if(kind==='readback'){need(sent&&operation!==null&&++readbackCalls===1,'SQL_SCOPE');batch=[operation.readback]}
+  else fail('SQL_SCOPE');
+  need(activeReadBody===null,'SQL_SCOPE');activeReadBody=JSON.stringify({batch});
+  try{
+   const r=await bounded(queryUrl,{method:'POST',redirect:'manual',headers,body:activeReadBody,signal:AbortSignal.timeout(30000)},'bootstrap');
+   const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');
+   const b=JSON.parse(raw),v=verifyBatch(b,batch.length);reads+=v.reads;need(reads<=150000,'READ_BUDGET');return b;
+  }finally{activeReadBody=null}
  };
  let workerId=null;
  const closedWorker=w=>w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:sourceId})===targetHash&&w.subdomain?.enabled===false&&w.subdomain?.previews_enabled===false&&w.observability?.enabled===false&&w.logpush===false;
@@ -103,7 +119,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const snapshotBatch=[catalog,...tables.map(t=>t.sql),'PRAGMA foreign_key_check'].map(sql=>({sql,params:[]})).concat(reg);
  need(tables.length===61&&snapshotBatch.length===66,'SNAPSHOT_PLAN');
  const snapshot=async()=>{
-  const b=await query(snapshotBatch);
+  const b=await query('snapshot');
   verifyInitialFriendshipSchema({success:true,result:[b.result[0]]});
   need(empty(b.result[62].results),'FOREIGN_KEYS');
   const data=b.result.slice(1,62).map(x=>normalize(x.results));
@@ -122,23 +138,24 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}){
  // HTTP/scheduled invocation occurs. This is not a Worker NO_DATA waiver
  // for the separately authorized fresh LIFF login/opening.
  const fence=createReadOnlyFetch(account,(url,o)=>bounded(url,o,'analytics'),buildPlan());
- const quota=await checkQuota({account,token:analytics,fetcher:fence.read,now:tick()});
+ quotaInProgress=true;let quota;try{quota=await checkQuota({account,token:analytics,fetcher:fence.read,now:tick()})}finally{quotaInProgress=false}
  const room=()=>quotaRoom(quota,tick(),{readEstimate:150000,writeEstimate:100});
  room();report('D1_QUOTA_VERIFIED',{rowsRead:quota.rowsRead,rowsWritten:quota.rowsWritten,workerInvocationsPlanned:0});
- const before=await snapshot();need(before.get('app_developer_accounts')?.length===0,'ALREADY_RESERVED');
- const evidence=(await query([proofRead(subject)])).result[0].results;
+ const before=await snapshot();need(before.get('app_developer_accounts')?.length===0&&before.get('members')?.length===1,'RESERVATION_PRECONDITION');
+ const evidence=(await query('proof')).result[0].results;
  need(evidence.length===1,'FRESH_LIFF_REQUIRED');
  await auth.check();room();
- const operation=reservationBatch({subject,seed,proof:evidence[0],now:Math.floor(tick()/1000)});
+ operation=reservationBatch({subject,seed,proof:evidence[0],now:Math.floor(tick()/1000)});
+ armedWriteBody=JSON.stringify({batch:operation.batch});
  const pre=await fresh();requireFresh(pre,tick());room();
  let writes=0;
  try{
   need(!sent,'REPEAT');sent=true;rate.before();report('RESERVATION_INTENT',{plannedRows:2});
-  const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:JSON.stringify({batch:operation.batch}),signal:AbortSignal.timeout(30000)});
+  const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:armedWriteBody,signal:AbortSignal.timeout(30000)});
   const b=await r.json(),v=verifyBatch(b,operation.batch.length,{write:true});reads+=v.reads;writes=v.writes;
   mutationRate(r.headers,pre,report,0);rate.afterMutation({headers:r.headers,status:r.status,globalName:pre.name});confirmBracket(pre,await fresh(),report);
   const after=await snapshot();verifyDelta(before,after);
-  const rb=await query([operation.readback]);need(rb.result[0].results.length===1&&rb.result[0].results[0].authorized===1,'READBACK');
+  const rb=await query('readback');need(rb.result[0].results.length===1&&rb.result[0].results[0].authorized===1,'READBACK');
   await observe();await auth.check();room();
  }catch{fail('RESULT_UNKNOWN_NO_RETRY')}
  report('RESULT',{state:'pending-reservation-verified',activeVersion:9,appRevision,developerReservationsAdded:1,auditRecordsAdded:1,otherTablesUnchanged:true,rowsRead:reads,rowsWritten:writes,apiCalls:calls,workerInvocations:0,lineCalls:0,versionUploads:0,deploymentPosts:0,publicationAllowed:false,retryAllowed:false});

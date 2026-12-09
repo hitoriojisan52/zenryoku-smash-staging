@@ -59,3 +59,34 @@ const after=new Map(before);after.set('app_developer_accounts',[[2]]);after.set(
 assert.equal(verifyDelta(before,after),true);
 const changed=new Map(after);changed.set('fixture0',[[999]]);assert.throws(()=>verifyDelta(before,changed));
 console.log('Initial developer reservation only: actual schema SQLite, encrypted fresh identity, existing SQL, audit and rollback, no unrelated writes: PASS');
+
+const {permitFor,authorize,verifyBatch}=require('../scripts/app-native-production-developer-reservation-execution.cjs');
+const goodWrite={success:true,result:Array.from({length:6},(_,i)=>({success:true,results:[1,3].includes(i)?[]:[{authorized:1}],meta:{rows_read:1,rows_written:[1,3].includes(i)?1:0,changes:[1,3].includes(i)?1:0}}))};
+assert.deepEqual(verifyBatch(goodWrite,6,{write:true}),{reads:6,writes:2});
+assert.throws(()=>verifyBatch(goodWrite,6));
+const partial=structuredClone(goodWrite);partial.result[3].meta.changes=0;assert.throws(()=>verifyBatch(partial,6,{write:true}));
+const weak=structuredClone(goodWrite);weak.result[0].results[0].authorized=0;assert.throws(()=>verifyBatch(weak,6,{write:true}));
+(async()=>{
+ const repo='hitoriojisan52/zenryoku-smash-staging',workflow='.github/workflows/app-native-production-normal-closed.yml',owner='hitoriojisan52',ownerId=357278270,repoId=1459765623,rev='a'.repeat(40),run=123456,number=40,permitId=1234567;
+ const now=Date.parse('2026-12-09T06:00:00.000Z'),iso=n=>new Date(n).toISOString();
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'reserve_initial_developer',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_SHA:rev,GITHUB_RUN_NUMBER:String(number),GITHUB_RUN_ID:String(run),ZS_APP_PROD_EXPECTED_SHA:rev,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true'};
+ const inputs={expected_sha:rev,permit_record:String(permitId),initial_developer_reserve:'true',apac_data_migration:'false',ordinary_closed_update:'false',initial_release_version_upload:'false',initial_release_existing_version_deploy:'false',initial_release_line_menu_prepare:'false',initial_release_line_menu_inspect:'false'};
+ const event={repository:{id:repoId},sender:{id:ownerId,login:owner},inputs,ref:'main'};
+ const comment=(id,body,when)=>({id,body,issue_url:'https://api.github.com/repos/'+repo+'/issues/517',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:iso(when),updated_at:iso(when)});
+ const records={
+  '/issues/comments/7540863260':comment(7540863260,'初期開発者の登録予約に限定したDBメンテナンス方式を承認します。',now-300000),
+  '/issues/comments/7540967009':comment(7540967009,'app_developer_accountsは0件でした。',now-250000),
+  ['/issues/comments/'+permitId]:comment(permitId,JSON.stringify(permitFor(rev,number,iso(now+300000))),now-120000),
+  ['/actions/runs/'+run]:{id:run,workflow_id:442113753,run_number:number,run_attempt:1,head_sha:rev,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repoId},head_repository:{id:repoId},created_at:iso(now-60000)}
+ };
+ const args={env,event,get:async p=>structuredClone(records[p]),proveMain:async x=>x===rev,clock:()=>now};
+ const auth=await authorize(args);assert.equal(await auth.check(),true);assert.equal(await auth.check(),true);await assert.rejects(()=>auth.check());
+ await assert.rejects(()=>authorize({...args,event:{...event,inputs:{...inputs,apac_data_migration:'true'}}}));
+ await assert.rejects(()=>authorize({...args,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}));
+ await assert.rejects(()=>authorize({...args,proveMain:async()=>false}));
+ const edited=structuredClone(records);edited['/issues/comments/'+permitId].updated_at=iso(now);
+ await assert.rejects(()=>authorize({...args,get:async p=>structuredClone(edited[p])}));
+ const stale=structuredClone(records);stale['/issues/comments/'+permitId].body=JSON.stringify(permitFor(rev,number,iso(now-1)));
+ await assert.rejects(()=>authorize({...args,get:async p=>structuredClone(stale[p])}));
+ console.log('Fixed owner/main/permit/run and result-metric rejection checks: PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});
