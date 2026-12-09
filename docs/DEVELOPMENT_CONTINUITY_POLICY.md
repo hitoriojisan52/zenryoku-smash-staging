@@ -2,6 +2,10 @@
 
 採用日：2026-11-22／機能完成優先へ改訂：2026-11-23。適用先：検証用 `hitoriojisan52/zenryoku-smash-staging` のGitHubと、通常のChatGPTおよび利用可能なCodex/ChatGPT Workでの開発。**確定済み業務仕様・D1移行承認境界・本番承認制を変更しない**。優先順位は [SPEC_PRIORITY_POLICY.md](SPEC_PRIORITY_POLICY.md) が上位。
 
+## 2026/12/09 最新承認：本番残工程の既知障害一括再発防止
+
+[#517 一括照合・具体条件](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7536368614)、[承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7536391441)。残工程ごとに既知失敗・成功・承認済み対策と現行実行経路を実行前に照合し、既知の不要停止を防ぐ回帰・独立評価を完成条件とする。既存実装再利用、不要な管理機構・観測・全経路改修禁止。今回は閉鎖V9作成/配備/読戻しだけの真正D1/Worker NO_DATA・REST欠測対策、固定read/zero write/報告予算/既知不足/実変異直前完全rate/単回許可/排他/非再送を維持。欠測0/日次上界と扱わない。公開・実機開放・LINE・書込・費用は別扱い。実環境結果は別確認。
+
 ## 2026/12/09 最新承認：REST利用制限情報の必要十分化
 
 [#517 方針承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7535234424)、[具体条件](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7535277655)。正常HTTP200の固定読取りは利用制限ヘッダーの欠落だけでは停止させず、既存の呼出予算・権限・対象・応答整合性を維持する。欠測を0や余裕の実測にしない。存在する情報の厳格検証、既知不足・429/Retry-After/権限拒否/通信・不正応答の停止、共有排他、無料枠・実データ保護は維持する。実変更直前の完全な新規利用制限実測と既存reserve/鮮度を必須とし、欠測なら変更しない。変更直後の真正欠測は読戻しだけ継続し、未確認を明示、次の変異には新実測、結果不明非再送を維持する。最初はAPAC/title固定Version作成経路に限定（総120/metadata60、既存SQL/D1実測/読取予算を維持）。他の経路は現行ゲートを維持し、必要な操作だけ具体条件・検証を経て適正化。全経路改修・欠測解消自体を完成条件にしない。実環境操作は既存承認に従う。

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       apac_data_migration:
-        description: 'One separately approved APAC binding and title Version 9 upload; no deployment.'
+        description: 'One separately approved APAC Version 9 operation (permit selects upload, closed deploy or read-only reconciliation).'
         required: false
         type: boolean
         default: false
@@ -294,7 +294,7 @@ jobs:
           bash scripts/native-receipt-pdf-fetch.sh
           npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
           npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
-      - name: Create one undeployed APAC/title version with existing secrets and assets
+      - name: One fixed APAC Version 9 operation with existing secrets and assets
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
