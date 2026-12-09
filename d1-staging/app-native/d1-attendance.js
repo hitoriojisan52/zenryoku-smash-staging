@@ -134,13 +134,13 @@
   for(const [k,b] of Object.entries(providerButtons))b.setAttribute('aria-pressed',String(k===dialogProvider));
   calendarApply.disabled=!dialogProvider&&(!!dialogIntent?.p||calendarRemember.checked);
  }
- function openCalendarDialog(intent){
+ function openCalendarDialog(intent,rememberOverride){
   if(!calendarReady(intent))return;
   transferEpoch++;dialogIntent=intent;const saved=preference();
   $('attendanceCalendarDialogTitle').textContent=intent.p?'📅 マイカレンダー連携':'⚙ 連携設定';
   $('attendanceCalendarEvent').hidden=!intent.p;
   $('attendanceCalendarEvent').textContent=intent.p?window.SMDate.date(intent.p.date)+' '+intent.p.startTime+'～'+intent.p.endTime+'\n'+intent.p.place+(intent.p.remark?'\n'+intent.p.remark:''):'';
-  calendarRemember.checked=intent.p?true:!!saved;
+  calendarRemember.checked=typeof rememberOverride==='boolean'?rememberOverride:(intent.p?true:!!saved);
   calendarApply.textContent=intent.p?'カレンダーに追加':'設定を保存';
   calendarDialogStatus.textContent='';calendarDialogStatus.hidden=true;$('attendanceCalendarExternal').hidden=true;hideCalendarFallback();
   chooseProvider(saved);if(!calendarDialog.open)calendarDialog.showModal();
@@ -152,22 +152,22 @@
   // No event data, credentials or personal data in the external URL. Use the existing login entry.
   sdk.openWindow({url:location.origin+'/d1-app/liff/?entry=attendance',external:true});return true;
  }
- function showCalendarFallback(intent,provider){
+ function showCalendarFallback(intent,provider,remember){
   if(!calendarReady(intent))return;
-  openCalendarDialog(intent);chooseProvider(provider);
+  openCalendarDialog(intent,remember);chooseProvider(provider);
   const a=$('attendanceCalendarFallback');
   a.href=provider==='google'?googleCalendarUrl(intent.p):location.origin+'/d1-app/liff/?entry=attendance';
   a.textContent=provider==='google'?'Googleカレンダーをブラウザで開く':'日程確認をブラウザで開く';
   a.hidden=false;
   calendarDialogWarning(provider==='google'?'LINEから直接カレンダーを開けませんでした。下のリンクから開いてください。開けない場合はLINEのメニューから外部ブラウザで開き直してください。':'LINEから外部ブラウザを直接開けませんでした。LINEのメニューから外部ブラウザで開き直すか、下のリンクから日程確認を開いてください。必要に応じて本人認証後、日程を選択してください。');
  }
- function transferCalendar(intent,provider){
+ function transferCalendar(intent,provider,remember=preference()===provider){
   if(!calendarReady(intent)||!intent.p||!Object.hasOwn(providers,provider))return;
   const p=intent.p,sdk=window.liff,epoch=++transferEpoch;
   try{
    if(provider==='google'){
     const url=googleCalendarUrl(p);
-    if(inCalendarClient()){if(calendarSdkReady())sdk.openWindow({url,external:true});else showCalendarFallback(intent,provider);}
+    if(inCalendarClient()){if(calendarSdkReady())sdk.openWindow({url,external:true});else showCalendarFallback(intent,provider,remember);}
     else {const a=node('a','');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';a.click();}
     return;
    }
@@ -176,23 +176,23 @@
     if(typeof window.File==='function'&&typeof nav?.share==='function'&&typeof nav.canShare==='function'){
      const file=new window.File([data],filename,{type:'text/calendar'}),payload={files:[file]};
      if(nav.canShare(payload)){
-      Promise.resolve(nav.share(payload)).catch(e=>{if(e?.name!=='AbortError'&&epoch===transferEpoch&&calendarReady(intent))showCalendarExternalOption(intent,provider);});return;
+      Promise.resolve(nav.share(payload)).catch(e=>{if(e?.name!=='AbortError'&&epoch===transferEpoch&&calendarReady(intent))showCalendarExternalOption(intent,provider,remember);});return;
      }
     }
-    showCalendarExternalOption(intent,provider);return;
+    showCalendarExternalOption(intent,provider,remember);return;
    }
    const blob=new window.Blob([data],{type:'text/calendar;charset=utf-8'}),url=window.URL.createObjectURL(blob),a=node('a','');
    a.href=url;a.download=filename;document.body.append(a);
    try{a.click();}finally{a.remove();setTimeout(()=>window.URL.revokeObjectURL(url),60000);}
    setStatus('neutral','カレンダーファイルを開き、'+providers[provider]+'で予定を保存してください。');
   }catch{if(calendarReady(intent)){
-   if(inCalendarClient()){if(provider==='google')showCalendarFallback(intent,provider);else showCalendarExternalOption(intent,provider);}
+   if(inCalendarClient()){if(provider==='google')showCalendarFallback(intent,provider,remember);else showCalendarExternalOption(intent,provider,remember);}
    else setStatus('warning',provider==='google'?'Googleカレンダーを開けませんでした。ブラウザで新しいタブを開けるか確認してください。':'カレンダーファイルを作成または開けませんでした。ブラウザのダウンロード設定を確認してください。');
   }}
  }
- function showCalendarExternalOption(intent,provider){
+ function showCalendarExternalOption(intent,provider,remember){
   if(!calendarReady(intent))return;
-  openCalendarDialog(intent);chooseProvider(provider);
+  openCalendarDialog(intent,remember);chooseProvider(provider);
   calendarDialogWarning('LINE内ではカレンダーファイルを開けない場合があります。「外部ブラウザで開く」から日程確認を開き直し、必要に応じてLINE認証後、日程と連携先を選択してください。');
   $('attendanceCalendarExternal').hidden=false;
  }
@@ -307,16 +307,16 @@
  calendarDialog.addEventListener('cancel',e=>{e.preventDefault();dismissCalendarDialog();});
  calendarApply.addEventListener('click',()=>{
   const intent=dialogIntent;if(!calendarDialog.open||calendarApply.disabled||!calendarReady(intent))return;
-  const v=dialogProvider,stored=savePreference(calendarRemember.checked?v:'');
+  const v=dialogProvider,remember=calendarRemember.checked,stored=savePreference(remember?v:'');
   dismissCalendarDialog();
-  if(intent.p)transferCalendar(intent,v);
+  if(intent.p)transferCalendar(intent,v,remember);
   else setStatus(stored?'success':'warning',stored?'カレンダー連携設定を保存しました。':'このブラウザでは連携先を永続保存できません。画面を閉じるまで有効です。');
   if(intent.p&&!stored)setStatus('warning','このブラウザでは連携先を永続保存できません。画面を閉じるまで有効です。');
  });
  $('attendanceCalendarExternal').addEventListener('click',()=>{
   if(!calendarDialog.open||!calendarReady(dialogIntent)||$('attendanceCalendarExternal').hidden)return;
-  const intent=dialogIntent,provider=dialogProvider;
-  try{if(openCalendarExternal())dismissCalendarDialog();else showCalendarFallback(intent,provider);}catch{showCalendarFallback(intent,provider);}
+  const intent=dialogIntent,provider=dialogProvider,remember=calendarRemember.checked;
+  try{if(openCalendarExternal())dismissCalendarDialog();else showCalendarFallback(intent,provider,remember);}catch{showCalendarFallback(intent,provider,remember);}
  });
  $('attendanceCalendarFallback').addEventListener('click',e=>{
   if(!calendarDialog.open||$('attendanceCalendarFallback').hidden||!calendarReady(dialogIntent)||!dialogIntent.p||!Object.hasOwn(providers,dialogProvider))e.preventDefault();

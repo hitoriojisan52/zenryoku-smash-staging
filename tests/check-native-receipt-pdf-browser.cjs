@@ -429,6 +429,7 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('attendanceTest.sdkInit.liffId'),"1234567890-Abcdefgh");
   await evalInPage('attendanceTest.failOpen=true;document.getElementById("attendanceCalendarProvider-google").click();document.getElementById("attendanceCalendarRemember").checked=false;document.getElementById("attendanceCalendarApply").click()');
   assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open&&!document.getElementById("attendanceCalendarFallback").hidden&&document.getElementById("attendanceCalendarFallback").href.startsWith("https://calendar.google.com/")'),true);
+  assert.equal(await evalInPage('document.getElementById("attendanceCalendarRemember").checked'),false);
   await evalInPage('attendanceTest.failOpen=false');
   await evalInPage('document.getElementById("attendanceCalendarDialogClose").click()');
   assert.equal(await evalInPage('document.getElementById("attendanceCalendarDialog").open'),false);
