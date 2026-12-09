@@ -163,6 +163,18 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  const absent=createBoundedReadRate();absent.before();absent.after({headers:new Headers(full),credential:'bootstrap',status:200});absent.before();
  recordMutationRate({status:200,headers:new Headers()},{name:'global',remaining:100},absent);absent.before();
  assert.throws(()=>recordMutationRate({status:200,headers:new Headers({ratelimit:full.ratelimit})},{name:'global',remaining:100},absent),/REST_POLICY_PARTIAL/);
+ // Mutation-only service limits retain the existing mutation reserve of
+ // one; do not import them as a global GET reserve. The observed global
+ // sample is still consumed, and a service-only response is not a new
+ // global measurement.
+ const serviceHeaders={'ratelimit':'"global";r=100;t=10, "version";r=9;t=10','ratelimit-policy':'"global";q=1200;w=300, "version";q=10;w=60'};
+ const service=createBoundedReadRate();service.before();service.after({headers:new Headers(full),credential:'bootstrap',status:200});service.before();
+ recordMutationRate({status:201,headers:new Headers(serviceHeaders)},{name:'global',remaining:100},service);
+ service.before();service.after({headers:new Headers(),credential:'bootstrap',status:200});
+ const serviceOnly=createBoundedReadRate();serviceOnly.before();serviceOnly.after({headers:new Headers({...full,ratelimit:'"global";r=72;t=10'}),credential:'bootstrap',status:200});serviceOnly.before();
+ recordMutationRate({status:201,headers:new Headers({'ratelimit':'"version";r=9;t=10','ratelimit-policy':'"version";q=10;w=60'})},{name:'global',remaining:72},serviceOnly);
+ serviceOnly.before();assert.throws(serviceOnly.before,/REST_LIMIT/);
+ assert.throws(()=>recordMutationRate({status:201,headers:new Headers({...serviceHeaders,ratelimit:'"global";r=100;t=10, "version";r=0;t=10'})},{name:'global',remaining:100},service),/REST_POLICY_RESERVE/);
  const cap=createBoundedReadRate();for(let i=0;i<120;i++)cap.before();assert.throws(cap.before,/REST_SCOPE/);
  const noMutationProof=scenario([result({}),result({})]);await assert.rejects(noMutationProof.fresh,/RATE_HEADER_MISSING/);
  console.log('APAC bounded read-only metadata/known reserve/cap and strict mutation rate gate PASS');

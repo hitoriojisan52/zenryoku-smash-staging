@@ -167,14 +167,23 @@ function createBoundedReadRate({report=()=>{}}={}){
    if(x.remaining<=70)fail('REST_LIMIT');x.remaining--;
   }
  };
- const record=({headers,credential,status},mutation=false)=>{
+ const record=({headers,credential,status},mutationGlobal=null)=>{
+  const mutation=mutationGlobal!==null;
   if((status!==200&&!(mutation&&status===201))||!['bootstrap','zone','analytics'].includes(credential)||typeof headers?.get!=='function'||headers.get('retry-after')!=null)fail('REST_READ_FAILED');
   const raw=headers.get('ratelimit'),policyRaw=headers.get('ratelimit-policy');
   const limits=raw==null?null:parseLimits(raw,['r','t']),policies=policyRaw==null?null:parseLimits(policyRaw,['q','w']);
   if(limits&&policies&&(limits.size!==policies.size||[...limits.keys()].some(n=>!policies.has(n))))fail('REST_LIMIT_UNKNOWN');
   if((limits?.size||0)>8||(policies?.size||0)>8)fail('REST_LIMIT_UNKNOWN');
   const names=new Set([...(limits?.keys()||[]),...(policies?.keys()||[])]);
+  // A mutation endpoint's service policy does not establish a GET
+  // reserve. The caller validates every mutation policy using the existing
+  // mutationRate contract; only the named global sample updates read budget.
+  if(mutation){
+   if((raw==null)!==(policyRaw==null))fail('REST_LIMIT_UNKNOWN');
+   if(names.has(mutationGlobal)&&(policies?.get(mutationGlobal)?.q!==1200||policies?.get(mutationGlobal)?.w!==300))fail('REST_LIMIT_UNKNOWN');
+  }
   for(const name of names){
+   if(mutation&&name!==mutationGlobal)continue;
    const key=JSON.stringify([credential,name]),old=known.get(key),l=limits?.get(name),p=policies?.get(name);
    if(p&&(p.q<=0||p.w<=0||old?.policy&&(p.q!==old.policy.q||p.w!==old.policy.w)))fail('REST_LIMIT_UNKNOWN');
    const policy=p||old?.policy||null;
@@ -184,9 +193,12 @@ function createBoundedReadRate({report=()=>{}}={}){
    if(remaining!==null&&remaining<70)fail('REST_LIMIT');
    known.set(key,{policy,remaining});
   }
-  if(raw==null||policyRaw==null){missing++;report('READ_RATE_UNMEASURED',{calls,missing});}
+  if(raw==null||policyRaw==null||mutation&&!names.has(mutationGlobal)){missing++;report('READ_RATE_UNMEASURED',{calls,missing});}
  };
- const guard=Object.freeze({before,after:x=>record(x),afterMutation:({headers,status})=>record({headers,status,credential:'bootstrap'},true),summary:()=>({calls,missing})});boundedReadRates.add(guard);return guard;
+ const guard=Object.freeze({before,after:x=>record(x),afterMutation:({headers,status,globalName})=>{
+  if(typeof globalName!=='string'||!globalName)fail('REST_LIMIT_UNKNOWN');
+  return record({headers,status,credential:'bootstrap'},globalName);
+ },summary:()=>({calls,missing})});boundedReadRates.add(guard);return guard;
 }
 function d1Metadata(path){
  return path==='d1/database?page=1&per_page=100'||/^d1\/database\/[a-f0-9-]{36}$/.test(path);

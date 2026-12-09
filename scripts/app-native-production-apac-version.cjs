@@ -140,7 +140,7 @@ function createFreshRateRead({read,verify,clock,report=()=>{}}){
 // Record it before even the first readback GET; absent remains unknown.
 function recordMutationRate(response,pre,readRate,report=()=>{}){
  mutationRate(response.headers,pre,report,0);
- readRate.afterMutation({headers:response.headers,status:response.status});
+ readRate.afterMutation({headers:response.headers,status:response.status,globalName:pre.name});
 }
 function assertSource(root,git=execFileSync){
  const cwd=path.join(root,'apac-approved-source'),run=args=>git('git',['-C',cwd,...args],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:10000}).trim();
