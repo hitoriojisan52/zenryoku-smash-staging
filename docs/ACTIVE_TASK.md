@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#517 #37 閉鎖配備前停止・DB保全確認**：#36実V9作成成功7539297551/固定証拠7539277359、#37 run48221593355はpackage/asset/QUOTA合格後BOOKMARKS DB_CHANGED、DEPLOYMENT_INTENTなし。旧permit7539339078消費済。Cloudflare公式Time Travel仕様では内部checkpoint等で書込なしにbookmark進行可。実原因未確定。具体案7539457731・承認7539476394。#38固定deploy v3許可のみ、#37変異前停止のowner記録とrun、#36 V9証拠・hash、既存認可/排他を照合。別run bookmark一致のみを現時点両DB全61表166objects/60行型順序/FK/登録アンカー・配備前後全行一致に置換、同一run内両bookmark固定維持。固定66 SELECT各DB前後1、4096 read/0write維持、前半2048以内で後半分確保、既存120/60 API・無料枠/変異直前rate/非再送/閉鎖・旧版保持。旧モード・reconcile不変。#36全行hashなし、両DB同一変化の過去否定不可、新基準承認済。実環境未検証、CI/独立評価・保全後統合、本人可否確認後新permit。公開/LINE/旧DB削除/費用/予約なし。
+
 - **#517 #35 登録済みデータ確認**：7537167981実証、D1/Worker NO_DATA・REST欠測継続成功、旧61表60行/FK/670read/0write合格後REGISTRATION停止。原因候補は初期登録直後1/1/1/2/友だち空の固定条件、GEN66実機7516219564/7516383674後に不適合。具体条件7537191205・承認7537347152。V9作成・閉鎖配備共通の固定3 SELECTでsetup/本人有効管理者/初期残高/対象登録監査各1/友だち参照整合性を確認、全60行一致・bookmark・既存read/write予算・認可/非再送維持。初回専用処理は不変。失敗時固定booleanのみ、実データ非出力。旧permit7536982966消費済、新permit registrationPolicyRecord7537347152、run>35。実不一致列・#32同原因未確定、実環境未検証。公開・LINE・旧DB削除・費用・予約なし。
 
 - **#517 残工程一括再発防止**：#34 REST欠測継続実証、D1 NO_DATA停止7536208053、旧permit7535882089消費済。照合7536368614・一括承認7536391441。Version9作成/閉鎖配備/結果不明read-only照合を同一既存Workflowの別kind固定permitに限定。真正D1/Worker NO_DATAのみ許容・既知実測70/90・reserve維持、作成固定66文2DB/報告50000read/0write、配備APAC登録前後3文各1/報告4096read/0write、照合GETのみ。PR1056共通rate/変異直前70/500ms・単回/非再送、旧V8保持、作成成功run/owner証拠/実V9 digest/hash/builtAt/両bookmark hash/閉鎖を照合。実環境未検証、#32原因未確定。旧permit/旧経路無条件流用なし。公開・LINE・費用・予約なし。

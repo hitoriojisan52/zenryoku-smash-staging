@@ -28,10 +28,15 @@ const pos=v=>Number.isSafeInteger(v)&&v>0,nonnegative=v=>Number.isSafeInteger(v)
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
 const hash=v=>createHash('sha256').update(v).digest('hex'),hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v),iso=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+// One specifically approved recovery from #37's pre-mutation stop.
+const bookmarkPolicyRecord=7539476394,preflightFailureRecord=7539457731,preflightRun=48221593355,createdRecord=7539277359;
+const preflightRevision='881ca833599407188da054dd49f403921c834d8c';
+const bookmarkRecoveryPermit=(phase,n,e)=>phase==='deploy'&&n===38&&e===createdRecord;
 const otherModes=['ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
 function permitFor(revision,runNumber,validUntil,phase='upload',evidenceRecord=null,failureRecord=null){
  need(['upload','deploy','reconcile'].includes(phase)&&(phase==='upload'?evidenceRecord===null&&failureRecord===null:pos(evidenceRecord)&&(phase==='reconcile'?failureRecord===null||pos(failureRecord):failureRecord===null)),'PERMIT');
- return {kind:'zs-prod-apac-v9-'+phase+'-permit-v2',approvalRecord,safetyRecord,ratePolicyRecord,completionPolicyRecord,registrationPolicyRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,phase,evidenceRecord,failureRecord,validUntil};
+ const recovery=bookmarkRecoveryPermit(phase,runNumber,evidenceRecord);
+ return {kind:'zs-prod-apac-v9-'+phase+'-permit-v'+(recovery?'3':'2'),...(recovery?{bookmarkPolicyRecord,preflightFailureRecord,preflightRun}:{}),approvalRecord,safetyRecord,ratePolicyRecord,completionPolicyRecord,registrationPolicyRecord,copyRun:48174998049,copyRecord:7533155922,sourceRevision:apacVersionPins.sourceRevision,appRevision:apacVersionPins.revision,revision,workflowId,runNumber,sourceId,targetId,activeHash,deploymentHash,phase,evidenceRecord,failureRecord,validUntil};
 }
 // Only an exact owner-authored record of a prior run is accepted; no
 // runtime code, SQL, target IDs or request bodies can be supplied by it.
@@ -52,7 +57,7 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
  const rev=env.GITHUB_SHA,n=Number(env.GITHUB_RUN_NUMBER),run=Number(env.GITHUB_RUN_ID),id=Number(event?.inputs?.permit_record);
  need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='migrate_apac'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&/^[a-f0-9]{40}$/.test(rev||'')&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs?.apac_data_migration==='true'&&otherModes.every(k=>event.inputs[k]==='false')&&['main','refs/heads/main'].includes(event.ref)&&[n,run,id].every(pos)&&n>35&&id!==registrationPolicyRecord&&id!==approvalRecord&&id!==safetyRecord&&id!==ratePolicyRecord&&id!==completionPolicyRecord&&id!==7533155922&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/517'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
- let original,deadline,checks=0,phase,evidence=null,failure=null,priorAttemptAt=null,evidenceBody,failureBody,reconciledBody;
+ let original,deadline,checks=0,phase,bookmarkRecovery=false,evidence=null,failure=null,priorAttemptAt=null,evidenceBody,failureBody,reconciledBody;
  const check=async()=>{
   need(++checks<=4&&await proveMain(rev)===true,'MAIN');
   const a=await get('/issues/comments/'+approvalRecord),safety=await get('/issues/comments/'+safetyRecord),ratePolicy=await get('/issues/comments/'+ratePolicyRecord),completion=await get('/issues/comments/'+completionPolicyRecord),registrationPolicy=await get('/issues/comments/'+registrationPolicyRecord),p=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run),f=await get('/actions/runs/48174998049'),proof=await get('/issues/comments/7533155922');
@@ -65,9 +70,10 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
   need(r?.id===run&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId,'RUN');
   let v;try{v=JSON.parse(p.body)}catch{fail('PERMIT')}
   need(exact(v,permitFor(rev,n,v?.validUntil,v?.phase,v?.evidenceRecord,v?.failureRecord)),'PERMIT');
-  phase=v.phase;
+  phase=v.phase;bookmarkRecovery=bookmarkRecoveryPermit(phase,n,v.evidenceRecord);
   if(phase!=='upload'){
    const ids=[id,approvalRecord,safetyRecord,ratePolicyRecord,completionPolicyRecord,registrationPolicyRecord,7533155922,v.evidenceRecord,...(v.failureRecord===null?[]:[v.failureRecord])];
+   if(bookmarkRecovery)ids.push(bookmarkPolicyRecord,preflightFailureRecord,7539339078);
    need(new Set(ids).size===ids.length,'EVIDENCE');
    const c=await get('/issues/comments/'+v.evidenceRecord);
    need(ownerComment(c,v.evidenceRecord)&&(evidenceBody===undefined||evidenceBody===c.body)&&Date.parse(completion.created_at)<=Date.parse(c.created_at)&&Date.parse(c.created_at)<=Date.parse(p.created_at),'EVIDENCE');
@@ -87,7 +93,13 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
     const rr=await get('/actions/runs/'+previous.runId),rt=verifyEvidenceRun(rr,previous,Date.parse(rc.created_at),false);
     need(Date.parse(previous.builtAt)>=rt&&Date.parse(previous.builtAt)<=Date.parse(rr.updated_at),'EVIDENCE_RUN');
    }else need(Date.parse(evidence.builtAt)>=at,'EVIDENCE_RUN');
-   need(phase==='deploy'?created&&n===evidence.runNumber+1:v.failureRecord===null?!created:created,'EVIDENCE');
+   if(bookmarkRecovery){
+    const policy=await get('/issues/comments/'+bookmarkPolicyRecord),stop=await get('/issues/comments/'+preflightFailureRecord),failed=await get('/actions/runs/'+preflightRun);
+    need(ownerComment(policy,bookmarkPolicyRecord)&&policy.body.includes('別Workflow間のブックマーク一致条件を、提示された両DBの全データ再照合および配備前後の完全一致確認へ変更する方針を承認します。')&&ownerComment(stop,preflightFailureRecord)&&stop.body.includes('BOOKMARKS DB_CHANGED')&&stop.body.includes('DEPLOYMENT_INTENT/POSTなし')&&stop.body.includes('旧permit7539339078消費済'),'BOOKMARK_RECOVERY_APPROVAL');
+    need(evidence.state==='created'&&evidence.runId===48215831037&&evidence.runNumber===36&&evidence.revision===preflightRevision&&evidence.versionHash==='9f6aa257dc7c8368d4e0b80124290fefccb01e329495653c43c324d82015f9f9'&&v.failureRecord===null,'EVIDENCE');
+    const failedAt=verifyEvidenceRun(failed,{runId:preflightRun,runNumber:37,revision:preflightRevision},Date.parse(stop.created_at),false);
+    need(failed.conclusion==='failure'&&Date.parse(c.created_at)<=failedAt&&Date.parse(failed.updated_at)<=Date.parse(stop.created_at)&&Date.parse(stop.created_at)<=Date.parse(policy.created_at)&&Date.parse(registrationPolicy.created_at)<=Date.parse(policy.created_at)&&Date.parse(policy.created_at)<=Date.parse(p.created_at),'EVIDENCE_RUN');
+   }else need(phase==='deploy'?created&&n===evidence.runNumber+1:v.failureRecord===null?!created:created,'EVIDENCE');
    if(v.failureRecord!==null){
     const fc=await get('/issues/comments/'+v.failureRecord);
     need(ownerComment(fc,v.failureRecord)&&(failureBody===undefined||failureBody===fc.body)&&Date.parse(c.created_at)<=Date.parse(fc.created_at)&&Date.parse(fc.created_at)<=Date.parse(p.created_at),'EVIDENCE');
@@ -102,7 +114,7 @@ async function authorize({env,event,get,proveMain,clock=Date.now}){
   need([now,approved,created,started,until].every(Number.isFinite)&&new Date(until).toISOString()===v.validUntil&&Date.parse(f.updated_at)<=Date.parse(proof.created_at)&&Date.parse(proof.created_at)<=approved&&approved<=Date.parse(safety.created_at)&&Date.parse(safety.created_at)<=Date.parse(ratePolicy.created_at)&&Date.parse(ratePolicy.created_at)<=Date.parse(completion.created_at)&&Date.parse(completion.created_at)<=Date.parse(registrationPolicy.created_at)&&Date.parse(registrationPolicy.created_at)<=created&&created<=started&&started<=now&&now<until&&until-created<=3600000&&await proveMain(rev)===true,'WINDOW');
   original=p.body;deadline=until;return true;
  };
- await check();return Object.freeze({check,phase,evidence,failure,priorAttemptAt,local:()=>need(clock()<deadline,'WINDOW')});
+ await check();return Object.freeze({check,phase,bookmarkRecovery,evidence,failure,priorAttemptAt,local:()=>need(clock()<deadline,'WINDOW')});
 }
 
 // #30 stopped before UPLOAD_INTENT with a generic exception. Report only
@@ -210,6 +222,15 @@ function bookmarkHashes(bookmarks){
 function requireBookmarks(bookmarks,e){
  const b=bookmarkHashes(bookmarks);need(b.sourceBookmarkHash===e.sourceBookmarkHash&&b.targetBookmarkHash===e.targetBookmarkHash,'DB_CHANGED');return b;
 }
+// Reserve half of the unchanged total read budget before mutation.
+function verifyDeploymentParity(source,target,prior=null){
+ need(source?.registrationVerified===true&&target?.registrationVerified===true&&nonnegative(source.reads)&&nonnegative(target.reads),'SQL');
+ const reads=source.reads+target.reads;
+ need(prior===null?reads<=2048:nonnegative(prior.reads)&&prior.reads+reads<=4096,'READ_BUDGET');
+ compare(source.rows,target.rows);
+ if(prior!==null){compare(prior.rows,source.rows);compare(prior.rows,target.rows)}
+ return {rows:source.rows,reads};
+}
 // Project only the verified historical subset to reuse the upload verifier.
 // Live settings and active binding evidence are checked separately and are
 // NEVER replaced in the actual observation. No upload is sent here.
@@ -259,9 +280,9 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  need(/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||'')),'CONFIG');
  const start=clock(),day=new Date(start).toISOString().slice(0,10),api='https://api.cloudflare.com/client/v4/',prefix=api+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,zone='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const tick=()=>{auth.local();const t=clock();need(t>=start&&t-start<540000&&new Date(t).toISOString().slice(0,10)===day,'WINDOW');return t};
- const phase=auth.phase,evidence=auth.evidence;need(['upload','deploy','reconcile'].includes(phase),'AUTH');
+ const phase=auth.phase,evidence=auth.evidence,recovery=phase==='deploy'&&auth.bookmarkRecovery===true;need(['upload','deploy','reconcile'].includes(phase),'AUTH');
  const parity=createParityRead(env.ZS_APP_PROD_OWNER_LINE_USER_ID),registration=makeRegisteredReadPlan(env.ZS_APP_PROD_OWNER_LINE_USER_ID),registrationBody=JSON.stringify({batch:registration}),queryPaths=[sourceId,targetId].map(id=>prefix+'d1/database/'+id+'/query');
- const readDatabases=new Set();let registrationCalls=0;
+ const readDatabases=new Set(),recoveryReads=new Map();let registrationCalls=0;
  let calls=0,rowsRead=0,armed=null,sent=false;
  const transport=async(url,o)=>{
   tick();need(++calls<=120&&o?.redirect==='manual','CALL_LIMIT');
@@ -269,6 +290,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   else if(o.method==='POST'&&queryPaths.includes(url)){
    need(o.headers?.authorization==='Bearer '+token,'SQL_SCOPE');
    if(phase==='upload'){need(o.body===parity.body&&!readDatabases.has(url),'SQL_SCOPE');readDatabases.add(url)}
+   else if(recovery){const n=(recoveryReads.get(url)||0)+1;need(o.body===parity.body&&n<=2,'SQL_SCOPE');recoveryReads.set(url,n)}
    else {need(phase==='deploy'&&url===queryPaths[1]&&o.body===registrationBody&&++registrationCalls<=2,'SQL_SCOPE');}
   }else if(o.method==='POST'&&url===api+'graphql')need(phase!=='reconcile'&&o.headers?.authorization==='Bearer '+analytics,'QUOTA_SCOPE');
   else if(o.method==='POST'&&url===prefix+sp+'/versions?bindings_inherit=strict'){
@@ -299,7 +321,7 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
   const r=await boundedRead(prefix+'d1/database/'+id+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:parity.body,signal:AbortSignal.timeout(30000)});
   const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'RESPONSE_SIZE');
   let body;try{body=JSON.parse(raw)}catch{fail('RESPONSE_JSON')}
-  const result=parity.verify(body,report);rowsRead+=result.reads;need(rowsRead<=50000,'READ_BUDGET');
+  const result=parity.verify(body,report);rowsRead+=result.reads;need(rowsRead<=(recovery?4096:50000),'READ_BUDGET');
   return result;
  };
  const bookmark=async id=>{
@@ -391,16 +413,24 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
  }
  if(phase==='deploy'){
   let q=await check('QUOTA',measure);
-  await check('BOOKMARKS',async()=>requireBookmarks(await readBookmarks(),evidence));
+  // Only the approved #38 path may establish a fresh same-run baseline.
+  const baseline=await check('BOOKMARKS',async()=>recovery?bookmarkHashes(await readBookmarks()):requireBookmarks(await readBookmarks(),evidence));
+  const stable=()=>readBookmarks().then(b=>requireBookmarks(b,baseline));
   const before=await check('PRIOR',()=>observe(null,'deploy-before'));
   const verified=await check('CANDIDATE',()=>inspectApacVersion({input,observation:before,pack,evidence}));
-  await check('REGISTRATION',registrationRead);
-  await check('STABILITY',async()=>requireBookmarks(await readBookmarks(),evidence));
+  const fullParity=async(prior=null)=>{
+   const source=await check('SOURCE_ROWS',()=>snapshot(sourceId)),target=await check('TARGET_ROWS',()=>snapshot(targetId));
+   return check('REGISTRATION',()=>verifyDeploymentParity(source,target,prior));
+  };
+  const beforeRows=recovery?await fullParity():null;
+  if(!recovery)await check('REGISTRATION',registrationRead);
+  await check('STABILITY',stable);
   q=await check('QUOTA',measure);await check('AUTH',()=>auth.check());
+  if(recovery)await check('STABILITY',stable);
   const pre=await check('RATE',async()=>{const sample=(await fresh()).sample;requireFresh(sample,tick());verifyApacQuota(q,tick(),phase);need(calls+32<=120,'READBACK_BUDGET');readRate.before();return sample});
   const notBefore=tick();armed=verified.plan;
   need(armed?.method==='POST'&&armed.path===sp+'/deployments'&&typeof armed.body==='string','DEPLOYMENT_SCOPE');
-  report('DEPLOYMENT_INTENT',{versionHash:evidence.versionHash,sourceDeploymentHash:deploymentHash});
+  report('DEPLOYMENT_INTENT',{versionHash:evidence.versionHash,sourceDeploymentHash:deploymentHash,...(recovery?{...baseline,dbParityVerified:true,rowsRead}: {})});
   let response,ack;
   try{response=await transport(prefix+sp+'/deployments',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:armed.body,signal:AbortSignal.timeout(60000)});ack=await response.json()}
   catch{fail('DEPLOYMENT_RESULT_UNKNOWN_NO_RETRY')}finally{armed=null}
@@ -415,10 +445,11 @@ async function execute({env,auth,proveMain,fetcher=fetch,githubFetcher=fetch,clo
    const z=verifyExistingVersionDeployment({plan:verified.plan,versions:after.versions,deployments:after.deployments,notBefore,now:tick()});
    need(z.deploymentHash===ackDigest,'DEPLOYMENT_ACK');return z;
   });
-  await check('REGISTRATION',registrationRead);
-  await check('FINAL',async()=>{requireBookmarks(await readBookmarks(),evidence);await auth.check();await measure()});
+  if(recovery)await fullParity(beforeRows);
+  else await check('REGISTRATION',registrationRead);
+  await check('FINAL',async()=>{await stable();await auth.check();await measure()});
   const {rollbackPlan,...safe}=observed;
-  report('DEPLOYMENT_RESULT',{...safe,appRevision:apacVersionPins.revision,packageDigest:pack.digest,assetDigest:pack.pdf.digest,builtAt,registrationPreserved:true,closedMetadataVerified:true,bookmarksVerified:true,oldDatabasePreserved:true,rowsRead,rowsWritten:0,apiCalls:calls,rateBeforeVerified:true,rateAfterVerified,accountQuotaVerified:allQuotaMeasured,accountUpperBoundProven:false,versionUploads:0,deploymentPosts:1,lineCalls:0,retryAllowed:false});
+  report('DEPLOYMENT_RESULT',{...safe,appRevision:apacVersionPins.revision,packageDigest:pack.digest,assetDigest:pack.pdf.digest,builtAt,registrationPreserved:true,closedMetadataVerified:true,bookmarksVerified:true,oldDatabasePreserved:true,...(recovery?{dbParityVerified:true,prePostParityVerified:true,bookmarkBaseline:'same-run'}:{}),rowsRead,rowsWritten:0,apiCalls:calls,rateBeforeVerified:true,rateAfterVerified,accountQuotaVerified:allQuotaMeasured,accountUpperBoundProven:false,versionUploads:0,deploymentPosts:1,lineCalls:0,retryAllowed:false});
   return;
  }
  let quota=await check('QUOTA',measure);
@@ -455,5 +486,5 @@ async function main(){
  const proveMain=createMainProof(execFileSync),auth=await authorize({env,event:JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),get,proveMain});
  await execute({env,auth,proveMain,report:(name,data)=>console.log('PROD_APAC_VERSION_'+name+' '+JSON.stringify(data))});
 }
-module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead,recordMutationRate,verifyApacQuota,verifyUploadEvidence,verifyFailureEvidence,inspectApacVersion,inspectApacVersionFor,bookmarkHashes,requireBookmarks};
+module.exports={permitFor,authorize,assertSource,buildPinnedPack,stage,createParityRead,createFreshRateRead,recordMutationRate,verifyApacQuota,verifyUploadEvidence,verifyFailureEvidence,inspectApacVersion,inspectApacVersionFor,bookmarkHashes,requireBookmarks,verifyDeploymentParity};
 if(require.main===module)main().catch(e=>{console.error(e instanceof ApacFailure?e.message:'PROD_APAC_VERSION_STOP_NO_RETRY');process.exitCode=1});

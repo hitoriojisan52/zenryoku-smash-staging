@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),path=require('node:path');
-const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead,recordMutationRate,verifyApacQuota,verifyUploadEvidence,verifyFailureEvidence,bookmarkHashes,requireBookmarks}=require('../scripts/app-native-production-apac-version.cjs');
+const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRead,recordMutationRate,verifyApacQuota,verifyUploadEvidence,verifyFailureEvidence,bookmarkHashes,requireBookmarks,verifyDeploymentParity}=require('../scripts/app-native-production-apac-version.cjs');
 (async()=>{
  const now=Date.parse('2026-12-09T00:00:00Z');
  const revision='a'.repeat(40),permit=permitFor(revision,36,new Date(now+1800000).toISOString());
@@ -50,6 +50,24 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
  await assert.rejects(()=>authorize({...deployArgs,get:async p=>p.endsWith('/101')?{...run,id:101,run_number:36,head_sha:e.revision,status:'completed',conclusion:'failure',created_at:iso(now-1900),updated_at:iso(now-1300)}:deployArgs.get(p)}),/EVIDENCE_RUN/);
  const latePermit=permitFor(revision,38,permit.validUntil,'deploy',124);
  await assert.rejects(()=>authorize({...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'38'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(latePermit),now-1000):p.endsWith('/100')?{...run,run_number:38,created_at:iso(now-900)}:deployArgs.get(p)}),/EVIDENCE/);
+ // #38 is allowed only for the actual known pre-mutation failure.
+ const actualRevision='881ca833599407188da054dd49f403921c834d8c';
+ const actualEvidence={...e,runId:48215831037,revision:actualRevision,versionHash:'9f6aa257dc7c8368d4e0b80124290fefccb01e329495653c43c324d82015f9f9',builtAt:iso(now-1900)};
+ const recoveryPermit=permitFor(revision,38,permit.validUntil,'deploy',7539277359);
+ assert.equal(recoveryPermit.kind,'zs-prod-apac-v9-deploy-permit-v3');assert.equal(recoveryPermit.bookmarkPolicyRecord,7539476394);
+ const recoveryArgs={...args,env:{...env,GITHUB_RUN_NUMBER:'38'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(recoveryPermit),now-300):
+ p.endsWith('/7539277359')?comment(7539277359,JSON.stringify(actualEvidence),now-1500):
+ p.endsWith('/48215831037')?{...run,id:48215831037,run_number:36,head_sha:actualRevision,status:'completed',conclusion:'success',created_at:iso(now-2000),updated_at:iso(now-1600)}:
+ p.endsWith('/48221593355')?{...run,id:48221593355,run_number:37,head_sha:actualRevision,status:'completed',conclusion:'failure',created_at:iso(now-1400),updated_at:iso(now-1000)}:
+ p.endsWith('/7539457731')?comment(7539457731,'BOOKMARKS DB_CHANGED、DEPLOYMENT_INTENT/POSTなし。旧permit7539339078消費済',now-900):
+ p.endsWith('/7539476394')?comment(7539476394,'別Workflow間のブックマーク一致条件を、提示された両DBの全データ再照合および配備前後の完全一致確認へ変更する方針を承認します。',now-800):
+ p.endsWith('/100')?{...run,run_number:38,created_at:iso(now-200)}:get(p)};
+ const recoveryAuth=await authorize(recoveryArgs);assert.equal(recoveryAuth.bookmarkRecovery,true);await recoveryAuth.check();
+ await assert.rejects(()=>authorize({...recoveryArgs,get:async p=>p.endsWith('/7539457731')?comment(7539457731,'deployment result unknown',now-900):recoveryArgs.get(p)}),/BOOKMARK_RECOVERY_APPROVAL/);
+ await assert.rejects(()=>authorize({...recoveryArgs,get:async p=>p.endsWith('/7539476394')?comment(7539476394,'not approved',now-800):recoveryArgs.get(p)}),/BOOKMARK_RECOVERY_APPROVAL/);
+ await assert.rejects(()=>authorize({...recoveryArgs,get:async p=>p.endsWith('/48221593355')?{...run,id:48221593355,run_number:37,head_sha:actualRevision,status:'completed',conclusion:'success',created_at:iso(now-1400),updated_at:iso(now-1000)}:recoveryArgs.get(p)}),/EVIDENCE_RUN/);
+ await assert.rejects(()=>authorize({...recoveryArgs,env:{...recoveryArgs.env,GITHUB_RUN_NUMBER:'39'}}));
+ await assert.rejects(()=>authorize({...recoveryArgs,get:async p=>p.endsWith('/123')?comment(123,JSON.stringify({...recoveryPermit,kind:'zs-prod-apac-v9-deploy-permit-v2'}),now-300):recoveryArgs.get(p)}),/PERMIT/);
  const reconcilePermit=permitFor(revision,38,permit.validUntil,'reconcile',124,125);
  const reconcileArgs={...deployArgs,env:{...env,GITHUB_RUN_NUMBER:'38'},get:async p=>p.endsWith('/123')?comment(123,JSON.stringify(reconcilePermit),now-400):p.endsWith('/100')?{...run,run_number:38,created_at:iso(now-300)}:p.endsWith('/125')?comment(125,JSON.stringify(failure),now-500):p.endsWith('/102')?{...run,id:102,run_number:37,head_sha:failure.revision,status:'completed',conclusion:'failure',created_at:iso(now-1100),updated_at:iso(now-600)}:deployArgs.get(p)};
  const reconciliation=await authorize(reconcileArgs);assert.equal(reconciliation.phase,'reconcile');assert.deepEqual(reconciliation.failure,failure);
@@ -119,6 +137,19 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
    assert.equal(JSON.stringify(events).includes('fictional-private-value'),false);
   }
   assert.ok(compare(v.rows,parity.verify(local(batch)).rows));
+  const currentBookmarks=['c'.repeat(30),'d'.repeat(30)],currentBaseline=bookmarkHashes(currentBookmarks);
+  assert.throws(()=>requireBookmarks(currentBookmarks,e),/DB_CHANGED/);
+  const prePair=verifyDeploymentParity({...v,reads:667},{...v,reads:668});
+  assert.equal(prePair.reads,1335);
+  assert.equal(verifyDeploymentParity({...v,reads:668},{...v,reads:667},prePair).reads,1335);
+  requireBookmarks(currentBookmarks,currentBaseline);
+  assert.throws(()=>requireBookmarks(['e'.repeat(30),currentBookmarks[1]],currentBaseline),/DB_CHANGED/);
+  const changed=structuredClone(v);changed.rows[0].push([]);
+  assert.throws(()=>verifyDeploymentParity(v,changed),/DATA_MISMATCH/);
+  assert.throws(()=>verifyDeploymentParity(changed,changed,prePair),/DATA_MISMATCH/);
+  assert.throws(()=>verifyDeploymentParity({...v,reads:1025},{...v,reads:1024}),/READ_BUDGET/);
+  assert.throws(()=>verifyDeploymentParity({...v,reads:1400},{...v,reads:1400},prePair),/READ_BUDGET/);
+  assert.throws(()=>verifyDeploymentParity(v,{...v,registrationVerified:false}),/SQL/);
   // SQL-level negative cases in both the upload and deployment checks.
   // Keep the real immutable/last-admin triggers active. A different
   // subject is a valid SQL-level negative without corrupting the owner.
