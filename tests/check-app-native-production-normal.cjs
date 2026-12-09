@@ -12,7 +12,8 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  const workflow=read('.github/workflows/app-native-production-normal-closed.yml');
  const [offlineYaml,restYaml]=workflow.split('\n  deploy_closed:\n');
  const [deployYaml,remainingYaml]=restYaml.split('\n  deploy_production_candidate:\n');
- const [observerYaml,migrationYaml]=remainingYaml.split('\n  migrate_apac:\n');
+ const [observerYaml,migrationAndReservationYaml]=remainingYaml.split('\n  migrate_apac:\n');
+ const [migrationYaml,reservationYaml]=migrationAndReservationYaml.split('\n  reserve_initial_developer:\n');
  assert.ok(deployYaml);
  assert.match(offlineYaml,/push:\s*\n\s*branches: \[production\]/);
  assert.match(offlineYaml,/github\.event\.after == github\.sha && github\.run_attempt == '1'/);
@@ -67,6 +68,22 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.equal((migrationYaml.match(/^\s+run:/gm)||[]).length,2);
  assert.doesNotMatch(migrationYaml,/d1\s+(?:execute|export)|node scripts\/app-native-production-apac-migration\.cjs/i);
  assert.match(migrationYaml,/One fixed APAC Version 9 operation with existing secrets and assets/);
+ for(const job of [deployJob,lineJob,migrationYaml])assert.match(job,/!inputs\.initial_developer_reserve/);
+ assert.ok(reservationYaml);
+ for(const mode of ['apac_data_migration','ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'])assert.ok(reservationYaml.includes('!inputs.'+mode));
+ assert.match(reservationYaml,/github\.event_name == 'workflow_dispatch'/);
+ assert.match(reservationYaml,/github\.ref == 'refs\/heads\/main'/);
+ assert.match(reservationYaml,/github\.actor_id == '357278270'/);
+ assert.match(reservationYaml,/github\.event\.sender\.id == 357278270/);
+ assert.match(reservationYaml,/github\.run_attempt == '1'/);
+ assert.match(reservationYaml,/inputs\.expected_sha == github\.sha/);
+ assert.match(reservationYaml,/inputs\.initial_developer_reserve/);
+ assert.match(reservationYaml,/environment: app-native-business-production/);
+ assert.match(reservationYaml,/persist-credentials: false/);
+ assert.match(reservationYaml,/node scripts\/app-native-production-developer-reservation-execution\.cjs/);
+ assert.equal((reservationYaml.match(/^\s+run:/gm)||[]).length,1);
+ assert.match(reservationYaml,/ZS_APP_PROD_KEY_SEED: \$\{\{ secrets\.ZS_APP_PROD_KEY_SEED \}\}/);
+ assert.doesNotMatch(reservationYaml,/ZS_APP_PROD_(?:LINE_LOGIN_CHANNEL_SECRET|MESSAGING_SECRET|GAS_CLASPRC_JSON)|wrangler|clasp|d1\s+(?:execute|export)/i);
  const g=prepareNormalSources(input,read),dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-normal-')),db=new DatabaseSync(':memory:');
  const oldFetch=global.fetch;global.fetch=async()=>{throw Error('EXTERNAL_FETCH_FORBIDDEN')};
  try{
