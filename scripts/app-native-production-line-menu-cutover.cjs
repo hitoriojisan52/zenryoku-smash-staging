@@ -105,12 +105,14 @@ async function runCutover({auth,token,fetcher,menus,tabs,report=()=>{},wait=ms=>
    let phase='ongoing';
    for(let k=0;k<3&&phase==='ongoing';k++){if(k)await wait(2000);phase=(await get('/richmenu/progress/batch?requestId='+encodeURIComponent(requestId)))?.phase;need(['ongoing','succeeded','failed'].includes(phase),'BATCH_PHASE')}
    need(phase!=='failed','BATCH_FAILED');await verify('manager_unobservable');
-   result={state:phase==='succeeded'?'candidate_links_unlinked':'batch_pending',requestId,phase,defaultState:'manager_unobservable',webhookState:hook};
+   // LINE tab switches can leave per-user candidate links even after batch success.
+   // Catalog/default readback is not a per-user link audit. Never retry here.
+   result={state:phase==='succeeded'?'batch_completed':'batch_pending',requestId,phase,candidateLinksVerified:false,reconciliationRequired:true,defaultState:'manager_unobservable',webhookState:hook};
   }else{
    need(initial==='manager_unobservable','STATUS_BASELINE');
    const phase=(await get('/richmenu/progress/batch?requestId='+encodeURIComponent(scope.requestId)))?.phase;
    need(['ongoing','succeeded','failed'].includes(phase),'BATCH_PHASE');await verify(initial);
-   result={state:'batch_status',phase,requestId:scope.requestId,defaultState:initial,webhookState:hook};
+   result={state:'batch_status',phase,requestId:scope.requestId,candidateLinksVerified:false,reconciliationRequired:true,defaultState:initial,webhookState:hook};
   }
   await auth.refresh();return {...result,catalogDigest,menuCount:25,imageGroups:7,lineCalls:calls,mutations:writes,notificationSends:0,webhookWrites:0,workerCalls:0,databaseCalls:0,foreignIndividualLinksObserved:false,retryAllowed:false};
  }catch(e){report({stage:writes?'result_requires_reconciliation':'pre_mutation_stop',calls,writes,requestId,retryAllowed:false});throw e}

@@ -11,8 +11,8 @@ const root=path.resolve(__dirname,'..'),rev='a'.repeat(40),bot='U'+'b'.repeat(32
  const old='https://script.google.com/macros/s/fixture-old/exec',next='https://zenryoku-smash-app-prd.zensuma.workers.dev/d1-app/v1/line/webhook';
  // Never send network traffic: all responses and legacy endpoint are fictional.
  const groups=new Map(),bytes=entries.map(([k])=>{const g=k==='registration'?'registration':tabs.tabbedImageKey(k);if(!groups.has(g)){const b=Buffer.alloc(100);Buffer.from([137,80,78,71,13,10,26,10]).copy(b);b.writeUInt32BE(1200,16);b.writeUInt32BE(810,20);b[99]=groups.size;groups.set(g,b)}return groups.get(g)});
- function fixture({mode='inspect',digest=null,initial='manager',hook=old,phase='succeeded',fault=null}={}){
-  const calls=[],reports=[];let current=initial,claimed=false;
+ function fixture({mode='inspect',digest=null,initial='manager',hook=old,phase='succeeded',fault=null,tabSwitchRace=false}={}){
+  const calls=[],reports=[];let current=initial,claimed=false,remainingCandidateLink=null;
   const auth={scope:scopeFor(rev,42,mode,digest,mode==='status'?'request-1':null),claim(){assert.equal(claimed,false);claimed=true},local(){},async refresh(){return true}};
   const fetcher=async(u,o)=>{
    assert.equal(o.redirect,'manual');assert.equal(o.headers.authorization,'Bearer '+token);calls.push([o.method,u,o.body]);
@@ -30,19 +30,20 @@ const root=path.resolve(__dirname,'..'),rev='a'.repeat(40),bot='U'+'b'.repeat(32
     assert.deepEqual(JSON.parse(o.body),{operations:records.map(r=>({type:'unlink',from:r.richMenuId}))});
     return p.includes('validate')?res(200):res(202,{}, {'x-line-request-id':'request-1'});
    }
-   if(p==='/richmenu/progress/batch'){assert.equal(v.searchParams.get('requestId'),'request-1');return res(200,{phase})}
+   if(p==='/richmenu/progress/batch'){assert.equal(v.searchParams.get('requestId'),'request-1');if(tabSwitchRace&&phase==='succeeded')remainingCandidateLink=records[1].richMenuId;return res(200,{phase})}
    throw Error('unexpected request');
   };
-  return {calls,reports,run:()=>runCutover({auth,token,fetcher,menus,tabs,oldHash:require('node:crypto').createHash('sha256').update(old).digest('hex'),wait:async()=>{},report:x=>reports.push(x)})};
+  return {calls,reports,remainingCandidateLink:()=>remainingCandidateLink,run:()=>runCutover({auth,token,fetcher,menus,tabs,oldHash:require('node:crypto').createHash('sha256').update(old).digest('hex'),wait:async()=>{},report:x=>reports.push(x)})};
  }
  const inspect=fixture();const inspected=await inspect.run();assert.equal(inspected.state,'inspected');assert.equal(inspected.mutations,0);assert.equal(inspected.menuCount,25);assert.equal(inspect.calls.every(x=>x[0]==='GET'),true);const digest=inspected.catalogDigest;
  const activate=fixture({mode:'activate',digest,hook:next});assert.equal((await activate.run()).state,'default_activated');assert.equal(activate.calls.filter(x=>x[0]==='POST').length,1);
  for(const f of [fixture({mode:'activate',digest,hook:old}),fixture({mode:'activate',digest:'0'.repeat(64),hook:next}),fixture({mode:'activate',digest,hook:next,initial:'foreign'}),fixture({fault:'catalog'}),fixture({fault:'image'})]){await assert.rejects(f.run);assert.equal(f.calls.every(x=>x[0]==='GET'),true)}
  const unknown=fixture({mode:'activate',digest,hook:next,fault:'post'});await assert.rejects(unknown.run);assert.equal(unknown.calls.filter(x=>x[0]==='POST').length,1);assert.ok(unknown.reports.some(x=>x.stage==='result_requires_reconciliation'));
- const rollback=fixture({mode:'rollback',digest,initial:'candidate'});const rb=await rollback.run();assert.equal(rb.state,'candidate_links_unlinked');assert.equal(rb.mutations,2);assert.equal(rollback.calls.filter(x=>x[0]==='DELETE').length,1);assert.equal(rollback.calls.filter(x=>x[0]==='POST'&&x[1].endsWith('/richmenu/batch')).length,1);
- const pending=fixture({mode:'rollback',digest,phase:'ongoing'});assert.equal((await pending.run()).state,'batch_pending');assert.equal(pending.calls.filter(x=>x[1].endsWith('/richmenu/batch')).length,1);
+ const rollback=fixture({mode:'rollback',digest,initial:'candidate'});const rb=await rollback.run();assert.equal(rb.state,'batch_completed');assert.equal(rb.candidateLinksVerified,false);assert.equal(rb.reconciliationRequired,true);assert.equal(rb.retryAllowed,false);assert.equal(rb.mutations,2);assert.equal(rollback.calls.filter(x=>x[0]==='DELETE').length,1);assert.equal(rollback.calls.filter(x=>x[0]==='POST'&&x[1].endsWith('/richmenu/batch')).length,1);
+ const raced=fixture({mode:'rollback',digest,initial:'candidate',tabSwitchRace:true});const race=await raced.run();assert.equal(raced.remainingCandidateLink(),records[1].richMenuId);assert.equal(race.state,'batch_completed');assert.equal(race.candidateLinksVerified,false);assert.equal(race.reconciliationRequired,true);assert.equal(race.retryAllowed,false);assert.equal(raced.calls.filter(x=>x[1].endsWith('/richmenu/batch')).length,1);
+ const pending=fixture({mode:'rollback',digest,phase:'ongoing'});const pend=await pending.run();assert.equal(pend.state,'batch_pending');assert.equal(pend.candidateLinksVerified,false);assert.equal(pend.reconciliationRequired,true);assert.equal(pend.retryAllowed,false);assert.equal(pending.calls.filter(x=>x[1].endsWith('/richmenu/batch')).length,1);
  const failed=fixture({mode:'rollback',digest,phase:'failed'});await assert.rejects(failed.run);assert.equal(failed.calls.filter(x=>x[1].endsWith('/richmenu/batch')).length,1);
- const status=fixture({mode:'status',digest});assert.equal((await status.run()).phase,'succeeded');assert.equal(status.calls.every(x=>x[0]==='GET'),true);
+ for(const phase of ['succeeded','ongoing','failed']){const status=fixture({mode:'status',digest,phase,tabSwitchRace:true});const observed=await status.run();assert.equal(observed.state,'batch_status');assert.equal(observed.phase,phase);assert.equal(observed.candidateLinksVerified,false);assert.equal(observed.reconciliationRequired,true);assert.equal(observed.retryAllowed,false);assert.equal(observed.mutations,0);assert.equal(status.calls.every(x=>x[0]==='GET'),true);if(phase==='succeeded')assert.equal(status.remainingCandidateLink(),records[1].richMenuId)}
  const wf=fs.readFileSync(path.join(root,'.github/workflows/app-native-production-normal-closed.yml'),'utf8');
  for(const name of ['deploy_closed','migrate_apac','reserve_initial_developer']){const part=wf.split('\n  '+name+':\n')[1].split(/\n  [a-z_]+:\n/)[0];assert.match(part,/!inputs\.initial_release_line_cutover/)}
  const job=wf.split('\n  prepare_line_menu:\n')[1].split('\n  # GEN38:')[0];assert.match(job,/environment: app-native-business-production/);assert.match(job,/if: inputs\.initial_release_line_cutover/);assert.doesNotMatch(job,/ZS_APP_PROD_(ACCOUNT_ID|BOOTSTRAP_TOKEN|KEY_SEED|ANALYTICS_TOKEN)/);
