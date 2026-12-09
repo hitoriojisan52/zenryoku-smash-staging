@@ -2,7 +2,7 @@ import {readGroupConfig,changeGroupConfig} from './notification-group-binding.mj
 import {readSystemStatus} from './developer-system-status.mjs';
 import {readAuditMembers,readAuditHistory} from './developer-audit.mjs';
 import {lastAccessEnabled,queueLastAccess} from './member-last-access.mjs';
-import {PRODUCTION_NORMAL_RUNTIME,runtimeIdentityMatches} from './runtime-identity.mjs';
+import {PRODUCTION_NORMAL_RUNTIME,runtimeIdentityMatches,runtimeStatusEnvironment} from './runtime-identity.mjs';
 import {notificationEnabled,notificationSendEnabled,applicationNotificationSendEnabled,changeNotificationSetting,readNotificationHistory,readNotificationFollowPlan,notificationFollowSendEnabled,notificationGroupTarget,sendMemberApplicationNotification,sendCommittedBusinessNotice} from './notifications.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {readMatchPractices,readMatch,createMatch,updateMatch,deleteMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest,listDeletedMatchArchives,previewMatchRestore,restoreMatch,matchErrorDetails} from './match-native.mjs';
@@ -773,6 +773,17 @@ export async function handleAppNativeWorker(req,env,options={}){
    return new Response(html,{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+n+"' https://static.line-scdn.net; style-src 'nonce-"+n+"'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch{return json(404,{ok:false,error:'not_found'});}
  }
+ // #963: temporary stage-only, fixed fictional launch probe. No business data or JS.
+ if(url.pathname==='/d1-app/liff/calendar-probe.html'){
+  try{
+   if(runtimeStatusEnvironment(env)!=='stage'||req.method!=='GET'||url.search)deny(404,'not_found');
+   const c=config(env,req);
+   if(!c.developerEnabled||!c.liffId||!c.membersEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.ZS_APP_STAGE_SCHEDULE_UI!=='true')deny(404,'not_found');
+   const s=await session(req,c,options.clock||(()=>new Date()),false);
+   if(s.source!=='liff'||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
+   return new Response("<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>全力☆スマッシュ アプリケーション</title><link rel=\"stylesheet\" href=\"style.css\"><link rel=\"stylesheet\" href=\"stage-ui.css\"><link rel=\"stylesheet\" href=\"registration.css\"><link rel=\"stylesheet\" href=\"d1-sky-premium.css\"></head><body class=\"stage-ui registration-page\" data-sky-theme=\"premium-sport\"><main class=\"registration-shell\"><header class=\"stage-dialog-toolbar\"><h1>📅 カレンダー直接起動テスト</h1><a class=\"btn-outline\" href=\"/d1-app/liff/live.html\">閉じる</a></header><p class=\"stage-system-message stage-system-message--warning\">検証専用・架空日程です。予定を保存せず、登録画面が開くか確認してください。</p><p><strong>2026/12/31（木）09:00～13:00</strong></p><p>架空体育館</p><p>架空備考：保存しないでください。</p><p><a class=\"btn-blue\" id=\"probeGalaxy\" href=\"intent://com.android.calendar/events#Intent;scheme=content;action=android.intent.action.INSERT;package=com.samsung.android.calendar;l.beginTime=1798675200000;l.endTime=1798689600000;S.title=%E5%85%A8%E3%82%B9%E3%83%9E%20%E9%80%A3%E6%90%BA%E6%A4%9C%E8%A8%BC%EF%BC%88%E6%9E%B6%E7%A9%BA%EF%BC%89;S.eventLocation=%E6%9E%B6%E7%A9%BA%E4%BD%93%E8%82%B2%E9%A4%A8;S.description=%E6%9E%B6%E7%A9%BA%E5%82%99%E8%80%83%EF%BC%9A%E4%BF%9D%E5%AD%98%E3%81%97%E3%81%AA%E3%81%84%E3%81%A7%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84%E3%80%82;end\" rel=\"noreferrer\">A：Galaxyカレンダー起動</a></p><p><a class=\"btn-outline\" id=\"probeAndroid\" href=\"intent://com.android.calendar/events#Intent;scheme=content;action=android.intent.action.INSERT;l.beginTime=1798675200000;l.endTime=1798689600000;S.title=%E5%85%A8%E3%82%B9%E3%83%9E%20%E9%80%A3%E6%90%BA%E6%A4%9C%E8%A8%BC%EF%BC%88%E6%9E%B6%E7%A9%BA%EF%BC%89;S.eventLocation=%E6%9E%B6%E7%A9%BA%E4%BD%93%E8%82%B2%E9%A4%A8;S.description=%E6%9E%B6%E7%A9%BA%E5%82%99%E8%80%83%EF%BC%9A%E4%BF%9D%E5%AD%98%E3%81%97%E3%81%AA%E3%81%84%E3%81%A7%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84%E3%80%82;end\" rel=\"noreferrer\">B：Androidカレンダー起動</a></p><p>まずAを試し、開かなければBを試してください。外部ブラウザへの案内やダウンロードは行いません。起動しない、別画面が開く、日時が異なる場合はその結果を報告してください。</p></main></body></html>",{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+  }catch(e){const status=e?.status===401?401:e?.status===403?403:404;return json(status,{ok:false,error:status===401?'unauthorized':status===403?'forbidden':'not_found'});}
+ }
  if(['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html'].includes(url.pathname)){
   const noticeAccess=url.pathname==='/d1-app/liff/access.html',liffPage=noticeAccess||url.pathname==='/d1-app/liff/live.html';
   const screen=url.pathname==='/d1-app/liff/live.html'&&url.searchParams.getAll('screen').length===1&&[...url.searchParams.keys()].length===1&&Object.hasOwn(directMenuScreens,url.searchParams.get('screen'))?url.searchParams.get('screen'):null;
@@ -788,6 +799,10 @@ export async function handleAppNativeWorker(req,env,options={}){
    const shareLiff=liffPage&&s.source==='liff'&&m?.is_admin===1&&c.liffId;
    let html=liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"').replace('<body','<body data-liff-id="'+(shareLiff?c.liffId:'')+'"'):options.legacyAssets['live.html'];
    if(liffPage&&m.is_admin===1&&entryEnabled(env,c))html=entryManagementHtml(html);
+   // The optional probe must not break the existing menu if authority lookup fails.
+   if(liffPage&&m.is_admin===1&&c.developerEnabled&&runtimeStatusEnvironment(env)==='stage'){
+    try{if(await developerAuthorized(c.db,s.sub,s.memberBinding))html=html.replace('<button id="d1PerfOpen"','<a class="btn-outline" id="calendarProbeOpen" href="/d1-app/liff/calendar-probe.html">📅 カレンダー直接起動テスト</a><button id="d1PerfOpen"');}catch{}
+   }
    return new Response(noticeAccess?html.replace('<body','<body data-notice-access="true"'):screen?html.replace('<body','<body data-native-menu-screen="'+screen+'"'):html,{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'"+(shareLiff?" https://static.line-scdn.net":"")+"; style-src 'self' 'unsafe-inline'; connect-src 'self'"+(shareLiff?" https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net":"")+"; img-src 'self' data: blob:; worker-src 'self'; font-src 'self' blob: data:; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch(e){if(e?.status===401)return redirect(noticeAccess?'/d1-app/liff/?entry=access':screen?'/d1-app/liff/?entry='+screen:liffPage?'/d1-app/liff/':'/d1-app/');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }
