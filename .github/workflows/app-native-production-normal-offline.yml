@@ -19,6 +19,7 @@ on:
       - 'tests/check-app-native-production-normal.cjs'
       - 'scripts/app-native-production-developer.cjs'
       - 'scripts/app-native-production-developer-reservation.cjs'
+      - 'scripts/app-native-production-developer-reservation-execution.cjs'
       - 'tests/check-app-native-production-developer-reservation.cjs'
       - 'scripts/app-native-production-developer-package.cjs'
       - 'tests/check-app-native-production-developer.cjs'
@@ -65,6 +66,7 @@ jobs:
           node tests/check-app-native-production-apac-migration.cjs
           node tests/check-app-native-production-apac-version.cjs
           node tests/check-app-native-production-developer.cjs
+          node --check scripts/app-native-production-developer-reservation-execution.cjs
           node tests/check-app-native-production-developer-reservation.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
