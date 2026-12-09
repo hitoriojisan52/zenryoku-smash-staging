@@ -335,6 +335,37 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  ])assert.throws(()=>prepareApacVersionCandidateFor({...apacArgs,...change}));
  for(const change of [{bindings:newBindings},{bindings:apacBindings.map(b=>b.name==='ZS_APP_PRODUCTION_MENU_ENABLED'?{...b,text:'false'}:b)},{version:{...apacVersion,modules:newRelease.modules}},{latestSecrets:apacBefore.secrets.slice(1)},{deployments:deps([di(21,deployedAt+1000,777),...existingHistory])}])assert.throws(()=>verifyInitialReleaseVersionCreated({...apacReadback,...change}));
  assert.throws(()=>prepareApacVersionCandidate(apacArgs));assert.equal(apacVersionPins.activeNumber,8);
+ // Ordinary public code update: real existing binding, upload and deployment
+ // fixtures; no provider, no credentials, no configuration/DB writes.
+ const pub=require('../scripts/app-native-production-normal-deployment.cjs');
+ const publicInput={...input,revision:newRevision,databaseId:input.databaseId};
+ const publicPins={...apacPins,targetHash:releaseTargetHash,priorTagPrefix:'zs-initial-release-'};
+ const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:friendshipSchema,activeVersion:apacBefore.version};
+ const publicArgs={input:publicInput,workerId:releaseWorker,before:publicBefore,pack:apacPack,pins:publicPins};
+ const publicCandidate=pub.preparePublicOrdinaryUpdate(publicArgs),publicMeta=JSON.parse(await publicCandidate.form.get('metadata').text());
+ const publicBindings=newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:newRevision}:b);
+ assert.equal(publicMeta.keep_assets,true);assert.equal(publicCandidate.remoteAuthorized,false);assert.equal(publicCandidate.deploymentAllowed,false);
+ assert.equal(publicMeta.bindings.filter(b=>b.type==='inherit').length,7);
+ assert.deepEqual(publicMeta.bindings.filter(b=>b.type!=='inherit').sort((a,b)=>a.name.localeCompare(b.name)),publicBindings.filter(b=>b.type!=='secret_text').sort((a,b)=>a.name.localeCompare(b.name)));
+ assert.equal(await publicCandidate.form.get(initialReleaseModuleName).text(),apacCode);
+ const publicNew={...apacVersion,annotations:{'workers/tag':publicCandidate.tag},resources:{bindings:publicBindings}};
+ const publicCreated={...publicBefore,created:publicNew,createdBindings:publicBindings,versions:apacReadback.versions,now:deployedAt+2000};
+ assert.equal(pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:publicCreated}).createdVersion,21);
+ assert.equal(pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,settings:{bindings:publicBindings}}}).activeVersion,20);
+ const publicPlan=pub.preparePublicOrdinaryActivation({candidate:publicCandidate,observation:publicCreated});
+ assert.deepEqual(JSON.parse(publicPlan.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+ const publicAt=deployedAt+3000,publicHistory=[di(21,publicAt,778),...existingHistory],publicAfter={...publicCreated,version:publicNew,activeVersion:publicNew,bindings:publicBindings,settings:{bindings:publicBindings},deployments:deps(publicHistory),now:publicAt};
+ const publicResult=pub.verifyPublicOrdinaryActivation({plan:publicPlan,observation:publicAfter,notBefore:publicCreated.now});
+ assert.equal(publicResult.activeVersion,21);assert.equal(publicResult.surfaceConfigurationVerified,true);assert.equal(publicResult.healthVerified,false);assert.equal(publicResult.remoteAuthorized,false);
+ const rollbackPublicAt=publicAt+1000,rollbackPublic={...publicBefore,versions:publicCreated.versions,deployments:deps([di(20,rollbackPublicAt,779),...publicHistory]),now:rollbackPublicAt};
+ const rolledPublic=pub.verifyPublicOrdinaryActivation({plan:publicResult.rollbackPlan,observation:rollbackPublic,notBefore:publicAt});
+ assert.equal(rolledPublic.activeVersion,20);assert.equal(rolledPublic.state,'public-code-rollback-observed');assert.equal(rolledPublic.rollbackPlan,undefined);
+ for(const change of [{subdomain:{enabled:false,previews_enabled:false}},{subdomain:{enabled:true,previews_enabled:true}},{schedules:[]},{schedules:[{cron:'0 15 * * *'},{cron:'0 15 * * *'}]},{database:{uuid:newDatabase,name:spec.database}},{domains:['unexpected']},{schema:schemaEnvelope(ordinarySchemaPlan().objects)},{settings:{bindings:newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_CRON_ENABLED'?{...b,text:'false'}:b)}},{secrets:apacBefore.secrets.slice(1)},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,...change}}));
+ for(const change of [{input:{...publicInput,databaseId:newDatabase}},{pins:{...publicPins,targetHash:'0'.repeat(64)}},{pins:{...publicPins,assetDigest:'0'.repeat(64)}},{pack:releasePack}])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,...change}));
+ for(const change of [{createdBindings:newBindings},{created:{...publicNew,modules:[]}},{deployments:deps(publicHistory)},{schedules:[]},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.preparePublicOrdinaryActivation({candidate:publicCandidate,observation:{...publicCreated,...change}}));
+ for(const change of [{subdomain:{enabled:false,previews_enabled:false}},{schedules:[]},{settings:{bindings:newBindings}},{version:publicBefore.version},{deployments:deps([di(21,publicAt,778),...existingHistory.slice(1)])}])assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:publicPlan,observation:{...publicAfter,...change},notBefore:publicCreated.now}));
+ console.log('Public ordinary code-only version/upload/activation/rollback: preserved surface/bindings/schema; negative fixtures PASS; no remote authorization');
+
  // Reuse the exact APAC fixture for the new closed activation and
  // read-only unknown-result contracts. Never accept a different live
  // setting, bundle, version hash, history or public route.
