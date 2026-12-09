@@ -554,6 +554,37 @@ function verifyExistingReleaseActivation({plan,observation,notBefore}={}){
  return transition;
 }
 
+function ordinarySettingsEvidence(settings,worker,runtimeVersions=[]){
+ const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+ const owns=(x,k)=>object(x)&&Object.hasOwn(x,k);
+ const field=(x,k,ok)=>!owns(x,k)?'OMITTED':ok(x[k])?'MATCH':'MISMATCH';
+ const date=x=>x==='2026-11-24',flags=x=>Array.isArray(x)&&x.length===0,cache=x=>object(x)&&x.enabled===false,obs=x=>object(x)&&x.enabled===false,off=x=>x===false;
+ const definitions=[['compatibility_date',date],['compatibility_flags',flags],['cache_options',cache]];
+ const out={settings:Object.fromEntries([...definitions,['observability',obs],['logpush',off]].map(([k,ok])=>[k,field(settings,k,ok)])),runtime:[],worker:{observability:field(worker,'observability',obs),logpush:field(worker,'logpush',off)}};
+ let invalid=!object(settings)||!Array.isArray(runtimeVersions);
+ const sources=[];
+ for(const version of Array.isArray(runtimeVersions)?runtimeVersions:[]){
+  if(!object(version)){invalid=true;continue}
+  if(owns(version,'resources')&&!object(version.resources)){invalid=true;continue}
+  if(owns(version.resources,'script_runtime')){
+   if(!object(version.resources.script_runtime)){invalid=true;continue}
+   sources.push({kind:'SCRIPT_VERSION_RUNTIME',value:version.resources.script_runtime});
+  }
+  if(definitions.some(([k])=>owns(version,k)))sources.push({kind:'VERSION_FIELDS',value:version});
+ }
+ for(const {kind,value} of sources){
+  const row={kind,...Object.fromEntries(definitions.map(([k,ok])=>[k,field(value,k,ok)]))};
+  // The documented empty-flags omission is only useful in a runtime
+  // observation that positively supplies its date and disabled cache.
+  if(row.compatibility_flags==='OMITTED'&&row.compatibility_date==='MATCH'&&row.cache_options==='MATCH')row.compatibility_flags='EMPTY_BY_VERSION_CONTRACT';
+  out.runtime.push(row);
+ }
+ const matches=k=>out.settings[k]==='MATCH'||out.settings[k]==='OMITTED'&&out.runtime.some(r=>r[k]==='MATCH'||k==='compatibility_flags'&&r[k]==='EMPTY_BY_VERSION_CONTRACT');
+ const noConflict=Object.values(out.settings).every(x=>x!=='MISMATCH')&&out.runtime.every(r=>Object.values(r).every(x=>x!=='MISMATCH'));
+ // The same fixed Worker listing must independently prove both disabled.
+ const workerProof=['observability','logpush'].every(k=>out.worker[k]==='MATCH'&&(out.settings[k]==='MATCH'||out.settings[k]==='OMITTED'));
+ return {valid:!invalid&&noConflict&&definitions.every(([k])=>matches(k))&&workerProof,shape:out};
+}
 // Public ordinary code update: reuse the immutable version and deployment
 // contracts. Pure/offline only. No authorization, credential or network here.
 // First implementation requires the complete linear history, latest=active.
@@ -564,11 +595,17 @@ function publicSnapshot({input,workerId,x,expected,alternate}){
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input),w=x?.worker,s=x?.subdomain;
  const empty=a=>Array.isArray(a)&&a.length===0;
  const schedules=x?.schedules;
- if(!/^[a-f0-9]{32}$/.test(workerId||'')||x?.accountId!==target.accountId||x.database?.uuid!==target.databaseId||x.database.name!==spec.database||
+ if(!/^[a-f0-9]{32}$/.test(workerId||'')||x?.accountId!==target.accountId||x.database?.uuid!==target.databaseId||x.database.name!==spec.database+'-apac'||
    w?.id!==workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on))||w.observability?.enabled!==false||w.logpush!==false||
    w.subdomain?.enabled!==true||w.subdomain?.previews_enabled!==false||s?.enabled!==true||s.previews_enabled!==false||
    !empty(x.domains)||!empty(x.zones)||!empty(x.pages)||!Array.isArray(x.scripts)||x.scripts.length!==1||x.scripts[0]?.id!==spec.worker||x.scripts[0].routes!=null&&!empty(x.scripts[0].routes)||
    !Array.isArray(schedules)||!eq(schedules.map(v=>v?.cron).sort(),publicCron))fail('PUBLIC_SURFACE');
+ // Check all supplied runtime views as well as the immutable code and
+ // active binding views. An explicitly contradictory setting is never
+ // excused by another matching observation.
+ if(x.runtimeVersions!==undefined&&!Array.isArray(x.runtimeVersions))fail('PUBLIC_SETTINGS');
+ const runtime=[x.version,x.activeVersion,...(x.created===undefined?[]:[x.created]),...(x.runtimeVersions||[])];
+ if(!ordinarySettingsEvidence(x.settings,w,runtime).valid)fail('PUBLIC_SETTINGS');
  const live=normalizeBindings(x.settings?.bindings);
  if(!eq(live,expected)&&(!alternate||!eq(live,alternate)))fail('PUBLIC_SETTINGS');
  if(!Array.isArray(x.secrets)||x.secrets.some(b=>b?.type!=='secret_text')||!eq(x.secrets.map(b=>b.name).sort(),expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('PUBLIC_SECRETS');
@@ -643,4 +680,4 @@ function verifyPublicOrdinaryActivation({plan,observation:x,notBefore}={}){
  return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false});
 }
 
-module.exports={preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={ordinarySettingsEvidence,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

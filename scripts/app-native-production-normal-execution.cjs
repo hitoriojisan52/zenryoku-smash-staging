@@ -16,7 +16,7 @@ const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle,materializeInitialReleaseBundle}=require('./app-native-production-normal-package.cjs');
-const {prepareExistingVersionDeployment,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,initialReleaseClosedRecoveryInventory,verifyInitialReleaseClosedRecovery,verifyInitialReleaseFriendshipObservation,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {ordinarySettingsEvidence,prepareExistingVersionDeployment,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,initialReleaseClosedRecoveryInventory,verifyInitialReleaseClosedRecovery,verifyInitialReleaseFriendshipObservation,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -312,37 +312,6 @@ function createClosedUpdateSequence({beforeTransfer,transfer,prepare,put,verify}
 // different provider response contracts. Never fabricate a setting or
 // substitute for an explicit contradictory value. Omitted flags in the
 // version runtime mean zero explicitly set flags (Cloudflare Version GET).
-function ordinarySettingsEvidence(settings,worker,runtimeVersions=[]){
- const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
- const owns=(x,k)=>object(x)&&Object.hasOwn(x,k);
- const field=(x,k,ok)=>!owns(x,k)?'OMITTED':ok(x[k])?'MATCH':'MISMATCH';
- const date=x=>x==='2026-11-24',flags=x=>empty(x),cache=x=>object(x)&&x.enabled===false,obs=x=>object(x)&&x.enabled===false,off=x=>x===false;
- const definitions=[['compatibility_date',date],['compatibility_flags',flags],['cache_options',cache]];
- const out={settings:Object.fromEntries([...definitions,['observability',obs],['logpush',off]].map(([k,ok])=>[k,field(settings,k,ok)])),runtime:[],worker:{observability:field(worker,'observability',obs),logpush:field(worker,'logpush',off)}};
- let invalid=!object(settings)||!Array.isArray(runtimeVersions);
- const sources=[];
- for(const version of Array.isArray(runtimeVersions)?runtimeVersions:[]){
-  if(!object(version)){invalid=true;continue}
-  if(owns(version,'resources')&&!object(version.resources)){invalid=true;continue}
-  if(owns(version.resources,'script_runtime')){
-   if(!object(version.resources.script_runtime)){invalid=true;continue}
-   sources.push({kind:'SCRIPT_VERSION_RUNTIME',value:version.resources.script_runtime});
-  }
-  if(definitions.some(([k])=>owns(version,k)))sources.push({kind:'VERSION_FIELDS',value:version});
- }
- for(const {kind,value} of sources){
-  const row={kind,...Object.fromEntries(definitions.map(([k,ok])=>[k,field(value,k,ok)]))};
-  // The documented empty-flags omission is only useful in a runtime
-  // observation that positively supplies its date and disabled cache.
-  if(row.compatibility_flags==='OMITTED'&&row.compatibility_date==='MATCH'&&row.cache_options==='MATCH')row.compatibility_flags='EMPTY_BY_VERSION_CONTRACT';
-  out.runtime.push(row);
- }
- const matches=k=>out.settings[k]==='MATCH'||out.settings[k]==='OMITTED'&&out.runtime.some(r=>r[k]==='MATCH'||k==='compatibility_flags'&&r[k]==='EMPTY_BY_VERSION_CONTRACT');
- const noConflict=Object.values(out.settings).every(x=>x!=='MISMATCH')&&out.runtime.every(r=>Object.values(r).every(x=>x!=='MISMATCH'));
- // The same fixed Worker listing must independently prove both disabled.
- const workerProof=['observability','logpush'].every(k=>out.worker[k]==='MATCH'&&(out.settings[k]==='MATCH'||out.settings[k]==='OMITTED'));
- return {valid:!invalid&&noConflict&&definitions.every(([k])=>matches(k))&&workerProof,shape:out};
-}
 function verifyOrdinaryClosedMetadata({input,workerId,observation}={}){
  const target=validateProductionTarget(input),x=observation,w=x?.worker,s=x?.subdomain,settings=x?.settings;
  if(!/^[a-f0-9]{32}$/.test(workerId||'')||x?.accountId!==target.accountId||x?.database?.uuid!==target.databaseId||x.database.name!==spec.database||w?.id!==workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on)))fail('ORDINARY_TARGET');

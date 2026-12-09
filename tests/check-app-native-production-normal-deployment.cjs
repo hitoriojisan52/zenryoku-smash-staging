@@ -340,7 +340,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const pub=require('../scripts/app-native-production-normal-deployment.cjs');
  const publicInput={...input,revision:newRevision,databaseId:input.databaseId};
  const publicPins={...apacPins,targetHash:releaseTargetHash,priorTagPrefix:'zs-initial-release-'};
- const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:friendshipSchema,activeVersion:apacBefore.version};
+ const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database+'-apac'},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:friendshipSchema,activeVersion:apacBefore.version};
  const publicArgs={input:publicInput,workerId:releaseWorker,before:publicBefore,pack:apacPack,pins:publicPins};
  const publicCandidate=pub.preparePublicOrdinaryUpdate(publicArgs),publicMeta=JSON.parse(await publicCandidate.form.get('metadata').text());
  const publicBindings=newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:newRevision}:b);
@@ -360,11 +360,23 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const rollbackPublicAt=publicAt+1000,rollbackPublic={...publicBefore,versions:publicCreated.versions,deployments:deps([di(20,rollbackPublicAt,779),...publicHistory]),now:rollbackPublicAt};
  const rolledPublic=pub.verifyPublicOrdinaryActivation({plan:publicResult.rollbackPlan,observation:rollbackPublic,notBefore:publicAt});
  assert.equal(rolledPublic.activeVersion,20);assert.equal(rolledPublic.state,'public-code-rollback-observed');assert.equal(rolledPublic.rollbackPlan,undefined);
- for(const change of [{subdomain:{enabled:false,previews_enabled:false}},{subdomain:{enabled:true,previews_enabled:true}},{schedules:[]},{schedules:[{cron:'0 15 * * *'},{cron:'0 15 * * *'}]},{database:{uuid:newDatabase,name:spec.database}},{domains:['unexpected']},{schema:schemaEnvelope(ordinarySchemaPlan().objects)},{settings:{bindings:newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_CRON_ENABLED'?{...b,text:'false'}:b)}},{secrets:apacBefore.secrets.slice(1)},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,...change}}));
+ for(const change of [{subdomain:{enabled:false,previews_enabled:false}},{subdomain:{enabled:true,previews_enabled:true}},{schedules:[]},{schedules:[{cron:'0 15 * * *'},{cron:'0 15 * * *'}]},{database:{uuid:newDatabase,name:spec.database+'-apac'}},{database:{uuid:input.databaseId,name:spec.database}},{domains:['unexpected']},{schema:schemaEnvelope(ordinarySchemaPlan().objects)},{settings:{bindings:newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_CRON_ENABLED'?{...b,text:'false'}:b)}},{secrets:apacBefore.secrets.slice(1)},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,...change}}));
  for(const change of [{input:{...publicInput,databaseId:newDatabase}},{pins:{...publicPins,targetHash:'0'.repeat(64)}},{pins:{...publicPins,assetDigest:'0'.repeat(64)}},{pack:releasePack}])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,...change}));
  for(const change of [{createdBindings:newBindings},{created:{...publicNew,modules:[]}},{deployments:deps(publicHistory)},{schedules:[]},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.preparePublicOrdinaryActivation({candidate:publicCandidate,observation:{...publicCreated,...change}}));
  for(const change of [{subdomain:{enabled:false,previews_enabled:false}},{schedules:[]},{settings:{bindings:newBindings}},{version:publicBefore.version},{deployments:deps([di(21,publicAt,778),...existingHistory.slice(1)])}])assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:publicPlan,observation:{...publicAfter,...change},notBefore:publicCreated.now}));
- console.log('Public ordinary code-only version/upload/activation/rollback: preserved surface/bindings/schema; negative fixtures PASS; no remote authorization');
+ // Codex P2: the actual APAC DB name is required even with the correct
+ // UUID. Test settings contradictions at all phases, including rollback.
+ const badSettings=[{compatibility_date:'2026-01-01'},{compatibility_flags:['nodejs_compat']},{cache_options:{enabled:true}},{observability:{enabled:true}},{logpush:true}];
+ for(const patch of badSettings){
+  assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,settings:{...publicBefore.settings,...patch}}}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,settings:{...publicCreated.settings,...patch}}}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.preparePublicOrdinaryActivation({candidate:publicCandidate,observation:{...publicCreated,settings:{...publicCreated.settings,...patch}}}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:publicPlan,observation:{...publicAfter,settings:{...publicAfter.settings,...patch}},notBefore:publicCreated.now}),/PUBLIC_SETTINGS/);
+  assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:publicResult.rollbackPlan,observation:{...rollbackPublic,settings:{...rollbackPublic.settings,...patch}},notBefore:publicAt}),/PUBLIC_SETTINGS/);
+ }
+ for(const runtimeVersions of [null,[null],[{compatibility_date:'2026-01-01'}],[{resources:{script_runtime:{cache_options:{enabled:true}}}}]])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,runtimeVersions}}),/PUBLIC_SETTINGS/);
+ assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,created:{...publicNew,resources:{...publicNew.resources,script_runtime:{compatibility_flags:['nodejs_compat']}}}}}),/PUBLIC_SETTINGS/);
+ console.log('Public ordinary code-only version/upload/activation/rollback: preserved APAC surface/bindings/schema, settings contradictions rejected; no remote authorization');
 
  // Reuse the exact APAC fixture for the new closed activation and
  // read-only unknown-result contracts. Never accept a different live
