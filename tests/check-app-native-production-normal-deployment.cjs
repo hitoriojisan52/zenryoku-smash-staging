@@ -376,6 +376,30 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  }
  for(const runtimeVersions of [null,[null],[{compatibility_date:'2026-01-01'}],[{resources:{script_runtime:{cache_options:{enabled:true}}}}]])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,runtimeVersions}}),/PUBLIC_SETTINGS/);
  assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:publicCandidate,observation:{...publicCreated,created:{...publicNew,resources:{...publicNew.resources,script_runtime:{compatibility_flags:['nodejs_compat']}}}}}),/PUBLIC_SETTINGS/);
+ // The dedicated initial enablement adds exactly one immutable plain
+ // binding, cannot be selected implicitly, and has the same readback gates.
+ const nrFlag={name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'};
+ const nrCandidate=pub.preparePublicOrdinaryUpdate({...publicArgs,pins:{...publicPins,nrRefreshTransition:'enable'}});
+ const nrMeta=JSON.parse(await nrCandidate.form.get('metadata').text());
+ const sortBindings=arr=>arr.slice().sort((a,b)=>a.name.localeCompare(b.name));
+ assert.deepEqual(sortBindings(nrMeta.bindings),sortBindings([...publicMeta.bindings,nrFlag]));
+ const nrBindings=[...publicBindings,nrFlag],nrNew={...publicNew,annotations:{'workers/tag':nrCandidate.tag},resources:{bindings:nrBindings}};
+ const nrCreated={...publicCreated,created:nrNew,createdBindings:nrBindings};
+ assert.equal(pub.verifyPublicOrdinaryCreated({candidate:nrCandidate,observation:nrCreated}).createdVersion,21);
+ for(const missing of [publicBindings,[...publicBindings,{...nrFlag,text:'false'}],[...nrBindings,{name:'OTHER_FLAG',type:'plain_text',text:'true'}]])assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:nrCandidate,observation:{...nrCreated,createdBindings:missing}}));
+ const nrPlan=pub.preparePublicOrdinaryActivation({candidate:nrCandidate,observation:nrCreated});
+ const nrAfter={...publicAfter,version:nrNew,activeVersion:nrNew,bindings:nrBindings,settings:{bindings:nrBindings}};
+ const nrResult=pub.verifyPublicOrdinaryActivation({plan:nrPlan,observation:nrAfter,notBefore:nrCreated.now});
+ assert.equal(nrResult.nrRefreshEnabled,true);assert.equal(nrResult.activeVersion,21);
+ assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:nrPlan,observation:{...nrAfter,settings:{bindings:publicBindings}},notBefore:nrCreated.now}));
+ assert.equal(pub.verifyPublicOrdinaryActivation({plan:nrResult.rollbackPlan,observation:rollbackPublic,notBefore:publicAt}).activeVersion,20);
+ const retainRevision='e'.repeat(40),retainArgs={...publicArgs,input:{...publicInput,revision:retainRevision},before:nrAfter,pack:releasePack,pins:{...publicPins,sourceRevision:newRevision,activeNumber:21,versionCount:publicPins.versionCount+1,deploymentCount:publicPins.deploymentCount+1,activeVersionHash:nrResult.versionHash,activeDeploymentHash:nrResult.deploymentHash,packageDigest:apacPack.digest,priorTagPrefix:'zs-public-update-',nrRefreshTransition:'retain'}};
+ const retained=pub.preparePublicOrdinaryUpdate(retainArgs),retainedMeta=JSON.parse(await retained.form.get('metadata').text());
+ assert.deepEqual(sortBindings(retainedMeta.bindings),sortBindings(nrMeta.bindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:retainRevision}:b)));
+ for(const transition of [undefined,'disabled','enable','unknown'])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...retainArgs,pins:{...retainArgs.pins,nrRefreshTransition:transition}}));
+ assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,pins:{...publicPins,nrRefreshTransition:'retain'}}),/PUBLIC_BINDINGS/);
+ assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,pins:{...publicPins,nrRefreshTransition:'other'}}),/PUBLIC_NR_SCOPE/);
+ console.log('N/R isolated binding enable/retain: exact one flag, explicit transition, drift/rollback readback PASS (offline)');
  console.log('Public ordinary code-only version/upload/activation/rollback: preserved APAC surface/bindings/schema, settings contradictions rejected; no remote authorization');
 
  // Exercise the actual two-mutation sequence with the already verified
