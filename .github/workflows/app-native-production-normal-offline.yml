@@ -18,6 +18,8 @@ on:
       - 'd1-staging/app-native/member-last-access.mjs'
       - 'tests/check-app-native-production-normal.cjs'
       - 'scripts/app-native-production-developer.cjs'
+      - 'scripts/app-native-production-developer-reservation.cjs'
+      - 'tests/check-app-native-production-developer-reservation.cjs'
       - 'scripts/app-native-production-developer-package.cjs'
       - 'tests/check-app-native-production-developer.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
@@ -63,6 +65,7 @@ jobs:
           node tests/check-app-native-production-apac-migration.cjs
           node tests/check-app-native-production-apac-version.cjs
           node tests/check-app-native-production-developer.cjs
+          node tests/check-app-native-production-developer-reservation.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
           node tests/check-app-native-production-initialization-preflight.cjs
