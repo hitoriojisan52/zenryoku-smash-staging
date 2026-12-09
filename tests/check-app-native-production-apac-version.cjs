@@ -120,9 +120,17 @@ const {permitFor,authorize,assertSource,stage,createParityRead,createFreshRateRe
   }
   assert.ok(compare(v.rows,parity.verify(local(batch)).rows));
   // SQL-level negative cases in both the upload and deployment checks.
-  for(const sql of ["UPDATE members SET is_admin=0 WHERE member_id='M-TEST'","UPDATE ledger_rows SET balance_yen=1 WHERE row_id='OPEN-TEST'","DELETE FROM operation_audit WHERE operation_id='ADMIN-OP'","UPDATE app_entry_friendship SET member_id='ORPHAN' WHERE member_id='M-TEST'"]){
-   db.exec('SAVEPOINT registered_fixture');try{db.exec(sql);assert.throws(()=>verifyRegisteredRead(local(registered)),/REGISTRATION|REGISTERED_FRIENDSHIP/);}finally{db.exec('ROLLBACK TO registered_fixture; RELEASE registered_fixture');}
-  }
+  // Keep the real immutable/last-admin triggers active. A different
+  // subject is a valid SQL-level negative without corrupting the owner.
+  assert.throws(()=>verifyRegisteredRead(local(makeRegisteredReadPlan('U'+'b'.repeat(32)))),/REGISTRATION/);
+  assert.throws(()=>db.exec("UPDATE members SET is_admin=0 WHERE member_id='M-TEST'"),/LAST_ADMIN_PROTECTED/);
+  db.exec('SAVEPOINT registered_fixture');
+  try{
+   db.exec("UPDATE app_entry_friendship SET member_id='ORPHAN' WHERE member_id='M-TEST'");
+   assert.throws(()=>verifyRegisteredRead(local(registered)),/REGISTERED_FRIENDSHIP/);
+  }finally{db.exec('ROLLBACK TO registered_fixture; RELEASE registered_fixture');}
+  // Immutable opening/audit records cannot be altered through ordinary
+  // SQL; the injected response cases below check their failure flags.
   for(const key of ['setupReady','ownerAdmin','openingVerified','adminAuditVerified','openingAuditVerified']){const bad=local(registered);bad.result[1].results[0][key]=0;assert.throws(()=>verifyRegisteredRead(bad),/REGISTRATION/);}
   const other=structuredClone(v.rows);other[0].push([]);assert.throws(()=>compare(v.rows,other));
   for(const mutate of [
