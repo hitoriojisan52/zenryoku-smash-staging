@@ -85,12 +85,12 @@ async function readStageMetadata({env,read,fetcher=fetch}){
 }
 function one(b){if(!Array.isArray(b.result)||b.result.length!==1||b.result_info?.page!==1||b.result_info.count!==1||b.result_info.total_count!==1)fail('PROD_INVENTORY');return b.result[0]}
 async function readProductionMetadata({env,fetcher=fetch,state='undeployed'}){
- if(!['undeployed','closed-deployed','closed-apac-pair'].includes(state))fail('PROD_CONFIG');
+ if(!['undeployed','closed-deployed','closed-apac-pair','public-apac-pair'].includes(state))fail('PROD_CONFIG');
  const a=env.ZS_APP_PROD_ACCOUNT_ID,t=env.ZS_APP_PROD_BOOTSTRAP_TOKEN;
  if(!hex32(a)||a===stageAccount||env.ZS_APP_PROD_FREE_CONFIRMED!=='true'||env.ZS_APP_PROD_SCOPE_CONFIRMED!=='true')fail('PROD_CONFIG');
  const w=one(await cfGet(a,t,'/workers/workers?page=1&per_page=100',fetcher)),dbs=await cfGet(a,t,'/d1/database?page=1&per_page=100',fetcher);
  let d;
- if(state==='closed-apac-pair'){
+ if(state==='closed-apac-pair'||state==='public-apac-pair'){
   const rows=dbs.result,i=dbs.result_info;
   if(!Array.isArray(rows)||rows.length!==2||i?.page!==1||i.count!==2||i.total_count!==2||i.total_pages!==undefined&&i.total_pages!==1||
     !rows.some(x=>x?.name===spec.database+'-apac'&&x.uuid==='8c1b5f39-966a-441b-87ba-e57d07ab44a7'))fail('PROD_INVENTORY');
@@ -101,7 +101,7 @@ async function readProductionMetadata({env,fetcher=fetch,state='undeployed'}){
  if(targetCommitment(target)!==targetHash)fail('PROD_TARGET');
  const actual=(await cfGet(a,t,'/workers/workers/'+w.id,fetcher)).result;
  const deploymentOk=state==='undeployed'?actual?.deployed_on===null:typeof actual?.deployed_on==='string'&&Number.isFinite(Date.parse(actual.deployed_on))&&actual.observability?.enabled===false&&actual.logpush===false;
- if(actual?.id!==w.id||actual.name!==spec.worker||!deploymentOk||actual.subdomain?.enabled!==false||actual.subdomain?.previews_enabled!==false)fail('PROD_CLOSURE');
+ if(actual?.id!==w.id||actual.name!==spec.worker||!deploymentOk||actual.subdomain?.enabled!==(state==='public-apac-pair')||actual.subdomain?.previews_enabled!==false)fail('PROD_CLOSURE');
  const status=v=>v===false?'disabled':v===true?'enabled':'unknown';
  return {target,observability:status(actual.observability?.enabled),logpush:status(actual.logpush)};
 }

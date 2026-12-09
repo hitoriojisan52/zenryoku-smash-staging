@@ -318,6 +318,12 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
  const scope={revision,workflowId,runNumber,targetHash,priorVersionHash:versionHash(id(4)),priorDeploymentHash:deploymentCommitment(old[0].id),priorRevision:'c'.repeat(40)};
  const permit={kind:'zs-prod-ordinary-closed-permit-v1',approvalRecord:approvalId,...scope,validUntil:new Date(now+600000).toISOString()};
  const approval={kind:'zs-prod-ordinary-closed-approval-v1',...scope};
+ const publicMode=mode.startsWith('public-');
+ if(publicMode){
+  event.inputs.ordinary_closed_update='false';event.inputs.ordinary_public_update='true';
+  Object.assign(scope,{priorPackageDigest:'1'.repeat(64),assetDigest:'2'.repeat(64),activeNumber:9,versionCount:8,deploymentCount:7,priorTagPrefix:'zs-apac-title-',previousProductionRevision:'b'.repeat(40)});
+  Object.assign(permit,scope,{kind:'zs-prod-ordinary-public-permit-v1'});Object.assign(approval,scope,{kind:'zs-prod-ordinary-public-approval-v1'});
+ }
  const exception=mode.startsWith('runner-exception')||mode.startsWith('exception-');
  const risk={riskRecord:7470234276,evidenceRecord:7470076631,diagnosticRun:47736571341,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6};
  if(exception){Object.assign(permit,{kind:'zs-prod-ordinary-closed-unknown-quota-permit-v1',...risk});Object.assign(approval,{kind:'zs-prod-ordinary-closed-unknown-quota-approval-v1',...risk})}
@@ -332,6 +338,11 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
  if(mode==='expiry')setPermit({validUntil:new Date(now).toISOString()});
  if(mode==='extra')setPermit({other:true});
  if(mode==='old-permit')setPermit({kind:'zs-prod-normal-closed-recovery-permit-v4'});
+ if(mode==='public-old-permit')setPermit({kind:'zs-prod-ordinary-closed-permit-v1'});
+ if(mode==='public-extra-mode')event.inputs.initial_release_surface='true';
+ if(mode==='public-no-data')setPermit({kind:'zs-prod-ordinary-closed-unknown-quota-permit-v1'});
+ if(mode==='public-count')setPermit({versionCount:9});
+ if(mode==='public-replay')authEnv.GITHUB_RUN_ATTEMPT='2';
  if(mode==='approval-edited')a.updated_at=date;
  if(mode==='approval-missing')a=null;
  if(mode==='replay')authEnv.GITHUB_RUN_ATTEMPT='2';
@@ -360,11 +371,11 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
    if(mode==='github-read-transport')throw Error('fixture untrusted exception');
    if(mode==='github-read-redirect')return {ok:true,redirected:true,status:200};
   }
-  const v=path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:path==='/issues/comments/'+risk.riskRecord?policy:path==='/issues/comments/'+risk.evidenceRecord?evidence:path==='/actions/runs/'+risk.diagnosticRun?diagnostic:null;
+  const v=path==='/branches/production'&&publicMode?{commit:{sha:mode==='public-ref-drift'?'d'.repeat(40):scope.previousProductionRevision}}:path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:path==='/issues/comments/'+risk.riskRecord?policy:path==='/issues/comments/'+risk.evidenceRecord?evidence:path==='/actions/runs/'+risk.diagnosticRun?diagnostic:null;
   return new Response(JSON.stringify(v),{status:v===null?404:200});
  };
  const diagnostics=[];
- const make=()=>mod.exports.ordinaryAuthorization({env:authEnv,event,proveMain:async x=>main&&x===revision,fetcher:githubFetcher,clock:()=>time,report:(n,d)=>{diagnostics.push([n,d]);report(n,d)}});
+ const make=()=>(publicMode?mod.exports.publicOrdinaryAuthorization:mod.exports.ordinaryAuthorization)({env:authEnv,event,proveMain:async x=>main&&x===revision,fetcher:githubFetcher,clock:()=>time,report:(n,d)=>{diagnostics.push([n,d]);report(n,d)}});
  if(mode.startsWith('github-read-')){
   const auth=await make();
   await assert.rejects(auth,/GITHUB_READ/);assert.equal(calls,1);
@@ -380,9 +391,9 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
   assert.deepEqual(diagnostics,[['ORDINARY_GITHUB_READ_FAILURE',{stage:'WRITE_PERMIT',kind:expected[0],status:expected[1],retryAfterPresent:expected[2],rateLimitRemaining:expected[3]}]]);
   return;
  }
- const accepted=['ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
+ const accepted=['public-ok','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
  if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
- const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,exception?6:3);
+ const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,publicMode?4:exception?6:3);
  if(mode==='changed-after-proof'){setPermit({validUntil:new Date(now+700000).toISOString()});await assert.rejects(auth,/ORDINARY_PERMIT/);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return}
  if(mode==='local-stale'){time+=15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);return}
  if(mode==='main-changed'){main=false;await assert.rejects(auth,/MAIN_CHANGED/);main=true;await assert.rejects(auth,/TERMINAL/);return}
@@ -1163,5 +1174,9 @@ async function observeOrdinary(mode,initialRelease=false){
  record=c;const a2=await make();assert.throws(()=>a2.assertLocal(),/LOCAL_PROOF/);await a2();assert.equal(a2.assertLocal(),true);
  
 
+ for(const mode of ['public-ok','public-old-permit','public-extra-mode','public-no-data','public-count','public-replay','public-ref-drift'])await ordinaryAuthFixture(mode);
+ assert.throws(()=>mod.exports.publicOrdinaryMode({inputs:{ordinary_public_update:'true',ordinary_closed_update:'true'}}),/PUBLIC_MODE/);
+ await assert.rejects(()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('unexpected transport')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
+ console.log('Public ordinary owner authorization: exact public permit, separate mode/ref, replay and legacy exception rejection PASS');
  console.log('GEN129 normal executor simulated HTTP lifecycle: success, no-data, schema drift, unknown asset/PUT, post-drift, owner permit PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
