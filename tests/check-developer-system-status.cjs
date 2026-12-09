@@ -2,6 +2,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
  const {readSystemStatus}=await import('../d1-staging/app-native/developer-system-status.mjs');
+ const identity=await import('../d1-staging/app-native/runtime-identity.mjs');
+ const stageIdentity={LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_BFF_ORIGIN:'https://zenryoku-smash-app-native-business-stage.fixture.workers.dev',ZS_APP_STAGE_AUTOMATED_PROVISION:'true',ZS_APP_STAGE_SETUP_ONLY:'true',ZS_APP_STAGE_CRON_ENABLED:'true'};
+ assert.equal(identity.runtimeStatusEnvironment(stageIdentity),'stage');
+ assert.equal(identity.runtimeStatusEnvironment({...stageIdentity,APP_NATIVE_BFF_ORIGIN:'https://wrong.example'}),'unknown');
+ assert.equal(identity.runtimeStatusEnvironment({...stageIdentity,ZS_APP_PRODUCTION_RELEASE_ENABLED:'true'}),'unknown');
+ assert.equal(identity.runtimeStatusCronEnabled({...stageIdentity,ZS_APP_PRODUCTION_RELEASE_ENABLED:'true'}),false);
  const sql=new DatabaseSync(':memory:');
  const root=path.resolve(__dirname,'..');
  try{
@@ -22,6 +28,27 @@ module.exports=async function(){
  const built=await readSystemStatus({db,env:base,features,now,buildInfo:{revision:'a'.repeat(40),builtAt:'2026-11-29T10:00:00.000Z'}});
  assert.match(built.items.find(x=>x.key==='version').reason,/aaaaaaaaaaaa.*実際の配備完了時刻は未確認/);
  const invalid=await readSystemStatus({db,env:base,features,now,buildInfo:{revision:'SECRET-TEST',builtAt:'invalid'}});assert.equal(invalid.items.find(x=>x.key==='version').state,'unknown');assert.ok(!JSON.stringify(invalid).includes('SECRET-TEST'));
+ const stageStatus=await get(stageIdentity);assert.equal(stageStatus.environment.state,'configured');assert.match(stageStatus.environment.reason,/検証環境/);
+ // Exercise the actual production build-time identity substitution and the
+ // dashboard projection, with all ordinary SQL executed against the same fixture.
+ const nativeRoot=path.join(root,'d1-staging/app-native'),identitySource=fs.readFileSync(path.join(nativeRoot,'runtime-identity.mjs'),'utf8');
+ const target={origin:'https://production.example.test',loginChannelId:'1234567891',revision:'a'.repeat(40),fullLiffId:'1234567891-fixture',messagingChannelId:'1234567890'};
+ const productionSource=identitySource.replace('const NORMAL_TARGET=null;','const NORMAL_TARGET=Object.freeze('+JSON.stringify(target)+');');
+ assert.notEqual(identitySource,productionSource);
+ const moduleUrl=src=>'data:text/javascript;base64,'+Buffer.from(src).toString('base64');
+ const productionUrl=moduleUrl(productionSource),prodIdentity=await import(productionUrl);
+ const productionEnv={LINE_LOGIN_CHANNEL_ID:target.loginChannelId,APP_NATIVE_BFF_ORIGIN:target.origin,ZS_APP_PRODUCTION_REVISION:target.revision,APP_NATIVE_LIFF_ID:target.fullLiffId,APP_NATIVE_SETUP_ENABLED:'false',ZS_APP_PRODUCTION_RELEASE_ENABLED:'true',ZS_APP_PRODUCTION_CRON_ENABLED:'true'};
+ assert.equal(prodIdentity.runtimeStatusEnvironment(productionEnv),'production');assert.equal(prodIdentity.runtimeStatusCronEnabled(productionEnv),true);
+ for(const change of [{LINE_LOGIN_CHANNEL_ID:'wrong'},{APP_NATIVE_BFF_ORIGIN:'https://wrong.example'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{APP_NATIVE_LIFF_ID:'wrong'},{APP_NATIVE_SETUP_ENABLED:'true'},{ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},{ZS_APP_STAGE_SETUP_ONLY:'true'},{ZS_APP_STAGE_AUTOMATED_PROVISION:'true'}]){
+  assert.equal(prodIdentity.runtimeStatusEnvironment({...productionEnv,...change}),'unknown');assert.equal(prodIdentity.runtimeStatusCronEnabled({...productionEnv,...change}),false);
+ }
+ const {pathToFileURL}=require('node:url');
+ const projection=fs.readFileSync(path.join(nativeRoot,'developer-system-status.mjs'),'utf8').replace(/from '\.\/([^']+)'/g,(_,name)=>"from '"+(name==='runtime-identity.mjs'?productionUrl:pathToFileURL(path.join(nativeRoot,name)).href)+"'");
+ const prodRead=(await import(moduleUrl(projection))).readSystemStatus;
+ const prodGet=async e=>Object.fromEntries((await prodRead({db,env:e,features,now})).items.map(x=>[x.key,x]));
+ let ps=await prodGet(productionEnv);assert.equal(ps.environment.state,'configured');assert.match(ps.environment.reason,/本番環境/);assert.equal(ps.scheduleAuto.state,'configured');assert.equal(ps.absenceAuto.state,'configured');assert.match(ps.scheduleAuto.reason,/トリガー登録は未確認/);
+ ps=await prodGet({...productionEnv,ZS_APP_PRODUCTION_CRON_ENABLED:'false',ZS_APP_STAGE_CRON_ENABLED:'true'});assert.equal(ps.scheduleAuto.state,'stopped');assert.equal(ps.absenceAuto.state,'stopped');
+ ps=await prodGet({...productionEnv,ZS_APP_PRODUCTION_REVISION:'wrong'});assert.equal(ps.environment.state,'unknown');assert.equal(ps.scheduleAuto.state,'stopped');
  let s=await get(base);assert.equal(s.worker.state,'healthy');assert.equal(s.database.state,'healthy');assert.equal(s.version.state,'unknown');assert.equal(s.entry.state,'configured');assert.equal(s.entryApplication.state,'stopped');assert.equal(s.entryMenu.state,'stopped');assert.equal(s.entryRewards.state,'stopped');assert.equal(s.tickets.state,'stopped');assert.match(s.tickets.reason,/未開始/);assert.equal(s.pool.state,'warning');assert.equal(s.cardInit.state,'warning');assert.match(s.cardInit.reason,/SR 1、UR 1/);assert.match(s.scheduleAuto.reason,/2026\/12\/25.*0:00:00/);assert.match(s.absenceAuto.reason,/2026\/12\/1.*0:00:00/);assert.ok(!seen.some(x=>x.includes('app_entry_')));
  const beforeDue=await readSystemStatus({db,env,features,now:new Date('2026-11-30T03:09:59.999Z')}),afterDue=await readSystemStatus({db,env,features,now:new Date('2026-11-30T03:10:00Z')});
  assert.equal(beforeDue.items.find(x=>x.key==='noticeRun').state,'unknown');assert.equal(afterDue.items.find(x=>x.key==='noticeRun').state,'warning');assert.match(afterDue.items.find(x=>x.key==='noticeRun').reason,/本日の配信予定時間/);

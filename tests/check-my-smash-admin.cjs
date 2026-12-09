@@ -88,4 +88,58 @@ module.exports=async function(){
  assert.throws(()=>sql.exec("DELETE FROM app_smash_admin_operations"),/IMMUTABLE/);
  console.log('My Smash admin candidate: real authority, explicit start/retire, sticky stop/restart, formal designation, manual credit replay, lost reply/rollback, scope PASS (SQLite only)');
  }finally{sql.close();}
+
+ // Exact empty-production-like catalog case, using original build-verified image bytes.
+ await checkInitialNrCatalog();
 };
+async function checkInitialNrCatalog(){
+ const {readMySmashAdmin,changeMySmashAdmin,lookupMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');
+ const {NR_CATALOG}=await import('../d1-staging/app-native/my-smash-nr-catalog-v2.mjs');
+ const {refreshedCatalogMatches}=require('../scripts/my-smash-nr-witness.cjs');
+ const assets=require('../scripts/my-smash-nr-art.cjs').loadNrArt(path.resolve(__dirname,'..'));
+ const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
+ try{
+ for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
+ const sub='U'+'a'.repeat(32);
+ sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('M-A','架空開発者',?,1,1)").run(sub);
+ sql.prepare("INSERT INTO app_developer_accounts VALUES('M-A',?,1,1)").run('a'.repeat(64));
+ sql.exec("INSERT INTO app_smash_profiles VALUES('M-A','accepted',1,0,'架空本人','S01',1); INSERT INTO app_smash_cards VALUES('SR-EXIST','SR','M-A',1),('UR-EXIST','UR','M-A',1),('LR-EXIST','LR',NULL,1); INSERT INTO app_smash_card_content VALUES('LR-EXIST','架空LR','LR-ART-INITIAL'); INSERT INTO app_smash_inventory VALUES('M-A','SR-EXIST',2);");
+ let lost=false,rollback=false;
+ const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){sql.exec('BEGIN');let out;try{out=ss.map(({s,v})=>{if(rollback&&s.startsWith('INSERT INTO app_smash_card_content'))throw Error('fixture failure');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}if(lost&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_admin_operations('))){lost=false;throw Error('lost response');}return out;}};
+ const ctx=(body,session={source:'liff',sub,memberBinding:'M-A'})=>({db,session,body,mySmashImageEnabled:true,mySmashManagedEnabled:true,mySmashNrRefreshAssets:assets,auditHmacKey:'b'.repeat(64),now:new Date('2026-12-09T00:00:00Z')});
+ const read=()=>readMySmashAdmin(ctx({}));
+ const b={action:'nrCatalogRefresh',operationId:randomUUID(),expectedVersion:1,expectedDrawVersion:1,initialization:true};
+ const rows=()=>sql.prepare("SELECT c.card_id,c.rarity,c.owner_member_id,c.enabled,f.display_name,f.art_key FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R') ORDER BY c.card_id").all();
+ const preserved=()=>JSON.stringify({cards:sql.prepare("SELECT * FROM app_smash_cards WHERE rarity NOT IN ('N','R') ORDER BY card_id").all(),content:sql.prepare("SELECT * FROM app_smash_card_content WHERE card_id='LR-EXIST'").all(),profiles:sql.prepare('SELECT * FROM app_smash_profiles').all(),inventory:sql.prepare('SELECT * FROM app_smash_inventory').all(),tickets:sql.prepare('SELECT * FROM app_smash_ticket_journal').all(),program:sql.prepare('SELECT * FROM app_smash_ticket_program').all(),epoch:sql.prepare('SELECT * FROM app_smash_program_epoch').all(),draw:sql.prepare('SELECT * FROM app_smash_draw_control').all()});
+ const before=preserved();
+ assert.deepEqual((await read()).nrRefresh,{ready:true,reason:'initialize',initialization:true});
+ await assert.rejects(changeMySmashAdmin({...ctx(b),mySmashNrRefreshAssets:null}),/forbidden/);
+ await assert.rejects(changeMySmashAdmin(ctx(b,{source:'liff',sub:'U'+'b'.repeat(32),memberBinding:'M-A'})),/forbidden/);
+ const {initialization,...legacy}=b;await assert.rejects(changeMySmashAdmin(ctx(legacy)),/conflict/);
+ await assert.rejects(changeMySmashAdmin(ctx({...b,expectedVersion:2})),/conflict/);
+ sql.exec("INSERT INTO app_smash_cards VALUES('N-01','N',NULL,0)");
+ assert.equal((await read()).nrRefresh.ready,false);await assert.rejects(changeMySmashAdmin(ctx(b)),/conflict/);
+ sql.exec("DELETE FROM app_smash_cards WHERE card_id='N-01'; UPDATE app_smash_ticket_program SET state='active'");
+ assert.equal((await read()).nrRefresh.ready,false);await assert.rejects(changeMySmashAdmin(ctx(b)),/conflict/);
+ sql.exec("UPDATE app_smash_ticket_program SET state='inactive'");
+ rollback=true;await assert.rejects(changeMySmashAdmin(ctx(b)),/result_unknown/);rollback=false;
+ assert.equal(rows().length,0);assert.equal(preserved(),before);
+ assert.equal((await lookupMySmashAdmin(ctx({operationId:b.operationId}))).found,false);
+ lost=true;const result=await changeMySmashAdmin(ctx(b));
+ assert.equal(result.initialization,true);assert.equal(result.N,50);assert.equal(result.R,30);
+ assert.equal(preserved(),before);assert.equal(rows().length,80);
+ assert.deepEqual(await changeMySmashAdmin(ctx(b)),result);
+ assert.deepEqual((await lookupMySmashAdmin(ctx({operationId:b.operationId}))).result,result);
+ const state=await read();assert.equal(state.state.nrVersion,2);assert.equal(state.state.program,'inactive');assert.equal(state.state.drawState,'paused');assert.equal(state.pools.N,50);assert.equal(state.pools.R,30);
+ assert.deepEqual(state.nrRefresh,{ready:false,reason:'applied'});
+ await assert.rejects(changeMySmashAdmin(ctx({...b,operationId:randomUUID(),expectedVersion:2})),/conflict/);
+ const audit=sql.prepare("SELECT operation_id,kind,before_json,after_json,response_json FROM app_smash_admin_operations WHERE kind='nrCatalogRefresh'").all();
+ assert.equal(audit.length,1);assert.deepEqual(JSON.parse(audit[0].before_json).rows,[]);
+ assert.equal(refreshedCatalogMatches(rows(),audit,()=>{throw Error('no legacy history');},NR_CATALOG,assets),true);
+ const bad={...audit[0],before_json:JSON.stringify({...JSON.parse(audit[0].before_json),initialization:false})};
+ assert.equal(refreshedCatalogMatches(rows(),[bad],()=>true,NR_CATALOG,assets),false);
+ // The existing explicit start is now allowed; initialization itself issued no tickets.
+ const start=await changeMySmashAdmin(ctx({action:'start',operationId:randomUUID(),expectedVersion:2}));assert.equal(start.version,3);assert.equal((await read()).state.program,'active');assert.equal((await read()).state.drawState,'paused');
+ console.log('Empty N/R catalog initialization: complete 80, explicit mode, authority/flag, partial/active denial, rollback, lost reply/replay, immutable true initial receipt and existing program start PASS (SQLite only)');
+ }finally{sql.close();}
+}

@@ -8,7 +8,7 @@ import {validSample,sampleCatalogSql,projectSamples,sampleInput,planSampleChange
 import {mySmashPoolQuery,mySmashPoolReady,mySmashAdminCount,mySmashFormalCount,mySmashLrWeight,pauseMySmashIfPoolInvalid,managedUrReceipt} from './my-smash-store.mjs';
 import {nrCatalogVersionSql} from './my-smash-nr-catalog-state.mjs';
 import {NR_CATALOG,planNrCatalogV2} from './my-smash-nr-catalog-v2.mjs';
-import {buildNrCatalogRefreshStatements} from './my-smash-nr-catalog-refresh-candidate.mjs';
+import {buildNrCatalogRefreshStatements,emptyNrCatalogGuardSql} from './my-smash-nr-catalog-refresh-candidate.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=(code,detail)=>{throw Object.assign(Error(code),{code,...(detail?{detail}:{})});};
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_ADMIN_GUARD','$.ok') END AS authorized",...v);
@@ -52,6 +52,11 @@ async function readNrRefreshStatus(db,s,assets,current){
  if(states.length!==1||fresh.version!==current.version||fresh.drawVersion!==current.drawVersion||fresh.nrVersion!==1||overrides.length!==1||!Number.isSafeInteger(overrides[0].n)||overrides[0].n<0)return {ready:false,reason:'conflict'};
  if(fresh.program==='retired')return {ready:false,reason:'retired'};
  if(overrides[0].n!==0)return {ready:false,reason:'overrides'};
+ if(rows.length===0){
+  if(fresh.drawState!=='paused'||fresh.program!=='inactive'||fresh.activated_at!==null)return {ready:false,reason:'conflict'};
+  const [,eligible]=await batch(db,[auth(db,s,true),q(db,"SELECT ("+emptyNrCatalogGuardSql+") AS ready")]);
+  return eligible.length===1&&eligible[0].ready===1?{ready:true,reason:'initialize',initialization:true}:{ready:false,reason:'conflict'};
+ }
  try{if(rows.some(x=>x.owner_member_id!==null)||planNrCatalogV2(nrRows(rows)).state!=='ready')return {ready:false,reason:'conflict'};}catch{return {ready:false,reason:'conflict'};}
  if(fresh.drawState!=='paused')return {ready:false,reason:'pause'};
  return {ready:true,reason:'ready'};
@@ -114,18 +119,20 @@ export async function lookupMySmashAdmin({db,session:s,body:b,auditHmacKey,now=n
 // One-time refresh. Only trusted, build-verified static assets supplied by the
 // server are accepted; no client manifest, image data or uncontrolled route.
 async function refreshNrCatalog({db,session:s,body:b,auditHmacKey,now,mySmashManagedEnabled,mySmashNrRefreshAssets}){
- exact(b,['action','operationId','expectedVersion','expectedDrawVersion']);
+ const initialization=b?.initialization===true;
+ exact(b,['action','operationId','expectedVersion','expectedDrawVersion',...(initialization?['initialization']:[])]);
  if(!mySmashManagedEnabled||!mySmashNrRefreshAssets)fail('forbidden');
  if(!uuid(b.operationId)||![b.expectedVersion,b.expectedDrawVersion].every(v=>Number.isSafeInteger(v)&&v>0&&v<Number.MAX_SAFE_INTEGER))fail('invalid_input');
  await assertAuth(db,s);
  const op=b.operationId.toLowerCase(),actor=s.memberBinding,at=now.toISOString(),assets=mySmashNrRefreshAssets;
  const verifiedAssets=await verifyNrRefreshAssets(assets);
- const hash=await appNativeHashRequest(auditHmacKey,['my-smash-nr-refresh.v2',actor,b.expectedVersion,b.expectedDrawVersion,verifiedAssets.map(x=>[x.artKey,x.sha256])]);
+ const hash=await appNativeHashRequest(auditHmacKey,['my-smash-nr-refresh.v2',actor,b.expectedVersion,b.expectedDrawVersion,verifiedAssets.map(x=>[x.artKey,x.sha256]),...(initialization?['initialize-empty-v2']:[])]);
  const [,previous,state,rows,overrides]=await batch(db,[auth(db,s,true),receipt(db,op),q(db,config),q(db,"SELECT c.card_id,c.rarity,c.enabled,c.owner_member_id,f.display_name,f.art_key FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id) WHERE c.rarity IN ('N','R') ORDER BY c.card_id"),q(db,"SELECT COUNT(*) AS n FROM app_smash_managed_card_content a JOIN app_smash_cards c USING(card_id) WHERE c.rarity IN ('N','R')")]);
  const replay=project(previous,actor,hash);if(replay)return replay;
- const old=state[0];if(state.length!==1||old.version!==b.expectedVersion||old.drawVersion!==b.expectedDrawVersion||old.drawState!=='paused'||old.program==='retired'||old.nrVersion!==1||overrides.length!==1||overrides[0].n!==0||rows.length!==36||rows.some(x=>x.owner_member_id!==null))fail('conflict','SMASH_REFRESH_CONDITIONS');
+ const old=state[0];if(state.length!==1||old.version!==b.expectedVersion||old.drawVersion!==b.expectedDrawVersion||old.drawState!=='paused'||old.program==='retired'||old.nrVersion!==1||overrides.length!==1||overrides[0].n!==0||rows.length!==(initialization?0:36)||rows.some(x=>x.owner_member_id!==null)||initialization&&(old.program!=='inactive'||old.activated_at!==null))fail('conflict','SMASH_REFRESH_CONDITIONS');
+ if(initialization){const [,eligible]=await batch(db,[auth(db,s,true),q(db,"SELECT ("+emptyNrCatalogGuardSql+") AS ready")]);if(eligible.length!==1||eligible[0].ready!==1)fail('conflict','SMASH_REFRESH_CONDITIONS');}
  let plan;
- try{plan=buildNrCatalogRefreshStatements({rows:rows.map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key,enabled:x.enabled===1})),verifiedAssets,adminVersion:b.expectedVersion,drawVersion:b.expectedDrawVersion,operationId:op,actorMemberId:actor,requestHash:hash,at});}catch{fail('conflict');}
+ try{plan=buildNrCatalogRefreshStatements({rows:rows.map(x=>({cardId:x.card_id,rarity:x.rarity,name:x.display_name,artKey:x.art_key,enabled:x.enabled===1})),verifiedAssets,adminVersion:b.expectedVersion,drawVersion:b.expectedDrawVersion,operationId:op,actorMemberId:actor,requestHash:hash,at,initialization});}catch{fail('conflict');}
  try{
   await batch(db,[auth(db,s,true),...plan.statements.map(x=>q(db,x.sql,...x.params))]);
   return plan.response;

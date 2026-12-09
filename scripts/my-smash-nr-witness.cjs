@@ -11,10 +11,11 @@ function refreshedCatalogMatches(rows,edits,legacyMatcher,catalog,assets){
   // legacy base-content edit is authorized. Never replay a refresh twice.
   if(i!==edits.length-1||edits.slice(0,i).some(x=>x.kind!=='editCard'))return false;
   const b=JSON.parse(e.before_json),a=JSON.parse(e.after_json),v=JSON.parse(e.response_json);
-  if(v.action!=='nrCatalogRefresh'||v.operationId!==e.operation_id||v.N!==50||v.R!==30||v.cancelled===true||!Number.isSafeInteger(b.version)||b.version<1||v.version!==b.version+1||!Number.isSafeInteger(b.drawVersion)||b.drawVersion<1||a.drawState!=='paused'||!Array.isArray(b.rows)||b.rows.length!==36||!Array.isArray(a.catalog)||a.catalog.length!==80)return false;
+  const initialization=b.initialization===true&&v.initialization===true;
+  if((initialization?i!==0:b.initialization!==undefined||v.initialization!==undefined)||v.action!=='nrCatalogRefresh'||v.operationId!==e.operation_id||v.N!==50||v.R!==30||v.cancelled===true||!Number.isSafeInteger(b.version)||b.version<1||v.version!==b.version+1||!Number.isSafeInteger(b.drawVersion)||b.drawVersion<1||a.drawState!=='paused'||!Array.isArray(b.rows)||b.rows.length!==(initialization?0:36)||!Array.isArray(a.catalog)||a.catalog.length!==80)return false;
   if(edits.slice(0,i).some(x=>JSON.parse(x.response_json).version>=v.version))return false;
   const before=b.rows.map(x=>({card_id:x.cardId,rarity:x.rarity,owner_member_id:null,enabled:1,display_name:x.name,art_key:x.artKey})).sort((x,y)=>x.card_id<y.card_id?-1:x.card_id>y.card_id?1:0);
-  if(!legacyMatcher(before,edits.slice(0,i)))return false;
+  if(!initialization&&!legacyMatcher(before,edits.slice(0,i)))return false;
   const byId=new Map(a.catalog.map(x=>[x.cardId,x])),hashes=new Set(),expected=[];
   if(byId.size!==80)return false;
   const crypto=require('node:crypto');

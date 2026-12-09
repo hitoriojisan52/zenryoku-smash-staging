@@ -31,3 +31,15 @@ export function runtimeProductionNotificationIdentityMatches(env){
 export function runtimeProductionFollowScope(env){
  return runtimeProductionNotificationIdentityMatches(env)&&env.ZS_APP_PRODUCTION_CRON_ENABLED==='true'&&env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED==='true';
 }
+
+// Read-only dashboard projection. Identity is fixed by the built module, not a
+// caller-supplied environment label. A mismatched production binding stays unknown.
+export function runtimeStatusEnvironment(env){
+ if(PRODUCTION_NORMAL_RUNTIME){
+  return env?.ZS_APP_PRODUCTION_RELEASE_ENABLED==='true'&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeRevisionMatches(env.ZS_APP_PRODUCTION_REVISION)&&env.APP_NATIVE_LIFF_ID===NORMAL_TARGET.fullLiffId&&env.APP_NATIVE_SETUP_ENABLED==='false'&&env.ZS_APP_STAGE_SETUP_ONLY===undefined&&env.ZS_APP_STAGE_AUTOMATED_PROVISION===undefined?'production':'unknown';
+ }
+ return env?.ZS_APP_STAGE_AUTOMATED_PROVISION==='true'&&env.ZS_APP_STAGE_SETUP_ONLY==='true'&&runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&env.ZS_APP_PRODUCTION_RELEASE_ENABLED===undefined?'stage':'unknown';
+}
+export function runtimeStatusCronEnabled(env){
+ return PRODUCTION_NORMAL_RUNTIME?runtimeStatusEnvironment(env)==='production'&&env.ZS_APP_PRODUCTION_CRON_ENABLED==='true':env?.ZS_APP_STAGE_CRON_ENABLED==='true'&&env.ZS_APP_PRODUCTION_RELEASE_ENABLED===undefined;
+}
