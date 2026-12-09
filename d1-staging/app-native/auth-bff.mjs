@@ -919,7 +919,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const s=await session(req,c,options.clock||(()=>new Date()),false,true);
    if(s.source!=='liff')deny(401,'unauthorized');
    if(entryReturn){const m=await one(c,'SELECT member_id,active FROM members WHERE line_user_id=?',s.sub);if(m?.active===1)return redirect(m.member_id===s.memberBinding?entryReturn.path:entryReturn.launch);}
-   return new Response(entryReturn?entryRegistrationHtml(options.legacyAssets['registration.html'],entryReturn):options.legacyAssets['registration.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+   return new Response(entryReturn?entryRegistrationHtml(options.legacyAssets['registration.html'],entryReturn):options.legacyAssets['registration.html'],{headers:{...safe,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
   }catch(e){if(e?.status===401)return redirect(entryReturn?entryReturn.launch:'/d1-app/liff/');return json(404,{ok:false,error:'not_found'});}
  }
  if(url.pathname==='/d1-app/schedule/'){

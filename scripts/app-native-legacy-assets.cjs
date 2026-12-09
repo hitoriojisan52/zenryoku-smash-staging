@@ -502,8 +502,11 @@ function legacyAssets(root){
  // Native production-facing home does not link back to the diagnostic auth page.
  replace('>接続試験</small>','>D1移行中</small>');
  let registration=fs.readFileSync(path.join(root,'registration.html'),'utf8');
- registration=registration.replace('<script src="runtime-config.js?v=1686-registration-liff"></script>','<script src="d1-registration-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','');
- if(registration.includes('runtime-config.js')||registration.includes('static.line-scdn.net')||!registration.includes('d1-registration-transport.js'))throw Error('registration asset contract changed');
+ // Same-origin BFF remains the only registration auth/transport. The LIFF SDK
+ // is restored solely for closeWindow (supported before init in SDK v2.4+).
+ registration=registration.replace('<script src="runtime-config.js?v=1686-registration-liff"></script>','<script src="d1-registration-transport.js"></script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>','<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>');
+ if(registration.includes('runtime-config.js')||!registration.includes('https://static.line-scdn.net/liff/edge/2/sdk.js" defer')||!registration.includes('d1-registration-transport.js'))throw Error('registration asset contract changed');
+ replaceAsset('registration.js',"$('registrationClose').addEventListener('click',()=>{if(window.liff?.isInClient?.())window.liff.closeWindow();else if(history.length>1)history.back();else window.close();});","$('registrationClose').addEventListener('click',()=>{try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return;}}catch{} if(history.length>1){history.back();return;}try{window.close();}catch{} setStatus('warning','画面を閉じられない場合は、LINEまたはブラウザの閉じる操作をご利用ください。');});");
  assets['registration.html']=registration;assets['d1-registration-transport.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-access-signal.js'),'utf8')+'\n'+fs.readFileSync(path.join(root,'d1-staging/app-native/d1-registration-transport.js'),'utf8');
  for(const name of ['attendance.html','d1-attendance.js','d1-attendance.css'])
   assets[name]=fs.readFileSync(path.join(root,'d1-staging/app-native',name),'utf8');
