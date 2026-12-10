@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#1078 対戦表画面下部見切れ改善**：業務9/9・配置1/1受入済（7587915290）、最新承認7587962401で操作ボタン・設定の順序を維持。基準main `cd12ebfa3fe412074ad32081cd5b779601cd4e26`、専用 `feat/1078-match-viewport`。native管理画面の高さ・広幅余白・設定/対戦表スクロール・短い画面の到達性のみCSS調整。既存実Chromiumで5画面寸法×4設定開閉、順序・全操作到達を検証。業務JS/API/DB/旧GAS/閲覧画面不変。CI・独立保全・通常検証配備→見切れのみ本人確認、本番別承認、#731独立、#789引継ぎ維持。
+
 - **#1078 シングルス設定の配置整列**：本人実機9/9 OK・追加要望7583198742、承認7585262168。基準main `e314f08264f967bc845d797145d965bd384c6bde`、専用 `feat/1078-singles-layout`。native生成CSSの氏名可変幅・状態select83px・シングルス列右固定。既存ブラウザ回帰320/360/400px、作成前・作成済み、長短氏名で座標・横溢れ・disabledを確認。業務JS/API/DB/旧GAS不変。CI・差分保全・通常検証配備後に配置のみ本人確認。本番別承認、#731と独立、#789 C方式は本番承認後。
 
 - **#1078 対戦表シングルス混在・公平性 GEN3**：2026/12/10本人承認、専用 `feat/1078-singles-mixed-match`、基準main `1eb55eec3ec81dba495e5da1974c789a753379cb`。初回GEN2 `35bb178789ce2479329e6e3ebf67ffc4c8fc8a45` 独立保全（Drive 1ivePLAHk52Zx71sMDf0lfsrf6LvF4tykNbjy0HmBiQQ、7ファイル差分復元一致）。nativeエンジン・API・管理/一般/QR表示、2–3名作成前設定・1名fallback・固定組競合・版/undo保護、旧GAS挙動維持、計算候補上限適正化と既存CIへ混在試験追加。[checkpoint](match-singles-1078-checkpoint.md)・[改善記録](match-singles-1078-fairness-adjustment.md)・[GEN3](match-singles-1078-gen3.md)。独立評価/CI/最新差分保全/統合・実配備は未完。#517/#789/#963/#731とは別作業、既存稼働環境/データ/ゲート不変。本番別承認。次：CI・評価・最新main競合照合・検証通常配備・本人受入。
