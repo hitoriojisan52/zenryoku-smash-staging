@@ -11,7 +11,10 @@ html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option 
 html=html.replace('async function connect(){if(fixture)return;', 'async function connect(){if(fixture){sessionIdentity={memberId:"fixture",csrfToken:"fixture-token"};return;}')
 html=html.replace('<script type="module">','<script>window.fetch=async (url,opts)=>{const r=await window.fixtureDispatch(url.split("/").at(-1),JSON.parse(opts.body));return {ok:r.ok,status:r.ok?200:400,redirected:false,json:async()=>r};};</script><script type="module">')
 html=html.replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','').replace('<script src="d1-ui-interaction.js"></script>','')
-html=re.sub(r'<link rel="stylesheet" href="[^"]+">','',html)
+# Embed the real common CSS; the fixture does not access a live asset server.
+for name,path in [('style.css',root/'style.css'),('stage-ui.css',root/'stage-ui.css'),('d1-sky-premium.css',root/'d1-staging/app-native/d1-sky-premium.css')]:
+    anchor='<link rel="stylesheet" href="'+name+'">';assert html.count(anchor)==1
+    html=html.replace(anchor,'<style>'+path.read_text()+'</style>')
 html=html.replace('<script type="module">','<script>const store=new Map();Object.defineProperty(window,"sessionStorage",{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});if(!crypto.randomUUID)Object.defineProperty(crypto,"randomUUID",{value:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")});window.confirm=()=>true;</script><script type="module">')
 requests=[];errors=[]
 fields=[{'id':'entry-tka-role','label':'出場順（TKA）','scope':'player','type':'choice','required':True,'maxLength':1,'choices':['T','K','A']},{'id':'entry-age','label':'年齢','scope':'player','type':'number','required':False,'maxLength':3,'choices':[]}]
