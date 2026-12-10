@@ -4,7 +4,10 @@ from playwright.sync_api import sync_playwright,expect
 import json,re
 root=Path(__file__).resolve().parents[1]
 html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
-html=re.sub(r'<link rel="stylesheet" href="[^"]+">','',html)
+# Embed the real common CSS; the fixture does not access a live asset server.
+for name,path in [('style.css',root/'style.css'),('stage-ui.css',root/'stage-ui.css'),('d1-sky-premium.css',root/'d1-staging/app-native/d1-sky-premium.css')]:
+    anchor='<link rel="stylesheet" href="'+name+'">';assert html.count(anchor)==1
+    html=html.replace(anchor,'<style>'+path.read_text()+'</style>')
 html=re.sub(r'<script src="[^"]+"(?: async)?></script>','',html)
 html=html.replace('<script type="module">','<script>'+(root/'date-format.js').read_text()+'</script><script type="module">')
 shim='''<script>const store=new Map();Object.defineProperty(window,'sessionStorage',{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});window.fetch=async (url,opts)=>{const r=await window.dispatch(url,opts.body?JSON.parse(opts.body):{});return {ok:r.ok,status:r.ok?200:403,redirected:false,json:async()=>r};};</script>'''
