@@ -175,7 +175,7 @@ const engineScope={};
         });
         // Equalize counts first; maximize actual people playing when equally fair.
         // Repeat penalties cannot override frequency or force an unavoidable pairing to starve.
-        var rank=[gap,-current.size,Math.round(variance*1000000),maxRest,restDebt,maxRun,-courts.length,
+        var rank=[Math.max(0,gap-1),-current.size,gap,Math.round(variance*1000000),maxRest,restDebt,maxRun,-courts.length,
           scoreCandidate(round,history,eligible,prepared)];
         if(better(rank,bestRank)){best=round;bestRank=rank;}
       });
