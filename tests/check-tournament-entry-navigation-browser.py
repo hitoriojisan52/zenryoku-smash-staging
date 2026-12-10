@@ -75,7 +75,7 @@ with sync_playwright() as p:
                 page.locator('.form').get_by_role('button',name='✕ 閉じる',exact=True).click()
             page.get_by_role('tab',name='大会一覧').click();expect(page.get_by_text('別大会',exact=True)).to_be_visible()
         previous_url=page.url
-        page.evaluate('''(mode)=>{window.closedBy=[];window.close=()=>window.closedBy.push('browser');window.liff={isInClient:()=>mode!=='external',closeWindow:()=>{if(mode==='failure')throw Error('SDK failure');window.closedBy.push('liff')}}}''', 'failure' if target=='?tournamentId=unknown' else 'liff' if 'returnTo=smash' in target else 'external')
+        page.evaluate('''(mode)=>{window.closedBy=[];window.close=()=>window.closedBy.push('browser');window.liff={isInClient:()=>mode!=='external',closeWindow:()=>{if(mode==='failure')throw Error('SDK failure');window.closedBy.push('liff')}}}''', 'failure' if target=='?tournamentId=unknown' else 'liff' if admin or 'returnTo=smash' in target else 'external')
         page.locator('#entryClose').click()
         if 'returnTo=smash' in target:
             expect(page.locator('.entry-shell')).to_be_visible()
@@ -84,7 +84,7 @@ with sync_playwright() as p:
         else:
             expect(page.locator('.entry-shell')).to_be_hidden()
             expect(page.locator('#entryClosed')).to_be_visible()
-            assert page.evaluate('window.closedBy')==['browser']
+            assert page.evaluate('window.closedBy')==(['liff'] if admin and target!='?tournamentId=unknown' else ['browser'])
         assert page.url==previous_url
         assert not errors,errors
         assert all(u.startswith('/d1-app/v1/') for u in calls)
