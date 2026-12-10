@@ -8,6 +8,8 @@ function entryMemberTransportSource(){return `
   try{
    const a=await actor();if(!a.tournamentEntryAvailable||!a.memberId)throw error('利用権限がありません。','forbidden',403);
    const kind=path.split('/').pop(),key='entry-candidate-'+a.memberId;
+   if(['profiles','profile'].includes(kind)||kind==='lookup'&&body?.kind==='profile'){if(a.developerAvailable!==true)throw error('開発者権限が必要です。','forbidden',403);}
+   if(kind==='profiles')return await request('tournament-entry/profiles',{});
    let p;try{p=JSON.parse(sessionStorage.getItem(key)??'null')}catch{throw unknown()}
    if(kind==='lookup'){
     if(!p||p.operationId!==body.operationId||p.kind!==body.kind)throw unknown();
