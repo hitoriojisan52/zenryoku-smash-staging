@@ -4,6 +4,11 @@
 const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const sub=x=>typeof x==='string'&&/^U[a-f0-9]{32}$/i.test(x);
+// The server-confirmed notification kind chooses the non-authorizing view.
+export function entryNoticeLink(liffId,tournamentId,kind){
+ if(!/^\d{10}-[A-Za-z0-9]{8}$/.test(liffId??'')||!id(tournamentId)||!['application','decision','schedule'].includes(kind))throw Error('ENTRY_NOTICE_LINK');
+ return 'https://liff.line.me/'+liffId+'?entry=tournamentEntry&tournamentId='+encodeURIComponent(tournamentId)+'&view='+(kind==='application'?'manage':'events');
+}
 const arr=async(db,ss)=>{const r=await db.batch(ss);if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))throw Error('ENTRY_NOTICE_DB');return r.map(x=>x.results)};
 const currentSql=`SELECT o.actor_member_id,o.at_raw,o.before_json,o.after_json,o.response_json,a.owner_member_id,a.status,a.version,a.tournament_id,t.name FROM app_entry_operations o JOIN app_entry_applications a USING(application_id) JOIN app_entry_tournaments t USING(tournament_id) WHERE o.operation_id=? AND a.application_id=? AND a.version=? AND json_extract(o.response_json,'$.version')=a.version AND json_extract(o.response_json,'$.status')=a.status`;
 const adminsSql=`SELECT m.member_id,m.line_user_id,s.version AS preference_version FROM members m JOIN app_entry_notice_settings s ON s.target='admin:'||m.member_id WHERE m.active=1 AND m.is_admin=1 AND s.enabled=1 AND COALESCE((SELECT enabled FROM app_entry_notice_settings WHERE target='global'),1)=1 ORDER BY m.member_id LIMIT 101`;
@@ -68,7 +73,7 @@ export async function deliverEntryNotice({db,event,enabled=false,liffId,verifyFo
   const recipients=confirmed.filter(p=>fresh.people.some(x=>x.member_id===p.member_id&&x.line_user_id===p.line_user_id&&x.preference_version===p.preference_version));
   if(!recipients.length)return await finish('skipped','対象者変更');
   const action=JSON.parse(fresh.row.after_json).action;const statusLabel=action==='approve'?'承認されました':action==='reject'?'却下されました':'更新されました';
-  const text=(fresh.kind==='schedule'?'大会の開催日・会場が変更されました。':fresh.kind==='application'?'大会エントリー申請が届きました。':'大会エントリーが'+statusLabel+'。')+'\n大会：'+fresh.row.name+'\n詳細は大会画面で確認してください。\nhttps://liff.line.me/'+liffId+'?entry=tournamentEntry&tournamentId='+encodeURIComponent(fresh.row.tournament_id);
+  const text=(fresh.kind==='schedule'?'大会の開催日・会場が変更されました。':fresh.kind==='application'?'大会エントリー申請が届きました。':'大会エントリーが'+statusLabel+'。')+'\n大会：'+fresh.row.name+'\n'+(fresh.kind==='application'?'申請一覧・審査で確認してください。':'詳細は大会画面で確認してください。')+'\n'+entryNoticeLink(liffId,fresh.row.tournament_id,fresh.kind);
   // No other player details, dates of birth, LINE IDs or rejection reason in messages/logs.
   let status;try{status=await send({to:recipients.map(p=>p.line_user_id),messages:[{type:'text',text}],retryKey:claimId})}catch{status='unknown'}
   if(!['accepted','failed','unknown'].includes(status))status='unknown';
