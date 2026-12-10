@@ -601,6 +601,19 @@ throw Error('unexpected path '+path);}};`;
   const openMatchFixture=async()=>{await evalInPage('location.href="/match-manage-test";true');await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});};
   const refreshMatchFixture=async count=>{await evalInPage('matchTest.setCount('+count+');document.getElementById("refreshMatch").click()');await until(()=>evalInPage('!document.querySelector("main").inert&&!document.getElementById("refreshMatch").disabled'));};
   const createMatchFixture=async()=>{await evalInPage('document.getElementById("mainMatchAction").click()');await until(()=>evalInPage('!!matchTest.created&&!document.querySelector("main").inert'));};
+  // #1078 layout: use rendered rows, including disabled precreation selects.
+  const verifySinglesLayout=async(expectedRows,locked)=>{
+   await evalInPage('document.getElementById("participantSettings").open=true;true');
+   const originalNames=await evalInPage('[...document.querySelectorAll("#matchPeople .match-person-name")].map(n=>n.textContent)');
+   assert.equal(originalNames.length,expectedRows);
+   await evalInPage('(()=>{const names=[...document.querySelectorAll("#matchPeople .match-person-name")];names.forEach((n,i)=>n.textContent=i%2===0?"1 林健":"2 架空の非常に長い氏名長谷川健太郎長谷川健太郎");return true})()');
+   for(const width of [320,360,400]){
+    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+    const layout=await evalInPage(`(()=>{const rows=[...document.querySelectorAll("#matchPeople .match-person")];return rows.map(r=>{const n=r.querySelector(".match-person-name"),s=r.querySelector("select"),l=r.querySelector(".match-singles-label"),c=r.querySelector(".match-singles-check"),a=n.getBoundingClientRect(),b=s.getBoundingClientRect(),d=l.getBoundingClientRect(),e=c.getBoundingClientRect(),f=r.getBoundingClientRect();return {selectX:b.left,checkX:e.left,selectWidth:b.width,disabled:s.disabled,fit:b.width>=83&&b.height>=36&&e.width>=18&&a.right<=b.left+1&&b.right<=d.left+1&&d.left-b.right<=8&&d.right<=f.right+1&&f.right<=innerWidth+1&&Math.abs((b.top+b.bottom-e.top-e.bottom)/2)<=2&&r.scrollWidth<=r.clientWidth+1};})})()`);
+    assert.equal(layout.length,expectedRows);assert.ok(layout.every(x=>x.fit&&x.disabled===locked&&Math.abs(x.selectX-layout[0].selectX)<=1&&Math.abs(x.checkX-layout[0].checkX)<=1),'Aligned match controls at '+width+'px: '+JSON.stringify(layout));
+   }
+   await evalInPage('(()=>{const names='+JSON.stringify(originalNames)+';document.querySelectorAll("#matchPeople .match-person-name").forEach((n,i)=>n.textContent=names[i]);return true})()');
+  };
   await openMatchFixture();await refreshMatchFixture(12);
   assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:disabled").length'),4);
   await createMatchFixture();assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1,2,3]);assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
@@ -608,9 +621,11 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.querySelector("#courtChips input[value=\\"3\\"]").click();document.getElementById("saveCourts").click()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#courtChips input:checked").length===2'));
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
+  await verifySinglesLayout(12,false);
   await openMatchFixture();await refreshMatchFixture(2);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchAvailabilityMessage").textContent.includes("参加者は現在2名")&&document.getElementById("matchAvailabilityMessage").parentElement===document.getElementById("matchInlineError").parentElement'),true);
   assert.equal(await evalInPage('document.querySelectorAll("#matchPeople .match-singles-check").length'),2);
+  await verifySinglesLayout(2,true);
   await evalInPage('document.getElementById("participantSettings").open=true;document.querySelector("#matchPeople .match-singles-check").click()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#matchPeople .match-singles-check:checked").length===1'));
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchSinglesWarning").textContent.includes("1名")'),true);

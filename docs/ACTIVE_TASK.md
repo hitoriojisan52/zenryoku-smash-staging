@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#1078 シングルス設定の配置整列**：本人実機9/9 OK・追加要望7583198742、承認7585262168。基準main `e314f08264f967bc845d797145d965bd384c6bde`、専用 `feat/1078-singles-layout`。native生成CSSの氏名可変幅・状態select83px・シングルス列右固定。既存ブラウザ回帰320/360/400px、作成前・作成済み、長短氏名で座標・横溢れ・disabledを確認。業務JS/API/DB/旧GAS不変。CI・差分保全・通常検証配備後に配置のみ本人確認。本番別承認、#731と独立、#789 C方式は本番承認後。
+
 - **#1078 対戦表シングルス混在・公平性 GEN3**：2026/12/10本人承認、専用 `feat/1078-singles-mixed-match`、基準main `1eb55eec3ec81dba495e5da1974c789a753379cb`。初回GEN2 `35bb178789ce2479329e6e3ebf67ffc4c8fc8a45` 独立保全（Drive 1ivePLAHk52Zx71sMDf0lfsrf6LvF4tykNbjy0HmBiQQ、7ファイル差分復元一致）。nativeエンジン・API・管理/一般/QR表示、2–3名作成前設定・1名fallback・固定組競合・版/undo保護、旧GAS挙動維持、計算候補上限適正化と既存CIへ混在試験追加。[checkpoint](match-singles-1078-checkpoint.md)・[改善記録](match-singles-1078-fairness-adjustment.md)・[GEN3](match-singles-1078-gen3.md)。独立評価/CI/最新差分保全/統合・実配備は未完。#517/#789/#963/#731とは別作業、既存稼働環境/データ/ゲート不変。本番別承認。次：CI・評価・最新main競合照合・検証通常配備・本人受入。
 
 - **#789 C方式 GEN4・公開通常配備の既存runner結合候補**：承認7578413602/7573878012、#1076 main 293c00443d8ceb9f7792ef74cfc423f64e6e179e・CI2/2/独立指摘0、統合記録7580014486。現行production push job/owner/独立Environmentを変更せず、既存read-only証跡選択→固定public-ordinary用途→同じ単回認可・公開通常runnerへ結合する候補。検証実ログ48362626216/job148514340816の既存witness形式確認、同SHA stage/受入維持、管理変更のみで不要な検証配備を強制しない（配備対象は正当な業務更新）。GitHub API GET、固定job署名済みログ1回の限定読取・token非転送・非再送、mutable証跡再照合。新規Workflow/権限/追加費用なし。初回CI 48505841523 継続性成功/48505841513 失敗（旧Workflowステップ数固定テスト）。既存初回・新通常の用途別ステップ/資格情報分離を個別検証する回帰へ修正。修正後CI/独立評価・実動作未確認。本番/production更新/Environment承認代替は別承認、現行ゲート維持。#731並行可。
