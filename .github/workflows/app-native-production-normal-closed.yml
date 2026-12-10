@@ -276,7 +276,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/app-native-production-normal-execution.cjs --select-production-push
       - name: Prepare existing pinned build dependencies (no production credentials)
-        if: steps.route.outputs.mode == 'initial-release'
+        if: steps.route.outputs.mode == 'initial-release' || steps.route.outputs.mode == 'public-ordinary'
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
           "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
@@ -302,6 +302,24 @@ jobs:
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
         run: node scripts/app-native-production-normal-execution.cjs --execute-initial-release-production-push
+      - name: Separately approved public ordinary update (revalidate before execution)
+        if: steps.route.outputs.mode == 'public-ordinary'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
+          ZS_APP_PROD_EXPECTED_SHA: ${{ github.sha }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_OWNER_LINE_USER_ID: ${{ secrets.ZS_APP_PROD_OWNER_LINE_USER_ID }}
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+          ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET: ${{ secrets.ZS_APP_PROD_LINE_LOGIN_CHANNEL_SECRET }}
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ secrets.ZS_APP_PROD_GAS_CLASPRC_JSON }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-normal-execution.cjs --execute-public-production-push
   # Completed migration route reused for fixed APAC/title immutable version upload.
   migrate_apac:
     needs: offline

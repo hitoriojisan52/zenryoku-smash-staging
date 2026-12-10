@@ -78,7 +78,7 @@ mod.require=p=>{
  if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187}),materializeInitialReleaseBundle:()=>({...pack,main:r.initialReleaseModuleName,modules:{[r.initialReleaseModuleName]:source},assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
-};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
+};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixturePublicProductionPushAuthorization=createPublicProductionPushAuthorization;module.exports.fixturePublicProductionPushClaim=a=>publicOrdinaryAuthorizations.get(a).claim();module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
 assert.equal(require(filename).fixtureInitialReleaseRunner,undefined);
 assert.equal(require(filename).fixtureInitialReleasePushAuthorization,undefined);
 assert.equal(require(filename).fixtureAuthorizedInitialReleasePushCandidate,undefined);
@@ -325,6 +325,54 @@ async function productionPushFixture({runner=false,workerMissing=false,unifiedMi
   }else{await assert.rejects(select,/PRODUCTION_PUSH_EVIDENCE/);assert.equal(calls.length,mode==='wrong-approval'?10:2)}
  }
  console.log('GEN38 production push route selection: exact exclusive proof, no credentials or remote authority PASS');
+ // #789: connect the existing protected production job to the existing
+ // public runner, with real-shaped GitHub REST data and a signed log redirect.
+ const publicExtraPaths=['/compare/'+previousProductionRevision+'...'+revision,'/actions/workflows/428600337','/actions/runs/'+stageRunId,'/actions/runs/'+stageRunId+'/attempts/1/jobs?per_page=100','/issues/comments/'+accepted.id,'/actions/jobs/'+stageJobId+'/logs'];
+ const download='https://results-receiver.actions.githubusercontent.com/fixture?opaque=1';
+ function publicRead(mode='ok'){
+  const calls=[],valuesByPath=new Map(paths.map((p,i)=>[p,i===1?[pa,pp]:i===2?pa:i===9?publicArgs.jobs:values[i]]));
+  valuesByPath.set(publicExtraPaths[0],publicArgs.compare);valuesByPath.set(publicExtraPaths[1],publicArgs.stageWorkflow);valuesByPath.set(publicExtraPaths[2],publicArgs.stageRun);valuesByPath.set(publicExtraPaths[3],{total_count:1,jobs:[stageJob]});valuesByPath.set(publicExtraPaths[4],accepted);
+  const fetcher=async(url,o)=>{
+   calls.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
+   if(url===download){assert.equal(o.headers?.authorization,undefined);return new Response(mode==='bad-log'?'wrong log':stageLog.content)}
+   assert.ok(url.startsWith('https://api.github.com/repos/'+repo));assert.equal(o.headers.authorization,'Bearer '+authEnv.GITHUB_TOKEN);
+   const p=url.slice(('https://api.github.com/repos/'+repo).length);
+   if(p===publicExtraPaths[5])return new Response(null,{status:302,headers:{location:mode==='bad-host'?'https://example.invalid/log':download}});
+   assert.ok(valuesByPath.has(p),p);
+   if(mode==='mixed'&&p===paths[1])return new Response(JSON.stringify([pa,pp,a,{...initialPermit,id:pp.id+100}]));
+   if(mode==='bad-stage'&&p===publicExtraPaths[2])return new Response(JSON.stringify({...publicArgs.stageRun,head_sha:previousProductionRevision}));
+   if(mode==='no-review'&&p===paths[8])return new Response('[]');
+   if(mode==='revoked'&&p===publicExtraPaths[4])return new Response('{}',{status:404});
+   if(mode==='rate'&&p===publicExtraPaths[4])return new Response('{}',{status:429});
+   return new Response(JSON.stringify(valuesByPath.get(p)));
+  };
+  return {calls,fetcher,valuesByPath};
+ }
+ for(const mode of ['ok','mixed','bad-host','bad-log','bad-stage','no-review','revoked','rate']){
+  const f=publicRead(mode),select=()=>mod.exports.selectProductionPushMode({env:authEnv,event:args.event,fetcher:f.fetcher,clock:()=>now});
+  if(mode==='ok'){const result=await select();assert.equal(result.mode,'public-ordinary');assert.equal(result.evidence.remoteAuthorized,false);assert.equal(result.evidence.deploymentAllowed,false);assert.equal(result.evidence.environmentReviewObserved,true);assert.equal(f.calls.length,17)}
+  else{await assert.rejects(select,/PRODUCTION_NORMAL_EXECUTION_NO_GO_/);assert.ok(!f.calls.some(x=>x==='https://example.invalid/log'))}
+ }
+ {
+  let time=now;
+  const f=publicRead(),auth=await mod.exports.fixturePublicProductionPushAuthorization({env:authEnv,event:args.event,proveMain:async r=>r===revision,fetcher:f.fetcher,clock:()=>time});
+  assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
+  assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);
+  const claim=mod.exports.fixturePublicProductionPushClaim(auth);assert.equal(claim.permitId,pp.id);assert.equal(claim.nrRefreshTransition,'retain');assert.equal(claim.activeNumber,11);
+  assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(auth),/CONSUMED/);
+  time+=15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
+  assert.equal(await auth(),true);assert.equal(f.calls.filter(x=>x===download).length,1);
+  f.valuesByPath.set(publicExtraPaths[4],{...accepted,updated_at:new Date(now).toISOString()});
+  await assert.rejects(auth,/PRODUCTION_PUSH_EVIDENCE/);const stopped=f.calls.length;await assert.rejects(auth,/TERMINAL/);assert.equal(f.calls.length,stopped);
+ }
+ {
+  const f=publicRead(),auth=await mod.exports.fixturePublicProductionPushAuthorization({env:authEnv,event:args.event,proveMain:async r=>r===revision,fetcher:f.fetcher,clock:()=>now});
+  // Prove the real existing public runner consumes the new authorization,
+  // then stops at its configuration guard before any provider I/O.
+  await assert.rejects(()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env:{...authEnv,ZS_APP_PROD_ACCOUNT_ID:'invalid'},authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('provider must not be called')},clock:()=>now}),/PUBLIC_CONFIG/);
+  assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(auth),/CONSUMED/);
+ }
+ console.log('#789 existing public runner binding: strict route/redirect/one-shot revalidation and configuration fail closed PASS');
  // Candidate fence is private; all calls below are fictional GitHub reads.
  // Reauthorization must observe a fresh identical full proof, never a
  // caller-supplied assertion or a reused observation permit.

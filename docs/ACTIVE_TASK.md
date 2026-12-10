@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#789 C方式 GEN4・公開通常配備の既存runner結合候補**：承認7578413602/7573878012、#1076 main 293c00443d8ceb9f7792ef74cfc423f64e6e179e・CI2/2/独立指摘0、統合記録7580014486。現行production push job/owner/独立Environmentを変更せず、既存read-only証跡選択→固定public-ordinary用途→同じ単回認可・公開通常runnerへ結合する候補。検証実ログ48362626216/job148514340816の既存witness形式確認、同SHA stage/受入維持、管理変更のみで不要な検証配備を強制しない（配備対象は正当な業務更新）。GitHub API GET、固定job署名済みログ1回の限定読取・token非転送・非再送、mutable証跡再照合。新規Workflow/権限/追加費用なし。候補CI/独立評価・保全・実動作未確認。本番/production更新/Environment承認代替は別承認、現行ゲート維持。#731並行可。
+
 - **#789 C方式・通常本番配備AI代理起動**：承認7578413602、7573878012。基準main e5e169bbc0eafcaf8450d67a4e4c5dee4fb72f32、production bedbc67e635d4c30c442a9744777e0e9e0295eaa。PR #1076（draft）、初回実装61986f13cfe1f5c951802a141ffc710039799f5a。#1012のstageログ証跡と既存push検証を再利用し、公開済み通常更新・N/R retain・現行7job・対象SHA/前稼働版/検証受入・期限/Environment審査を照合する非認可候補と回帰（2許容証跡/29拒否ケース）。既存配備処理のCI 48494595664 成功、継続CI 48494595794 は同一PR索引追記欠落で失敗、本追記で修正。実行選択・Workflow・本番/権限は未変更、deploymentAllowed=false。CI再確認・独立評価・差分保全後、既存runnerとの最小接続、非変異実証、独立認可の実現性検証へ。本人手動/Environment審査維持、実配備は別個承認、#731並行開発可。旧候補#1012保存。
 
 - **#517 #47 V11未配備版復旧**：承認7570638126、障害証跡7570500871、基準main899c77d8。既存V11 ACK 91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818、package4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d。既存版の厳密inventory・active V10・全binding/コード/タグ/schema/公開面/Cron/secret・作成時刻を確認する純粋復旧契約。新規uploadなし。既存通常activationと読戻しを再利用。既存public runnerに#47固定source/新用途認可（#48のみ）・既存版読戻し→100%切替・実測quota/REST/非再送を接続。CI/独立評価・独立保全・実環境照合は未完、旧permit消費済、再送禁止。実登録・開始なし。
