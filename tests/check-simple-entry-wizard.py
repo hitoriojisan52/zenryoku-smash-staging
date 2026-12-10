@@ -23,7 +23,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,locale='ja-JP')
     page.route('**/*',lambda route:route.abort());page.on('pageerror',lambda err:errors.append(str(err)));page.set_default_timeout(5000);page.expose_function('fixtureDispatch',dispatch)
-    page.set_content(html);page.locator('#entryRegister').click();w=page.locator('.simple-entry-wizard');expect(w).to_be_visible()
+    page.set_content(html);page.get_by_role('tab',name='大会管理').click();page.locator('#entryRegister').click();w=page.locator('.simple-entry-wizard');expect(w).to_be_visible()
     assert w.locator('[data-category]').count()==10
     expect(w.get_by_text('STEP 1 / 4',exact=False)).to_be_visible()
     w.get_by_role('button',name='協会HPから候補を取得').click();expect(w.get_by_text('架空候補',exact=True)).to_be_visible();w.get_by_role('button',name='要項・種目を取得').click();expect(w.get_by_text('種目未取得（手入力）')).to_be_visible();expect(w.get_by_text('複数開催日：',exact=False)).to_be_visible();w.get_by_role('button',name='選択',exact=True).click()
