@@ -623,6 +623,8 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
   // #1078: actual generated management screen, not a script-free shell.
   const verifyMatchViewport=async()=>{
+   // The preceding save displays a transient toast; do not confuse its overlay with viewport clipping.
+   await until(()=>evalInPage('!document.getElementById("matchToast").classList.contains("visible")'));
    for(const [width,height] of [[320,640],[400,480],[920,810],[1160,980],[360,320]]){
     const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
     for(const [court,people] of [[false,false],[true,false],[false,true],[true,true]]){
