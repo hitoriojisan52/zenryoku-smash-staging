@@ -32,7 +32,7 @@ export async function readEntryExport({db,verifiedLineSubject:sub,body:b,now=new
    const internal=p.member_id!==null;
    if(internal&&!p.live_member)warnings.push({applicationId:a.application_id,slot:p.slot,code:'MEMBER_INACTIVE'});
    if(!internal&&p.external_consent!==1)fail('unavailable');
-   return {slot:p.slot,name:internal?p.display_name??null:p.external_name,kana:internal?p.name_kana??null:null,affiliation:internal?null:p.external_affiliation,gender:internal?p.gender:p.external_gender,birthDate:internal?p.birth_date:null,age:internal?ageOn(p.birth_date,a.event_date):null,associationStatus:internal?(p.live_member?'registered':'unset'):p.external_registration_year===b.associationYear?p.external_registration_status??'unset':'unset',profileVersion:internal?p.profile_version??0:null,fields:answers.players[i]};
+   return {slot:p.slot,name:internal?p.display_name??null:p.external_name,kana:internal?p.name_kana??null:answers.externalKanas?.[i]??null,affiliation:internal?null:p.external_affiliation,gender:internal?p.gender:p.external_gender,birthDate:internal?p.birth_date:null,age:internal?ageOn(p.birth_date,a.event_date):answers.players[i]?.['entry-age']??null,associationStatus:internal?(p.live_member?'registered':'unset'):p.external_registration_year===b.associationYear?p.external_registration_status??'unset':'unset',profileVersion:internal?p.profile_version??0:null,fields:answers.players[i]};
   })};
  });
  return {tournamentId:tid,name:t.name,eventDate:t.event_date,venue:t.venue,version:t.version,associationYear:b.associationYear,generatedAt:now.toISOString(),applications,warnings,applicationOrder:Object.fromEntries(apps.map(a=>[a.application_id,a.submission_order]))};
