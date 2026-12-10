@@ -1232,7 +1232,8 @@ async function observeOrdinary(mode,initialRelease=false){
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs\s*$/gm)||[]).length,1);
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --select-production-push\s*$/gm)||[]).length,1);
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --execute-initial-release-production-push\s*$/gm)||[]).length,1);
- assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,3);
+ assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --execute-public-production-push\s*$/gm)||[]).length,1);
+ assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,4);
  const activationMode=mod.exports.initialReleaseActivationMode;
  assert.equal(activationMode({inputs:{}}),false);assert.equal(activationMode({inputs:{initial_release_existing_version_deploy:'true'}}),true);
  for(const k of ['ordinary_closed_update','initial_release_version_upload','initial_release_line_menu_prepare','initial_release_line_menu_inspect'])assert.throws(()=>activationMode({inputs:{initial_release_existing_version_deploy:'true',[k]:'true'}}),/EXISTING_RELEASE_MODE/);
