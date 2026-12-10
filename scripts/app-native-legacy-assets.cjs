@@ -1008,6 +1008,79 @@ function legacyAssets(root){
  assets['match.css']+='\n.match-person .match-singles-label{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px;flex:none}.match-singles-check{width:18px;height:18px;flex:none}.match-person{display:grid;grid-template-columns:minmax(0,1fr) 83px max-content;justify-content:normal}.match-person-name{min-width:0;overflow-wrap:anywhere}.match-person select{width:83px;min-width:83px;box-sizing:border-box;flex:none}';
  // #1078: preserve action/settings DOM order, constrain only native management viewport.
  assets['match.css']+="\nbody[data-match-mode=\"management\"] > main.match-container{height:100dvh;max-height:100dvh;min-height:0;margin-block:0;padding-bottom:max(8px,env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] > main.match-container > :not(.match-body):not(.match-controls){flex-shrink:0}body[data-match-mode=\"management\"] .match-body{flex:1 1 0;min-height:64px;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] .match-controls:not([hidden]){display:flex;flex-direction:column;flex:0 1 auto;min-height:0}body[data-match-mode=\"management\"] .match-controls > :not(.match-settings-panels){flex-shrink:0}body[data-match-mode=\"management\"] .match-settings-panels{flex:0 1 auto;min-height:0;max-height:47dvh;overflow-y:auto;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] .match-settings-panels:not(:has(details[open])){flex-shrink:0} @media(max-height:400px){body[data-match-mode=\"management\"] > main.match-container{height:auto;min-height:100dvh;max-height:none;overflow:visible}body[data-match-mode=\"management\"] .match-body{flex:0 0 auto;max-height:40dvh;min-height:80px}body[data-match-mode=\"management\"] .match-controls:not([hidden]){flex:none}}";
+
+ // #1078: native-only three independent settings; preserve progression DOM order.
+ {const html=assets['match.html'];
+  const deleteRow=/<div class="match-delete-row">(<button[^>]*id="deleteMatch"[^>]*>[\s\S]*?<\/button>)<\/div>/;
+  const deletion=html.match(deleteRow);
+  if(!deletion||html.match(new RegExp(deleteRow.source,'g')).length!==1)throw Error('native match delete row contract');
+  const lookahead=/<div class="settings-row">(<label for="lookahead">[\s\S]*?<button[^>]*id="saveLookahead"[^>]*>[\s\S]*?<\/button>)<\/div>/;
+  if(!lookahead.test(html))throw Error('native match lookahead row contract');
+  assets['match.html']=html.replace(deleteRow,'').replace(lookahead,(_,row)=>'<div class="settings-row native-match-lookahead-row">'+row+deletion[1]+'</div>')
+   .replace('<summary>参加者・固定ペア設定</summary>','<summary>参加者・シングルス設定</summary>')
+   .replace('<h2>固定ペア・トリオ</h2><div id="currentGroups">','</section></details><details class="match-settings" id="fixedGroupSettings"><summary>固定ペア設定</summary><section class="match-settings-body"><h2>固定ペア・トリオ</h2><div id="currentGroups">');
+  if(!assets['match.html'].includes('id="fixedGroupSettings"')||!assets['match.html'].includes('native-match-lookahead-row'))throw Error('native match settings split contract');
+ }
+ {const from="!$('courtSettings').open&&!$('participantSettings').open";
+  if(assets['match.js'].split(from).length!==3)throw Error('native match third-panel polling contract');
+  assets['match.js']=assets['match.js'].replaceAll(from,from+"&&!$('fixedGroupSettings').open");
+ }
+ replaceAsset('match.js'," const warning=$('matchSinglesWarning');warning.textContent=messages.join(' ');"," const singleCount=p.effective.size,doublesCount=p.doubles;\n if(singleCount&&doublesCount&&p.doublesCourts){\n  const capacity=Math.floor(singleCount/2),m=Math.min(cfg.enabledCourts.length,capacity+p.doublesCourts),lo=Math.max(0,m-p.doublesCourts),hi=Math.min(m,capacity);\n  // Equal per-person average requires 2*sCourts/singleCount = 4*dCourts/doublesCount.\n  // Fractions are feasible across rounds; warn only when outside the achievable range.\n  if(m>0&&(2*m*singleCount<lo*(doublesCount+2*singleCount)||2*m*singleCount>hi*(doublesCount+2*singleCount)))messages.push('現在の参加人数とシングルス設定では、全コートを使用した場合にプレイ回数に差が生じます。');\n }\n const warning=$('matchSinglesWarning');warning.textContent=messages.join(' ');");
+ // Keep list scroll independent; no sticky/fixed progression controls or settings-panel scroller.
+ assets['stage-ui.css']+='\nbody[data-match-mode="management"] #fixedGroupSettings.match-settings{margin-top:2px}body[data-match-mode="management"] #fixedGroupSettings>summary{display:flex;align-items:center;gap:7px;min-height:36px!important;padding-block:1px!important;line-height:1.2;list-style:none}body[data-match-mode="management"] #fixedGroupSettings>summary::-webkit-details-marker{display:none}body[data-match-mode="management"] #fixedGroupSettings>summary::before{content:"▸";flex:0 0 auto;color:#546e7a;font-size:15px}body[data-match-mode="management"] #fixedGroupSettings[open]>summary::before{content:"▾"}body[data-match-mode="management"] #fixedGroupSettings .match-settings-body{padding:4px}';
+ assets['match.css']+='\n'+`
+body[data-match-mode="management"] > main.match-container{height:var(--match-visible-height,100dvh);max-height:var(--match-visible-height,100dvh);overflow-y:auto}
+body[data-match-mode="management"] .match-controls:not([hidden]){flex:0 0 auto}
+body[data-match-mode="management"] .match-settings-panels{flex:none;max-height:none;overflow:visible}
+body[data-match-mode="management"] .match-settings-body{max-height:none;overflow:visible}
+body[data-match-mode="management"] #matchPeople{max-height:var(--match-people-height,200px);overflow-y:auto;overscroll-behavior-y:contain}
+body[data-match-mode="management"] #currentGroups{max-height:var(--match-groups-height,120px);overflow-y:auto;overscroll-behavior-y:contain}
+body[data-match-mode="management"] .native-match-lookahead-row{flex-wrap:nowrap;gap:4px;min-width:0;margin-bottom:0}
+body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:48px;min-width:36px;flex:0 1 48px}
+body[data-match-mode="management"] .native-match-lookahead-row #saveLookahead{flex:none;white-space:nowrap}
+body[data-match-mode="management"] .native-match-lookahead-row #deleteMatch{margin-inline-start:auto;flex:none;white-space:nowrap;min-width:0;font-size:12px;padding-inline:6px}
+@media(max-width:350px){body[data-match-mode="management"] .native-match-lookahead-row{gap:3px;font-size:11px}body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:38px;flex-basis:38px}body[data-match-mode="management"] .native-match-lookahead-row button{font-size:11px;padding-inline:4px}}
+`;
+ // Measure only visible layout, never touch business settings, focus or scroll position.
+ // A short viewport falls back to accessible outer scrolling if even one panel cannot fit.
+ replaceAsset('match.js',"\ninit();","\n"+`
+(function nativeMatchSettingsLayout_(){
+ if(document.body.dataset.matchMode!=='management')return;
+ const main=document.querySelector('main.match-container'),controls=$('matchControls'),body=$('matchBody');
+ const panels=[$('courtSettings'),$('participantSettings'),$('fixedGroupSettings')],people=$('matchPeople'),groups=$('currentGroups');
+ let scheduled=false,latest=null,opened=[];
+ const measure=()=>{
+  scheduled=false;
+  if(!main||controls.hidden)return;
+  const viewport=window.visualViewport;
+  const height=Math.max(1,Math.floor(Math.min(window.innerHeight,viewport?.height||window.innerHeight)));
+  main.style.setProperty('--match-visible-height',height+'px');
+  const lists=[{el:people,open:panels[1].open,cap:200,key:'--match-people-height'},{el:groups,open:panels[2].open,cap:120,key:'--match-groups-height'}];
+  const active=lists.filter(x=>x.open&&x.el.scrollHeight>0);
+  // Fixed layout overhead includes the minimum 64px match list and all non-list controls.
+  const overhead=controls.getBoundingClientRect().height-active.reduce((n,x)=>n+x.el.getBoundingClientRect().height,0)+Math.max(0,body.getBoundingClientRect().top-main.getBoundingClientRect().top+main.scrollTop)+64+12;
+  let available=Math.max(0,height-overhead);
+  const floor=36;
+  const desired=active.map(x=>Math.min(x.cap,x.el.scrollHeight));
+  // Reserve at least a row of each visible list. Collapse the oldest other open panel only
+  // when the fixed elements themselves cannot fit; never hide the most recently opened one.
+  if(available<active.reduce((n,x,i)=>n+Math.min(floor,desired[i]),0)||height<overhead){
+   const victim=opened.find(p=>p.open&&p!==latest&&!p.contains(document.activeElement));
+   if(panels.filter(p=>p.open).length>1&&victim){victim.open=false;return;}
+  }
+  for(let i=0;i<active.length;i++){
+   const x=active[i],remaining=active.length-i,share=Math.max(Math.min(floor,desired[i]),Math.floor(available/remaining)),size=Math.min(desired[i],share);
+   main.style.setProperty(x.key,size+'px');available-=size;
+  }
+ };
+ const schedule=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(measure);}};
+ panels.forEach(p=>p.addEventListener('toggle',()=>{opened=opened.filter(x=>x!==p);if(p.open){latest=p;opened.push(p);}schedule();}));
+ window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
+ if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(schedule);observer.observe(controls);observer.observe(main);}
+ schedule();
+})();
+`+"\ninit();");
+
  assets['match-view.html']=assets['match.html'].replace('data-match-mode="management"','data-match-mode="view"');
  // Native-only notification navigation; legacy Pages/GAS contract stays unchanged.
  assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','利用者情報');
