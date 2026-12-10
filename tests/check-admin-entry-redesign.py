@@ -5,6 +5,8 @@ import json, re, zipfile, base64, xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright, expect
 root=Path(__file__).resolve().parents[1]
 html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
+# Use the exact existing shared date formatter in the offline HTML fixture.
+html=html.replace('<script src="date-format.js"></script>','<script>'+(root/'date-format.js').read_text()+'</script>')
 html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option value="admin">管理者</option></select>')
 html=html.replace('async function connect(){if(fixture)return;', 'async function connect(){if(fixture){sessionIdentity={memberId:"fixture",csrfToken:"fixture-token"};return;}')
 html=html.replace('<script type="module">','<script>window.fetch=async (url,opts)=>{const r=await window.fixtureDispatch(url.split("/").at(-1),JSON.parse(opts.body));return {ok:r.ok,status:r.ok?200:400,redirected:false,json:async()=>r};};window.confirm=()=>true;Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s}}});const store=new Map();Object.defineProperty(window,"sessionStorage",{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});if(!crypto.randomUUID)Object.defineProperty(crypto,"randomUUID",{value:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")});</script><script type="module">')
