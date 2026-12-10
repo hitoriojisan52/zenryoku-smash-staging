@@ -635,10 +635,16 @@ function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  const connection=require('./app-native-production-normal-package.cjs').initialReleaseConnectionPlan(priorInput,{messagingBotId:bot,linkedBotId:linked});
  const secrets=[...priorSecrets,receiptSecret,'APP_NATIVE_MESSAGING_SECRET'].sort();
  const baseline=sorted(publicBindingPlan(priorInput,{lastAccessSchemaVerified:true}).bindings.map(b=>b.name===closedFlag?{...b,text:'true'}:b).concat(Object.entries(connection.desiredPlain).map(([name,text])=>({name,type:'plain_text',text})),secrets.map(name=>({name,type:'secret_text'}))));
- // Only revision changes in this code-only operation. Any new flag requires
- // a separate explicitly approved binding change, not a permissive exception.
- if(!eq(old,baseline))fail('PUBLIC_BINDINGS');
- const expected=old.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:target.revision}:b);
+ // Legacy ordinary permits require the original disabled baseline. The
+ // separately authorized transition can add only the N/R initializer flag.
+ // Future ordinary updates must explicitly attest that the flag is retained.
+ const nrTransition=pins.nrRefreshTransition===undefined?'disabled':pins.nrRefreshTransition;
+ if(!['disabled','enable','retain'].includes(nrTransition))fail('PUBLIC_NR_SCOPE');
+ const nrFlag={name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'};
+ const expectedOld=nrTransition==='retain'?sorted([...baseline,nrFlag]):baseline;
+ if(!eq(old,expectedOld))fail('PUBLIC_BINDINGS');
+ const next=old.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:target.revision}:b);
+ const expected=nrTransition==='enable'?sorted([...next,nrFlag]):next;
  const schemaDigest=publicSnapshot({input,workerId,x,expected:old}),v=x.version;
  const prior=verifyOrdinaryPrior({versions:x.versions,deployments:x.deployments,priorId:v?.id,priorRevision:pins.sourceRevision,now:x.now});
  if(prior.priorNumber!==pins.activeNumber||v.number!==pins.activeNumber||versionPin(v.id)!==pins.activeVersionHash||x.versions.result.length!==pins.versionCount||x.deployments.result.deployments.length!==pins.deploymentCount||deploymentPin(x.deployments.result.deployments[0].id)!==pins.activeDeploymentHash)fail('PUBLIC_PRIOR');
@@ -677,7 +683,7 @@ function verifyPublicOrdinaryActivation({plan,observation:x,notBefore}={}){
  const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore,now:x.now});
  if(rollback){const {rollbackPlan,...safe}=transition;return Object.freeze({...safe,state:'public-code-rollback-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false});}
  publicActivations.set(transition.rollbackPlan,{...a,rollback:true});
- return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false});
+ return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
 module.exports={ordinarySettingsEvidence,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

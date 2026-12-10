@@ -346,6 +346,16 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
   event.inputs.ordinary_closed_update='false';event.inputs.ordinary_public_update='true';
   Object.assign(scope,{priorPackageDigest:publicPriorDigest,assetDigest:pack.pdf.digest,activeNumber:9,versionCount:8,deploymentCount:7,priorTagPrefix:'zs-apac-title-',previousProductionRevision:'b'.repeat(40),priorVersionHash:versionHash(publicPriorId),priorDeploymentHash:deploymentCommitment(publicHistory[0].id),priorRevision:publicPriorRevision});
   Object.assign(permit,scope,{kind:'zs-prod-ordinary-public-permit-v1'});Object.assign(approval,scope,{kind:'zs-prod-ordinary-public-approval-v1'});
+  if(mode.startsWith('public-nr-')){
+   Object.assign(scope,{priorRevision:'5627e0d04feb34682aa33b8eb2461ade51864228',priorVersionHash:'212028c57d2fdc22eeb762748fae05f1811d34435507eae8bbc48f330e15a6cc',priorDeploymentHash:'6b7bbcf74afc292493bd8cdef9c57d075555cfd49d5f93ea24ef08ea91a94017',priorPackageDigest:'2c53c5f9695e460201e2804dd98e24d2c8d4f0bf0277729672de6d606db89259',assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',activeNumber:10,versionCount:9,deploymentCount:8,priorTagPrefix:'zs-public-update-',previousProductionRevision:'bedbc67e635d4c30c442a9744777e0e9e0295eaa'});
+   const retaining=mode.startsWith('public-nr-retain');
+   if(retaining&&mode!=='public-nr-retain-early')Object.assign(scope,{activeNumber:11,versionCount:10,deploymentCount:9,priorRevision:'d'.repeat(40)});
+   if(mode==='public-nr-prior-drift')scope.priorVersionHash='f'.repeat(64);
+   const prefix='zs-prod-ordinary-public-nr-'+(retaining?'retain':'enable');
+   Object.assign(permit,scope,{kind:prefix+'-permit-v1'});Object.assign(approval,scope,{kind:mode==='public-nr-ordinary-approval'?'zs-prod-ordinary-public-approval-v1':prefix+'-approval-v1'});
+   if(mode==='public-nr-unknown-kind')permit.kind='zs-prod-ordinary-public-nr-other-permit-v1';
+   if(mode==='public-nr-extra-field')permit.nrRefreshTransition='enable';
+  }
  }
  const exception=mode.startsWith('runner-exception')||mode.startsWith('exception-');
  const risk={riskRecord:7470234276,evidenceRecord:7470076631,diagnosticRun:47736571341,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6};
@@ -414,7 +424,7 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
   assert.deepEqual(diagnostics,[['ORDINARY_GITHUB_READ_FAILURE',{stage:'WRITE_PERMIT',kind:expected[0],status:expected[1],retryAfterPresent:expected[2],rateLimitRemaining:expected[3]}]]);
   return;
  }
- const accepted=['public-ok','public-runner','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
+ const accepted=['public-nr-enable','public-nr-retain','public-ok','public-runner','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
  if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
  const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,publicMode?4:exception?6:3);
  if(mode==='changed-after-proof'){setPermit({validUntil:new Date(now+700000).toISOString()});await assert.rejects(auth,/ORDINARY_PERMIT/);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return}
@@ -1267,7 +1277,7 @@ async function observeOrdinary(mode,initialRelease=false){
  record=c;const a2=await make();assert.throws(()=>a2.assertLocal(),/LOCAL_PROOF/);await a2();assert.equal(a2.assertLocal(),true);
  
 
- for(const mode of ['public-ok','public-old-permit','public-extra-mode','public-no-data','public-count','public-replay','public-ref-drift'])await ordinaryAuthFixture(mode);
+ for(const mode of ['public-ok','public-old-permit','public-extra-mode','public-no-data','public-count','public-replay','public-ref-drift','public-nr-enable','public-nr-retain','public-nr-retain-early','public-nr-prior-drift','public-nr-ordinary-approval','public-nr-unknown-kind','public-nr-extra-field'])await ordinaryAuthFixture(mode);
  assert.throws(()=>mod.exports.publicOrdinaryMode({inputs:{ordinary_public_update:'true',ordinary_closed_update:'true'}}),/PUBLIC_MODE/);
  await assert.rejects(()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('unexpected transport')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
  for(const fault of [null,'quota','drift','unknown-upload','unknown-deploy','health'])await publicRunnerFixture(fault);
