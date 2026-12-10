@@ -132,8 +132,11 @@ const engineScope={};
     // It remains configured; callers can report why its members cannot play.
     var eligible=singlePlayers.concat(maxD?loose.concat.apply(loose,fixedTeams.map(function(t){return t.members;})):[]);
     var best=null,bestRank=null,alloc=[];
+    // #1078: fill every feasible court before comparing fairness. Fixed groups
+    // and distinct singles/doubles pools determine the attainable maximum.
+    var attainable=Math.min(enabled.length,maxS+maxD);
     for(var s=0;s<=Math.min(maxS,enabled.length);s++)
-      for(var d=0;d<=Math.min(maxD,enabled.length-s);d++)if(s+d)alloc.push([s,d]);
+      for(var d=0;d<=Math.min(maxD,enabled.length-s);d++)if(s+d===attainable)alloc.push([s,d]);
     tries=Math.min(400,Math.max(1,Number(tries)||90));
     // Total candidate budget stays near the existing generator's budget, rather than
     // multiplying it by every possible singles/doubles allocation.
