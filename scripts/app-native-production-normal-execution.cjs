@@ -216,16 +216,25 @@ async function verifyPublicPrechangeResume({scope,currentRun,approval,permit,get
  if(sr?.id!==scope.sourceRunId||sr.id===currentRun.id||sr.workflow_id!==ordinaryWorkflowId||sr.run_number!==scope.runNumber-1||sr.run_attempt!==1||sr.head_sha!==scope.revision||sr.head_branch!==(push?'production':'main')||(!push&&sr.event!=='workflow_dispatch')||![workflow,workflow+'@'+sr.head_branch,workflow+'@refs/heads/'+sr.head_branch].includes(sr.path)||sr.status!=='completed'||sr.conclusion!=='failure'||sr.actor?.id!==ownerId||sr.triggering_actor?.id!==ownerId||sr.repository?.id!==repositoryId||sr.repository?.full_name!==repo||sr.head_repository?.id!==repositoryId)bad();
  const old=await get('/issues/comments/'+scope.sourcePermitId,'PUBLIC_RESUME_SOURCE_PERMIT');
  if(!comment(old,scope.sourcePermitId))bad();
- const op=body(old),k=op?.kind,expectedKind=push?'zs-prod-public-push-nr-retain-permit-v1':'zs-prod-ordinary-public-nr-retain-permit-v1';
- if(k!==expectedKind&&!(sr.event==='workflow_dispatch'&&k==='zs-prod-ordinary-public-nr-retain-resume-permit-v1'))bad();
+ const op=body(old),k=op?.kind,expectedKind=push?'zs-prod-public-push-nr-retain-permit-v1':'zs-prod-ordinary-public-nr-retain-resume-permit-v1';
+ if(k!==expectedKind)bad();
  const fields=['revision','workflowId','targetHash','priorVersionHash','priorDeploymentHash','priorRevision','priorPackageDigest','assetDigest','activeNumber','versionCount','deploymentCount','priorTagPrefix'];
- if(!fields.every(key=>op[key]===scope[key])||op.runNumber!==sr.run_number||!pos(op.approvalRecord)||new Set([old.id,op.approvalRecord,approval.id,permit.id]).size!==4||!sha40(op.previousProductionRevision)||((push||k===expectedKind)&&op.previousProductionRevision===scope.revision))bad();
+ if(!fields.every(key=>op[key]===scope[key])||op.runNumber!==sr.run_number||!pos(op.approvalRecord)||new Set([old.id,op.approvalRecord,approval.id,permit.id]).size!==4||!sha40(op.previousProductionRevision)||(op.previousProductionRevision===scope.revision)===push)bad();
+ const sourceScope={...Object.fromEntries(fields.map(key=>[key,scope[key]])),previousProductionRevision:op.previousProductionRevision,runNumber:sr.run_number};
+ if(push){
+  if(op.nrRefreshTransition!=='retain'||![op.acceptanceRecord,op.stageRunId,op.stageJobId].every(pos)||!hex64(op.bundleDigest)||!hex64(op.liveScriptDigest))bad();
+  Object.assign(sourceScope,{nrRefreshTransition:'retain',acceptanceRecord:op.acceptanceRecord,stageRunId:op.stageRunId,stageJobId:op.stageJobId,bundleDigest:op.bundleDigest,liveScriptDigest:op.liveScriptDigest});
+ }else{
+  if(![op.sourceRunId,op.sourceJobId,op.sourcePermitId].every(pos)||new Set([op.sourceRunId,op.sourceJobId,op.sourcePermitId]).size!==3||op.sourceRunId===sr.id||op.sourcePermitId===old.id)bad();
+  Object.assign(sourceScope,{sourceRunId:op.sourceRunId,sourceJobId:op.sourceJobId,sourcePermitId:op.sourcePermitId});
+ }
+ if(!exactKeys(op,{kind:k,approvalRecord:op.approvalRecord,...sourceScope,validUntil:op.validUntil}))bad();
  const oa=await get('/issues/comments/'+op.approvalRecord,'PUBLIC_RESUME_SOURCE_APPROVAL');
  if(!comment(oa,op.approvalRecord))bad();
- const {approvalRecord,validUntil,...oldScope}=op;
- if(!exactKeys(body(oa),{...oldScope,kind:k.replace(/-permit-v1$/,'-approval-v1')}))bad();
+ const {validUntil}=op;
+ if(!exactKeys(body(oa),{kind:k.replace(/-permit-v1$/,'-approval-v1'),...sourceScope}))bad();
  const times=[Date.parse(oa.created_at),Date.parse(old.created_at),Date.parse(sr.created_at),Date.parse(sr.updated_at),Date.parse(approval.created_at),Date.parse(permit.created_at),Date.parse(currentRun.created_at)];
- if(!times.every(Number.isFinite)||times.some((v,i)=>i>0&&v<times[i-1])||!Number.isFinite(Date.parse(validUntil))||Date.parse(validUntil)<=times[2]||Date.parse(validUntil)-times[1]>3600000)bad();
+ if(!times.every(Number.isFinite)||times.some((v,i)=>i>0&&v<times[i-1])||!Number.isFinite(Date.parse(validUntil))||new Date(Date.parse(validUntil)).toISOString()!==validUntil||Date.parse(validUntil)<=times[2]||Date.parse(validUntil)-times[1]>3600000)bad();
  const jobs=await get('/actions/runs/'+sr.id+'/attempts/1/jobs?per_page=100','PUBLIC_RESUME_SOURCE_JOBS');
  const expected=['offline','deploy_closed','deploy_production_candidate','prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'],failedName=push?'deploy_production_candidate':'deploy_closed';
  if(jobs?.total_count!==expected.length||!Array.isArray(jobs.jobs)||jobs.jobs.length!==expected.length||new Set(jobs.jobs.map(j=>j.id)).size!==expected.length||expected.some(name=>jobs.jobs.filter(j=>j.name===name).length!==1)||jobs.jobs.some(j=>j.run_id!==sr.id||j.head_sha!==scope.revision||j.run_attempt!==1||j.status!=='completed'||j.conclusion!==(j.name==='offline'?'success':j.name===failedName?'failure':'skipped')))bad();
@@ -234,6 +243,7 @@ async function verifyPublicPrechangeResume({scope,currentRun,approval,permit,get
  if(job.id!==scope.sourceJobId||!Array.isArray(job.steps)||job.steps.filter(s=>s.conclusion==='failure').length!==1||!job.steps.some(s=>s.name===step&&s.status==='completed'&&s.conclusion==='failure'))bad();
  const log=await readPublicPushStageLog({fetcher,token,jobId:job.id});
  if(log.requestedJobId!==job.id||!verifyPublicPrechangeStopLog(log.content,scope.revision))bad();
+ if(push&&log.content.split(/\r?\n/).filter(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,'').startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE PRODUCTION_PUSH_ROUTE_SELECTED ')&&l.includes('"mode":"public-ordinary"')).length!==1)bad();
  return true;
 }
 async function publicOrdinaryAuthorization(options){return ordinaryAuthorizationFor(options,true)}

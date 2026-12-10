@@ -406,7 +406,7 @@ async function productionPushFixture({runner=false,workerMissing=false,unifiedMi
 // GEN17: actual read adapter against fictional provider. No live I/O.
 // GEN19: exact immutable per-run approval, real GitHub response shape.
 async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={}){
- const recovering=mode.startsWith('public-nr-recover'),authNow=recovering?Date.parse('2026-12-10T01:00:00Z'):now;
+ const recovering=mode.startsWith('public-nr-recover'),resuming=mode.startsWith('public-nr-retain-resume'),authNow=recovering?Date.parse('2026-12-10T01:00:00Z'):now;
  const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=recovering?48:50,runId=90000101,permitId=90000102,approvalId=90000103,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const authEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),ordinary_closed_update:'true'},ref:'main'};
@@ -427,6 +427,11 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
    Object.assign(permit,scope,{kind:prefix+'-permit-v1'});Object.assign(approval,scope,{kind:mode==='public-nr-ordinary-approval'?'zs-prod-ordinary-public-approval-v1':prefix+'-approval-v1'});
    if(mode==='public-nr-unknown-kind')permit.kind='zs-prod-ordinary-public-nr-other-permit-v1';
    if(mode==='public-nr-extra-field')permit.nrRefreshTransition='enable';
+   if(resuming){
+    Object.assign(scope,{previousProductionRevision:revision,sourceRunId:90000201,sourceJobId:90000202,sourcePermitId:90000203});
+    Object.assign(permit,scope,{kind:'zs-prod-ordinary-public-nr-retain-resume-permit-v1'});
+    Object.assign(approval,scope,{kind:'zs-prod-ordinary-public-nr-retain-resume-approval-v1'});
+   }
   }
  }
  const exception=mode.startsWith('runner-exception')||mode.startsWith('exception-');
@@ -471,9 +476,31 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
  if(mode==='public-nr-recover-job')recoveryJobs[1].conclusion='success';
  const recoveryEvidence={...comment(7570500871,{},'2026-12-10T00:26:42Z'),body:mode==='public-nr-recover-evidence'?'wrong':[recoveryRevision,'91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818','4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d',scope.assetDigest,'bytes7577172','approval7570265382/permit7570268580','PUBLIC_STOP_NO_RETRY phase CREATED_READBACK mutationAttempts1 retryAllowed=false','PUBLIC_DEPLOY_INTENT/ACKなし'].join(' ')};
  const recoveryPolicy={...comment(7570638126,{},'2026-12-10T00:33:30Z'),body:'アップロード済みVersion 11を再利用する復旧方針を承認します。'};
+ const sourcePush=mode!=='public-nr-retain-resume-dispatch';
+ const resumeSource={...r,id:90000201,run_number:runNumber-1,head_branch:sourcePush?'production':'main',event:sourcePush?'push':'workflow_dispatch',status:'completed',conclusion:'failure',created_at:new Date(authNow-900000).toISOString(),updated_at:new Date(authNow-600000).toISOString()};
+ const {sourceRunId:ignoredRun,sourceJobId:ignoredJob,sourcePermitId:ignoredPermit,...oldScope}=scope;
+ const oldKind=sourcePush?'zs-prod-public-push-nr-retain':'zs-prod-ordinary-public-nr-retain-resume';
+ const oldFields={...oldScope,runNumber:runNumber-1,previousProductionRevision:sourcePush?'b'.repeat(40):revision,...(sourcePush?{nrRefreshTransition:'retain',acceptanceRecord:90000205,stageRunId:90000206,stageJobId:90000207,bundleDigest:'e'.repeat(64),liveScriptDigest:'d'.repeat(64)}:{sourceRunId:90000208,sourceJobId:90000209,sourcePermitId:90000210})};
+ const oldApproval=comment(90000204,{kind:oldKind+'-approval-v1',...oldFields},new Date(authNow-1100000).toISOString()),oldPermit=comment(90000203,{kind:oldKind+'-permit-v1',approvalRecord:90000204,...oldFields,validUntil:new Date(authNow-400000).toISOString()},new Date(authNow-1000000).toISOString());
+ const failedName=sourcePush?'deploy_production_candidate':'deploy_closed',failedStep=sourcePush?'Separately approved public ordinary update (revalidate before execution)':'One approved normal deployment with exact pre/post witnesses';
+ const resumeJobs=['offline',failedName,...['deploy_closed','deploy_production_candidate','prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'].filter(n=>n!==failedName)].map((name,i)=>({id:i===1?90000202:90000300+i,name,run_id:90000201,head_sha:revision,run_attempt:1,status:'completed',conclusion:i===0?'success':i===1?'failure':'skipped',steps:i===1?[{name:failedStep,status:'completed',conclusion:'failure'}]:[]}));
+ const resumeLog=[...(sourcePush?['PRODUCTION_NORMAL_EXECUTION_PHASE PRODUCTION_PUSH_ROUTE_SELECTED {"mode":"public-ordinary"}']:[]),'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_PACKAGE_VERIFIED {"revision":"'+revision+'"}',...(mode==='public-nr-retain-resume-mutated'?['PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_UPLOAD_INTENT {}']:[]),'PRODUCTION_INIT_PACKAGE_NO_GO_QUOTA','##[error]Process completed with exit code 1.'].join('\n');
+ if(mode==='public-nr-retain-resume-old-success')resumeSource.conclusion='success';
+ if(mode==='public-nr-retain-resume-old-attempt')resumeSource.run_attempt=2;
+ if(mode==='public-nr-retain-resume-nonconsecutive')resumeSource.run_number--;
+ if(mode==='public-nr-retain-resume-job-mismatch')resumeJobs[1].head_sha='f'.repeat(40);
+ if(mode==='public-nr-retain-resume-old-permit-drift')oldPermit.body=JSON.stringify({...JSON.parse(oldPermit.body),priorVersionHash:'f'.repeat(64)});
+ if(mode==='public-nr-retain-resume-revoked')oldApproval.updated_at=date;
+ if(mode==='public-nr-retain-resume-wrong-ref')setPermit({previousProductionRevision:'b'.repeat(40)});
  const githubFetcher=async(url,o)=>{
   calls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
   const path=url.split(repo)[1];
+  if(resuming){
+   if(path==='/actions/jobs/90000202/logs')return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/logs'}});
+   if(url==='https://fixture.actions.githubusercontent.com/logs'){assert.equal(o.headers,undefined);return new Response(resumeLog)}
+   const values={'/actions/runs/90000201':resumeSource,'/issues/comments/90000203':oldPermit,'/issues/comments/90000204':oldApproval,'/actions/runs/90000201/attempts/1/jobs?per_page=100':{total_count:resumeJobs.length,jobs:resumeJobs}};
+   if(Object.hasOwn(values,path))return new Response(JSON.stringify(values[path]));
+  }
   if(path==='/issues/comments/'+permitId){
    if(faultAfter()||mode==='github-read-403')return new Response('fixture untrusted body',{status:403,headers:{'x-ratelimit-remaining':'0'}});
    if(mode==='github-read-429')return new Response('fixture untrusted body',{status:429,headers:{'retry-after':'30'}});
@@ -482,7 +509,7 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
    if(mode==='github-read-transport')throw Error('fixture untrusted exception');
    if(mode==='github-read-redirect')return {ok:true,redirected:true,status:200};
   }
-  const v=recovering&&path==='/issues/comments/7570500871'?recoveryEvidence:recovering&&path==='/issues/comments/7570638126'?recoveryPolicy:recovering&&path==='/actions/runs/48438191997'?recoverySource:recovering&&path==='/actions/runs/48438191997/attempts/1/jobs?per_page=100'?{total_count:recoveryJobs.length,jobs:recoveryJobs}:path==='/branches/production'&&publicMode?{commit:{sha:mode==='public-ref-drift'?'d'.repeat(40):scope.previousProductionRevision}}:path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:path==='/issues/comments/'+risk.riskRecord?policy:path==='/issues/comments/'+risk.evidenceRecord?evidence:path==='/actions/runs/'+risk.diagnosticRun?diagnostic:null;
+  const v=recovering&&path==='/issues/comments/7570500871'?recoveryEvidence:recovering&&path==='/issues/comments/7570638126'?recoveryPolicy:recovering&&path==='/actions/runs/48438191997'?recoverySource:recovering&&path==='/actions/runs/48438191997/attempts/1/jobs?per_page=100'?{total_count:recoveryJobs.length,jobs:recoveryJobs}:path==='/branches/production'&&publicMode?{protected:mode!=='public-nr-retain-resume-unprotected',commit:{sha:mode==='public-ref-drift'?'d'.repeat(40):scope.previousProductionRevision}}:path==='/issues/comments/'+permitId?p:path==='/issues/comments/'+approvalId?a:path==='/actions/runs/'+runId?r:path==='/issues/comments/'+risk.riskRecord?policy:path==='/issues/comments/'+risk.evidenceRecord?evidence:path==='/actions/runs/'+risk.diagnosticRun?diagnostic:null;
   return new Response(JSON.stringify(v),{status:v===null?404:200});
  };
  const diagnostics=[];
@@ -502,9 +529,10 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
   assert.deepEqual(diagnostics,[['ORDINARY_GITHUB_READ_FAILURE',{stage:'WRITE_PERMIT',kind:expected[0],status:expected[1],retryAfterPresent:expected[2],rateLimitRemaining:expected[3]}]]);
   return;
  }
- const accepted=['public-nr-recover','public-nr-enable','public-nr-retain','public-ok','public-runner','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
+ const accepted=['public-nr-retain-resume','public-nr-retain-resume-dispatch','public-nr-recover','public-nr-enable','public-nr-retain','public-ok','public-runner','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
  if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
- const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,recovering?8:publicMode?4:exception?6:3);
+ const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,resuming?10:recovering?8:publicMode?4:exception?6:3);
+ if(resuming){const claimed=mod.exports.fixturePublicProductionPushClaim(auth);assert.equal(claimed.nrRefreshTransition,'retain');assert.equal(claimed.previousProductionRevision,revision);assert.equal(claimed.unknownQuotaApproved,false);assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(auth),/CONSUMED/);assert.equal(await auth(),true);assert.equal(calls,14);return}
  if(mode==='changed-after-proof'){setPermit({validUntil:new Date(authNow+700000).toISOString()});await assert.rejects(auth,/ORDINARY_PERMIT/);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return}
  if(mode==='local-stale'){time+=15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);return}
  if(mode==='main-changed'){main=false;await assert.rejects(auth,/MAIN_CHANGED/);main=true;await assert.rejects(auth,/TERMINAL/);return}
@@ -1372,6 +1400,8 @@ async function observeOrdinary(mode,initialRelease=false){
  record=c;const a2=await make();assert.throws(()=>a2.assertLocal(),/LOCAL_PROOF/);await a2();assert.equal(a2.assertLocal(),true);
  
 
+ for(const mode of ['public-nr-retain-resume','public-nr-retain-resume-dispatch','public-nr-retain-resume-mutated','public-nr-retain-resume-old-success','public-nr-retain-resume-old-attempt','public-nr-retain-resume-nonconsecutive','public-nr-retain-resume-job-mismatch','public-nr-retain-resume-old-permit-drift','public-nr-retain-resume-revoked','public-nr-retain-resume-wrong-ref','public-nr-retain-resume-unprotected'])await ordinaryAuthFixture(mode);
+ console.log('#789 prechange resume authorization: valid push/dispatch, mutated/invalid evidence rejected, fresh permit & strict quota preserved');
  for(const mode of ['public-ok','public-old-permit','public-extra-mode','public-no-data','public-count','public-replay','public-ref-drift','public-nr-enable','public-nr-retain','public-nr-retain-early','public-nr-prior-drift','public-nr-ordinary-approval','public-nr-unknown-kind','public-nr-extra-field','public-nr-recover','public-nr-recover-source','public-nr-recover-job','public-nr-recover-evidence'])await ordinaryAuthFixture(mode);
  assert.throws(()=>mod.exports.publicOrdinaryMode({inputs:{ordinary_public_update:'true',ordinary_closed_update:'true'}}),/PUBLIC_MODE/);
  await assert.rejects(()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('unexpected transport')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
