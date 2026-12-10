@@ -28,6 +28,12 @@ with sync_playwright() as p:
     expect(w.get_by_text('STEP 1 / 4',exact=False)).to_be_visible()
     w.get_by_role('button',name='協会HPから候補を取得').click();expect(w.get_by_text('架空候補',exact=True)).to_be_visible();w.get_by_role('button',name='要項・種目を取得').click();expect(w.get_by_text('種目未取得（手入力）')).to_be_visible();expect(w.get_by_text('複数開催日：',exact=False)).to_be_visible();w.get_by_role('button',name='選択',exact=True).click()
     expect(w.get_by_label('大会名',exact=True)).to_have_value('架空候補');w.get_by_label('大会名',exact=True).fill('架空大会')
+    page.evaluate('window.discardPrompts=0;window.confirm=()=>{window.discardPrompts++;return false}')
+    before_refresh=len(requests)
+    for target in [page.locator('#entryRefresh'),page.get_by_role('tab',name='大会エントリー',include_hidden=True),page.locator('#entryClose')]:
+        target.evaluate('(e)=>e.click()');expect(w.get_by_label('大会名',exact=True)).to_have_value('架空大会')
+    assert page.evaluate('window.discardPrompts')>=3 and len(requests)==before_refresh,(page.evaluate('window.discardPrompts'),len(requests),before_refresh)
+    page.evaluate('window.confirm=()=>true')
     for id in ['MD','TD-XM','TEAM']:w.locator('[data-category="'+id+'"]').click()
     w.locator('[data-category="LS"]').click();expect(w.locator('[data-category="LS"]')).to_have_attribute('aria-pressed','false');expect(w.get_by_text('最大3種目まで選択できます。')).to_be_visible()
     w.get_by_role('button',name='次へ',exact=True).click();expect(w.get_by_text('STEP 2 / 4',exact=False)).to_be_visible()
