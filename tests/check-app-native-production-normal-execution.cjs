@@ -78,7 +78,7 @@ mod.require=p=>{
  if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187}),materializeInitialReleaseBundle:()=>({...pack,main:r.initialReleaseModuleName,modules:{[r.initialReleaseModuleName]:source},assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
-};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixturePublicProductionPushAuthorization=createPublicProductionPushAuthorization;module.exports.fixturePublicProductionPushClaim=a=>publicOrdinaryAuthorizations.get(a).claim();module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
+};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixturePublicProductionPushAuthorization=createPublicProductionPushAuthorization;module.exports.fixtureVerifyPublicPrechangeStopLog=verifyPublicPrechangeStopLog;module.exports.fixtureVerifyPublicPrechangeResume=verifyPublicPrechangeResume;module.exports.fixturePublicProductionPushClaim=a=>publicOrdinaryAuthorizations.get(a).claim();module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
 assert.equal(require(filename).fixtureInitialReleaseRunner,undefined);
 assert.equal(require(filename).fixtureInitialReleasePushAuthorization,undefined);
 assert.equal(require(filename).fixtureAuthorizedInitialReleasePushCandidate,undefined);
@@ -1167,6 +1167,20 @@ async function observeOrdinary(mode,initialRelease=false){
 }
 (async()=>{
  await productionPushFixture();
+ // #789: authentic failed-run evidence, no new mutation authority by itself.
+ {
+  const verify=mod.exports.fixtureVerifyPublicPrechangeStopLog;
+  const pkg='PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_PACKAGE_VERIFIED {"revision":"'+revision+'"}';
+  const stop='PRODUCTION_INIT_PACKAGE_NO_GO_QUOTA',end='##[error]Process completed with exit code 1.';
+  const log=[pkg,stop,end].join('\n');
+  assert.equal(verify(log,revision),true);
+  for(const s of [[stop,pkg,end],[pkg,stop],[pkg,stop,stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_UPLOAD_INTENT {}',stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_DEPLOY_ACK_NOT_FINAL {}',stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_STOP_NO_RETRY {}',stop,end],[pkg,'PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_ANALYTICS_HTTP',end]].map(a=>a.join('\n')))assert.throws(()=>verify(s,revision),/PUBLIC_RESUME_LOG/);
+  assert.throws(()=>verify(log,'b'.repeat(40)),/PUBLIC_RESUME_LOG/);
+  const diagnostics=[],calls=[];
+  const shared=require('../scripts/app-native-production-measured-quota.cjs'),t=Date.parse(date),d={day,observedAt:date,rowsRead:3450000,rowsWritten:0,withinReserve:true};
+  await assert.rejects(()=>shared.collectQuota({account,token:'t'.repeat(48),clock:()=>t,readD1:async()=>{calls.push('d1');return d},readWorker:async()=>{calls.push('worker');throw Error('unexpected')},report:(n,v)=>diagnostics.push([n,v])}),/NO_GO_QUOTA/);
+  assert.deepEqual(calls,['d1']);assert.equal(diagnostics.length,1);assert.equal(diagnostics[0][0],'PUBLIC_D1_QUOTA_MEASURED');assert.equal(diagnostics[0][1].rowsRead,3450000);assert.equal(diagnostics[0][1].decision,'STOP');assert.equal(diagnostics[0][1].readReserve,50000);
+ }
  // D-mode measured quota is a single implementation, not an initialization exception.
  {
   const shared=require('../scripts/app-native-production-measured-quota.cjs');
