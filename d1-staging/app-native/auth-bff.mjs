@@ -668,8 +668,10 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(!m||m.member_id!==s.memberBinding)deny(403,'forbidden');
   }
   if(tournamentRoutes.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');
+  if(entryRoute&&['profiles','profile'].includes(entryRoute.name)){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   const entryActorRole=entryRoute?await entryRole(c.db,s,entryRoute):null;
   const body=await readBody(req,entryRoute?entryRoute.bodyLimit:[P+'receipt/upload',P+'receipt/optional-stage'].includes(path)?2050000:path===P+'tournament/change'?15000:[P+'my-smash/profile',P+'my-smash/admin/change',P+'my-smash/managed/save'].includes(path)&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?225000:4096);
+  if(entryRoute?.name==='lookup'&&body.kind==='profile'){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'visitor/modify'&&body.action==='adminDelete'){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'schedule/list'&&Object.keys(body).some(k=>k!=='month'))deny(400,'invalid_input');
   let store;
