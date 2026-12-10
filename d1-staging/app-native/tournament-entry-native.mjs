@@ -179,7 +179,7 @@ export function validateSimpleEntryRegistration(b,categories,schedules){
  if(b.eventDate!==first.eventDate||b.venue!==first.venue)invalid();
 }
 
-export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted,requireRegistrationReview=false}){
+export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted,requireRegistrationReview=false,requireSimpleRegistration=false}){
  if(b?.action==='delete')return deleteEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now});
  optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals','registration']);
  if(Object.hasOwn(b,'associationDeadlineAt')&&b.associationDeadlineAt!==null&&!instant(b.associationDeadlineAt))deny('invalid_input','ENTRY_SCHEDULE');
@@ -219,6 +219,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  // Public registration is a new closed draft only. Historical completed
  // receipts remain replayable above; callers cannot set this server option.
  if(requireRegistrationReview&&b.expectedVersion===0&&!wizard)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
+ if(requireSimpleRegistration&&b.expectedVersion===0&&(!wizard||b.registration.mode!=='simple-v1'))deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
  if(registration)await validateRegistrationWorkbook(originals.find(o=>o.kind==='template')?.raw??b.registration.templateBase64,registration);
  const eligibilityNotice=suppliedEligibility??old?.eligibility_notice??'',guidanceLink=suppliedGuidance!==undefined?suppliedGuidance:old?.guidance_url??null;
  const multipleCategoriesAllowed=b.multipleCategoriesAllowed??(old?.multiple_categories_allowed===1);
