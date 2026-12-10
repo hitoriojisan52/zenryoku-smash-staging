@@ -78,7 +78,7 @@ mod.require=p=>{
  if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187}),materializeInitialReleaseBundle:()=>({...pack,main:r.initialReleaseModuleName,modules:{[r.initialReleaseModuleName]:source},assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
-};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
+};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixturePublicProductionPushAuthorization=createPublicProductionPushAuthorization;module.exports.fixturePublicProductionPushClaim=a=>publicOrdinaryAuthorizations.get(a).claim();module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
 assert.equal(require(filename).fixtureInitialReleaseRunner,undefined);
 assert.equal(require(filename).fixtureInitialReleasePushAuthorization,undefined);
 assert.equal(require(filename).fixtureAuthorizedInitialReleasePushCandidate,undefined);
@@ -183,6 +183,29 @@ async function productionPushFixture({runner=false,workerMissing=false,unifiedMi
  assert.equal(native.nativeRulesObserved,true);assert.equal(native.branchProtectionDetailsVerified,false);assert.equal(native.bypassConfigurationVerified,false);assert.equal(native.remoteAuthorized,false);
  for(const rules of [[],effectiveRules.slice(0,1),effectiveRules.map(r=>({...r,ruleset_source:'other/repo'})),[{...effectiveRules[0],ruleset_id:333},effectiveRules[1]]])assert.throws(()=>verify({...args,protection:undefined,effectiveRules:rules}),/PRODUCTION_PUSH_EVIDENCE/);
  assert.throws(()=>verify({...args,effectiveRules}),/PRODUCTION_PUSH_EVIDENCE/);
+
+ // #789: current seven-job public push, existing N/R enabled configuration
+ // retained; never a runner capability, never an initial-release permit.
+ const stageRunId=91001001,stageJobId=91001002,stagePath='.github/workflows/app-native-business-stage.yml',bundleDigest='1'.repeat(64),liveScriptDigest='2'.repeat(64);
+ const accepted=comment(91001003,{kind:'zs-prod-proxy-stage-acceptance-v1',revision,stageRunId,stageJobId,bundleDigest,liveScriptDigest},new Date(now-240000).toISOString());
+ const publicPins={...pins,priorPackageDigest:'3'.repeat(64),assetDigest:'4'.repeat(64),activeNumber:11,versionCount:10,deploymentCount:9,priorTagPrefix:'zs-public-update-',nrRefreshTransition:'retain',acceptanceRecord:accepted.id,stageRunId,stageJobId,bundleDigest,liveScriptDigest};
+ const pa=comment(91001004,{kind:'zs-prod-public-push-nr-retain-approval-v1',...publicPins},a.created_at),pp=comment(91001005,{kind:'zs-prod-public-push-nr-retain-permit-v1',approvalRecord:pa.id,...publicPins,validUntil:JSON.parse(p.body).validUntil},p.created_at);
+ const pj=[...args.jobs.jobs,...['prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'].map((n,i)=>job(91001010+i,n,'completed','skipped'))];
+ const stageJob={id:stageJobId,run_id:stageRunId,head_sha:revision,run_attempt:1,name:'manual-new-business-stage-only',status:'completed',conclusion:'success',completed_at:new Date(now-360000).toISOString(),steps:['Verify current main before any remote action','Dedicated approved stage action'].map(name=>({name,status:'completed',conclusion:'success'}))};
+ const stageLog={requestedJobId:stageJobId,content:['ZS_APP_STAGE_MODE: update-schedule','ZS_APP_STAGE_WORKER_UPLOAD_DIGEST_REQUEST: '+bundleDigest,'ZS_APP_STAGE_WORKER_UPLOAD_DIGEST_ACK: '+bundleDigest,'ZS_APP_STAGE_WORKER_UPLOAD_ACK','ZS_APP_STAGE_LIVE_SCRIPT_READY: '+liveScriptDigest,'ZS_APP_STAGE_WORKER_WITNESS_COMPLETE'].join('\n')};
+ const publicArgs={...args,approval:pa,permit:pp,jobs:{total_count:7,jobs:pj},compareRequest:{base:previousProductionRevision,head:revision},compare:{status:'ahead',behind_by:0,ahead_by:2,base_commit:{sha:previousProductionRevision},merge_base_commit:{sha:previousProductionRevision}},stageWorkflow:{id:428600337,path:stagePath,state:'active'},stageRun:{id:stageRunId,workflow_id:428600337,head_sha:revision,head_branch:'main',event:'push',status:'completed',conclusion:'success',run_attempt:1,repository,head_repository:repository,path:stagePath,updated_at:new Date(now-300000).toISOString()},stageJob,stageLog,acceptance:accepted};
+ const verifyPublic=mod.exports.verifyPublicProductionPushEvidence,publicResult=verifyPublic(publicArgs);
+ assert.equal(publicResult.deploymentAllowed,false);assert.equal(publicResult.remoteAuthorized,false);assert.equal(publicResult.singleUseVerified,false);assert.equal(publicResult.quotaVerified,false);assert.equal(publicResult.distinctHumanReviewerProven,false);assert.equal(publicResult.nrRefreshTransition,'retain');
+ assert.equal(verifyPublic({...publicArgs,protection:undefined,effectiveRules}).bypassConfigurationVerified,false);
+ const publicCases=[
+ {approval:a},{permit:p},{jobs:args.jobs},{jobs:{total_count:7,jobs:pj.map(j=>j.name==='prepare_line_menu'?{...j,conclusion:'success'}:j)}},{jobs:{total_count:7,jobs:pj.map(j=>j.name==='migrate_apac'?{...j,name:'prepare_line_menu'}:j)}},{reviews:[]},{environment:{...args.environment,can_admins_bypass:true}},{event:{...args.event,forced:true}},{run:{...args.run,run_attempt:2}},{compareRequest:{base:revision,head:revision}},{compare:{...publicArgs.compare,behind_by:1}},{stageWorkflow:{...publicArgs.stageWorkflow,id:123}},{stageRun:{...publicArgs.stageRun,head_sha:previousProductionRevision}},{stageRun:{...publicArgs.stageRun,event:'pull_request'}},{stageJob:{...stageJob,conclusion:'skipped'}},{stageLog:{...stageLog,requestedJobId:999}},{stageLog:{...stageLog,content:stageLog.content.replace('update-schedule','inspect-schedule-acceptance')}},{stageLog:{...stageLog,content:stageLog.content.replace('ZS_APP_STAGE_WORKER_WITNESS_COMPLETE','')}},{acceptance:{...accepted,updated_at:new Date(now).toISOString()}},{acceptance:{...accepted,body:JSON.stringify({...JSON.parse(accepted.body),bundleDigest:'5'.repeat(64)})}},{now:now+600000}
+ ];
+ for(const patch of publicCases)assert.throws(()=>verifyPublic({...publicArgs,...patch}),/PRODUCTION_PUSH_EVIDENCE/);
+ for(const change of [{activeNumber:10,versionCount:9,deploymentCount:8},{nrRefreshTransition:'enable'},{priorTagPrefix:'zs-apac-title-'},{assetDigest:'x'},{versionCount:8},{stageRunId:999},{unknownQuotaApproved:true}]){
+  assert.throws(()=>verifyPublic({...publicArgs,approval:{...pa,body:JSON.stringify({...JSON.parse(pa.body),...change})},permit:{...pp,body:JSON.stringify({...JSON.parse(pp.body),...change})}}),/PRODUCTION_PUSH_EVIDENCE/);
+ }
+ assert.throws(()=>verify(publicArgs),/PRODUCTION_PUSH_EVIDENCE/);
+ console.log('#789 public production push evidence: 2 evidence-only accepted, '+(publicCases.length+8)+' rejected; no execution authority');
  // GEN38: distinct owner records for future initial-release closed updates;
  // this remains a non-authorizing candidate, not a new runtime mode.
  const initialApproval={...a,body:JSON.stringify({...JSON.parse(a.body),kind:'zs-prod-production-push-initial-release-closed-approval-v1'})};
@@ -302,6 +325,54 @@ async function productionPushFixture({runner=false,workerMissing=false,unifiedMi
   }else{await assert.rejects(select,/PRODUCTION_PUSH_EVIDENCE/);assert.equal(calls.length,mode==='wrong-approval'?10:2)}
  }
  console.log('GEN38 production push route selection: exact exclusive proof, no credentials or remote authority PASS');
+ // #789: connect the existing protected production job to the existing
+ // public runner, with real-shaped GitHub REST data and a signed log redirect.
+ const publicExtraPaths=['/compare/'+previousProductionRevision+'...'+revision,'/actions/workflows/428600337','/actions/runs/'+stageRunId,'/actions/runs/'+stageRunId+'/attempts/1/jobs?per_page=100','/issues/comments/'+accepted.id,'/actions/jobs/'+stageJobId+'/logs'];
+ const download='https://results-receiver.actions.githubusercontent.com/fixture?opaque=1';
+ function publicRead(mode='ok'){
+  const calls=[],valuesByPath=new Map(paths.map((p,i)=>[i===2?'/issues/comments/'+pa.id:p,i===1?[pa,pp]:i===2?pa:i===9?publicArgs.jobs:values[i]]));
+  valuesByPath.set(publicExtraPaths[0],publicArgs.compare);valuesByPath.set(publicExtraPaths[1],publicArgs.stageWorkflow);valuesByPath.set(publicExtraPaths[2],publicArgs.stageRun);valuesByPath.set(publicExtraPaths[3],{total_count:1,jobs:[stageJob]});valuesByPath.set(publicExtraPaths[4],accepted);
+  const fetcher=async(url,o)=>{
+   calls.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
+   if(url===download){assert.equal(o.headers?.authorization,undefined);return new Response(mode==='bad-log'?'wrong log':stageLog.content)}
+   assert.ok(url.startsWith('https://api.github.com/repos/'+repo));assert.equal(o.headers.authorization,'Bearer '+authEnv.GITHUB_TOKEN);
+   const p=url.slice(('https://api.github.com/repos/'+repo).length);
+   if(p===publicExtraPaths[5])return new Response(null,{status:302,headers:{location:mode==='bad-host'?'https://example.invalid/log':download}});
+   assert.ok(valuesByPath.has(p),p);
+   if(mode==='mixed'&&p===paths[1])return new Response(JSON.stringify([pa,pp,a,{...initialPermit,id:pp.id+100}]));
+   if(mode==='bad-stage'&&p===publicExtraPaths[2])return new Response(JSON.stringify({...publicArgs.stageRun,head_sha:previousProductionRevision}));
+   if(mode==='no-review'&&p===paths[8])return new Response('[]');
+   if(mode==='revoked'&&p===publicExtraPaths[4])return new Response('{}',{status:404});
+   if(mode==='rate'&&p===publicExtraPaths[4])return new Response('{}',{status:429});
+   return new Response(JSON.stringify(valuesByPath.get(p)));
+  };
+  return {calls,fetcher,valuesByPath};
+ }
+ for(const mode of ['ok','mixed','bad-host','bad-log','bad-stage','no-review','revoked','rate']){
+  const f=publicRead(mode),select=()=>mod.exports.selectProductionPushMode({env:authEnv,event:args.event,fetcher:f.fetcher,clock:()=>now});
+  if(mode==='ok'){const result=await select();assert.equal(result.mode,'public-ordinary');assert.equal(result.evidence.remoteAuthorized,false);assert.equal(result.evidence.deploymentAllowed,false);assert.equal(result.evidence.environmentReviewObserved,true);assert.equal(f.calls.length,17)}
+  else{await assert.rejects(select,/PRODUCTION_NORMAL_EXECUTION_NO_GO_/);assert.ok(!f.calls.some(x=>x==='https://example.invalid/log'))}
+ }
+ {
+  let time=now;
+  const f=publicRead(),auth=await mod.exports.fixturePublicProductionPushAuthorization({env:authEnv,event:args.event,proveMain:async r=>r===revision,fetcher:f.fetcher,clock:()=>time});
+  assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
+  assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);
+  const claim=mod.exports.fixturePublicProductionPushClaim(auth);assert.equal(claim.permitId,pp.id);assert.equal(claim.nrRefreshTransition,'retain');assert.equal(claim.activeNumber,11);
+  assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(auth),/CONSUMED/);
+  time+=15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
+  assert.equal(await auth(),true);assert.equal(f.calls.filter(x=>x===download).length,1);
+  f.valuesByPath.set(publicExtraPaths[4],{...accepted,updated_at:new Date(now).toISOString()});
+  await assert.rejects(auth,/PRODUCTION_PUSH_EVIDENCE/);const stopped=f.calls.length;await assert.rejects(auth,/TERMINAL/);assert.equal(f.calls.length,stopped);
+ }
+ {
+  const f=publicRead(),auth=await mod.exports.fixturePublicProductionPushAuthorization({env:authEnv,event:args.event,proveMain:async r=>r===revision,fetcher:f.fetcher,clock:()=>now});
+  // Prove the real existing public runner consumes the new authorization,
+  // then stops at its configuration guard before any provider I/O.
+  await assert.rejects(()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env:{...authEnv,ZS_APP_PROD_ACCOUNT_ID:'invalid'},authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('provider must not be called')},clock:()=>now}),/PUBLIC_CONFIG/);
+  assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(auth),/CONSUMED/);
+ }
+ console.log('#789 existing public runner binding: strict route/redirect/one-shot revalidation and configuration fail closed PASS');
  // Candidate fence is private; all calls below are fictional GitHub reads.
  // Reauthorization must observe a fresh identical full proof, never a
  // caller-supplied assertion or a reused observation permit.
@@ -1161,7 +1232,8 @@ async function observeOrdinary(mode,initialRelease=false){
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs\s*$/gm)||[]).length,1);
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --select-production-push\s*$/gm)||[]).length,1);
  assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --execute-initial-release-production-push\s*$/gm)||[]).length,1);
- assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,3);
+ assert.equal((y.match(/^\s+run: node scripts\/app-native-production-normal-execution\.cjs --execute-public-production-push\s*$/gm)||[]).length,1);
+ assert.equal((y.match(/run: node scripts\/app-native-production-normal-execution\.cjs/g)||[]).length,4);
  const activationMode=mod.exports.initialReleaseActivationMode;
  assert.equal(activationMode({inputs:{}}),false);assert.equal(activationMode({inputs:{initial_release_existing_version_deploy:'true'}}),true);
  for(const k of ['ordinary_closed_update','initial_release_version_upload','initial_release_line_menu_prepare','initial_release_line_menu_inspect'])assert.throws(()=>activationMode({inputs:{initial_release_existing_version_deploy:'true',[k]:'true'}}),/EXISTING_RELEASE_MODE/);

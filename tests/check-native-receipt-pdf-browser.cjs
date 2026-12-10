@@ -137,7 +137,7 @@ const view=()=>({practiceId:practice.practiceId,participants:people,session,visi
 window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push([path,body]);if(path==='/api/session')return {role:'admin',matchAvailable:true,guestShareAvailable:true};
 if(path==='/api/match/practices')return {practices:[practice]};
 if(path==='/api/match/get')return view();
-if(path==='/api/match/create'){matchTest.created=body;session={sessionState:'ready',sessionVersion:1,settingsVersion:1,settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups},rounds:JSON.parse(JSON.stringify(rounds)),undoHistory:[]};return view();}
+if(path==='/api/match/create'){matchTest.created=body;session={sessionState:'ready',sessionVersion:1,settingsVersion:1,settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups,...(body.singlesIds?{singlesIds:body.singlesIds}:{})},rounds:JSON.parse(JSON.stringify(rounds)),undoHistory:[]};if(body.singlesIds?.length>=2)session.rounds.forEach(r=>{r.courts=[{courtNumber:1,teamA:[body.singlesIds[0]],teamB:[body.singlesIds[1]]}];});return view();}
 if(path==='/api/match/change'){if(body.action==='groups'){if(body.fixedGroups.some(g=>g.participationIds.length===3)&&people.length===4)throw Object.assign(Error('private diagnostic'),{status:400,code:'invalid_input',detail:'MATCH_GROUP_INFEASIBLE',apiPath:path});session.settings.fixedGroups=body.fixedGroups;session.settingsVersion++;}else if(body.action==='courts'){session.settings.enabledCourts=body.enabledCourts;session.settingsVersion++;}else if(body.action==='start'){session.sessionState='running';session.currentRound=1;session.rounds[0].state='running';session.sessionVersion++;}else throw Error('unexpected action');return view();}
 throw Error('unexpected path '+path);}};`;
  const matchFixture=page=>generated[page].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/match-mock.js"');
@@ -601,6 +601,19 @@ throw Error('unexpected path '+path);}};`;
   const openMatchFixture=async()=>{await evalInPage('location.href="/match-manage-test";true');await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});};
   const refreshMatchFixture=async count=>{await evalInPage('matchTest.setCount('+count+');document.getElementById("refreshMatch").click()');await until(()=>evalInPage('!document.querySelector("main").inert&&!document.getElementById("refreshMatch").disabled'));};
   const createMatchFixture=async()=>{await evalInPage('document.getElementById("mainMatchAction").click()');await until(()=>evalInPage('!!matchTest.created&&!document.querySelector("main").inert'));};
+  // #1078 layout: use rendered rows, including disabled precreation selects.
+  const verifySinglesLayout=async(expectedRows,locked)=>{
+   await evalInPage('document.getElementById("participantSettings").open=true;true');
+   const originalNames=await evalInPage('[...document.querySelectorAll("#matchPeople .match-person-name")].map(n=>n.textContent)');
+   assert.equal(originalNames.length,expectedRows);
+   await evalInPage('(()=>{const names=[...document.querySelectorAll("#matchPeople .match-person-name")];names.forEach((n,i)=>n.textContent=i%2===0?"1 林健":"2 架空の非常に長い氏名長谷川健太郎長谷川健太郎");return true})()');
+   for(const width of [320,360,400]){
+    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+    const layout=await evalInPage(`(()=>{const rows=[...document.querySelectorAll("#matchPeople .match-person")];return rows.map(r=>{const n=r.querySelector(".match-person-name"),s=r.querySelector("select"),l=r.querySelector(".match-singles-label"),c=r.querySelector(".match-singles-check"),a=n.getBoundingClientRect(),b=s.getBoundingClientRect(),d=l.getBoundingClientRect(),e=c.getBoundingClientRect(),f=r.getBoundingClientRect();return {selectX:b.left,checkX:e.left,selectWidth:b.width,disabled:s.disabled,selectHeight:b.height,checkWidth:e.width,gap:d.left-b.right,rowWidth:f.width,rowScroll:r.scrollWidth,rowClient:r.clientWidth,fit:b.width>=83&&b.height===28&&e.width>=18&&a.right<=b.left+1&&b.right<=d.left+1&&d.left-b.right<=8&&d.right<=f.right+1&&f.right<=innerWidth+1&&Math.abs((b.top+b.bottom-e.top-e.bottom)/2)<=2&&r.scrollWidth<=r.clientWidth+1};})})()`);
+    assert.equal(layout.length,expectedRows);assert.ok(layout.every(x=>x.fit&&x.disabled===locked&&Math.abs(x.selectX-layout[0].selectX)<=1&&Math.abs(x.checkX-layout[0].checkX)<=1),'Aligned match controls at '+width+'px: '+JSON.stringify(layout));
+   }
+   await evalInPage('(()=>{const names='+JSON.stringify(originalNames)+';document.querySelectorAll("#matchPeople .match-person-name").forEach((n,i)=>n.textContent=names[i]);return true})()');
+  };
   await openMatchFixture();await refreshMatchFixture(12);
   assert.equal(await evalInPage('document.querySelectorAll("#courtChips input:disabled").length'),4);
   await createMatchFixture();assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1,2,3]);assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
@@ -608,9 +621,35 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.querySelector("#courtChips input[value=\\"3\\"]").click();document.getElementById("saveCourts").click()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#courtChips input:checked").length===2'));
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
+  // #1078: actual generated management screen, not a script-free shell.
+  const verifyMatchViewport=async()=>{
+   // The preceding save displays a transient toast; do not confuse its overlay with viewport clipping.
+   await until(()=>evalInPage('!document.getElementById("matchToast").classList.contains("visible")'));
+   for(const [width,height] of [[320,640],[400,480],[920,810],[1160,980],[360,320]]){
+    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+    for(const [court,people] of [[false,false],[true,false],[false,true],[true,true]]){
+     const result=await evalInPage(`(async()=>{const $=id=>document.getElementById(id),main=document.querySelector("main.match-container"),panels=main.querySelector(".match-settings-panels"),body=$("matchBody"),controls=$("matchControls"),a=$("mainMatchAction"),b=main.querySelector(".match-secondary"),c=$("courtSettings"),p=$("participantSettings");c.open=${court};p.open=${people};window.scrollTo(0,0);main.scrollTop=0;panels.scrollTop=0;body.scrollTop=0;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const rect=e=>e.getBoundingClientRect(),inside=e=>{const r=rect(e);return r.width>0&&r.height>0&&r.top>=-1&&r.bottom<=innerHeight+1&&r.left>=-1&&r.right<=innerWidth+1;},reach=e=>{e.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});const r=rect(e),hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);return {ok:inside(e)&&(hit===e||e.contains(hit)),bounds:[r.left,r.top,r.right,r.bottom],hit:hit?.tagName+':'+hit?.id+':'+hit?.className,panelScroll:[panels.scrollTop,panels.scrollHeight,panels.clientHeight],mainScroll:[main.scrollTop,main.scrollHeight,main.clientHeight]};};const order=a.nextElementSibling===b&&b.nextElementSibling===panels&&panels.firstElementChild===c&&c.nextElementSibling===p;const fit=innerHeight<=400||[a,$("undoMatch"),$("finishMatch"),$("regenerateMatch")].every(inside)&&rect(main).bottom<=innerHeight+1&&rect(body).height>=64;const reachable=[a,$("undoMatch"),$("finishMatch"),$("regenerateMatch"),c.querySelector("summary"),p.querySelector("summary"),...(c.open?[$("saveCourts"),$("saveLookahead")]:[]),...(p.open?[$("addFixedGroup"),$("deleteMatch")]:[])].map(e=>[e.id||e.textContent,reach(e)]);return {order,fit,reachable,pageWidth:document.documentElement.scrollWidth,mainHeight:rect(main).height,bodyHeight:rect(body).height,panelHeight:rect(panels).height,controlsHeight:rect(controls).height};})()`);
+     assert.ok(result.order&&result.fit&&result.pageWidth<=width+1&&result.reachable.every(x=>x[1].ok),'Match viewport '+width+'x'+height+' '+court+'/'+people+' '+JSON.stringify(result));
+    }
+   }
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:400,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   await evalInPage('document.getElementById("courtSettings").open=false;document.getElementById("participantSettings").open=false;document.querySelector("main").scrollTop=0;window.scrollTo(0,0);true');
+   console.log('Actual Chromium match viewport: unchanged order, 5 viewport sizes, all 4 open/closed states, bottom controls reachable PASS');
+  };
+  await verifySinglesLayout(12,false);
+  await verifyMatchViewport();
   await openMatchFixture();await refreshMatchFixture(2);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchAvailabilityMessage").textContent.includes("参加者は現在2名")&&document.getElementById("matchAvailabilityMessage").parentElement===document.getElementById("matchInlineError").parentElement'),true);
-  console.log('Actual Chromium native match: precreation settings locked, created roster controls, group infeasibility safe Japanese error, valid pair, icons, blue regeneration, court adjustment only on creation PASS');
+  assert.equal(await evalInPage('document.querySelectorAll("#matchPeople .match-singles-check").length'),2);
+  await verifySinglesLayout(2,true);
+  await evalInPage('document.getElementById("participantSettings").open=true;document.querySelector("#matchPeople .match-singles-check").click()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#matchPeople .match-singles-check:checked").length===1'));
+  assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchSinglesWarning").textContent.includes("1名")'),true);
+  await evalInPage('document.querySelectorAll("#matchPeople .match-singles-check")[1].click()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#matchPeople .match-singles-check:checked").length===2'));
+  assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled'),false);
+  await createMatchFixture();assert.deepEqual(await evalInPage('matchTest.created.singlesIds'),['P1','P2']);assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1]);assert.equal(await evalInPage('document.getElementById("matchBody").textContent.includes("シングルス")'),true);
+  console.log('Actual Chromium native match: precreation settings locked except 2–3-person singles setup; created roster controls, group infeasibility, valid pair, icons, blue regeneration, and two-person singles creation PASS');
   await evalInPage('location.href="/ledger-list-test";true');
   await until(async()=>{try{return await evalInPage('window.ledgerListReady===true');}catch{return false;}});
   assert.deepEqual(await evalInPage('[...document.querySelectorAll(".native-ledger-item")].map(n=>n.textContent)'),['前月繰越','練習開催：曽谷公民館(4h)','立替精算：領収書検証','項目：その他収入']);
