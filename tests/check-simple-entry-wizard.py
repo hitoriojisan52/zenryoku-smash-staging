@@ -10,7 +10,10 @@ html=html.replace('<script src="date-format.js"></script>','<script>'+(root/'dat
 html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option value="admin">管理者</option></select>')
 html,n=re.subn(r'async function call\(route,body\)\{[^\n]*\}',"async function call(route,body){const v=await window.fixtureDispatch(route,body);if(!v.ok)throw Object.assign(Error(v.code),v);return v.data}",html);assert n==1
 html=html.replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','').replace('<script src="d1-ui-interaction.js"></script>','')
-html=re.sub(r'<link rel="stylesheet" href="[^"]+">','',html)
+# Embed the real common CSS; the fixture does not access a live asset server.
+for name,path in [('style.css',root/'style.css'),('stage-ui.css',root/'stage-ui.css'),('d1-sky-premium.css',root/'d1-staging/app-native/d1-sky-premium.css')]:
+    anchor='<link rel="stylesheet" href="'+name+'">';assert html.count(anchor)==1
+    html=html.replace(anchor,'<style>'+path.read_text()+'</style>')
 html=html.replace('<script type="module">','<script>const store=new Map();Object.defineProperty(window,"sessionStorage",{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});if(!crypto.randomUUID)Object.defineProperty(crypto,"randomUUID",{value:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")});window.confirm=()=>true;</script><script type="module">')
 requests=[];errors=[]
 # A future date, relative to local time, but no actual association calls.
