@@ -827,7 +827,7 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("d1ProxyAttendanceStatus").textContent'),'架空登録済み・一覧更新失敗');
   await evalInPage('document.getElementById("qaProxyNoticeAction").remove();document.getElementById("d1ProxyAttendanceDialog").close()');
   // Fixed baseline inventory: the exact 26 screen IDs from #899's browser log.
-  const requiredScreenIds=['manageDialog','stageRegistrationDialog','stageRolePreviewDialog','memberAccessDialog','cashDialog','visitorDialog','visitorAdminDialog','participantDialog','scheduleDialog','ledgerDialog','receiptPreviewDialog','d1ArchiveDialog','d1ReceiptReviewDialog','d1MatchArchiveDialog','d1ArchiveHub','d1AllVisitorDialog','d1ManualMemberDialog','d1ProxyAttendanceDialog','d1AuditDialog','d1AuditHistoryDialog','d1LineQuotaDialog','d1SystemStatusDialog','d1NoticeHistory','d1FollowPlanDialog','d1GroupConfigDialog','d1TournamentDialog'];
+  const requiredScreenIds=['manageDialog','stageRegistrationDialog','stageRolePreviewDialog','memberAccessDialog','cashDialog','visitorDialog','visitorAdminDialog','participantDialog','scheduleDialog','ledgerDialog','receiptPreviewDialog','d1ArchiveDialog','d1ReceiptReviewDialog','d1MatchArchiveDialog','d1ArchiveHub','d1AllVisitorDialog','d1ManualMemberDialog','d1ProxyAttendanceDialog','d1AuditDialog','d1AuditHistoryDialog','d1LineQuotaDialog','d1SystemStatusDialog','d1NoticeHistory','d1FollowPlanDialog','d1GroupConfigDialog','d1TournamentDialog','d1PersonalInfoDialog'];
   // Shared select availability colors, actual generated markup/styles across all
   // entry routes (including management dialog and standalone pages, and dark gacha).
   for(const width of [360,400]){
