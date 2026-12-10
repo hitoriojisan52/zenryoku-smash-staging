@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#789 C方式・通常本番配備AI代理起動**：承認7578413602、7573878012。基準main e5e169bbc0eafcaf8450d67a4e4c5dee4fb72f32、production bedbc67e635d4c30c442a9744777e0e9e0295eaa。PR #1076（draft）、初回実装61986f13cfe1f5c951802a141ffc710039799f5a。#1012のstageログ証跡と既存push検証を再利用し、公開済み通常更新・N/R retain・現行7job・対象SHA/前稼働版/検証受入・期限/Environment審査を照合する非認可候補と回帰（2許容証跡/29拒否ケース）。既存配備処理のCI 48494595664 成功、継続CI 48494595794 は同一PR索引追記欠落で失敗、本追記で修正。実行選択・Workflow・本番/権限は未変更、deploymentAllowed=false。CI再確認・独立評価・差分保全後、既存runnerとの最小接続、非変異実証、独立認可の実現性検証へ。本人手動/Environment審査維持、実配備は別個承認、#731並行開発可。旧候補#1012保存。
+
 - **#517 #47 V11未配備版復旧**：承認7570638126、障害証跡7570500871、基準main899c77d8。既存V11 ACK 91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818、package4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d。既存版の厳密inventory・active V10・全binding/コード/タグ/schema/公開面/Cron/secret・作成時刻を確認する純粋復旧契約。新規uploadなし。既存通常activationと読戻しを再利用。既存public runnerに#47固定source/新用途認可（#48のみ）・既存版読戻し→100%切替・実測quota/REST/非再送を接続。CI/独立評価・独立保全・実環境照合は未完、旧permit消費済、再送禁止。実登録・開始なし。
 
 - **#517 正式リリース後 N/R 初期登録限定有効化**：正式V10 7569334989、配備・受入7569209331/7569255847、方針7569371043・承認7569406329、基準main5627e0d4。既存公開通常実行器の単回owner/Environment・固定SHA・厳格実測quota/REST・immutable upload→読戻し→100%切替→読戻し・非再送を再利用。用途別JSON kind（nr-enable/retain、approval/permit分離）に限定し、enableは#46 V10固定pinsからAPP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED=trueだけ追加、retainは明示許可と有効な前版を必須。従来通常許可は無flag baseline維持、任意設定・既存flag改変拒否。新Workflowなし。初期登録/プログラム開始/本番配備は別承認、今回オフライン候補のみ。CI・独立評価・差分保全・統合前再照合が残る。
