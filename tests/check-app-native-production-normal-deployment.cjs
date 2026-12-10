@@ -393,6 +393,16 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.equal(nrResult.nrRefreshEnabled,true);assert.equal(nrResult.activeVersion,21);
  assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:nrPlan,observation:{...nrAfter,settings:{bindings:publicBindings}},notBefore:nrCreated.now}));
  assert.equal(pub.verifyPublicOrdinaryActivation({plan:nrResult.rollbackPlan,observation:rollbackPublic,notBefore:publicAt}).activeVersion,20);
+ // Recovery uses the already-created N/R version, not a second upload.
+ const recovery={revision:newRevision,versionHash:hash('zs-prod-version-v1\\n'+vId(21)),packageDigest:apacPack.digest,assetDigest:apacPack.pdf.digest,bytes:apacPack.bytes,from:deployedAt,until:deployedAt+1500};
+ const recoveryArgs={input:publicInput,workerId:releaseWorker,observation:nrCreated,pins:{...publicPins,nrRefreshTransition:'enable'},recovery};
+ const recoveryPlan=pub.preparePublicOrdinaryRecovery(recoveryArgs);
+ assert.equal(recoveryPlan.form,undefined);assert.equal(recoveryPlan.remoteAuthorized,false);
+ assert.deepEqual(JSON.parse(recoveryPlan.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+ assert.equal(pub.verifyPublicOrdinaryActivation({plan:recoveryPlan,observation:nrAfter,notBefore:nrCreated.now}).nrRefreshEnabled,true);
+ for(const bad of [{versionHash:'0'.repeat(64)},{packageDigest:'0'.repeat(64)},{assetDigest:'0'.repeat(64)},{revision:'0'.repeat(40)},{bytes:1},{from:deployedAt+1100},{until:deployedAt+500}])assert.throws(()=>pub.preparePublicOrdinaryRecovery({...recoveryArgs,recovery:{...recovery,...bad}}));
+ for(const bad of [{createdBindings:publicBindings},{created:{...nrNew,annotations:{'workers/tag':'wrong'}}},{created:{...nrNew,modules:[]}},{deployments:deps(publicHistory)},{schedules:[]},{settings:{bindings:publicBindings}},{secrets:publicBefore.secrets.slice(1)}])assert.throws(()=>pub.preparePublicOrdinaryRecovery({...recoveryArgs,observation:{...nrCreated,...bad}}));
+ assert.throws(()=>pub.preparePublicOrdinaryRecovery({...recoveryArgs,pins:{...publicPins,nrRefreshTransition:'disabled'}}));
  const retainRevision='e'.repeat(40),retainArgs={...publicArgs,input:{...publicInput,revision:retainRevision},before:nrAfter,pack:releasePack,pins:{...publicPins,sourceRevision:newRevision,activeNumber:21,versionCount:publicPins.versionCount+1,deploymentCount:publicPins.deploymentCount+1,activeVersionHash:nrResult.versionHash,activeDeploymentHash:nrResult.deploymentHash,packageDigest:apacPack.digest,priorTagPrefix:'zs-public-update-',nrRefreshTransition:'retain'}};
  const retained=pub.preparePublicOrdinaryUpdate(retainArgs),retainedMeta=JSON.parse(await retained.form.get('metadata').text());
  assert.deepEqual(sortBindings(retainedMeta.bindings),sortBindings(nrMeta.bindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:retainRevision}:b)));
