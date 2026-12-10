@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#517 #47 V11未配備版復旧**：承認7570638126、障害証跡7570500871、基準main899c77d8。既存V11 ACK 91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818、package4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d。既存版の厳密inventory・active V10・全binding/コード/タグ/schema/公開面/Cron/secret・作成時刻を確認する純粋復旧契約。新規uploadなし。既存通常activationと読戻しを再利用。CI/独立評価・固定#47認可/実行器接続・独立保全・実環境照合は別工程、旧permit消費済、再送禁止。実登録・開始なし。
+- **#517 #47 V11未配備版復旧**：承認7570638126、障害証跡7570500871、基準main899c77d8。既存V11 ACK 91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818、package4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d。既存版の厳密inventory・active V10・全binding/コード/タグ/schema/公開面/Cron/secret・作成時刻を確認する純粋復旧契約。新規uploadなし。既存通常activationと読戻しを再利用。既存public runnerに#47固定source/新用途認可（#48のみ）・既存版読戻し→100%切替・実測quota/REST/非再送を接続。CI/独立評価・独立保全・実環境照合は未完、旧permit消費済、再送禁止。実登録・開始なし。
 
 - **#517 正式リリース後 N/R 初期登録限定有効化**：正式V10 7569334989、配備・受入7569209331/7569255847、方針7569371043・承認7569406329、基準main5627e0d4。既存公開通常実行器の単回owner/Environment・固定SHA・厳格実測quota/REST・immutable upload→読戻し→100%切替→読戻し・非再送を再利用。用途別JSON kind（nr-enable/retain、approval/permit分離）に限定し、enableは#46 V10固定pinsからAPP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED=trueだけ追加、retainは明示許可と有効な前版を必須。従来通常許可は無flag baseline維持、任意設定・既存flag改変拒否。新Workflowなし。初期登録/プログラム開始/本番配備は別承認、今回オフライン候補のみ。CI・独立評価・差分保全・統合前再照合が残る。
 

@@ -699,8 +699,8 @@ function preparePublicOrdinaryRecovery({input,workerId,observation:x,pins,recove
  const priorCode=Buffer.from(v.modules?.find(m=>m.name===initialReleaseModuleName)?.content_base64||'','base64');
  const code=Buffer.from(c.modules?.find(m=>m.name===initialReleaseModuleName)?.content_base64||'','base64');
  if(hash(priorCode)!==pins.packageDigest||code.length!==recovery.bytes||hash(code)!==recovery.packageDigest)fail('PUBLIC_RECOVERY_CODE');
- const priorTag=pins.priorTagPrefix+hash(pins.packageDigest+'\\n'+pins.assetDigest+'\\n'+bindingHash(old)).slice(0,40);
- const tag='zs-public-update-'+hash(recovery.packageDigest+'\\n'+recovery.assetDigest+'\\n'+bindingHash(expected)).slice(0,40);
+ const priorTag=pins.priorTagPrefix+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
+ const tag='zs-public-update-'+hash(recovery.packageDigest+'\n'+recovery.assetDigest+'\n'+bindingHash(expected)).slice(0,40);
  publicVersion(v,old,priorCode,priorTag);publicVersion(c,expected,code,tag);
  if(!eq(normalizeBindings(x.createdBindings),expected))fail('PUBLIC_RECOVERY_BINDINGS');
  publicActivations.set(plan,{p:{input:JSON.parse(JSON.stringify(input)),workerId,old,expected,priorId:v.id,priorNumber:v.number,priorCode,priorTag,code,tag,schemaDigest,pins:Object.freeze({...pins})},id:c.id,rollback:false});
