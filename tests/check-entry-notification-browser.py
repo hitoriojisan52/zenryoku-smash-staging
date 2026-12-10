@@ -6,6 +6,7 @@ root=Path(__file__).resolve().parents[1]
 html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
 html=re.sub(r'<link rel="stylesheet" href="[^"]+">','',html)
 html=re.sub(r'<script src="[^"]+"(?: async)?></script>','',html)
+html=html.replace('<script type="module">','<script>'+(root/'date-format.js').read_text()+'</script><script type="module">')
 shim='''<script>const store=new Map();Object.defineProperty(window,'sessionStorage',{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});window.fetch=async (url,opts)=>{const r=await window.dispatch(url,opts.body?JSON.parse(opts.body):{});return {ok:r.ok,status:r.ok?200:403,redirected:false,json:async()=>r};};</script>'''
 html=html.replace('<script type="module">',shim+'<script type="module">')
 category=dict(id='MS',name='男子シングルス',playerCount=1,genderRule='male',ranks=[],fields=[],fee=None,rankKind='singles',options=[dict(rankKey='',eventDate='2099-01-10',venue='架空会場',accepting=True,recruitmentDeadline='2099-01-01T00:00:00.000Z',associationDeadlineAt='2099-01-02T00:00:00.000Z')])
