@@ -205,6 +205,44 @@ const edited=(await publicSave(fewer)).data;assert.equal(edited.version,2);asser
 console.log('PASS simple edit: fixed shape, existing claims, required schedule reason, exact replay, draft category changes, original retention');
 
 
+// Multiple same-kind documents: explicitly shared version manifest, old private
+// archive versions never leak; no partial transaction or historical overwrite.
+const pdf=n=>Buffer.from('%PDF-1.4\n% fictional '+n+'\n%%EOF\n').toString('base64');
+const doc=(name,n,replaceVersion=null)=>({kind:'guidance',name,replaceVersion,fileBase64:pdf(n)});
+const {originals:skipOriginals,...plain}=simple;
+const multiDocs={...plain,tournamentId:'multiple-docs',operationId:op(),attachments:[doc('大会要項.pdf',1),doc('会場案内.pdf',2),{kind:'template',name:'申込書.xlsx',replaceVersion:null,fileBase64:simple.originals.template}]};
+await assert.rejects(publicSave(multiDocs,'alice'),e=>e.code==='forbidden');
+for(const changes of [[doc('../test.pdf',1)],[doc('bad.xlsx',1)],[doc('a.pdf',1,1)],[doc('a.pdf',1),doc('b.pdf',1)],Array.from({length:7},(_,i)=>doc('a'+i+'.pdf',i))])await assert.rejects(publicSave({...multiDocs,attachments:changes}),e=>['invalid_input','conflict'].includes(e.code));
+await assert.rejects(publicSave({...multiDocs,originals:simple.originals}),e=>e.code==='invalid_input');
+const largePdf=Buffer.from('%PDF-1.4\n'+' '.repeat(800000)+'\n%%EOF\n').toString('base64');await assert.rejects(publicSave({...multiDocs,attachments:[{...doc('large1.pdf',1),fileBase64:largePdf},{...doc('large2.pdf',2),fileBase64:largePdf}]}),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');
+failAudit=true;await assert.rejects(publicSave(multiDocs),e=>e.code==='result_unknown');failAudit=false;
+assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_tournaments WHERE tournament_id=?').get(multiDocs.tournamentId).n,0);
+lose=true;const initial=(await publicSave(multiDocs)).data;assert.equal(initial.publicDocuments.length,3);assert.deepEqual((await publicSave(multiDocs)).data,initial);
+const {registration:unusedMultiReg,attachments:unusedMultiDocs,...multiEdit}=multiDocs;
+const docsBody={mode:'public-roster',tournamentId:multiDocs.tournamentId};await assert.rejects(rosterCall('bob',docsBody),e=>e.code==='not_found');
+assert.equal((await rosterCall('admin',{})).tournaments.find(t=>t.tournamentId===multiDocs.tournamentId).documents.length,3);
+await publicSave({...multiEdit,operationId:op(),expectedVersion:1,recruitmentOpen:true});
+const getDoc=(kind,version,m='bob')=>rosterCall(m,{mode:'public-document',tournamentId:multiDocs.tournamentId,kind,version});
+assert.equal((await getDoc('guidance',1)).fileBase64,pdf(1));assert.equal((await getDoc('guidance',2)).fileBase64,pdf(2));
+// Old archive can hold a private extra original; it must not replace the public list.
+await editCall({mode:'guidance-original',operationId:op(),expectedVersion:2,tournamentId:multiDocs.tournamentId,fileBase64:pdf(3)});
+await assert.rejects(getDoc('guidance',3),e=>e.code==='not_found');assert.equal((await rosterCall('bob',docsBody)).documents.length,3);
+const change={...multiEdit,operationId:op(),expectedVersion:2,recruitmentOpen:true,attachments:[doc('変更後要項.pdf',4,1),doc('注意事項.pdf',5)]};
+await assert.rejects(publicSave({...change,attachments:[doc('不正差替.pdf',4,3)]}),e=>e.detail==='ENTRY_STALE');
+await assert.rejects(publicSave({...change,attachments:[doc('重複.pdf',2)]}),e=>e.detail==='ENTRY_ORIGINAL_EXISTS');
+await assert.rejects(publicSave({...change,attachments:[doc('重複1.pdf',4,1),doc('重複2.pdf',5,1)]}),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');
+failAudit=true;await assert.rejects(publicSave(change),e=>e.code==='result_unknown');failAudit=false;assert.equal((await getDoc('guidance',1)).fileBase64,pdf(1));
+lose=true;const changedDocs=(await publicSave(change)).data;assert.equal(changedDocs.version,3);assert.deepEqual((await publicSave(change)).data,changedDocs);assert.equal(changedDocs.publicDocuments.length,4);
+const publicDocs=(await rosterCall('bob',docsBody)).documents;assert.deepEqual(publicDocs.filter(d=>d.kind==='guidance').map(d=>[d.version,d.name]),[[4,'変更後要項.pdf'],[2,'会場案内.pdf'],[5,'注意事項.pdf']]);
+await assert.rejects(getDoc('guidance',1),e=>e.code==='not_found');await assert.rejects(getDoc('guidance',3),e=>e.code==='not_found');assert.equal((await getDoc('guidance',4)).fileBase64,pdf(4));assert.equal((await getDoc('guidance',2)).fileBase64,pdf(2));assert.equal((await getDoc('guidance',5)).fileBase64,pdf(5));await assert.rejects(getDoc('guidance',4,'inactive'),e=>e.code==='forbidden');
+assert.deepEqual(db0.prepare('SELECT version,file_base64 FROM app_entry_guidance_originals WHERE tournament_id=? ORDER BY version').all(multiDocs.tournamentId).map(x=>[x.version,x.file_base64]),Array.from({length:5},(_,i)=>[i+1,pdf(i+1)]));
+await assert.rejects(publicSave({...change,operationId:op()}),e=>e.detail==='ENTRY_STALE');
+await assert.rejects(publicSave({...multiEdit,operationId:op(),expectedVersion:3,recruitmentOpen:true,attachments:[doc('追加1.pdf',6),doc('追加2.pdf',7),doc('追加3.pdf',8)]}),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');
+await publicSave({...multiEdit,operationId:op(),expectedVersion:3,recruitmentOpen:false});assert.deepEqual((await rosterCall('bob',docsBody)).documents,publicDocs);
+assert.deepEqual((await rosterCall('bob',docsBody,new Date('2027-06-01T00:00:00Z'))).documents,publicDocs);
+await assert.rejects(publicSave({...multiEdit,tournamentId:'legacy-cup',expectedVersion:1,operationId:op(),attachments:[doc('非対応.pdf',6)]}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
+console.log('PASS multi-attachment manifest: same-kind creation, private archive exclusion, replace/add, immutable old versions, role/limit/stale, rollback/lost reply/replay, closed/past access');
+
 // Personal data is projected only in the developer route. The role flag is
 // supplied by the session-fenced BFF, not the request body.
 const routes=entryRoutes('/d1-app/v1/');
