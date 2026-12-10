@@ -53,12 +53,12 @@ export function projectEntryProfiles(rows,now,personal=false){
  const map=new Map();for(const y of years){if(!map.has(y.member_id))map.set(y.member_id,[]);map.get(y.member_id).push({year:y.association_year,status:y.registration_status});}
  const currentRanks=rankMap(rankEvents,rankManuals);
  const notices=new Map(noticeSettings.map(r=>[r.target,{enabled:r.enabled===1,version:r.version}]));
- return {entryNotice:notices.get('global')??{enabled:true,version:0},members:members.map(m=>({...(m.is_admin===1?{entryNotice:notices.get('admin:'+m.member_id)??{enabled:false,version:0}}:{}),memberId:m.member_id,name:m.display_name,nameKana:m.name_kana,isAdmin:m.is_admin===1,...(personal?{gender:m.gender??null,birthDate:m.birth_date??null}:{}),version:m.version,associationYears:map.get(m.member_id)??[],ranks:Object.fromEntries(['singles','doubles'].map(k=>[k,currentRanks.get(m.member_id+'|'+k)??rankView(null,null)]))}))};
+ return {entryNotice:notices.get('global')??{enabled:true,version:0},members:members.map(m=>({...(m.is_admin===1?{entryNotice:notices.get('admin:'+m.member_id)??{enabled:false,version:0}}:{}),memberId:m.member_id,name:m.display_name,nameKana:m.name_kana,isAdmin:m.is_admin===1,...(personal?{gender:m.gender??null,birthDate:m.birth_date??null,age:ageOn(m.birth_date,dateJst(now))}:{}),version:m.version,associationYears:map.get(m.member_id)??[],ranks:Object.fromEntries(['singles','doubles'].map(k=>[k,currentRanks.get(m.member_id+'|'+k)??rankView(null,null)]))}))};
 }
 export async function readEntryProfiles({db,verifiedLineSubject:sub,body:b,now=new Date()}){
  exact(b,[]);const a=await actor(db,sub,true);
  const [, ...rows]=await batch(db,[auth(db,sub,a,true),...entryProfileStatements(db,now,true)]);
- return projectEntryProfiles(rows,now,true);
+ return {actorMemberId:a.member_id,...projectEntryProfiles(rows,now,true)};
 }
 export async function saveEntryProfile({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}){
  optional(b,['operationId','memberId','expectedVersion','gender','birthDate'],['associationYears']);
