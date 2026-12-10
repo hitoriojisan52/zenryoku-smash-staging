@@ -5,6 +5,8 @@ import json, re, hashlib
 from playwright.sync_api import sync_playwright, expect
 root=Path(__file__).resolve().parents[1]
 html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
+# Use the exact existing shared date formatter in the offline HTML fixture.
+html=html.replace('<script src="date-format.js"></script>','<script>'+(root/'date-format.js').read_text()+'</script>')
 html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option value="admin">管理者</option></select>')
 html,n=re.subn(r'async function call\(route,body\)\{[^\n]*\}',"async function call(route,body){const v=await window.fixtureDispatch(route,body);if(!v.ok)throw Object.assign(Error(v.code),v);return v.data}",html);assert n==1
 html=html.replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','').replace('<script src="d1-ui-interaction.js"></script>','')
@@ -21,9 +23,9 @@ def dispatch(route,body):
     raise AssertionError(route)
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
-    page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,locale='ja-JP')
+    page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,locale='ja-JP',timezone_id='America/Los_Angeles')
     page.route('**/*',lambda route:route.abort());page.on('pageerror',lambda err:errors.append(str(err)));page.set_default_timeout(5000);page.expose_function('fixtureDispatch',dispatch)
-    page.set_content(html);page.get_by_role('tab',name='大会管理').click();page.locator('#entryRegister').click();w=page.locator('.simple-entry-wizard');expect(w).to_be_visible()
+    page.set_content(html);expect(page.locator('#tabs')).to_be_visible();assert page.evaluate("SMDate.date('2027-01-09')")== '2027/01/09(土)';assert page.evaluate("SMDate.dateTimeJst('2027-01-09T15:00:00Z')")== '2027/01/10(日) 00:00';page.get_by_role('tab',name='大会管理').click();page.locator('#entryRegister').click();w=page.locator('.simple-entry-wizard');expect(w).to_be_visible()
     assert w.locator('[data-category]').count()==10
     expect(w.get_by_text('STEP 1 / 4',exact=False)).to_be_visible()
     w.get_by_role('button',name='協会HPから候補を取得').click();expect(w.get_by_text('架空候補',exact=True)).to_be_visible();w.get_by_role('button',name='要項・種目を取得').click();expect(w.get_by_text('種目未取得（手入力）')).to_be_visible();expect(w.get_by_text('複数開催日：',exact=False)).to_be_visible();w.get_by_role('button',name='選択',exact=True).click()
