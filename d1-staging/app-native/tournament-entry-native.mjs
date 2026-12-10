@@ -150,6 +150,35 @@ async function deleteEntryTournament({db,verifiedLineSubject:sub,body:b,auditHma
  const ss=[auth(db,sub,a,true),guard(db,allowed,...args),q(db,'UPDATE app_entry_tournaments SET published=0,recruitment_open=0,version=version+1 WHERE tournament_id=? AND version=?',tid,b.expectedVersion),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,now.toISOString(),JSON.stringify({tournament:rows[0]}),JSON.stringify({deleted:true,reason:'誤登録の削除'}),encodeEntryReceipt(response))];
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
 }
+// #731 simple registration uses the existing category/answer/schedule storage.
+// The code is the category ID within a tournament; old arbitrary IDs are preserved.
+const simpleEntryPresets=Object.freeze({
+ MD:['男子ダブルス',2,'male'],LD:['女子ダブルス',2,'female'],
+ MS:['男子シングルス',1,'male'],LS:['女子シングルス',1,'female'],
+ XD:['混合ダブルス',2,'mixed_pair'],'TD-AM':['男子トリダブ',3,'male'],
+ 'TD-AL':['女子トリダブ',3,'female'],'TD-XM':['男子2女子1トリダブ',3,'trio_2m1f'],
+ 'TD-XL':['男子1女子2トリダブ',3,'trio_1m2f'],TEAM:['チーム',null,'any']
+});
+const simpleEntryFields=Object.freeze({
+ 'entry-age':{label:'年齢',scope:'player',type:'number',required:false,maxLength:3,choices:[]},
+ 'entry-team-name':{label:'チーム名',scope:'team',type:'text',required:true,maxLength:10,choices:[]},
+ 'entry-note':{label:'備考',scope:'team',type:'text',required:false,maxLength:200,choices:[]},
+ 'entry-tka-role':{label:'出場順（TKA）',scope:'player',type:'choice',required:true,maxLength:1,choices:['T','K','A']}
+});
+export function validateSimpleEntryRegistration(b,categories,schedules){
+ const invalid=()=>deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
+ if(b.registration.mode!=='simple-v1'||b.registration.reviewed!==true||b.registration.layout!==null||b.registration.skipExcel!==true||Object.hasOwn(b.registration,'templateBase64')||b.expectedVersion!==0||b.recruitmentOpen!==false||b.multipleCategoriesAllowed!==false||!b.associationDeadlineAt||categories.length<1||categories.length>3||!Array.isArray(schedules)||schedules.length!==categories.length)invalid();
+ for(const c of categories){
+  if(!Object.hasOwn(simpleEntryPresets,c.id))invalid();
+  const [name,count,rule]=simpleEntryPresets[c.id],trio=c.id.startsWith('TD-');
+  if(c.name!==name||c.genderRule!==rule||(count===null?c.playerCount<4||c.playerCount>30:c.playerCount!==count)||c.fee!==null||c.ranks.some((rank,i)=>rank!==(i+1)+'部')||c.fields.some(f=>!Object.hasOwn(simpleEntryFields,f.id)||JSON.stringify(f)!==JSON.stringify({id:f.id,...simpleEntryFields[f.id]}))||c.fields.some(f=>f.id==='entry-tka-role')!==trio)invalid();
+  const schedule=schedules.find(x=>x.categoryId===c.id&&x.rankKey==='');
+  if(!schedule||!schedule.eventDate||!schedule.venue||schedule.recruitmentDeadline!==null||schedule.associationDeadlineAt!==null)invalid();
+ }
+ const first=[...schedules].sort((a,b)=>a.eventDate.localeCompare(b.eventDate)||a.categoryId.localeCompare(b.categoryId))[0];
+ if(b.eventDate!==first.eventDate||b.venue!==first.venue)invalid();
+}
+
 export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted,requireRegistrationReview=false}){
  if(b?.action==='delete')return deleteEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now});
  optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals','registration']);
@@ -165,7 +194,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  const scheduleHash=Object.hasOwn(b,'scheduleOverrides')||Object.hasOwn(b,'associationDeadlineAt')||Object.hasOwn(b,'scheduleChangeReason')?[['schedule.v1',suppliedSchedules,Object.hasOwn(b,'associationDeadlineAt'),b.associationDeadlineAt??null,scheduleChangeReason]]:[];
  const a=await actor(db,sub,true),t='app_entry_tournament_operations',tid=b.tournamentId;
  const wizard=Object.hasOwn(b,'registration');let registration=null;
- if(wizard){optional(b.registration,['reviewed','layout'],['templateBase64','skipExcel']);if(b.expectedVersion!==0||b.registration.reviewed!==true||b.recruitmentOpen||!b.associationDeadline||!b.recruitmentDeadline||!withinAssociationDay(b.recruitmentDeadline,b.associationDeadline)||b.associationDeadlineAt!=null&&b.recruitmentDeadline>b.associationDeadlineAt)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');registration=normalizeEntryRegistrationLayout(b.registration.layout,requestedCategories);if(Object.hasOwn(b.registration,'skipExcel')&&(b.registration.skipExcel!==true||registration))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');if(!registration&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
+ if(wizard){optional(b.registration,['reviewed','layout'],['templateBase64','skipExcel','mode']);if(Object.hasOwn(b.registration,'mode'))validateSimpleEntryRegistration(b,requestedCategories,suppliedSchedules);if(b.expectedVersion!==0||b.registration.reviewed!==true||b.recruitmentOpen||!b.associationDeadline||!b.recruitmentDeadline||!withinAssociationDay(b.recruitmentDeadline,b.associationDeadline)||b.associationDeadlineAt!=null&&b.recruitmentDeadline>b.associationDeadlineAt)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');registration=normalizeEntryRegistrationLayout(b.registration.layout,requestedCategories);if(Object.hasOwn(b.registration,'skipExcel')&&(b.registration.skipExcel!==true||registration))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');if(!registration&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
 
  // Registration with selected originals is one transaction: no follow-up upload,
  // no partial tournament creation, and no new schema or source fetch.
@@ -184,7 +213,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  }
  if(wizard&&!registration&&b.registration.skipExcel!==true&&originals.some(o=>o.kind==='template'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');
  if(registration){const template=originals.find(o=>o.kind==='template');if(template&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');const supplied=template?.contentHash??(Object.hasOwn(b.registration,'templateBase64')?await sha256(submissionBytes(b.registration.templateBase64)):null);if(supplied!==registration.templateHash)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
- const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(wizard?[['registration.v1',registration],...(b.registration.skipExcel===true?[['skipExcel',true]]:[])]:[]),...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[])]);
+ const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(wizard?[['registration.v1',registration],...(b.registration.skipExcel===true?[['skipExcel',true]]:[]),...(Object.hasOwn(b.registration,'mode')?[['registrationMode',b.registration.mode]]:[])]:[]),...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[])]);
  const [,ops,ts,cs,apps,multipleClaims,storedSchedules,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id',tid),q(db,applicationScheduleSql,tid),q(db,'SELECT member_id FROM app_entry_player_claims WHERE tournament_id=? GROUP BY member_id HAVING COUNT(*)>1 LIMIT 1',tid),q(db,'SELECT * FROM app_entry_schedule_overrides WHERE tournament_id=? ORDER BY category_id,rank_key LIMIT 121',tid),q(db,'SELECT CASE WHEN '+entryNotDeletedSql+' THEN 1 ELSE 0 END AS live',tid)]);
  const prior=replay(ops,a,h);if(prior)return prior;if(live[0]?.live!==1)deny('conflict','ENTRY_DELETE_PROTECTED');const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
  // Public registration is a new closed draft only. Historical completed
