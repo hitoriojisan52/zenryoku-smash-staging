@@ -9,7 +9,7 @@ const sw=(key,label,version)=>({type:'richmenuswitch',label,richMenuAliasId:tabA
 const labels={member:'メンバー',manager:'当番担当',admin:'管理者'};
 function tile(x,y,width,height,label,action,tab=false,selected=false){return {bounds:{x,y,width,height},label,action,tab,selected};}
 export function tabbedTiles(full,tall,version=7){
- if(![7,8,9,10,11,12].includes(version))throw Error('RICH_MENU_NO_GO');
+ if(![7,8,9,10,11,12,13].includes(version))throw Error('RICH_MENU_NO_GO');
  const idle={type:'postback',label:'メンバー',data:'zs-v'+version+':idle'};
  if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(full)||!(/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(tall))||full===tall||full.split('-')[0]!==tall.split('-')[0])throw Error('RICH_MENU_NO_GO');
  const out={};
@@ -35,6 +35,8 @@ export function tabbedTiles(full,tall,version=7){
   // Only the open catalog adds a tournament button. Preserve the two upper
   // tiles, all other actions and the five-tap My Smash navigation.
   if(version===11&&tab==='member')body=[body[0],body[1],u(0,480,400,330,'参加者一覧','participants'),u(400,480,400,330,'大会エントリー','tournamentEntry'),body[3]];
+  // V13 is the new open catalog candidate. Do not change already provisioned V11/V12 IDs.
+  if(version===13){body=[u(0,150,1200,120,'大会エントリー','tournamentEntry'),...body.map(t=>({...t,bounds:{...t.bounds,y:t.bounds.y===150?270:540,height:270}}))];}
   out[key]=[...header,...body];
  }
  return out;
