@@ -135,6 +135,15 @@ const engineScope={};
     for(var s=0;s<=Math.min(maxS,enabled.length);s++)
       for(var d=0;d<=Math.min(maxD,enabled.length-s);d++)if(s+d)alloc.push([s,d]);
     tries=Math.min(400,Math.max(1,Number(tries)||90));
+    // Total candidate budget stays near the existing generator's budget, rather than
+    // multiplying it by every possible singles/doubles allocation.
+    var iterations=Math.max(1,Math.ceil(tries/alloc.length)),priorStreak=new Map();
+    eligible.forEach(function(p){
+      if(!prepared.pastRounds.length){priorStreak.set(p,{playing:false,count:0});return;}
+      var playing=prepared.pastRounds[prepared.pastRounds.length-1].has(p),count=0;
+      for(var h=prepared.pastRounds.length-1;h>=0&&prepared.pastRounds[h].has(p)===playing;h--)count++;
+      priorStreak.set(p,{playing:playing,count:count});
+    });
     function count(p){return prepared.plays[p]||0;}
     function sortedPlayers(players){
       return shuffle(players,random).sort(function(a,b){return count(a)-count(b);});
@@ -144,7 +153,7 @@ const engineScope={};
       for(var i=0;i<a.length;i++){if(a[i]!==b[i])return a[i]<b[i];}
       return false;
     }
-    for(var iter=0;iter<tries;iter++){
+    for(var iter=0;iter<iterations;iter++){
       var ss=sortedPlayers(singlePlayers),dd=sortedPlayers(loose);
       var teams=fixedTeams.slice();
       for(var i=0;i+1<dd.length;i+=2)teams.push({members:[dd[i],dd[i+1]],fixed:false});
@@ -168,8 +177,7 @@ const engineScope={};
         var variance=after.reduce(function(sum,n){return sum+(n-mean)*(n-mean);},0);
         var maxRest=0,restDebt=0,maxRun=0;
         eligible.forEach(function(p){
-          var playing=current.has(p),streak=1;
-          for(var h=prepared.pastRounds.length-1;h>=0&&prepared.pastRounds[h].has(p)===playing;h--)streak++;
+          var playing=current.has(p),prior=priorStreak.get(p),streak=prior.playing===playing?prior.count+1:1;
           if(playing)maxRun=Math.max(maxRun,streak);
           else {maxRest=Math.max(maxRest,streak);restDebt+=streak*streak;}
         });

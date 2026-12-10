@@ -1244,6 +1244,7 @@ const {DatabaseSync}=require('node:sqlite');
  // fixture-only match tables. Extra attendees are local SQLite test data only.
  const {createMatch,updateMatch,deleteMatch,readMatch,lookupMatch,issueMatchGuest,revokeMatchGuest,readMatchGuest}=await import('../d1-staging/app-native/match-native.mjs');
  const fixture=(await import('../d1-staging/app-native/match-engine.mjs')).default;
+ await import('./check-match-singles-1078.mjs');
  const gas=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../gas-staging/コード.gs'),'utf8'),sandbox={};
  require('node:vm').runInNewContext(gas.slice(0,gas.indexOf('// ==================== Code.gs')),sandbox);
  // #1078 permits a native singles extension but requires identical legacy seeded outputs.
@@ -1628,6 +1629,18 @@ const {DatabaseSync}=require('node:sqlite');
  const regenRes=await changeGroupState(advancedGroup,'regenerate','OP-SYN-GROUP-REGEN1');assert.equal(regenRes.status,200);const regenView=(await regenRes.json()).data;
  assert.deepEqual(regenView.session.rounds.slice(0,2),advancedGroup.session.rounds.slice(0,2));assert.ok(regenView.session.rounds.filter(r=>r.state==='planned').every(containsPair));
  console.log('Native match saved-round policy: infeasible trio rejected, actual exclusion/stopped court blocked atomically, fixed-group-only change advances unchanged rounds, new rounds and explicit regeneration use latest groups PASS (SQLite only)');
+ // #1078: exercise real HTTP/BFF/SQLite settings, not just the pure engine.
+ const beforeSingles=groupSnapshot();
+ const conflictSingles=await changeGroupState(regenView,'singles','OP-SYN-SINGLES-CONFLICT',{singlesIds:pair});assert.equal(conflictSingles.status,400);assert.equal(groupSnapshot(),beforeSingles);
+ const singlesRes=await changeGroupState(regenView,'singles','OP-SYN-SINGLES-CONFIRM',{singlesIds:pair,removeConflictingGroups:true});
+ assert.equal(singlesRes.status,200);const singlesView=(await singlesRes.json()).data;assert.deepEqual(singlesView.session.settings.singlesIds,pair);assert.equal(singlesView.session.settings.fixedGroups.length,0);assert.equal(lineup(singlesView),lineup(regenView));
+ const singlesSnap=groupSnapshot();const singlesReplay=await changeGroupState(regenView,'singles','OP-SYN-SINGLES-CONFIRM',{singlesIds:pair,removeConflictingGroups:true});assert.equal(singlesReplay.status,200);assert.equal(groupSnapshot(),singlesSnap);
+ const staleSingles=await changeGroupState(regenView,'singles','OP-SYN-SINGLES-STALE',{singlesIds:[]});assert.equal(staleSingles.status,409);assert.equal(groupSnapshot(),singlesSnap);
+ const mixedRes=await changeGroupState(singlesView,'regenerate','OP-SYN-SINGLES-REGEN');assert.equal(mixedRes.status,200);const mixedView=(await mixedRes.json()).data;assert.deepEqual(mixedView.session.rounds.slice(0,2),singlesView.session.rounds.slice(0,2));
+ assert.ok(mixedView.session.rounds.filter(r=>r.state==='planned').every(r=>r.courts.every(c=>c.teamA.length===1&&c.teamB.length===1&&pair.includes(c.teamA[0])&&pair.includes(c.teamB[0]))));
+ const undoMixedRes=await changeGroupState(mixedView,'undo','OP-SYN-SINGLES-UNDO1');assert.equal(undoMixedRes.status,200);const undoMixed=(await undoMixedRes.json()).data;assert.equal(lineup(undoMixed),lineup(singlesView));
+ const undoConfigRes=await changeGroupState(undoMixed,'undo','OP-SYN-SINGLES-UNDO2');assert.equal(undoConfigRes.status,200);const undoConfig=(await undoConfigRes.json()).data;assert.equal(undoConfig.session.settings.fixedGroups.length,1);assert.deepEqual(undoConfig.session.settings.singlesIds,[]);
+ console.log('Native mixed match: conflict, atomic setting, idempotency, stale version, preserved rounds, explicit regeneration and undo PASS (SQLite only)');
  console.log('Native daily attendance auto-absence audit, delayed re-answer, idempotency and manual pending add/edit and explicit confirmation PASS (SQLite only)');
  console.log('Native undecided attendance: atomic receipt/replay, managed and readonly roster, JST midnight, memo and explicit re-answer PASS (SQLite only)');
  console.log('Native collection, payment CAS/rollback, adjustment, expense, cash snapshot and category PASS (SQLite only)');
