@@ -406,8 +406,8 @@ async function productionPushFixture({runner=false,workerMissing=false,unifiedMi
 // GEN17: actual read adapter against fictional provider. No live I/O.
 // GEN19: exact immutable per-run approval, real GitHub response shape.
 async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={}){
- const recovering=mode.startsWith('public-nr-recover'),resuming=mode.startsWith('public-nr-retain-resume'),authNow=recovering?Date.parse('2026-12-10T01:00:00Z'):now;
- const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=recovering?48:50,runId=90000101,permitId=90000102,approvalId=90000103,workflow='.github/workflows/app-native-production-normal-closed.yml';
+ const recovering=mode.startsWith('public-nr-recover'),resuming=mode.startsWith('public-nr-retain-resume'),headroom=mode.startsWith('public-v12-headroom'),authNow=headroom?(mode==='public-v12-headroom-expired'?Date.parse('2026-12-11T00:01:00Z'):mode==='public-v12-headroom-cross-reset'?Date.parse('2026-12-10T23:55:00Z'):Date.parse('2026-12-10T17:00:00Z')):recovering?Date.parse('2026-12-10T01:00:00Z'):now;
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753,runNumber=headroom?(mode==='public-v12-headroom-other-run'?53:52):recovering?48:50,runId=90000101,permitId=90000102,approvalId=90000103,workflow='.github/workflows/app-native-production-normal-closed.yml';
  const authEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),ordinary_closed_update:'true'},ref:'main'};
  const scope={revision,workflowId,runNumber,targetHash,priorVersionHash:versionHash(id(4)),priorDeploymentHash:deploymentCommitment(old[0].id),priorRevision:'c'.repeat(40)};
@@ -433,6 +433,12 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
     Object.assign(approval,scope,{kind:'zs-prod-ordinary-public-nr-retain-resume-approval-v1'});
    }
   }
+ }
+ if(headroom){
+  Object.assign(scope,{"runNumber":52,"priorRevision":"899c77d86ec6e35aed7efa3fcc5a766a70399149","priorVersionHash":"91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818","priorDeploymentHash":"2b463436115b7d400d8138269e86320aacc5fd7dca31e3f2c3dac4194c765b18","priorPackageDigest":"4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d","assetDigest":"4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99","activeNumber":11,"versionCount":10,"deploymentCount":9,"priorTagPrefix":"zs-public-update-","previousProductionRevision":"162728c91edb653bbf58422a84f885671dac9bb5","headroomApproval":7593257854},{runNumber});
+  if(mode==='public-v12-headroom-wrong-prior')scope.priorVersionHash='f'.repeat(64);
+  if(mode==='public-v12-headroom-wrong-approval')scope.headroomApproval++;
+  Object.assign(permit,scope,{kind:'zs-prod-ordinary-public-nr-retain-v12-headroom-permit-v1'});Object.assign(approval,scope,{kind:'zs-prod-ordinary-public-nr-retain-v12-headroom-approval-v1'});
  }
  const exception=mode.startsWith('runner-exception')||mode.startsWith('exception-');
  const risk={riskRecord:7470234276,evidenceRecord:7470076631,diagnosticRun:47736571341,risk:'ACCOUNT_DAILY_BOUND_UNPROVEN',maxSqlCalls:3,maxReportedRowsReadPerCall:2048,maxWorkerPuts:1,maxAssetBuckets:6};
@@ -550,9 +556,10 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
   assert.deepEqual(diagnostics,[['ORDINARY_RUN_MISMATCH',{fields:expected[0],status:expected[1],conclusion:expected[2]}]]);
   assert.equal(calls,3);await assert.rejects(auth,/TERMINAL/);assert.equal(calls,3);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return;
  }
- const accepted=['public-nr-retain-resume','public-nr-retain-resume-dispatch','public-nr-recover','public-nr-enable','public-nr-retain','public-ok','public-runner','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
+ const accepted=['public-v12-headroom','public-nr-retain-resume','public-nr-retain-resume-dispatch','public-nr-recover','public-nr-enable','public-nr-retain','public-ok','public-runner','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
  if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
  const auth=await make();assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);assert.equal(calls,resuming?10:recovering?8:publicMode?4:exception?6:3);
+ if(headroom){const claimed=mod.exports.fixturePublicProductionPushClaim(auth);assert.equal(claimed.readPolicy,'v12-2026-12-10');assert.equal(claimed.activeNumber,11);assert.equal(claimed.unknownQuotaApproved,false);assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(auth),/CONSUMED/);return}
  if(resuming){const claimed=mod.exports.fixturePublicProductionPushClaim(auth);assert.equal(claimed.nrRefreshTransition,'retain');assert.equal(claimed.previousProductionRevision,revision);assert.equal(claimed.unknownQuotaApproved,false);assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(auth),/CONSUMED/);assert.equal(await auth(),true);assert.equal(calls,14);return}
  if(mode==='changed-after-proof'){setPermit({validUntil:new Date(authNow+700000).toISOString()});await assert.rejects(auth,/ORDINARY_PERMIT/);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return}
  if(mode==='local-stale'){time+=15001;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);assert.equal(await auth(),true);return}
@@ -1230,6 +1237,21 @@ async function observeOrdinary(mode,initialRelease=false){
   await assert.rejects(()=>shared.collectQuota({account,token:'t'.repeat(48),clock:()=>t,readD1:async()=>{calls.push('d1');return d},readWorker:async()=>{calls.push('worker');throw Error('unexpected')},report:(n,v)=>diagnostics.push([n,v])}),/NO_GO_QUOTA/);
   assert.deepEqual(calls,['d1']);assert.equal(diagnostics.length,1);assert.equal(diagnostics[0][0],'PUBLIC_D1_QUOTA_MEASURED');assert.equal(diagnostics[0][1].rowsRead,3450000);assert.equal(diagnostics[0][1].decision,'STOP');assert.equal(diagnostics[0][1].readReserve,50000);
  }
+ // #1078: actual shared measurement path; no extra calls, default unchanged.
+ {
+  const shared=require('../scripts/app-native-production-measured-quota.cjs'),at=Date.parse('2026-12-10T17:00:00Z'),observedAt=new Date(at).toISOString(),day='2026-12-10',policy='v12-2026-12-10';
+  const d1={day,observedAt,rowsRead:4407208,rowsWritten:5931,withinReserve:false},worker={day,observedAt,requests:100,withinReserve:true};
+  const log=[],calls=[],args={account,token:'t'.repeat(48),clock:()=>at,readPolicy:policy,readD1:async()=>{calls.push('d1');return d1},readWorker:async()=>{calls.push('worker');return worker},report:(n,v)=>log.push([n,v])};
+  assert.deepEqual(await shared.collectQuota(args),{d1,worker});assert.deepEqual(calls,['d1','worker']);assert.equal(log[0][1].readCeiling,4750000);
+  assert.throws(()=>shared.verifyCombinedQuota({d1,worker},at),/NO_GO_QUOTA/);
+  assert.equal(shared.verifyCombinedQuota({d1:{...d1,rowsRead:4699999},worker},at,policy),true);
+  for(const change of [{rowsRead:4700000},{rowsRead:5000000},{rowsWritten:68000},{withinReserve:true},{withinReserve:undefined},{rowsRead:null},{rowsRead:-1},{day:'2026-12-09'},{observedAt:new Date(at-300001).toISOString()}])assert.throws(()=>shared.verifyCombinedQuota({d1:{...d1,...change},worker},at,policy),/NO_GO_QUOTA/);
+  for(const w of [{...worker,requests:69000},{...worker,withinReserve:false},{...worker,requests:null}])assert.throws(()=>shared.verifyCombinedQuota({d1,worker:w},at,policy),/WORKER_RESERVE/);
+  assert.throws(()=>shared.verifyCombinedQuota({d1,worker},Date.parse('2026-12-11T00:00:00Z'),policy),/NO_GO_QUOTA/);
+  assert.throws(()=>shared.verifyCombinedQuota({d1,worker},at,'other'),/NO_GO_QUOTA/);
+  await assert.rejects(()=>shared.collectQuota({...args,readD1:async()=>{throw Error('ZS_APP_STAGE_QUOTA_PREFLIGHT_NO_DATA')}}),/NO_DATA/);
+  await assert.rejects(()=>shared.collectQuota({...args,readWorker:async()=>{throw Error('PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_NO_DATA')}}),/NO_DATA/);
+ }
  // D-mode measured quota is a single implementation, not an initialization exception.
  {
   const shared=require('../scripts/app-native-production-measured-quota.cjs');
@@ -1423,6 +1445,8 @@ async function observeOrdinary(mode,initialRelease=false){
 
  for(const mode of ['public-nr-retain-resume','public-nr-retain-resume-dispatch','public-nr-retain-resume-mutated','public-nr-retain-resume-old-success','public-nr-retain-resume-old-attempt','public-nr-retain-resume-nonconsecutive','public-nr-retain-resume-job-mismatch','public-nr-retain-resume-old-permit-drift','public-nr-retain-resume-revoked','public-nr-retain-resume-wrong-ref','public-nr-retain-resume-unprotected'])await ordinaryAuthFixture(mode);
  console.log('#789 prechange resume authorization: valid push/dispatch, mutated/invalid evidence rejected, fresh permit & strict quota preserved');
+ for(const mode of ['public-v12-headroom','public-v12-headroom-other-run','public-v12-headroom-wrong-prior','public-v12-headroom-wrong-approval','public-v12-headroom-expired','public-v12-headroom-cross-reset'])await ordinaryAuthFixture(mode);
+ console.log('#1078 single V12 headroom permit: fixed pins/run/day/approval and one claim');
  for(const mode of ['public-run-status-waiting','public-run-status-missing','public-run-conclusion-empty','public-run-conclusion-missing','public-run-head-repo','public-run-untrusted-status','public-run-wrong-path'])await ordinaryAuthFixture(mode);
  console.log('#789 run mismatch report: 7 denied shapes, no extra reads or raw response');
  for(const mode of ['public-ok','public-old-permit','public-extra-mode','public-no-data','public-count','public-replay','public-ref-drift','public-nr-enable','public-nr-retain','public-nr-retain-early','public-nr-prior-drift','public-nr-ordinary-approval','public-nr-unknown-kind','public-nr-extra-field','public-nr-recover','public-nr-recover-source','public-nr-recover-job','public-nr-recover-evidence'])await ordinaryAuthFixture(mode);

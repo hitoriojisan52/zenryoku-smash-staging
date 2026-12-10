@@ -159,6 +159,7 @@ const publicNrModes=Object.freeze({
  'zs-prod-ordinary-public-permit-v1':{approval:'zs-prod-ordinary-public-approval-v1',transition:'disabled'},
  'zs-prod-ordinary-public-nr-enable-permit-v1':{approval:'zs-prod-ordinary-public-nr-enable-approval-v1',transition:'enable'},
  'zs-prod-ordinary-public-nr-retain-permit-v1':{approval:'zs-prod-ordinary-public-nr-retain-approval-v1',transition:'retain'},
+ 'zs-prod-ordinary-public-nr-retain-v12-headroom-permit-v1':{approval:'zs-prod-ordinary-public-nr-retain-v12-headroom-approval-v1',transition:'retain',readPolicy:'v12-2026-12-10'},
  'zs-prod-ordinary-public-nr-retain-resume-permit-v1':{approval:'zs-prod-ordinary-public-nr-retain-resume-approval-v1',transition:'retain',prechangeResume:true},
  'zs-prod-ordinary-public-nr-recover47-permit-v1':{approval:'zs-prod-ordinary-public-nr-recover47-approval-v1',transition:'enable',recovery:true}
 });
@@ -187,10 +188,14 @@ const nrRecovery47Jobs=Object.freeze([
  [148783685993,'deploy_production_candidate','skipped'],[148783686075,'prepare_line_menu','skipped'],
  [148783686150,'publish_initial_surface','skipped']
 ]);
+// #1078: immutable V11 prior pins, next single run and explicit user approval.
+const v12HeadroomScope=Object.freeze({"runNumber":52,"priorRevision":"899c77d86ec6e35aed7efa3fcc5a766a70399149","priorVersionHash":"91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818","priorDeploymentHash":"2b463436115b7d400d8138269e86320aacc5fd7dca31e3f2c3dac4194c765b18","priorPackageDigest":"4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d","assetDigest":"4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99","activeNumber":11,"versionCount":10,"deploymentCount":9,"priorTagPrefix":"zs-public-update-","previousProductionRevision":"162728c91edb653bbf58422a84f885671dac9bb5","headroomApproval":7593257854});
+const v12HeadroomEnd=Date.parse('2026-12-11T00:00:00Z');
 function publicNrPurpose(p,scope){
  const kind=p?.kind;
  if(typeof kind!=='string'||!Object.hasOwn(publicNrModes,kind))fail('PUBLIC_PERMIT_SCOPE');
  const mode=publicNrModes[kind];
+ if(mode.readPolicy&&Object.keys(v12HeadroomScope).some(k=>scope[k]!==v12HeadroomScope[k]))fail('PUBLIC_V12_HEADROOM_SCOPE');
  if(mode.transition==='enable'&&Object.keys(nrEnablePrior).some(k=>scope[k]!==nrEnablePrior[k]))fail('PUBLIC_NR_PRIOR');
  if(mode.transition==='retain'&&scope.activeNumber<11)fail('PUBLIC_NR_PRIOR');
  if(mode.recovery&&(scope.runNumber!==48||scope.revision===nrRecovery47.revision))fail('PUBLIC_RECOVERY_RUN');
@@ -282,6 +287,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     const fields={priorPackageDigest:p?.priorPackageDigest,assetDigest:p?.assetDigest,activeNumber:p?.activeNumber,versionCount:p?.versionCount,deploymentCount:p?.deploymentCount,priorTagPrefix:p?.priorTagPrefix,previousProductionRevision:p?.previousProductionRevision};
     if(!hex64(fields.priorPackageDigest)||!hex64(fields.assetDigest)||!pos(fields.activeNumber)||fields.activeNumber<9||fields.versionCount!==fields.activeNumber-1||fields.versionCount>=99||fields.deploymentCount!==fields.versionCount-1||fields.priorTagPrefix!==(fields.activeNumber===9?'zs-apac-title-':'zs-public-update-')||!sha40(fields.previousProductionRevision)||(fields.previousProductionRevision===rev)!==(p.kind==='zs-prod-ordinary-public-nr-retain-resume-permit-v1'))fail('PUBLIC_PERMIT_SCOPE');
     Object.assign(approvalScope,fields);
+    if(p.kind==='zs-prod-ordinary-public-nr-retain-v12-headroom-permit-v1')approvalScope.headroomApproval=p.headroomApproval;
     if(p.kind==='zs-prod-ordinary-public-nr-retain-resume-permit-v1'){
      const source={sourceRunId:p.sourceRunId,sourceJobId:p.sourceJobId,sourcePermitId:p.sourcePermitId};
      if(!Object.values(source).every(pos)||new Set(Object.values(source)).size!==3||source.sourceRunId===runId||source.sourcePermitId===id||source.sourcePermitId===p.approvalRecord)fail('PUBLIC_RESUME_SCOPE');
@@ -296,6 +302,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    if(!comment(a,p.approvalRecord)||!exactKeys(body(a),expectedApproval)||approvalBody!==null&&approvalBody!==a.body)fail('ORDINARY_APPROVAL');
    const created=Date.parse(c.created_at),approved=Date.parse(a.created_at),runCreated=Date.parse(r?.created_at),now=clock(),until=Date.parse(p.validUntil);
    if(![created,approved,runCreated,now,until].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved>created||created>runCreated||runCreated>now||until<=now||until-created>3600000)fail('ORDINARY_PERMIT_WINDOW');
+   if(nrPurpose?.readPolicy&&(new Date(now).toISOString().slice(0,10)!=='2026-12-10'||until>v12HeadroomEnd||created<Date.parse('2026-12-10T16:17:26Z')))fail('PUBLIC_V12_HEADROOM_WINDOW');
    const mismatches=ordinaryRunMismatches(r,{runId,runNumber,rev});
    if(mismatches.length){
     const status=['queued','in_progress','completed','waiting','requested','pending'].includes(r?.status)?r.status:r?.status===undefined?'missing':'other';
@@ -319,7 +326,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
    original=c.body;approvalBody=a.body;deadline=until;at=clock();
-   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.recovery?{nrRecovery:nrRecovery47}:{})}:{})});
+   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.readPolicy?{readPolicy:nrPurpose.readPolicy}:{}),...(nrPurpose.recovery?{nrRecovery:nrRecovery47}:{})}:{})});
    return true;
   }catch(e){failed=true;throw e}
  };
@@ -561,7 +568,7 @@ function createExistingReleaseActivationSequence({input,workerId,pins,ownerSubje
 // credentialed runner must supply its existing independently authorized,
 // exclusive scoped transport and immutable source/build proof. No CLI mode
 // selects this sequence yet; callbacks are not authorization by themselves.
-function createPublicOrdinaryUpdateSequence({input,workerId,pack,pins,recovery,authorize,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={}){
+function createPublicOrdinaryUpdateSequence({input,workerId,pack,pins,recovery,readPolicy,authorize,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={}){
  if([authorize,authorize?.assertLocal,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock,report].some(v=>typeof v!=='function'))fail('PUBLIC_SEQUENCE_SCOPE');
  const target=validateProductionTarget(input),prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/';
  let attempted=false;
@@ -584,9 +591,9 @@ function createPublicOrdinaryUpdateSequence({input,workerId,pack,pins,recovery,a
    const denied=await read('/d1-app/v1/auth/session',401);
    if(denied?.ok!==false||denied.error!=='unauthorized')fail('PUBLIC_ANONYMOUS');
   };
-  const strictQuota=async()=>{const q=await measure();verifyCombinedQuota(q,window());return q};
+  const strictQuota=async()=>{const q=await measure();verifyCombinedQuota(q,window(),readPolicy);return q};
   await auth();
-  const initial=await strictQuota();await auth();verifyCombinedQuota(initial,window());
+  const initial=await strictQuota();await auth();verifyCombinedQuota(initial,window(),readPolicy);
   await health();
   const before=snapshot(await readBefore()),recovering=recovery!==undefined;
   const candidate=recovering?{sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:recovery.packageDigest,assetDigest:recovery.assetDigest}:preparePublicOrdinaryUpdate({input,workerId,before,pack,pins});
@@ -599,7 +606,7 @@ function createPublicOrdinaryUpdateSequence({input,workerId,pack,pins,recovery,a
    await auth();
    const q=await strictQuota();await auth();
    if(reserve(remaining+1,upload?36:18)!==true)fail('PUBLIC_BUDGET');
-   const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window());authorize.assertLocal();
+   const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window(),readPolicy);authorize.assertLocal();
    const at=window();
    report('PUBLIC_'+phase+'_INTENT',{sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest});
    sent++;
@@ -1421,7 +1428,7 @@ async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fet
    if(url!==api+'graphql'||o?.method!=='POST'||o.headers?.authorization!=='Bearer '+analytics)fail('PUBLIC_QUOTA_SCOPE');
    return bounded(url,o,'analytics');
   },require('./app-native-production-schema.cjs').buildPlan());
-  return collectQuota({account,token:analytics,fetcher:fence.read,clock:window,report});
+  return collectQuota({account,token:analytics,fetcher:fence.read,clock:window,report,readPolicy:pin.readPolicy});
  };
  const schema=async()=>{
   if(await authorize()!==true)fail('PUBLIC_AUTHORITY');
@@ -1475,7 +1482,7 @@ async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fet
   if(++publicCalls>4||o.method!=='GET'||o.redirect!=='manual'||![target.origin+'/d1-app/v1/health',target.origin+'/d1-app/v1/auth/session'].includes(url)||o.headers?.authorization!==undefined)fail('PUBLIC_HTTP_PROBE_SCOPE');
   window();return fetcher(url,o);
  };
- const sequence=createPublicOrdinaryUpdateSequence({input,workerId,pack,pins,recovery:pin.nrRecovery,authorize,measure,fresh,clock:window,report,
+ const sequence=createPublicOrdinaryUpdateSequence({input,workerId,pack,pins,recovery:pin.nrRecovery,readPolicy:pin.readPolicy,authorize,measure,fresh,clock:window,report,
   readBefore:()=>observe(pin.nrRecovery?'UPLOADED':'BEFORE'),readCreated:id=>{candidateId=id;return observe('UPLOADED',id)},readAfter:id=>{if(id!==candidateId)fail('PUBLIC_CREATED_ID');return observe('DEPLOYED',id)},request,publicGet,reserve:(mutations,reads)=>calls+mutations+reads<=100});
  const result=await sequence();
  if(phase!=='DONE'||publicCalls!==4)fail('PUBLIC_FINAL');
