@@ -29,11 +29,18 @@ function verifyCombinedQuota(q,now=Date.now()){
  if(w?.withinReserve!==true||at<Date.parse(q.d1.observedAt)||w.day!==new Date(now).toISOString().slice(0,10)||!Number.isFinite(at)||at>now||now-at>300000||!Number.isSafeInteger(w.requests)||w.requests<0||w.requests+requestReserve>=workerCeiling)fail('WORKER_RESERVE');
  return true;
 }
-async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=checkQuota,readWorker=checkWorkerQuota}={}){
+async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=checkQuota,readWorker=checkWorkerQuota,report=()=>{}}={}){
  const d1=await readD1({account,token,fetcher,now:clock()});
- verifyQuota(d1,clock()); // never issue the second query after failed D1 gate
+ const n=clock();
+ const safeInt=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+ const safeTime=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v?v:null;
+ const d1Evidence={day:/^\d{4}-\d\d-\d\d$/.test(d1?.day||'')?d1.day:null,observedAt:safeTime(d1?.observedAt),rowsRead:safeInt(d1?.rowsRead),rowsWritten:safeInt(d1?.rowsWritten),readCeiling:3500000,writeCeiling:70000,readReserve:50000,writeReserve:2000};
+ try{verifyQuota(d1,n)}catch(e){report('PUBLIC_D1_QUOTA_MEASURED',{...d1Evidence,decision:'STOP'});throw e}
+ report('PUBLIC_D1_QUOTA_MEASURED',{...d1Evidence,decision:'PASS'});
  const worker=await readWorker({account,token,fetcher,now:clock()});
- const q={d1,worker};verifyCombinedQuota(q,clock());return q;
+ const q={d1,worker},workerEvidence={day:/^\d{4}-\d\d-\d\d$/.test(worker?.day||'')?worker.day:null,observedAt:safeTime(worker?.observedAt),requests:safeInt(worker?.requests),ceiling:workerCeiling,reserve:requestReserve};
+ try{verifyCombinedQuota(q,clock())}catch(e){report('PUBLIC_WORKER_QUOTA_MEASURED',{...workerEvidence,decision:'STOP'});throw e}
+ report('PUBLIC_WORKER_QUOTA_MEASURED',{...workerEvidence,decision:'PASS'});return q;
 }
 
 module.exports={verifyQuota,checkWorkerQuota,verifyCombinedQuota,collectQuota,requestReserve,workerCeiling};
