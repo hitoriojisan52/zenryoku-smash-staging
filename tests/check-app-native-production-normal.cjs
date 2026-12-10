@@ -43,14 +43,23 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
  assert.match(routeYaml,/--select-production-push/);
  assert.doesNotMatch(routeYaml,/\bsecrets\.|\bvars\.|ZS_APP_PROD_|\bwrite\b|wrangler|clasp/);
  assert.equal((routeYaml.match(/^\s+run:/gm)||[]).length,1);
- const [prepareYaml,executeYaml]=initialYaml.split('      - name: Separately approved initial-release closed update (revalidate before execution)');
- assert.ok(executeYaml);
- assert.match(prepareYaml,/if: steps\.route\.outputs\.mode == 'initial-release'/);
+ const [prepareYaml,executionsYaml]=initialYaml.split('      - name: Separately approved initial-release closed update (revalidate before execution)');
+ assert.ok(executionsYaml);
+ const [executeYaml,publicExecuteYaml]=executionsYaml.split('      - name: Separately approved public ordinary update (revalidate before execution)');
+ assert.ok(publicExecuteYaml);
+ assert.match(prepareYaml,/if: steps\.route\.outputs\.mode == 'initial-release' \|\| steps\.route\.outputs\.mode == 'public-ordinary'/);
  assert.doesNotMatch(prepareYaml,/\bsecrets\.|\bvars\.|ZS_APP_PROD_/);
- assert.match(executeYaml,/if: steps\.route\.outputs\.mode == 'initial-release'/);
+ assert.match(executeYaml,/if: steps\.route\.outputs\.mode == 'initial-release'\s*\n/);
  assert.match(executeYaml,/--execute-initial-release-production-push/);
- assert.match(executeYaml,/ZS_APP_PROD_EXPECTED_SHA: \$\{\{ github\.sha \}\}/);
- assert.equal((initialYaml.match(/^\s+run:/gm)||[]).length,2);
+ assert.doesNotMatch(executeYaml,/--execute-public-production-push/);
+ assert.match(publicExecuteYaml,/if: steps\.route\.outputs\.mode == 'public-ordinary'\s*\n/);
+ assert.match(publicExecuteYaml,/--execute-public-production-push/);
+ assert.doesNotMatch(publicExecuteYaml,/--execute-initial-release-production-push/);
+ for(const step of [executeYaml,publicExecuteYaml]){
+  assert.match(step,/ZS_APP_PROD_EXPECTED_SHA: \$\{\{ github\.sha \}\}/);
+  assert.equal((step.match(/^\s+run:/gm)||[]).length,1);
+ }
+ assert.equal((initialYaml.match(/^\s+run:/gm)||[]).length,3);
  assert.doesNotMatch(observerYaml,/\bwrite\b|continue-on-error/);
  assert.match(observerYaml,/persist-credentials: false/);
  assert.ok(migrationYaml);

@@ -1640,7 +1640,7 @@ const productionPushUnknownPolicy=Object.freeze({risk:'ACCOUNT_DAILY_BOUND_UNPRO
 const initialReleasePushKinds=Object.freeze([productionPushInitialReleaseKinds,productionPushWorkerMissingKinds,productionPushUnknownKinds]);
 const pushQuotaPolicy=k=>k===productionPushUnknownKinds?productionPushUnknownPolicy:k===productionPushWorkerMissingKinds?productionPushWorkerMissingPolicy:{};
 const pushRunAllowed=(k,n)=>initialReleasePushKinds.includes(k)?n>10&&(k!==productionPushWorkerMissingKinds||n>11)&&(k!==productionPushUnknownKinds||n>12):true;
-const productionPushKinds=Object.freeze([productionPushObservationKinds,...initialReleasePushKinds]);
+const productionPushKinds=Object.freeze([productionPushObservationKinds,...initialReleasePushKinds,publicPushRetainKinds]);
 const pushKindForPermit=p=>productionPushKinds.find(k=>k.permit===p?.kind);
 const pushApprovalExpected=(k,scope)=>({kind:k.approval,...scope,...pushQuotaPolicy(k)});
 const pushPermitExpected=(k,p,scope)=>({kind:k.permit,approvalRecord:p?.approvalRecord,...scope,...pushQuotaPolicy(k),validUntil:p?.validUntil});
@@ -1737,7 +1737,30 @@ async function observeProductionPushEvidence(args){return readProductionPushEvid
 async function inspectProductionPushInitialReleaseEvidence(args){return readProductionPushEvidenceFor(args,productionPushInitialReleaseKinds)}
 // Selection uses the same strict, secret-free reader; the output never grants authority.
 async function selectProductionPushMode(args){return readProductionPushEvidenceFor(args,null)}
-async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date.now,report=()=>{}}={},kinds){
+// A completed stage job's immutable log is read only from the exact GitHub
+// job endpoint. Follow its one signed download redirect without forwarding
+// the GitHub token; never emit the URL or log text. No retries.
+async function readPublicPushStageLog({fetcher,token,jobId}){
+ const bad=()=>fail('PRODUCTION_PUSH_EVIDENCE');
+ if(!pos(jobId))bad();
+ try{
+  const redirect=await fetcher('https://api.github.com/repos/'+repo+'/actions/jobs/'+jobId+'/logs',{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
+  if(redirect?.status!==302||redirect.redirected!==false||redirect.headers?.get('retry-after')!=null||redirect.headers?.get('x-ratelimit-remaining')==='0')bad();
+  const location=redirect.headers?.get('location');
+  if(typeof location!=='string'||location.length>8192)bad();
+  const u=new URL(location);
+  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!['.actions.githubusercontent.com','.blob.core.windows.net'].some(s=>u.hostname.endsWith(s)))bad();
+  const r=await fetcher(u.href,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000)});
+  if(r?.ok!==true||r.redirected!==false||r.headers?.get('retry-after')!=null||!r.body)bad();
+  const max=2*1024*1024,declared=r.headers?.get('content-length');
+  if(declared!==null&&declared!==undefined&&(!/^\d+$/.test(declared)||Number(declared)>max))bad();
+  let size=0;const chunks=[];
+  for await(const chunk of r.body){size+=chunk.byteLength;if(size>max)bad();chunks.push(Buffer.from(chunk))}
+  if(!size)bad();
+  return Object.freeze({requestedJobId:jobId,content:new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size))});
+ }catch{bad()}
+}
+async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date.now,report=()=>{},stageCache}={},kinds){
  const revision=env?.GITHUB_SHA,previousProductionRevision=event?.before,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER);
  const invalid=()=>fail('PRODUCTION_PUSH_EVIDENCE');
  if(env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/production'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_production_candidate'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/production'||env.GITHUB_WORKFLOW_SHA!==revision||!sha40(revision)||!sha40(previousProductionRevision)||revision===previousProductionRevision||!pos(runId)||!pos(runNumber)||runNumber<=4||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof fetcher!=='function'||typeof clock!=='function')invalid();
@@ -1766,18 +1789,42 @@ async function readProductionPushEvidenceFor({env,event,fetcher=fetch,clock=Date
  const branchRules=await get('/environments/app-native-business-production/deployment-branch-policies?per_page=100','PUSH_BRANCH_POLICIES');
  const reviews=await get('/actions/runs/'+runId+'/approvals','PUSH_REVIEW');
  const jobs=await get('/actions/runs/'+runId+'/attempts/1/jobs?per_page=100','PUSH_JOBS');
- const evidence=verifyProductionPushEvidenceFor({revision,previousProductionRevision,main,production,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit,now:clock()},selected);
- return kinds?evidence:Object.freeze({mode:selected===productionPushObservationKinds?'observe':'initial-release',evidence});
+ const common={revision,previousProductionRevision,main,production,effectiveRules,environment,branchRules,run,jobs,reviews,event,approval,permit};
+ let evidence;
+ if(selected===publicPushRetainKinds){
+  if(![p.stageRunId,p.stageJobId,p.acceptanceRecord].every(pos)||p.acceptanceRecord===approval.id||p.acceptanceRecord===permit.id)invalid();
+  // Compare and the original completed job log are immutable within this
+  // run. Re-read all mutable refs, permit, stage run/job, review and
+  // acceptance on every authorization; cache only after a full valid proof.
+  const compareRequest={base:previousProductionRevision,head:revision},key=JSON.stringify([revision,previousProductionRevision,p.stageRunId,p.stageJobId]);
+  const cached=stageCache?.key===key?stageCache:null;
+  const compare=cached?.compare??await get('/compare/'+previousProductionRevision+'...'+revision,'PUBLIC_PUSH_ANCESTRY');
+  const stageWorkflow=await get('/actions/workflows/428600337','PUBLIC_PUSH_STAGE_WORKFLOW');
+  const stageRun=await get('/actions/runs/'+p.stageRunId,'PUBLIC_PUSH_STAGE_RUN');
+  const stageJobs=await get('/actions/runs/'+p.stageRunId+'/attempts/1/jobs?per_page=100','PUBLIC_PUSH_STAGE_JOBS');
+  if(!Array.isArray(stageJobs?.jobs)||stageJobs.total_count!==stageJobs.jobs.length||stageJobs.jobs.length>100||stageJobs.jobs.filter(j=>j.id===p.stageJobId).length!==1)invalid();
+  const stageJob=stageJobs.jobs.find(j=>j.id===p.stageJobId);
+  const acceptance=await get('/issues/comments/'+p.acceptanceRecord,'PUBLIC_PUSH_STAGE_ACCEPTANCE');
+  if(acceptance?.id!==p.acceptanceRecord||stageRun?.id!==p.stageRunId||stageJob.run_id!==p.stageRunId||stageJob.head_sha!==revision||stageJob.status!=='completed'||stageJob.conclusion!=='success')invalid();
+  const stageLog=cached?.stageLog??await readPublicPushStageLog({fetcher,token:env.GITHUB_TOKEN,jobId:p.stageJobId});
+  evidence=verifyPublicProductionPushEvidence({...common,compareRequest,compare,stageWorkflow,stageRun,stageJob,stageLog,acceptance,now:clock()});
+  if(stageCache&&!cached)Object.assign(stageCache,{key,compare,stageLog});
+ }else evidence=verifyProductionPushEvidenceFor({...common,now:clock()},selected);
+ return kinds?evidence:Object.freeze({mode:selected===productionPushObservationKinds?'observe':selected===publicPushRetainKinds?'public-ordinary':'initial-release',evidence});
 }
 // GEN38 continuation: a private, one-shot candidate authorization fence.
 // Only the explicit execution CLI selects it; observation alone cannot create it.
 // Recheck the exact current run, owner records, both refs and all native
 // review/rules evidence at each authorized boundary; fail terminally on drift.
-async function createInitialReleasePushAuthorization({env,event,proveMain,fetcher,clock=Date.now,report=()=>{}}={}){
- if(typeof proveMain!=='function'||typeof fetcher!=='function'||typeof clock!=='function'||env?.ZS_APP_PROD_EXPECTED_SHA!==env?.GITHUB_SHA||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'))fail('INITIAL_RELEASE_PUSH_SCOPE');
+async function createInitialReleasePushAuthorization(options){return createProductionPushAuthorization(options,initialReleasePushKinds)}
+async function createPublicProductionPushAuthorization(options){return createProductionPushAuthorization(options,publicPushRetainKinds)}
+async function createProductionPushAuthorization({env,event,proveMain,fetcher,clock=Date.now,report=()=>{}}={},kinds){
+ const publicMode=kinds===publicPushRetainKinds,authorizationMap=publicMode?publicOrdinaryAuthorizations:initialReleasePushAuthorizations,stageCache={};
+ const prefix=publicMode?'PUBLIC_PRODUCTION_PUSH':'INITIAL_RELEASE_PUSH';
+ if(typeof proveMain!=='function'||typeof fetcher!=='function'||typeof clock!=='function'||env?.ZS_APP_PROD_EXPECTED_SHA!==env?.GITHUB_SHA||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true'))fail(prefix+'_SCOPE');
  let pin=null,at=null,failed=false,busy=false,claimed=false;
  const authorize=async()=>{
-  if(failed||busy){failed=true;fail('INITIAL_RELEASE_PUSH_TERMINAL')}
+  if(failed||busy){failed=true;fail(prefix+'_TERMINAL')}
   busy=true;at=null;
   try{
    const rev=env.GITHUB_SHA;
@@ -1785,18 +1832,18 @@ async function createInitialReleasePushAuthorization({env,event,proveMain,fetche
    // Retain the initial precheck and the final checkout/main proof every time;
    // omit only the redundant precheck on subsequent full revalidations.
    if(pin===null&&await proveMain(rev)!==true)fail('MAIN_CHANGED');
-   const proof=await readProductionPushEvidenceFor({env,event,fetcher,clock,report},initialReleasePushKinds);
-   if(pin!==null&&!same(pin,proof))fail('INITIAL_RELEASE_PUSH_PIN_CHANGED');
+   const proof=await readProductionPushEvidenceFor({env,event,fetcher,clock,report,stageCache},kinds);
+   if(pin!==null&&!same(pin,proof))fail(prefix+'_PIN_CHANGED');
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const n=clock();
-   if(failed||!Number.isFinite(n)||n>=Date.parse(proof.validUntil))fail('INITIAL_RELEASE_PUSH_EXPIRED');
+   if(failed||!Number.isFinite(n)||n>=Date.parse(proof.validUntil))fail(prefix+'_EXPIRED');
    if(pin===null)pin=proof;
    at=n;return true;
   }catch(e){failed=true;throw e}finally{busy=false}
  };
  authorize.assertLocal=()=>{const n=clock();if(failed||busy||!pin||!Number.isFinite(n)||!Number.isFinite(at)||n<at||n-at>15000||n>=Date.parse(pin.validUntil))fail('LOCAL_PROOF');return true};
- initialReleasePushAuthorizations.set(authorize,{claim:()=>{
-  authorize.assertLocal();if(claimed)fail('INITIAL_RELEASE_PUSH_CONSUMED');claimed=true;return pin;
+ authorizationMap.set(authorize,{claim:()=>{
+  authorize.assertLocal();if(claimed)fail(publicMode?'ORDINARY_RUN_CONSUMED':prefix+'_CONSUMED');claimed=true;return pin;
  }});
  return authorize;
 }
@@ -1816,7 +1863,13 @@ async function main(){
  // permit, exact refs and native review. Never fall through to legacy mode.
  const args=process.argv.slice(2);
  if(args.length){
-  if(args.length!==1||!['--observe-production-push','--select-production-push','--execute-initial-release-production-push'].includes(args[0]))fail('CLI_MODE');
+  if(args.length!==1||!['--observe-production-push','--select-production-push','--execute-initial-release-production-push','--execute-public-production-push'].includes(args[0]))fail('CLI_MODE');
+  if(args[0]==='--execute-public-production-push'){
+   const proveMain=createMainProof(execFileSync);
+   const authorize=await createPublicProductionPushAuthorization({env,event,proveMain,fetcher:fetch,report});
+   const result=await runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fetcher:fetch,githubFetcher:fetch,report});
+   console.log('PRODUCTION_PUBLIC_ORDINARY_RESULT '+JSON.stringify(result));return;
+  }
   if(args[0]==='--execute-initial-release-production-push'){
    const proveMain=createMainProof(execFileSync);
    const authorize=await createInitialReleasePushAuthorization({env,event,proveMain,fetcher:fetch,report});
@@ -1830,7 +1883,7 @@ async function main(){
   }
   if(typeof env.GITHUB_OUTPUT!=='string'||!env.GITHUB_OUTPUT)fail('CLI_MODE');
   const selected=await selectProductionPushMode({env,event,report});
-  if(selected.mode!=='observe'&&selected.mode!=='initial-release')fail('CLI_MODE');
+  if(!['observe','initial-release','public-ordinary'].includes(selected.mode))fail('CLI_MODE');
   fs.appendFileSync(env.GITHUB_OUTPUT,'mode='+selected.mode+'\n');
   if(selected.mode==='observe')console.log('PRODUCTION_PUSH_OBSERVATION_RESULT '+JSON.stringify(selected.evidence));
   else report('PRODUCTION_PUSH_ROUTE_SELECTED',{mode:selected.mode,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false});
