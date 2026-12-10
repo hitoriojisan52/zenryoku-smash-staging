@@ -58,8 +58,8 @@ body.entry-page .entry-admin-panel :is(article,details,fieldset,.record){backgro
 body.stage-ui.entry-page[data-sky-theme]{color:#fff;background:#0b1b30;color-scheme:dark}
 body.stage-ui.entry-page[data-sky-theme]>main.entry-shell{background:#0b1b30;color:#fff}
 body.stage-ui.entry-page[data-sky-theme] .entry-shell>.app-header{background:#0b1b30;border-color:#58738d;color:#fff}
-body.stage-ui.entry-page[data-sky-theme] .entry-shell>.app-header h1{color:#f4e2af;text-shadow:none}
-body.stage-ui.entry-page[data-sky-theme] .entry-shell>.app-header h1::after{background:#d7b66d}
+body.stage-ui.entry-page[data-sky-theme]:not(:has(#smashGacha)) .entry-shell>.app-header h1{color:#f4e2af;text-shadow:none}
+body.stage-ui.entry-page[data-sky-theme]:not(:has(#smashGacha)) .entry-shell>.app-header h1::after{background:#d7b66d}
 body.stage-ui.entry-page[data-sky-theme] .entry-shell>#tabs{border-color:#58738d}
 body.stage-ui.entry-page[data-sky-theme] .entry-shell>#tabs>button[aria-selected=false]{background:#244664;color:#fff;border-color:#7898b5}
 body.stage-ui.entry-page[data-sky-theme] .entry-shell>#tabs>button[aria-selected=true]{background:#ffe1a0;color:#30210b;border-color:#ffe1a0}
@@ -76,6 +76,9 @@ body.entry-page .entry-history-panel .btn-outline{background:#244664;color:#fff;
 body.entry-page .entry-history-panel .tag{background:#244664;color:#fff}
 body.entry-page .entry-history-panel a{color:#a9dfff}
 body.entry-page :is(#tabs,.header-btns,.entry-history-panel) :is(button,input,select,textarea):focus-visible{outline:3px solid #ffe1a0;outline-offset:2px}
+/* Match the shared enabled/disabled select selectors, with entry-only specificity. */
+body.entry-page[data-sky-theme] :is(.member-entry-panel,.entry-admin-panel,.simple-entry-wizard,.entry-history-panel) select:not(:disabled):not([aria-disabled="true"]),body.entry-page[data-sky-theme] :is(.member-entry-panel,.entry-admin-panel,.simple-entry-wizard,.entry-history-panel) select option:not(:disabled){background-color:#1d3d5b!important;color:#fff!important;border-color:#7898b5!important;color-scheme:dark}
+body.entry-page[data-sky-theme] :is(.member-entry-panel,.entry-admin-panel,.simple-entry-wizard,.entry-history-panel) select:is(:disabled,[aria-disabled="true"]),body.entry-page[data-sky-theme] :is(.member-entry-panel,.entry-admin-panel,.simple-entry-wizard,.entry-history-panel) select option:disabled{background-color:#34495c!important;color:#dceaf6!important;border-color:#58738d!important;color-scheme:dark}
 </style><body class="stage-ui entry-page" data-sky-theme="premium-sport"><main class="container entry-shell"><header class="app-header"><h1 data-sky-icon="smash">大会エントリー</h1><div class="header-btns"><button type="button" class="btn-blue" id="entryRegister" hidden>＋ 大会登録</button><button type="button" class="btn-blue" id="entryRefresh" disabled>🔄 更新</button><button type="button" class="btn-outline" id="entryClose">✕ 閉じる</button></div></header><!-- FIXTURE TOOLBAR --><div id="tabs" class="entry-tabs" role="tablist" aria-label="大会エントリー"></div><div id="message" role="status" aria-live="polite"></div><section id="app"></section></main><p id="entryClosed" role="status" hidden>画面を閉じられない場合は、LINEの閉じる操作でトークに戻ってください。</p><script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script><script src="date-format.js"></script><script src="d1-ui-interaction.js"></script><script type="module">
 // Unmounted candidate. Same-origin BFF transport; fixture role control is inserted only by offline tests.
 const app=document.querySelector('#app'),tabs=document.querySelector('#tabs'),msg=document.querySelector('#message'),fixture=document.querySelector('#fixture-role');let state,view='events',busy=false,pending=null,sessionIdentity=null;const query=new URLSearchParams(location.search),requestedTournament=query.get('tournamentId'),requestedProfiles=query.get('view')==='profiles',requestedHistory=query.get('view')==='history';let focusTournament=requestedTournament;
