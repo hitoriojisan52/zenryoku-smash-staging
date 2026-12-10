@@ -296,9 +296,14 @@ export async function changeEntryApplication({db,verifiedLineSubject:sub,body:b,
   if(players.some(p=>!p.memberId&&p.registrationYear!==null&&p.registrationYear!==registrationYear))deny('invalid_input','ENTRY_EXTERNAL_REGISTRATION');
   // Unknown registration is left for administrator review, not a fee gate.
   const ranks=JSON.parse(cat.ranks_json);if(ranks.length?!ranks.includes(rank):rank!==null)deny('invalid_input','ENTRY_RANK');
-  const genders=players.map(p=>p.memberId?byMember.get(p.memberId).gender:p.gender);
-  const composition=teamComposition(JSON.parse(cat.fields_json));const mixedCounts=composition?[composition.male,composition.female]:{mixed_pair:[1,1],trio_2m1f:[2,1],trio_1m2f:[1,2]}[cat.gender_rule];
-  if(mixedCounts&&(genders.filter(x=>x==='male').length!==mixedCounts[0]||genders.filter(x=>x==='female').length!==mixedCounts[1])||['male','female'].includes(cat.gender_rule)&&genders.some(x=>x!==cat.gender_rule))deny('invalid_input','ENTRY_GENDER');
+  // Validate the gender composition only when every player is an internal
+  // member with a registered gender. An external or unset player exempts
+  // the whole application from gender validation, not any other guard.
+  if(players.every(p=>p.memberId&&['male','female'].includes(byMember.get(p.memberId)?.gender))){
+   const genders=players.map(p=>byMember.get(p.memberId).gender);
+   const composition=teamComposition(JSON.parse(cat.fields_json));const mixedCounts=composition?[composition.male,composition.female]:{mixed_pair:[1,1],trio_2m1f:[2,1],trio_1m2f:[1,2]}[cat.gender_rule];
+   if(mixedCounts&&(genders.filter(x=>x==='male').length!==mixedCounts[0]||genders.filter(x=>x==='female').length!==mixedCounts[1])||['male','female'].includes(cat.gender_rule)&&genders.some(x=>x!==cat.gender_rule))deny('invalid_input','ENTRY_GENDER');
+  }
   const e=players.filter(p=>!p.memberId),duplicate=e.some((p,i)=>e.slice(0,i).some(x=>x.name===p.name&&x.affiliation===p.affiliation)||external.some(x=>x.external_name===p.name&&x.external_affiliation===p.affiliation));
   if(duplicate&&isAdmin&&status==='approved'&&!b.ackExternalDuplicate)deny('conflict','ENTRY_EXTERNAL_REVIEW');
  }
