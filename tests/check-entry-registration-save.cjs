@@ -189,6 +189,21 @@ assert.equal((await call('changeEntryApplication','admin',selfReq)).status,'pend
 await reject('changeEntryApplication','alice',{...trioRequest,operationId:op(),expectedVersion:1,action:'reject',reason:'架空'},'forbidden');
 const tclose={...simpleEdit,operationId:op(),expectedVersion:2,recruitmentOpen:false};await publicSave(tclose);const ended=(await rosterCall('admin',{})).tournaments.find(t=>t.tournamentId===simple.tournamentId);assert(!ended.accepting&&!ended.canDelete&&ended.applications.length===3);await reject('changeEntryApplication','admin',{...selfReq,operationId:op(),expectedVersion:1,action:'edit'},'forbidden');await publicSave({...tclose,operationId:op(),expectedVersion:3,recruitmentOpen:true});assert((await rosterCall('admin',{})).tournaments.find(t=>t.tournamentId===simple.tournamentId).accepting);
 console.log('PASS management: age-only projection, self-service deadline/owner/admin action guard, admin close/reopen with existing entries retained');
+// New-style editing is constrained by the same category/schedule rules as creation.
+const editBase={...simpleEdit,expectedVersion:4,recruitmentOpen:true,operationId:op()};
+const movedSchedules=editBase.scheduleOverrides.map(x=>x.categoryId==='MD'?{...x,venue:'架空変更会場'}:x);
+const moved={...editBase,venue:'架空変更会場',scheduleOverrides:movedSchedules};
+await assert.rejects(publicSave(moved),e=>e.detail==='ENTRY_REASON_REQUIRED');
+await assert.rejects(publicSave({...moved,scheduleChangeReason:'架空変更',multipleCategoriesAllowed:true}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
+const movedResult=(await publicSave({...moved,scheduleChangeReason:'架空変更'})).data;assert.equal(movedResult.version,5);assert.deepEqual((await publicSave({...moved,scheduleChangeReason:'架空変更'})).data,movedResult);
+const beforeDocs=db0.prepare('SELECT content_hash FROM app_entry_originals WHERE tournament_id=?').all(simple.tournamentId);assert.equal(beforeDocs.length,1);
+const fresh={...simple,tournamentId:'edit-fresh',operationId:op()};await publicSave(fresh);const {registration:discardRegistration,originals:discardOriginals,...freshEdit}=fresh;
+const fewer={...freshEdit,expectedVersion:1,operationId:op(),categories:[simpleCats[0]],scheduleOverrides:[simpleSchedules[0]]};
+await assert.rejects(publicSave({...fewer,categories:[{...fewer.categories[0],name:'任意の種目'}]}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
+await assert.rejects(publicSave({...fewer,scheduleOverrides:[]}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
+const edited=(await publicSave(fewer)).data;assert.equal(edited.version,2);assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_categories WHERE tournament_id=?').get(fresh.tournamentId).n,1);assert.deepEqual(db0.prepare('SELECT content_hash FROM app_entry_originals WHERE tournament_id=?').all(fresh.tournamentId),beforeDocs);
+console.log('PASS simple edit: fixed shape, existing claims, required schedule reason, exact replay, draft category changes, original retention');
+
 
 // Personal data is projected only in the developer route. The role flag is
 // supplied by the session-fenced BFF, not the request body.
