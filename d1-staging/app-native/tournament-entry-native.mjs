@@ -379,7 +379,7 @@ async function readPublicEntry({db,sub,a,b,now}){
 }
 
 export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,now=new Date()}){
- if(b&&Object.hasOwn(b,'mode'))return readPublicEntry({db,sub,a:await actor(db,sub),b,now});
+ if(b&&Object.hasOwn(b,'mode')){const a=await actor(db,sub);return {...await readPublicEntry({db,sub,a,b,now}),actorMemberId:a.member_id};}
  exact(b,[]);const a=await actor(db,sub),admin=a.is_admin===1,at=now.toISOString(),today=dateJst(now);
  // Keep all projections in the original authorization-fenced batch. For a
  // member, drive child lookups from visible tournaments and relevant apps,
