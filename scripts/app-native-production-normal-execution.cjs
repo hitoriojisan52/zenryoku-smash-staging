@@ -246,6 +246,19 @@ async function verifyPublicPrechangeResume({scope,currentRun,approval,permit,get
  if(push&&log.content.split(/\r?\n/).filter(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,'').startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE PRODUCTION_PUSH_ROUTE_SELECTED ')&&l.includes('"mode":"public-ordinary"')).length!==1)bad();
  return true;
 }
+// #789/#1078: report only names of failed predicates from the existing
+// run response. No new read, no retry, no change to the accepted run shape.
+function ordinaryRunMismatches(r,{runId,runNumber,rev}){
+ const checks={
+  id:r?.id===runId,workflow_id:r?.workflow_id===ordinaryWorkflowId,run_number:r?.run_number===runNumber,run_attempt:r?.run_attempt===1,
+  head_sha:r?.head_sha===rev,head_branch:r?.head_branch==='main',event:r?.event==='workflow_dispatch',
+  path:[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r?.path),
+  status:r?.status==='in_progress',conclusion:r?.conclusion===null,
+  actor:r?.actor?.id===ownerId,triggering_actor:r?.triggering_actor?.id===ownerId,
+  repository_id:r?.repository?.id===repositoryId,repository_name:r?.repository?.full_name===repo,head_repository_id:r?.head_repository?.id===repositoryId
+ };
+ return Object.keys(checks).filter(k=>!checks[k]);
+}
 async function publicOrdinaryAuthorization(options){return ordinaryAuthorizationFor(options,true)}
 async function ordinaryAuthorization(options){return ordinaryAuthorizationFor(options,false)}
 async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={},publicMode){
@@ -283,7 +296,12 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    if(!comment(a,p.approvalRecord)||!exactKeys(body(a),expectedApproval)||approvalBody!==null&&approvalBody!==a.body)fail('ORDINARY_APPROVAL');
    const created=Date.parse(c.created_at),approved=Date.parse(a.created_at),runCreated=Date.parse(r?.created_at),now=clock(),until=Date.parse(p.validUntil);
    if(![created,approved,runCreated,now,until].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved>created||created>runCreated||runCreated>now||until<=now||until-created>3600000)fail('ORDINARY_PERMIT_WINDOW');
-   if(r?.id!==runId||r.workflow_id!==ordinaryWorkflowId||r.run_number!==runNumber||r.run_attempt!==1||r.head_sha!==rev||r.head_branch!=='main'||r.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||r.status!=='in_progress'||r.conclusion!==null||r.actor?.id!==ownerId||r.triggering_actor?.id!==ownerId||r.repository?.id!==repositoryId||r.repository?.full_name!==repo||r.head_repository?.id!==repositoryId)fail('ORDINARY_RUN');
+   const mismatches=ordinaryRunMismatches(r,{runId,runNumber,rev});
+   if(mismatches.length){
+    const status=['queued','in_progress','completed','waiting','requested','pending'].includes(r?.status)?r.status:r?.status===undefined?'missing':'other';
+    const conclusion=r?.conclusion===null?'null':r?.conclusion===undefined?'missing':r.conclusion===''?'empty':['success','failure','cancelled','skipped','neutral','timed_out','action_required','stale','startup_failure'].includes(r.conclusion)?r.conclusion:'other';
+    report('ORDINARY_RUN_MISMATCH',{fields:mismatches,status,conclusion});fail('ORDINARY_RUN');
+   }
    if(publicMode){const prod=await get('/branches/production','PUBLIC_PRODUCTION_REF');if(prod?.commit?.sha!==p.previousProductionRevision||nrPurpose?.prechangeResume&&prod.protected!==true)fail('PUBLIC_PRODUCTION_CHANGED');}
    if(nrPurpose?.prechangeResume&&!pin)await verifyPublicPrechangeResume({scope:approvalScope,currentRun:r,approval:a,permit:c,get,comment,body,fetcher,token:env.GITHUB_TOKEN});
    if(nrPurpose?.recovery&&!pin){

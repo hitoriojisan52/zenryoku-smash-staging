@@ -457,6 +457,13 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
  if(mode==='approval-missing')a=null;
  if(mode==='replay')authEnv.GITHUB_RUN_ATTEMPT='2';
  if(mode==='other-run')r.run_number++;
+ if(mode==='public-run-status-waiting')r.status='waiting';
+ if(mode==='public-run-status-missing')delete r.status;
+ if(mode==='public-run-conclusion-empty')r.conclusion='';
+ if(mode==='public-run-conclusion-missing')delete r.conclusion;
+ if(mode==='public-run-head-repo')delete r.head_repository;
+ if(mode==='public-run-untrusted-status')r.status='fixture-private-response';
+ if(mode==='public-run-wrong-path')r.path='fixture-private-path';
  if(mode==='other-workflow')r.workflow_id++;
  if(mode==='other-actor')r.triggering_actor.id++;
  if(mode==='run-before-permit')r.created_at=new Date(authNow-240000).toISOString();
@@ -528,6 +535,20 @@ async function ordinaryAuthFixture(mode,{faultAfter=()=>false,report=()=>{}}={})
   }[mode];
   assert.deepEqual(diagnostics,[['ORDINARY_GITHUB_READ_FAILURE',{stage:'WRITE_PERMIT',kind:expected[0],status:expected[1],retryAfterPresent:expected[2],rateLimitRemaining:expected[3]}]]);
   return;
+ }
+ if(mode.startsWith('public-run-')&&mode!=='public-runner'){
+  const expected={
+   'public-run-status-waiting':[['status'],'waiting','null'],
+   'public-run-status-missing':[['status'],'missing','null'],
+   'public-run-conclusion-empty':[['conclusion'],'in_progress','empty'],
+   'public-run-conclusion-missing':[['conclusion'],'in_progress','missing'],
+   'public-run-head-repo':[['head_repository_id'],'in_progress','null'],
+   'public-run-untrusted-status':[['status'],'other','null'],
+   'public-run-wrong-path':[['path'],'in_progress','null']
+  }[mode];
+  const auth=await make();await assert.rejects(auth,/ORDINARY_RUN/);
+  assert.deepEqual(diagnostics,[['ORDINARY_RUN_MISMATCH',{fields:expected[0],status:expected[1],conclusion:expected[2]}]]);
+  assert.equal(calls,3);await assert.rejects(auth,/TERMINAL/);assert.equal(calls,3);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);return;
  }
  const accepted=['public-nr-retain-resume','public-nr-retain-resume-dispatch','public-nr-recover','public-nr-enable','public-nr-retain','public-ok','public-runner','ok','changed-after-proof','local-stale','main-changed','runner','runner-prior-drift','runner-repeat','runner-metadata-drift','runner-exception'];
  if(!accepted.includes(mode)){await assert.rejects(async()=>{const auth=await make();await auth()});return}
@@ -1402,6 +1423,8 @@ async function observeOrdinary(mode,initialRelease=false){
 
  for(const mode of ['public-nr-retain-resume','public-nr-retain-resume-dispatch','public-nr-retain-resume-mutated','public-nr-retain-resume-old-success','public-nr-retain-resume-old-attempt','public-nr-retain-resume-nonconsecutive','public-nr-retain-resume-job-mismatch','public-nr-retain-resume-old-permit-drift','public-nr-retain-resume-revoked','public-nr-retain-resume-wrong-ref','public-nr-retain-resume-unprotected'])await ordinaryAuthFixture(mode);
  console.log('#789 prechange resume authorization: valid push/dispatch, mutated/invalid evidence rejected, fresh permit & strict quota preserved');
+ for(const mode of ['public-run-status-waiting','public-run-status-missing','public-run-conclusion-empty','public-run-conclusion-missing','public-run-head-repo','public-run-untrusted-status','public-run-wrong-path'])await ordinaryAuthFixture(mode);
+ console.log('#789 run mismatch report: 7 denied shapes, no extra reads or raw response');
  for(const mode of ['public-ok','public-old-permit','public-extra-mode','public-no-data','public-count','public-replay','public-ref-drift','public-nr-enable','public-nr-retain','public-nr-retain-early','public-nr-prior-drift','public-nr-ordinary-approval','public-nr-unknown-kind','public-nr-extra-field','public-nr-recover','public-nr-recover-source','public-nr-recover-job','public-nr-recover-evidence'])await ordinaryAuthFixture(mode);
  assert.throws(()=>mod.exports.publicOrdinaryMode({inputs:{ordinary_public_update:'true',ordinary_closed_update:'true'}}),/PUBLIC_MODE/);
  await assert.rejects(()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('unexpected transport')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
