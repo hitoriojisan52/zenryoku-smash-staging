@@ -1197,12 +1197,12 @@ async function observeOrdinary(mode,initialRelease=false){
  await productionPushFixture();
  // #789: authentic failed-run evidence, no new mutation authority by itself.
  {
-  const verify=mod.exports.fixtureVerifyPublicPrechangeStopLog;
-  const pkg='PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_PACKAGE_VERIFIED {"revision":"'+revision+'"}';
+  const verify=mod.exports.fixtureVerifyPublicPrechangeStopLog,fixtureRevision='a'.repeat(40);
+  const pkg='PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_PACKAGE_VERIFIED {"revision":"'+fixtureRevision+'"}';
   const stop='PRODUCTION_INIT_PACKAGE_NO_GO_QUOTA',end='##[error]Process completed with exit code 1.';
   const log=[pkg,stop,end].join('\n');
-  assert.equal(verify(log,revision),true);
-  for(const s of [[stop,pkg,end],[pkg,stop],[pkg,stop,stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_UPLOAD_INTENT {}',stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_DEPLOY_ACK_NOT_FINAL {}',stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_STOP_NO_RETRY {}',stop,end],[pkg,'PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_ANALYTICS_HTTP',end]].map(a=>a.join('\n')))assert.throws(()=>verify(s,revision),/PUBLIC_RESUME_LOG/);
+  assert.equal(verify(log,fixtureRevision),true);
+  for(const s of [[stop,pkg,end],[pkg,stop],[pkg,stop,stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_UPLOAD_INTENT {}',stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_DEPLOY_ACK_NOT_FINAL {}',stop,end],[pkg,'PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_STOP_NO_RETRY {}',stop,end],[pkg,'PRODUCTION_INIT_PREFLIGHT_NO_GO_WORKER_ANALYTICS_HTTP',end]].map(a=>a.join('\n')))assert.throws(()=>verify(s,fixtureRevision),/PUBLIC_RESUME_LOG/);
   assert.throws(()=>verify(log,'b'.repeat(40)),/PUBLIC_RESUME_LOG/);
   const diagnostics=[],calls=[];
   const shared=require('../scripts/app-native-production-measured-quota.cjs'),t=Date.parse(date),d={day,observedAt:date,rowsRead:3450000,rowsWritten:0,withinReserve:true};
