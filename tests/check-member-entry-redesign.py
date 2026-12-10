@@ -5,7 +5,9 @@ from playwright.sync_api import sync_playwright, expect
 root=Path(__file__).resolve().parents[1]
 html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
 html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option value="member">メンバー</option></select>')
-html,n=re.subn(r'async function call\(route,body\)\{[^\n]*\}',"async function call(route,body){const v=await window.fixtureDispatch(route,body);if(!v.ok)throw Object.assign(Error(v.code),v);return v.data}",html);assert n==1
+# Keep the actual call()/jsonResponse() and binding checks. Replace only the fixture connect and transport.
+html=html.replace('async function connect(){if(fixture)return;', 'async function connect(){if(fixture){sessionIdentity={memberId:"fixture",csrfToken:"fixture-token"};return;}')
+html=html.replace('<script type="module">','<script>window.fetch=async (url,opts)=>{const r=await window.fixtureDispatch(url.split("/").at(-1),JSON.parse(opts.body));return {ok:r.ok,status:r.ok?200:400,redirected:false,json:async()=>r};};</script><script type="module">')
 html=html.replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','').replace('<script src="d1-ui-interaction.js"></script>','')
 html=re.sub(r'<link rel="stylesheet" href="[^"]+">','',html)
 html=html.replace('<script type="module">','<script>const store=new Map();Object.defineProperty(window,"sessionStorage",{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});if(!crypto.randomUUID)Object.defineProperty(crypto,"randomUUID",{value:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")});window.confirm=()=>true;</script><script type="module">')
@@ -19,9 +21,9 @@ people=[dict(memberId='fixture',name='架空男子',kana='カクウダンシ',ma
 def dispatch(route,body):
     requests.append((route,body))
     if route=='list' and not body:return {'ok':True,'data':dict(isAdmin=False,actorMemberId='fixture',today='2026-12-10',availableMembers=people,tournaments=[current])}
-    if route=='list' and body.get('mode')=='past-index':return {'ok':True,'data':dict(events=[dict(tournamentId='past',name='過去大会',lastDate='2026-10-01')],next=None)}
+    if route=='list' and body.get('mode')=='past-index':return {'ok':True,'data':dict(actorMemberId='fixture',events=[dict(tournamentId='past',name='過去大会',lastDate='2026-10-01')],next=None)}
     if route=='list' and body.get('mode')=='public-roster':
-        past=body['tournamentId']=='past';return {'ok':True,'data':dict(tournamentId=body['tournamentId'],name='過去大会' if past else '現在大会',past=past,recruitmentDeadline=current['recruitmentDeadline'],categories=[md,td] if not past else [{**md,'options':[dict(rankKey='',eventDate='2026-10-01',venue='架空会場',accepting=False)]}],approved=[dict(categoryId='MD',rank='3部',players=[dict(name='架空選手',kana='カクウセンシュ')])],pendingCounts={'MD':1},documents=[])}
+        past=body['tournamentId']=='past';return {'ok':True,'data':dict(actorMemberId='fixture',tournamentId=body['tournamentId'],name='過去大会' if past else '現在大会',past=past,recruitmentDeadline=current['recruitmentDeadline'],categories=[md,td] if not past else [{**md,'options':[dict(rankKey='',eventDate='2026-10-01',venue='架空会場',accepting=False)]}],approved=[dict(categoryId='MD',rank='3部',players=[dict(name='架空選手',kana='カクウセンシュ')])],pendingCounts={'MD':1},documents=[])}
     if route=='application':return {'ok':True,'data':{'version':1}}
     raise AssertionError((route,body))
 with sync_playwright() as p:
