@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#1078/#789 #50 認可停止の最小改善**：#50前変異停止7591978948、基準main `c897c1b708dde634ee090024333607ad0cfb108a`、専用 `fix/789-ordinary-run-proof-report`。既存通常dispatchのrun照合15条件・エラー・拒否/非再送を完全維持、取得済REST応答の不一致項目名と固定状態のみ報告。追加API/再読込/新Workflow/診断専用起動なし。異常7条件回帰、CI・独立評価・差分保全後の通常復旧準備。#50の具体的な実行時不一致は未確定、無料枠未到達、本番変更なし。#731独立。
+
 - **#1078/#789 通常本番配備の変更前停止復旧**：本人承認7590404734、#49認可/代理起動成功・D1ゲートで変更前停止7590174486、固定main/production `162728c91edb653bbf58422a84f885671dac9bb5`。専用 `fix/789-ordinary-prechange-resume`。既存通常dispatchに同ref/直前失敗run・旧permit/approval・全job・完全ログの変更前quota停止証明＋新単回認可/本人Environment/実稼働版照合のみ追加。既存70/90/reserve、NO_DATA/拒否/異常/非再送を維持、同じ実測から数値・停止を出力、追加照会・新Workflowなし。業務runtime不変、CI/独立評価/保全後に通常本番再開。#731独立、#981終了維持。
 
 - **#731 大会エントリー再設計**：2026/12/10本人承認7579937027、[GEN11](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-7590325764)。専用 `feat/731-entry-redesign-20261210`、基準main `162728c91edb653bbf58422a84f885671dac9bb5`、GEN11 `1813c2df06afdc7f043c7b21da1c12afd128d5c2`。4STEP・応募/審査・資料複数添付/版保全・年齢/性別・通知・V13帯候補。旧業務/公開休止・実データ/LINE/本番別承認維持。GEN11ローカル14系統保存・19項目native・主要画面3系統・LINE関連回帰成功。独立保全 libfile_5b2dd8a547a481918ab1d687469574f0 / libfile_3d4ab87288a881918acbc93e574810d7。最新main結合候補→既存CI・独立評価・検証配備、実機確認。公開有効化・V13実登録未実施。最新詳細はIssue #731。
