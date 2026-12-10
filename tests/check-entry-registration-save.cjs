@@ -171,4 +171,18 @@ const candidates=(await rosterCall('bob',{})).availableMembers;assert.deepEqual(
 const memberOwn=(await rosterCall('alice',{})).tournaments.find(t=>t.tournamentId===simple.tournamentId).applications.find(a=>a.applicationId==='public-trio');assert.equal(memberOwn.players[2].kana,'カクウガイブセンシュ');const exportPublic=(await readEntryExport({db,verifiedLineSubject:subjects.admin,body:{tournamentId:simple.tournamentId,associationYear:2027},now})).applications.find(a=>a.applicationId==='public-trio');assert.equal(exportPublic.players[2].kana,'カクウガイブセンシュ');assert.equal(exportPublic.players[2].age,35);assert.equal(exportPublic.players[0].age,37);
 console.log('PASS public roster: published-only, active member, grouped approved only, pending count, TKA and kana, private fields absent, age validation, original access, final JST day boundary, candidate flags');
 
+// Management and self-service separation. Admin review gets computed age only,
+// general submissions cannot read other applications or use admin privileges.
+const adminList=await rosterCall('admin',{}),adminEvent=adminList.tournaments.find(t=>t.tournamentId===simple.tournamentId),adminTrio=adminEvent.applications.find(a=>a.applicationId==='public-trio');
+assert(adminEvent.simpleRegistration);assert.deepEqual(adminTrio.players.map(p=>p.age),[37,null,35]);assert(!JSON.stringify(adminTrio).includes('1990-01-01'));assert(!Object.hasOwn(memberOwn.players[0],'age'));assert.equal(exportPublic.players[0].birthDate,null);
+assert(!Object.hasOwn(adminEvent.applications.find(a=>a.applicationId==='private-pending').players[0],'age'));
+const selfReq={operationId:op(),applicationId:'self-admin',tournamentId:simple.tournamentId,expectedVersion:0,ownerMemberId:'admin',categoryId:'TEAM',action:'submit',rank:null,players:[{memberId:'admin'},...Array.from({length:5},(_,i)=>({memberId:null,name:'架空自己選手'+i,affiliation:'',gender:null,consent:true}))],reason:'',memo:'',ackExternalDuplicate:false,answers:{team:{},players:Array.from({length:6},()=>({}))},selfService:true};
+const cutoff=new Date('2027-04-01T15:00:00Z');
+await assert.rejects(call('changeEntryApplication','admin',selfReq,cutoff),e=>e.code==='forbidden');
+await reject('changeEntryApplication','admin',{...selfReq,action:'approve'},'forbidden');await reject('changeEntryApplication','admin',{...selfReq,ownerMemberId:'bob'},'forbidden');
+assert.equal((await call('changeEntryApplication','admin',selfReq)).status,'pending');
+await reject('changeEntryApplication','alice',{...trioRequest,operationId:op(),expectedVersion:1,action:'reject',reason:'架空'},'forbidden');
+const tclose={...simpleEdit,operationId:op(),expectedVersion:2,recruitmentOpen:false};await publicSave(tclose);const ended=(await rosterCall('admin',{})).tournaments.find(t=>t.tournamentId===simple.tournamentId);assert(!ended.accepting&&!ended.canDelete&&ended.applications.length===3);await reject('changeEntryApplication','admin',{...selfReq,operationId:op(),expectedVersion:1,action:'edit'},'forbidden');await publicSave({...tclose,operationId:op(),expectedVersion:3,recruitmentOpen:true});assert((await rosterCall('admin',{})).tournaments.find(t=>t.tournamentId===simple.tournamentId).accepting);
+console.log('PASS management: age-only projection, self-service deadline/owner/admin action guard, admin close/reopen with existing entries retained');
+
 })().catch(e=>{console.error(e);process.exitCode=1;});
