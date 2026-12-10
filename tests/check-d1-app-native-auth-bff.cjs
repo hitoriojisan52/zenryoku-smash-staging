@@ -745,7 +745,7 @@ const {DatabaseSync}=require('node:sqlite');
    const profile={operationId:'entry-http-profile-1',memberId:mid,expectedVersion:0,gender:'female',birthDate:'1995-04-10',associationYears:[{year:2026,status:'registered'}]};
    await data('profile',ah,profile,403);await data('profiles',ah,{},403);
    sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/developer-candidate.sql'),'utf8'));
-   ee.APP_NATIVE_DEVELOPER_ENABLED='true';
+   ee.APP_NATIVE_DEVELOPER_ENABLED='true';ee.ZS_APP_STAGE_MESSAGING_ENABLED='true'; // Required by the existing developer configuration guard; fixture only.
    await data('profile',ah,profile,403);await data('profiles',ah,{},403);
    const fixtureDeveloper=sql.prepare('SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1').get(sub).member_id;
    sql.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run(fixtureDeveloper,'1'.repeat(64));
