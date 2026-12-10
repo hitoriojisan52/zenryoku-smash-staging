@@ -46,6 +46,23 @@ const engineScope={};
       return {groupId:String(g.groupId || 'G'+(i+1)), kind:kind, participationIds:members};
     });
   }
+  // #1078: a preference belongs to the practice session, not the global user.
+  function validSingles(ids, peopleIds, groups) {
+    if(ids===undefined) return [];
+    if(!Array.isArray(ids)||new Set(ids).size!==ids.length||
+       ids.some(function(p){return typeof p!=='string'||!peopleIds.has(p);}))
+      fail('INVALID_ROSTER','シングルス設定に不明または重複した参加者がいます');
+    var selected=new Set(ids);
+    if(groups.some(function(g){return g.participationIds.some(function(p){return selected.has(p);});}))
+      fail('INVALID_GROUP','固定ペア・トリオとシングルスは同時に設定できません');
+    return ids.slice();
+  }
+  function singlesContext(people,settings,context){
+    var selected=new Set(validSingles(settings.singlesIds,new Set(people.map(id)),
+      validGroups(settings.fixedGroups||[],new Set(people.map(id)))));
+    var active=context.singles.filter(function(p){return selected.has(p);});
+    return active.length>=2?active:[];
+  }
   function rng(seed) { var s = (Number(seed)||1)>>>0; return function() { s=(Math.imul(1664525,s)+1013904223)>>>0; return s/4294967296; }; }
   function shuffle(xs, random) { var a=xs.slice(); for(var i=a.length-1;i>0;i--){var j=Math.floor(random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
   function pairKey(a,b) {return [a,b].sort().join('|');}
@@ -104,8 +121,71 @@ const engineScope={};
     penalty-=round.courts.length*100;
     return penalty;
   }
+  // Mixed rounds use the same shared history, regardless of match type.
+  // Allocate a variable number of courts to each pool, not a reserved court.
+  function generateMixed(people,settings,history,roundNumber,seed,tries,context,singlePlayers){
+    var singleSet=new Set(singlePlayers),loose=context.singles.filter(function(p){return !singleSet.has(p);});
+    var fixedTeams=context.groups.map(function(g){return {members:g.participationIds.slice(),fixed:g.kind==='pair'};});
+    var maxS=Math.floor(singlePlayers.length/2),maxD=Math.floor((fixedTeams.length+Math.floor(loose.length/2))/2);
+    var enabled=validCourts(settings.enabledCourts),random=rng(seed),prepared=opponentPairCounts(history);
+    // A pool with no feasible match must not permanently skew the other pool's fairness.
+    // It remains configured; callers can report why its members cannot play.
+    var eligible=singlePlayers.concat(maxD?loose.concat.apply(loose,fixedTeams.map(function(t){return t.members;})):[]);
+    var best=null,bestRank=null,alloc=[];
+    for(var s=0;s<=Math.min(maxS,enabled.length);s++)
+      for(var d=0;d<=Math.min(maxD,enabled.length-s);d++)if(s+d)alloc.push([s,d]);
+    tries=Math.min(400,Math.max(1,Number(tries)||90));
+    function count(p){return prepared.plays[p]||0;}
+    function sortedPlayers(players){
+      return shuffle(players,random).sort(function(a,b){return count(a)-count(b);});
+    }
+    function better(a,b){
+      if(!b)return true;
+      for(var i=0;i<a.length;i++){if(a[i]!==b[i])return a[i]<b[i];}
+      return false;
+    }
+    for(var iter=0;iter<tries;iter++){
+      var ss=sortedPlayers(singlePlayers),dd=sortedPlayers(loose);
+      var teams=fixedTeams.slice();
+      for(var i=0;i+1<dd.length;i+=2)teams.push({members:[dd[i],dd[i+1]],fixed:false});
+      teams=shuffle(teams,random).sort(function(a,b){
+        function avg(t){return t.members.reduce(function(sum,p){return sum+count(p);},0)/t.members.length;}
+        return avg(a)-avg(b);
+      });
+      alloc.forEach(function(a){
+        var courts=[],chosenS=shuffle(ss.slice(0,2*a[0]),random),chosenD=shuffle(teams.slice(0,2*a[1]),random);
+        for(var i=0;i<a[0];i++)courts.push({teamA:[chosenS[2*i]],teamB:[chosenS[2*i+1]],fixedPairIds:[]});
+        for(var j=0;j<a[1];j++){
+          var x=chosenD[2*j],y=chosenD[2*j+1];
+          courts.push({teamA:x.members,teamB:y.members,fixedPairIds:[x,y].filter(function(t){return t.fixed;})
+            .map(function(t){return pairKey(t.members[0],t.members[1]);})});
+        }
+        courts=shuffle(courts,random).map(function(c,i){return Object.assign({courtNumber:enabled[i]},c);});
+        var round={roundNumber:roundNumber,state:'planned',courts:courts},current=new Set(roundPeople(round));
+        var after=eligible.map(function(p){return count(p)+(current.has(p)?1:0);});
+        var gap=Math.max.apply(null,after)-Math.min.apply(null,after);
+        var mean=after.reduce(function(sum,n){return sum+n;},0)/after.length;
+        var variance=after.reduce(function(sum,n){return sum+(n-mean)*(n-mean);},0);
+        var maxRest=0,restDebt=0,maxRun=0;
+        eligible.forEach(function(p){
+          var playing=current.has(p),streak=1;
+          for(var h=prepared.pastRounds.length-1;h>=0&&prepared.pastRounds[h].has(p)===playing;h--)streak++;
+          if(playing)maxRun=Math.max(maxRun,streak);
+          else {maxRest=Math.max(maxRest,streak);restDebt+=streak*streak;}
+        });
+        // Equalize counts first; maximize actual people playing when equally fair.
+        // Repeat penalties cannot override frequency or force an unavoidable pairing to starve.
+        var rank=[gap,-current.size,Math.round(variance*1000000),maxRest,restDebt,maxRun,-courts.length,
+          scoreCandidate(round,history,eligible,prepared)];
+        if(better(rank,bestRank)){best=round;bestRank=rank;}
+      });
+    }
+    return best;
+  }
   function generateOne(people, settings, history, roundNumber, seed, tries) {
     var context=rosterContext(people,settings), random=rng(seed);
+    var activeSingles=singlesContext(people,settings,context);
+    if(activeSingles.length>=2)return generateMixed(people,settings,history,roundNumber,seed,tries,context,activeSingles);
     var fixedTeams=context.groups.map(function(g){return {members:g.participationIds.slice(),fixed:g.kind==='pair'};});
     var numTeams=fixedTeams.length+Math.floor(context.singles.length/2);
     var courtCount=Math.min(validCourts(settings.enabledCourts).length,Math.floor(numTeams/2));
@@ -141,7 +221,9 @@ const engineScope={};
     var courts=validCourts(input.enabledCourts || [1,2,3]);
     var count=Number(input.lookaheadCount == null ? 5 : input.lookaheadCount);
     if(!Number.isInteger(count)||count<1||count>10)fail('INVALID_LOOKAHEAD','先行生成数は1～10で指定してください');
-    return {enabledCourts:courts,lookaheadCount:count,excludedIds:(input.excludedIds||[]).slice(),fixedGroups:clone(input.fixedGroups||[])};
+    var settings={enabledCourts:courts,lookaheadCount:count,excludedIds:(input.excludedIds||[]).slice(),fixedGroups:clone(input.fixedGroups||[])};
+    if(input.singlesIds!==undefined)settings.singlesIds=clone(input.singlesIds);
+    return settings;
   }
   function appendPlanned(state, input) {
     var c=state.rounds.filter(function(r){return r.state==='running'||r.state==='planned';}).length;
@@ -158,7 +240,7 @@ const engineScope={};
   function create(input) {
     if(!input||!input.practiceId)fail('BAD_REQUEST','練習IDが必要です');
     var people=clone(input.people||[]), settings=makeSettings(input);
-    numbered(people);validGroups(settings.fixedGroups,new Set(people.map(id)));
+    numbered(people);validSingles(settings.singlesIds,new Set(people.map(id)),validGroups(settings.fixedGroups,new Set(people.map(id))));
     var state={practiceId:String(input.practiceId),people:people,settings:settings,sessionState:'ready',
       currentRound:null,rounds:[],sessionVersion:1,settingsVersion:1,seed:Number(input.seed)||17,
       generation:0,lastProgress:null,lastAction:null,undoHistory:[],appliedOperations:{}};
@@ -226,6 +308,8 @@ const engineScope={};
       before={enabledCourts:clone(s.settings.enabledCourts)};
     }else if(kind==='groups'){
       before={fixedGroups:clone(s.settings.fixedGroups)};
+    }else if(kind==='singles'){
+      before={singlesIds:clone(s.settings.singlesIds||[]),fixedGroups:clone(s.settings.fixedGroups)};
     }else return null;
     return {kind:kind,operationId:input.operationId,before:before};
   }
@@ -256,6 +340,8 @@ const engineScope={};
       s.settings.enabledCourts=clone(b.enabledCourts);
     }else if(k==='groups'){
       s.settings.fixedGroups=clone(b.fixedGroups);
+    }else if(k==='singles'){
+      s.settings.singlesIds=clone(b.singlesIds);s.settings.fixedGroups=clone(b.fixedGroups);
     }else fail('UNDO_NOT_ALLOWED','操作履歴を復元できません');
   }
   function ensureUndoHistory(s){
@@ -329,9 +415,25 @@ const engineScope={};
       s.settings.enabledCourts=validCourts(input.enabledCourts);s.settingsVersion++;
     }else if(kind==='groups'){
       var groups=validGroups(input.fixedGroups,new Set(s.people.map(id)));
+      validSingles(s.settings.singlesIds,new Set(s.people.map(id)),groups);
       s.settings.fixedGroups=groups.map(function(g){return {groupId:g.groupId,participationIds:g.participationIds};});s.settingsVersion++;
+    }else if(kind==='singles'){
+      var known=new Set(s.people.map(id)),existing=validGroups(s.settings.fixedGroups,known);
+      var selected=validSingles(input.singlesIds,known,[]);
+      if(input.singlesIds===undefined)fail('BAD_REQUEST','シングルス設定が必要です');
+      var selectedSet=new Set(selected);
+      if(input.removeConflictingGroups===true)existing=existing.filter(function(g){
+        return !g.participationIds.some(function(p){return selectedSet.has(p);});
+      });
+      validSingles(selected,known,existing);
+      s.settings.singlesIds=selected;
+      if(input.removeConflictingGroups===true)s.settings.fixedGroups=existing.map(function(g){
+        return {groupId:g.groupId,participationIds:g.participationIds};
+      });
+      s.settingsVersion++;
     }else if(kind==='roster'){
       var p=clone(input.people||[]);numbered(p);validGroups(s.settings.fixedGroups,new Set(p.map(id)));
+      if(s.settings.singlesIds!==undefined){var knownIds=new Set(p.map(id));s.settings.singlesIds=s.settings.singlesIds.filter(function(x){return knownIds.has(x);});}
       s.people=p;s.settingsVersion++;
     }else fail('BAD_REQUEST','不明な操作です');
     if(frame){
