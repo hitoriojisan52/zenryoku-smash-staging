@@ -330,7 +330,7 @@ async function productionPushFixture({runner=false,workerMissing=false,unifiedMi
  const publicExtraPaths=['/compare/'+previousProductionRevision+'...'+revision,'/actions/workflows/428600337','/actions/runs/'+stageRunId,'/actions/runs/'+stageRunId+'/attempts/1/jobs?per_page=100','/issues/comments/'+accepted.id,'/actions/jobs/'+stageJobId+'/logs'];
  const download='https://results-receiver.actions.githubusercontent.com/fixture?opaque=1';
  function publicRead(mode='ok'){
-  const calls=[],valuesByPath=new Map(paths.map((p,i)=>[p,i===1?[pa,pp]:i===2?pa:i===9?publicArgs.jobs:values[i]]));
+  const calls=[],valuesByPath=new Map(paths.map((p,i)=>[i===2?'/issues/comments/'+pa.id:p,i===1?[pa,pp]:i===2?pa:i===9?publicArgs.jobs:values[i]]));
   valuesByPath.set(publicExtraPaths[0],publicArgs.compare);valuesByPath.set(publicExtraPaths[1],publicArgs.stageWorkflow);valuesByPath.set(publicExtraPaths[2],publicArgs.stageRun);valuesByPath.set(publicExtraPaths[3],{total_count:1,jobs:[stageJob]});valuesByPath.set(publicExtraPaths[4],accepted);
   const fetcher=async(url,o)=>{
    calls.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');assert.equal(o.body,undefined);
