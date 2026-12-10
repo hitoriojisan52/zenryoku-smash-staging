@@ -621,7 +621,23 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('document.querySelector("#courtChips input[value=\\"3\\"]").click();document.getElementById("saveCourts").click()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#courtChips input:checked").length===2'));
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
+  // #1078: actual generated management screen, not a script-free shell.
+  const verifyMatchViewport=async()=>{
+   // The preceding save displays a transient toast; do not confuse its overlay with viewport clipping.
+   await until(()=>evalInPage('!document.getElementById("matchToast").classList.contains("visible")'));
+   for(const [width,height] of [[320,640],[400,480],[920,810],[1160,980],[360,320]]){
+    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+    for(const [court,people] of [[false,false],[true,false],[false,true],[true,true]]){
+     const result=await evalInPage(`(async()=>{const $=id=>document.getElementById(id),main=document.querySelector("main.match-container"),panels=main.querySelector(".match-settings-panels"),body=$("matchBody"),controls=$("matchControls"),a=$("mainMatchAction"),b=main.querySelector(".match-secondary"),c=$("courtSettings"),p=$("participantSettings");c.open=${court};p.open=${people};window.scrollTo(0,0);main.scrollTop=0;panels.scrollTop=0;body.scrollTop=0;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const rect=e=>e.getBoundingClientRect(),inside=e=>{const r=rect(e);return r.width>0&&r.height>0&&r.top>=-1&&r.bottom<=innerHeight+1&&r.left>=-1&&r.right<=innerWidth+1;},reach=e=>{e.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});const r=rect(e),hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);return {ok:inside(e)&&(hit===e||e.contains(hit)),bounds:[r.left,r.top,r.right,r.bottom],hit:hit?.tagName+':'+hit?.id+':'+hit?.className,panelScroll:[panels.scrollTop,panels.scrollHeight,panels.clientHeight],mainScroll:[main.scrollTop,main.scrollHeight,main.clientHeight]};};const order=a.nextElementSibling===b&&b.nextElementSibling===panels&&panels.firstElementChild===c&&c.nextElementSibling===p;const fit=innerHeight<=400||[a,$("undoMatch"),$("finishMatch"),$("regenerateMatch")].every(inside)&&rect(main).bottom<=innerHeight+1&&rect(body).height>=64;const reachable=[a,$("undoMatch"),$("finishMatch"),$("regenerateMatch"),c.querySelector("summary"),p.querySelector("summary"),...(c.open?[$("saveCourts"),$("saveLookahead")]:[]),...(p.open?[$("addFixedGroup"),$("deleteMatch")]:[])].map(e=>[e.id||e.textContent,reach(e)]);return {order,fit,reachable,pageWidth:document.documentElement.scrollWidth,mainHeight:rect(main).height,bodyHeight:rect(body).height,panelHeight:rect(panels).height,controlsHeight:rect(controls).height};})()`);
+     assert.ok(result.order&&result.fit&&result.pageWidth<=width+1&&result.reachable.every(x=>x[1].ok),'Match viewport '+width+'x'+height+' '+court+'/'+people+' '+JSON.stringify(result));
+    }
+   }
+   const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:400,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
+   await evalInPage('document.getElementById("courtSettings").open=false;document.getElementById("participantSettings").open=false;document.querySelector("main").scrollTop=0;window.scrollTo(0,0);true');
+   console.log('Actual Chromium match viewport: unchanged order, 5 viewport sizes, all 4 open/closed states, bottom controls reachable PASS');
+  };
   await verifySinglesLayout(12,false);
+  await verifyMatchViewport();
   await openMatchFixture();await refreshMatchFixture(2);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchAvailabilityMessage").textContent.includes("参加者は現在2名")&&document.getElementById("matchAvailabilityMessage").parentElement===document.getElementById("matchInlineError").parentElement'),true);
   assert.equal(await evalInPage('document.querySelectorAll("#matchPeople .match-singles-check").length'),2);
