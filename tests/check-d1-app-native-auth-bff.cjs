@@ -1246,7 +1246,8 @@ const {DatabaseSync}=require('node:sqlite');
  const fixture=(await import('../d1-staging/app-native/match-engine.mjs')).default;
  const gas=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../gas-staging/コード.gs'),'utf8'),sandbox={};
  require('node:vm').runInNewContext(gas.slice(0,gas.indexOf('// ==================== Code.gs')),sandbox);
- assert.equal(fixture.create.toString(),sandbox.SMMatchCore.create.toString());
+ // #1078 permits a native singles extension but requires identical legacy seeded outputs.
+ for(const n of [4,9,20,30]){const people=Array.from({length:n},(_,i)=>({participationId:'P'+i,name:'架空'+i,nameKana:'カクウ'+i,attending:true,category:'member',memo:''}));for(const seed of [17,37,101]){const input={practiceId:'PARITY',people,enabledCourts:[1,2,3,4],lookaheadCount:5,seed,candidateCount:120};assert.equal(JSON.stringify(fixture.create(input)),JSON.stringify(sandbox.SMMatchCore.create(input)),'legacy create output parity '+n+'/'+seed);}}
  // Native history-stat reuse must give identical seeded outputs to unchanged GAS.
  for(const n of [20,30]){const people=Array.from({length:n},(_,i)=>({participationId:'P'+i,name:'架空'+i,nameKana:'カクウ'+i,attending:true,category:'member',memo:''}));const settings={enabledCourts:[1,2,3,4],excludedIds:['P'+(n-1)],fixedGroups:[{groupId:'G1',participationIds:['P0','P1']}]},history=[];for(let k=1;k<=20;k++){const seed=17+k*7919,a=fixture.generateOne(people,settings,history,k,seed,120),b=sandbox.SMMatchCore.generateOne(people,settings,history,k,seed,120);assert.equal(JSON.stringify(a),JSON.stringify(b),'seeded GAS parity '+n+'/'+k);history.push(a);}}
  // A newly configured group containing an excluded person cannot implicitly
