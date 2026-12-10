@@ -223,7 +223,7 @@ for(const [status,action] of [['smashAdminStatus','smashRevealDemo'],['smashMana
   check(8,[0,1],[[2,3,4],[5,6,7]],[1,2],false);
   check(7,[0,1,2],[],[1,2],true);
   check(29,[0,1,2,3,4,5,6],[],[1,2,3],false);
-  check(10,[0,1],[[2,3,4],[5,6]],[1,2],false);
-  check(8,[0,1],[[2,3,4],[5,6,7]],[1,2],false);
+  check(10,[0,1],[[2,3,4],[5,6]],[1,2],true);
+  check(10,[0,1],[[2,3,4],[5,6]],[1],false);
   check(7,[0,1],[[2,3,4],[5,6]],[1,2],false,[2]);
  }
