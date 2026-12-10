@@ -622,14 +622,7 @@ function publicVersion(v,expected,code,tag){
 function publicActive(x,v,expected){
  if(x.activeVersion?.id!==v.id||x.activeVersion.number!==v.number||!eq(normalizeBindings(x.activeVersion.resources?.bindings),expected)||!eq(normalizeBindings(x.bindings),expected))fail('PUBLIC_ACTIVE');
 }
-function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
- verifyPack(pack,initialReleaseModuleName);
- const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
- if(!pins||!['targetHash','activeVersionHash','activeDeploymentHash','packageDigest','assetDigest'].every(k=>hex(pins[k]))||
-  !['zs-apac-title-','zs-public-update-','zs-initial-release-'].includes(pins.priorTagPrefix)||
-  !/^[a-f0-9]{40}$/.test(pins.sourceRevision||'')||target.revision===pins.sourceRevision||
-  require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId})!==pins.targetHash||
-  pack.pdf.digest!==pins.assetDigest||pack.digest===pins.packageDigest||!Number.isSafeInteger(x?.now))fail('PUBLIC_SCOPE');
+function publicBindingTransition(input,target,x,pins){
  const priorInput={...input,revision:pins.sourceRevision},old=normalizeBindings(x.bindings);
  const bot=old.find(b=>b.name==='APP_NATIVE_MESSAGING_BOT_ID')?.text,linked=old.find(b=>b.name==='APP_NATIVE_LINE_FRIENDSHIP_BOT_ID')?.text;
  const connection=require('./app-native-production-normal-package.cjs').initialReleaseConnectionPlan(priorInput,{messagingBotId:bot,linkedBotId:linked});
@@ -645,6 +638,17 @@ function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  if(!eq(old,expectedOld))fail('PUBLIC_BINDINGS');
  const next=old.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:target.revision}:b);
  const expected=nrTransition==='enable'?sorted([...next,nrFlag]):next;
+ return {old,expected};
+}
+function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
+ verifyPack(pack,initialReleaseModuleName);
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ if(!pins||!['targetHash','activeVersionHash','activeDeploymentHash','packageDigest','assetDigest'].every(k=>hex(pins[k]))||
+  !['zs-apac-title-','zs-public-update-','zs-initial-release-'].includes(pins.priorTagPrefix)||
+  !/^[a-f0-9]{40}$/.test(pins.sourceRevision||'')||target.revision===pins.sourceRevision||
+  require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId})!==pins.targetHash||
+  pack.pdf.digest!==pins.assetDigest||pack.digest===pins.packageDigest||!Number.isSafeInteger(x?.now))fail('PUBLIC_SCOPE');
+ const {old,expected}=publicBindingTransition(input,target,x,pins);
  const schemaDigest=publicSnapshot({input,workerId,x,expected:old}),v=x.version;
  const prior=verifyOrdinaryPrior({versions:x.versions,deployments:x.deployments,priorId:v?.id,priorRevision:pins.sourceRevision,now:x.now});
  if(prior.priorNumber!==pins.activeNumber||v.number!==pins.activeNumber||versionPin(v.id)!==pins.activeVersionHash||x.versions.result.length!==pins.versionCount||x.deployments.result.deployments.length!==pins.deploymentCount||deploymentPin(x.deployments.result.deployments[0].id)!==pins.activeDeploymentHash)fail('PUBLIC_PRIOR');
@@ -674,6 +678,34 @@ function preparePublicOrdinaryActivation({candidate,observation:x}={}){
  publicActivations.set(plan,{p,id:x.created.id,rollback:false});
  return plan;
 }
+// Recovery is an offline verification contract only: never construct a new upload.
+// The caller must independently authorize and pin the failed upload's evidence.
+function preparePublicOrdinaryRecovery({input,workerId,observation:x,pins,recovery}={}){
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ if(!pins||pins.nrRefreshTransition!=='enable'||!['targetHash','activeVersionHash','activeDeploymentHash','packageDigest','assetDigest'].every(k=>hex(pins[k]))||
+  !['zs-apac-title-','zs-public-update-','zs-initial-release-'].includes(pins.priorTagPrefix)||!/^[a-f0-9]{40}$/.test(pins.sourceRevision||'')||target.revision===pins.sourceRevision||
+  require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId})!==pins.targetHash||
+  !recovery||recovery.revision!==target.revision||!hex(recovery.versionHash)||!hex(recovery.packageDigest)||recovery.packageDigest===pins.packageDigest||
+  recovery.assetDigest!==pins.assetDigest||!Number.isSafeInteger(recovery.bytes)||recovery.bytes<1||recovery.bytes>64*1024*1024||
+  ![recovery.from,recovery.until,x?.now].every(Number.isSafeInteger)||recovery.from>recovery.until||recovery.until-recovery.from>60000||recovery.until>x.now)fail('PUBLIC_RECOVERY_SCOPE');
+ const plan=prepareExistingVersionDeployment({versions:x.versions,deployments:x.deployments,now:x.now,activeNumber:pins.activeNumber,createdNumber:pins.activeNumber+1,
+  activeVersionHash:pins.activeVersionHash,createdVersionHash:recovery.versionHash,activeDeploymentHash:pins.activeDeploymentHash,versionCount:pins.versionCount+1,deploymentCount:pins.deploymentCount});
+ const v=x.version,c=x.created,at=Date.parse(c?.created_on);
+ if(!uuid(v?.id)||!uuid(c?.id)||v.number!==pins.activeNumber||c.number!==pins.activeNumber+1||
+  versionPin(v.id)!==pins.activeVersionHash||versionPin(c.id)!==recovery.versionHash||
+  !Number.isFinite(at)||at<recovery.from||at>recovery.until||at<Date.parse(v.created_on))fail('PUBLIC_RECOVERY_ID');
+ const {old,expected}=publicBindingTransition(input,target,x,pins),schemaDigest=publicSnapshot({input,workerId,x,expected:old,alternate:expected});
+ publicActive(x,v,old);
+ const priorCode=Buffer.from(v.modules?.find(m=>m.name===initialReleaseModuleName)?.content_base64||'','base64');
+ const code=Buffer.from(c.modules?.find(m=>m.name===initialReleaseModuleName)?.content_base64||'','base64');
+ if(hash(priorCode)!==pins.packageDigest||code.length!==recovery.bytes||hash(code)!==recovery.packageDigest)fail('PUBLIC_RECOVERY_CODE');
+ const priorTag=pins.priorTagPrefix+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
+ const tag='zs-public-update-'+hash(recovery.packageDigest+'\n'+recovery.assetDigest+'\n'+bindingHash(expected)).slice(0,40);
+ publicVersion(v,old,priorCode,priorTag);publicVersion(c,expected,code,tag);
+ if(!eq(normalizeBindings(x.createdBindings),expected))fail('PUBLIC_RECOVERY_BINDINGS');
+ publicActivations.set(plan,{p:{input:JSON.parse(JSON.stringify(input)),workerId,old,expected,priorId:v.id,priorNumber:v.number,priorCode,priorTag,code,tag,schemaDigest,pins:Object.freeze({...pins})},id:c.id,rollback:false});
+ return plan;
+}
 function verifyPublicOrdinaryActivation({plan,observation:x,notBefore}={}){
  const a=publicActivations.get(plan);
  if(!a)fail('PUBLIC_ACTIVATION_SCOPE');
@@ -686,4 +718,4 @@ function verifyPublicOrdinaryActivation({plan,observation:x,notBefore}={}){
  return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={ordinarySettingsEvidence,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={ordinarySettingsEvidence,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

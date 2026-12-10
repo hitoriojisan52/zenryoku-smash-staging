@@ -393,6 +393,16 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.equal(nrResult.nrRefreshEnabled,true);assert.equal(nrResult.activeVersion,21);
  assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:nrPlan,observation:{...nrAfter,settings:{bindings:publicBindings}},notBefore:nrCreated.now}));
  assert.equal(pub.verifyPublicOrdinaryActivation({plan:nrResult.rollbackPlan,observation:rollbackPublic,notBefore:publicAt}).activeVersion,20);
+ // Recovery uses the already-created N/R version, not a second upload.
+ const recovery={revision:newRevision,versionHash:hash('zs-prod-version-v1\n'+vId(21)),packageDigest:apacPack.digest,assetDigest:apacPack.pdf.digest,bytes:apacPack.bytes,from:deployedAt,until:deployedAt+1500};
+ const recoveryArgs={input:publicInput,workerId:releaseWorker,observation:nrCreated,pins:{...publicPins,nrRefreshTransition:'enable'},recovery};
+ const recoveryPlan=pub.preparePublicOrdinaryRecovery(recoveryArgs);
+ assert.equal(recoveryPlan.form,undefined);assert.equal(recoveryPlan.remoteAuthorized,false);
+ assert.deepEqual(JSON.parse(recoveryPlan.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+ assert.equal(pub.verifyPublicOrdinaryActivation({plan:recoveryPlan,observation:nrAfter,notBefore:nrCreated.now}).nrRefreshEnabled,true);
+ for(const bad of [{versionHash:'0'.repeat(64)},{packageDigest:'0'.repeat(64)},{assetDigest:'0'.repeat(64)},{revision:'0'.repeat(40)},{bytes:1},{from:deployedAt+1100},{until:deployedAt+500}])assert.throws(()=>pub.preparePublicOrdinaryRecovery({...recoveryArgs,recovery:{...recovery,...bad}}));
+ for(const bad of [{createdBindings:publicBindings},{created:{...nrNew,annotations:{'workers/tag':'wrong'}}},{created:{...nrNew,modules:[]}},{deployments:deps(publicHistory)},{schedules:[]},{settings:{bindings:publicBindings}},{secrets:publicBefore.secrets.slice(1)}])assert.throws(()=>pub.preparePublicOrdinaryRecovery({...recoveryArgs,observation:{...nrCreated,...bad}}));
+ assert.throws(()=>pub.preparePublicOrdinaryRecovery({...recoveryArgs,pins:{...publicPins,nrRefreshTransition:'disabled'}}));
  const retainRevision='e'.repeat(40),retainArgs={...publicArgs,input:{...publicInput,revision:retainRevision},before:nrAfter,pack:releasePack,pins:{...publicPins,sourceRevision:newRevision,activeNumber:21,versionCount:publicPins.versionCount+1,deploymentCount:publicPins.deploymentCount+1,activeVersionHash:nrResult.versionHash,activeDeploymentHash:nrResult.deploymentHash,packageDigest:apacPack.digest,priorTagPrefix:'zs-public-update-',nrRefreshTransition:'retain'}};
  const retained=pub.preparePublicOrdinaryUpdate(retainArgs),retainedMeta=JSON.parse(await retained.form.get('metadata').text());
  assert.deepEqual(sortBindings(retainedMeta.bindings),sortBindings(nrMeta.bindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:retainRevision}:b)));
@@ -405,36 +415,37 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  // Exercise the actual two-mutation sequence with the already verified
  // fictional inventory. No live transport, no credential or config write.
  const {createPublicOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
- const runPublicSequence=async(fault)=>{
-  let time=deployedAt,posts=[],gets=[],reports=[],measures=0,reads=0;
+ const runPublicSequence=async(fault,recovering=false)=>{
+  let time=recovering?nrCreated.now:deployedAt,posts=[],gets=[],reports=[],measures=0,reads=0;
   const authorize=async()=>true;authorize.assertLocal=()=>true;
   const quota=()=>{const date=new Date(time).toISOString(),day=date.slice(0,10);return {d1:{day,observedAt:date,withinReserve:true,rowsRead:100,rowsWritten:5},worker:{day,observedAt:date,withinReserve:true,requests:100}}};
-  const seq=createPublicOrdinaryUpdateSequence({...publicArgs,clock:()=>time,authorize,
+  const seq=createPublicOrdinaryUpdateSequence({...publicArgs,...(recovering?{pins:recoveryArgs.pins,recovery}:{}),clock:()=>time,authorize,
    measure:async()=>{measures++;const q=quota();if(fault==='quota'&&measures===2)q.worker.withinReserve=false;return q},
    reserve:()=>fault!=='budget',fresh:async()=>({name:'default',at:time,remaining:1100,seconds:60}),
-   readBefore:async()=>publicBefore,
-   readCreated:async id=>{reads++;assert.equal(id,vId(21));time=deployedAt+2000;return fault==='created-drift'?{...publicCreated,schedules:[]}:publicCreated},
-   readAfter:async id=>{reads++;assert.equal(id,vId(21));time=publicAt;return fault==='final-drift'?{...publicAfter,schedules:[]}:publicAfter},
+   readBefore:async()=>recovering?(fault==='created-drift'?{...nrCreated,schedules:[]}:nrCreated):publicBefore,
+   readCreated:async id=>{assert.equal(recovering,false);reads++;assert.equal(id,vId(21));time=deployedAt+2000;return fault==='created-drift'?{...publicCreated,schedules:[]}:publicCreated},
+   readAfter:async id=>{reads++;assert.equal(id,vId(21));time=publicAt;const after=recovering?nrAfter:publicAfter;return fault==='final-drift'?{...after,schedules:[]}:after},
    request:async(url,o,kind)=>{posts.push(kind);assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
     const upload=kind==='PUBLIC_UPLOAD';
     assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+input.accountId+'/workers/scripts/'+spec.worker+(upload?'/versions?bindings_inherit=strict':'/deployments'));
-    if(upload){const meta=JSON.parse(await o.body.get('metadata').text());assert.equal(meta.keep_assets,true);assert.equal(meta.bindings.find(b=>b.name==='APP_NATIVE_BFF_DB').id,input.databaseId)}
+    if(upload){assert.equal(recovering,false);const meta=JSON.parse(await o.body.get('metadata').text());assert.equal(meta.keep_assets,true);assert.equal(meta.bindings.find(b=>b.name==='APP_NATIVE_BFF_DB').id,input.databaseId)}
     else assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
     if(fault==='upload-unknown'&&upload||fault==='deploy-unknown'&&!upload)throw Error('fictional transport');
     return new Response(JSON.stringify({success:true,errors:[],result:upload?{id:fault==='upload-ack'?vId(22):vId(21),number:21}:{id:fault==='deploy-ack'?vId(999):publicHistory[0].id}}),{status:200,headers:{ratelimit:'"default";r=1100;t=60','ratelimit-policy':'"default";q=1200;w=300'}});
    },
-   publicGet:async(url,o)=>{gets.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const isHealth=url===input.origin+'/d1-app/v1/health';if(isHealth)return new Response(JSON.stringify({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:!(fault==='health'&&posts.length===2)}),{status:200});
+   publicGet:async(url,o)=>{gets.push(url);assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');const isHealth=url===input.origin+'/d1-app/v1/health';if(isHealth)return new Response(JSON.stringify({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:!(fault==='health'&&posts.length===(recovering?1:2))}),{status:200});
     assert.equal(url,input.origin+'/d1-app/v1/auth/session');return new Response(JSON.stringify({ok:false,error:'unauthorized'}),{status:401})},
    report:(name,data)=>reports.push({name,data})});
   let result;
   if(fault)await assert.rejects(seq);else result=await seq();
   await assert.rejects(seq,/PUBLIC_REPEAT_NO_RETRY/);
-  const expected=['quota','budget'].includes(fault)?0:['upload-unknown','upload-ack','created-drift'].includes(fault)?1:2;
+  const expected=recovering?(['quota','budget','created-drift'].includes(fault)?0:1):['quota','budget'].includes(fault)?0:['upload-unknown','upload-ack','created-drift'].includes(fault)?1:2;
   assert.equal(posts.length,expected);
   if(expected>0&&fault)assert.ok(reports.some(r=>r.name==='PUBLIC_STOP_NO_RETRY'));
-  if(!fault){assert.equal(reads,2);assert.equal(gets.length,4);assert.equal(result.healthVerified,true);assert.equal(result.unauthenticatedRefused,true);assert.equal(result.versionUploads,1);assert.equal(result.deploymentPosts,1);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);assert.equal(result.rollbackPlan,undefined);}
+  if(!fault){assert.equal(reads,recovering?1:2);assert.equal(gets.length,4);assert.equal(result.healthVerified,true);assert.equal(result.unauthenticatedRefused,true);assert.equal(result.versionUploads,recovering?0:1);if(recovering)assert.equal(result.nrRefreshEnabled,true);assert.equal(result.deploymentPosts,1);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);assert.equal(result.rollbackPlan,undefined);}
  };
  for(const fault of [null,'quota','budget','upload-unknown','upload-ack','created-drift','deploy-unknown','deploy-ack','final-drift','health'])await runPublicSequence(fault);
+ for(const fault of [null,'quota','budget','created-drift','deploy-unknown','deploy-ack','final-drift','health'])await runPublicSequence(fault,true);
  console.log('Public ordinary execution sequence: one success, nine stop/no-retry scenarios, strict quota and fixed GET/POST scope PASS');
 
  // Reuse the exact APAC fixture for the new closed activation and
