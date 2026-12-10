@@ -137,7 +137,7 @@ const view=()=>({practiceId:practice.practiceId,participants:people,session,visi
 window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push([path,body]);if(path==='/api/session')return {role:'admin',matchAvailable:true,guestShareAvailable:true};
 if(path==='/api/match/practices')return {practices:[practice]};
 if(path==='/api/match/get')return view();
-if(path==='/api/match/create'){matchTest.created=body;session={sessionState:'ready',sessionVersion:1,settingsVersion:1,settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups},rounds:JSON.parse(JSON.stringify(rounds)),undoHistory:[]};return view();}
+if(path==='/api/match/create'){matchTest.created=body;session={sessionState:'ready',sessionVersion:1,settingsVersion:1,settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups,...(body.singlesIds?{singlesIds:body.singlesIds}:{})},rounds:JSON.parse(JSON.stringify(rounds)),undoHistory:[]};if(body.singlesIds?.length>=2)session.rounds.forEach(r=>{r.courts=[{courtNumber:1,teamA:[body.singlesIds[0]],teamB:[body.singlesIds[1]]}];});return view();}
 if(path==='/api/match/change'){if(body.action==='groups'){if(body.fixedGroups.some(g=>g.participationIds.length===3)&&people.length===4)throw Object.assign(Error('private diagnostic'),{status:400,code:'invalid_input',detail:'MATCH_GROUP_INFEASIBLE',apiPath:path});session.settings.fixedGroups=body.fixedGroups;session.settingsVersion++;}else if(body.action==='courts'){session.settings.enabledCourts=body.enabledCourts;session.settingsVersion++;}else if(body.action==='start'){session.sessionState='running';session.currentRound=1;session.rounds[0].state='running';session.sessionVersion++;}else throw Error('unexpected action');return view();}
 throw Error('unexpected path '+path);}};`;
  const matchFixture=page=>generated[page].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/match-mock.js"');
@@ -610,7 +610,15 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("matchCourtWarning").hidden'),true);
   await openMatchFixture();await refreshMatchFixture(2);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchAvailabilityMessage").textContent.includes("参加者は現在2名")&&document.getElementById("matchAvailabilityMessage").parentElement===document.getElementById("matchInlineError").parentElement'),true);
-  console.log('Actual Chromium native match: precreation settings locked, created roster controls, group infeasibility safe Japanese error, valid pair, icons, blue regeneration, court adjustment only on creation PASS');
+  assert.equal(await evalInPage('document.querySelectorAll("#matchPeople .match-singles-check").length'),2);
+  await evalInPage('document.getElementById("participantSettings").open=true;document.querySelector("#matchPeople .match-singles-check").click()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#matchPeople .match-singles-check:checked").length===1'));
+  assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled&&document.getElementById("matchSinglesWarning").textContent.includes("1名")'),true);
+  await evalInPage('document.querySelectorAll("#matchPeople .match-singles-check")[1].click()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelectorAll("#matchPeople .match-singles-check:checked").length===2'));
+  assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled'),false);
+  await createMatchFixture();assert.deepEqual(await evalInPage('matchTest.created.singlesIds'),['P1','P2']);assert.deepEqual(await evalInPage('matchTest.created.enabledCourts'),[1]);assert.equal(await evalInPage('document.getElementById("matchBody").textContent.includes("シングルス")'),true);
+  console.log('Actual Chromium native match: precreation settings locked except 2–3-person singles setup; created roster controls, group infeasibility, valid pair, icons, blue regeneration, and two-person singles creation PASS');
   await evalInPage('location.href="/ledger-list-test";true');
   await until(async()=>{try{return await evalInPage('window.ledgerListReady===true');}catch{return false;}});
   assert.deepEqual(await evalInPage('[...document.querySelectorAll(".native-ledger-item")].map(n=>n.textContent)'),['前月繰越','練習開催：曽谷公民館(4h)','立替精算：領収書検証','項目：その他収入']);
