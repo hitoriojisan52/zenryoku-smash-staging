@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#517/#1078 V13限定復旧（#53）**：本人承認 [7616212242](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7616212242)、停止証跡7616088785。基準main/production `ff560791bba6e1bfb81ba0072b078c9dd2845b39`、専用 `fix/517-v13-recover53-20261211`、draft PR #1090。#53 attempt1のACK版のみ再利用、旧V12/履歴・旧承認/permit・全job・固定ログ・コード/asset/binding・N/R retain/DB/公開面の前後照合。既存owner dispatch/Environment/単回#54/通常70%・reserve・REST reset>0・共有排他・非再送維持。upload0、切替POST最大1、設定/DB変異なし。既存24/24受入・品質証跡を再利用し復旧差分のみCI/独立評価/保全。初回差分独立保全 https://chatgpt.com/space/page_fb2b676b5d0c8191bca350ac273dd1ff （4patch読戻し一致）。復旧候補CI/独立評価未完、main未統合・本番追加変異なし。実行前に最新状態と本人作業可否確認、失敗時再送なし。#731・出場数可視化対象外。
+
 - **#1078 試合形式混在時の参加機会**：実機19/19合格と追加報告 [7613886559](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1078#issuecomment-7613886559)。基準 `bbd3cea9493a9d52be23c28f8a3c1ab42d86d720`、専用 `fix/1078-mixed-trio-fairness`。12人2面・単3人/固定トリオ1組/ペア1組/自由4人で30ラウンド単0を再現。成立最大面数内で参加者別回数、公平性同点時の形式・対戦組合せを評価。自動回帰、今回限りの高推論独立評価、CI、独立保全・通常検証配備はIssue/PRを正本とする。本番別承認。
 
 - **#1078 固定組とシングルスの競合防止**：本人実機追加6/6（累計13/13）7612946032、追加承認7613066400。基準main `7af2bb80e98270acec2ca0e8ceae2a7389daf161`、専用 `fix/1078-fixed-singles-lock`。登録済固定ペア/トリオ全構成員のシングルス非活性・解除後再活性、未確定選択中は活性、シングルス保存成功時既存renderで3欄リセット。競合確認による自動解除の管理UI経路を廃止、最新設定/権限/画面世代/版を再確認して競合操作を拒否。API/DB/エンジン/旧GAS/UI配置不変、既存エラー復旧維持。実Chromiumでペア・トリオ/未確定選択/成功リセット/拒否/解除/除外/終了回帰、品質評価・独立保全・通常検証配備、追加差分のみ本人受入。本番別承認、#731独立。

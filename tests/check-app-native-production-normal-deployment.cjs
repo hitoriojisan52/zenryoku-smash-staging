@@ -406,6 +406,20 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const retainRevision='e'.repeat(40),retainArgs={...publicArgs,input:{...publicInput,revision:retainRevision},before:nrAfter,pack:releasePack,pins:{...publicPins,sourceRevision:newRevision,activeNumber:21,versionCount:publicPins.versionCount+1,deploymentCount:publicPins.deploymentCount+1,activeVersionHash:nrResult.versionHash,activeDeploymentHash:nrResult.deploymentHash,packageDigest:apacPack.digest,priorTagPrefix:'zs-public-update-',nrRefreshTransition:'retain'}};
  const retained=pub.preparePublicOrdinaryUpdate(retainArgs),retainedMeta=JSON.parse(await retained.form.get('metadata').text());
  assert.deepEqual(sortBindings(retainedMeta.bindings),sortBindings(nrMeta.bindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:retainRevision}:b)));
+ // Retain recovery: actual prior already has the N/R flag. Exactly one
+ // existing candidate may be activated; no upload form or binding change.
+ const retainBindings=nrBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:retainRevision}:b);
+ const retainNew={...nrNew,id:vId(22),number:22,created_on:new Date(publicAt+1000).toISOString(),annotations:{'workers/tag':retained.tag},resources:{bindings:retainBindings},modules:nrNew.modules.map(m=>m.name===initialReleaseModuleName?{...m,content_base64:Buffer.from(source).toString('base64')}:m)};
+ const retainCreated={...nrAfter,created:retainNew,createdBindings:retainBindings,versions:vi([22,21,20,19,18,17,16]),now:publicAt+2000};
+ const retainRecovery={revision:retainRevision,versionHash:hash('zs-prod-version-v1\n'+vId(22)),packageDigest:releasePack.digest,assetDigest:releasePack.pdf.digest,bytes:releasePack.bytes,from:publicAt,until:publicAt+1500};
+ const retainRecoveryArgs={input:retainArgs.input,workerId:releaseWorker,observation:retainCreated,pins:retainArgs.pins,recovery:retainRecovery};
+ const retainRecoveryPlan=pub.preparePublicOrdinaryRecovery(retainRecoveryArgs);
+ assert.equal(retainRecoveryPlan.form,undefined);assert.deepEqual(JSON.parse(retainRecoveryPlan.body),{strategy:'percentage',versions:[{version_id:vId(22),percentage:100}]});
+ const retainAfter={...retainCreated,version:retainNew,activeVersion:retainNew,bindings:retainBindings,settings:{bindings:retainBindings},deployments:deps([di(22,publicAt+3000,780),...publicHistory]),now:publicAt+3000};
+ assert.equal(pub.verifyPublicOrdinaryActivation({plan:retainRecoveryPlan,observation:retainAfter,notBefore:retainCreated.now}).nrRefreshEnabled,true);
+ for(const change of [{createdBindings:retainBindings.filter(b=>b.name!==nrFlag.name)},{created:{...retainNew,modules:[]}},{deployments:deps([di(22,publicAt+1500,780),...publicHistory])},{schedules:[]}])assert.throws(()=>pub.preparePublicOrdinaryRecovery({...retainRecoveryArgs,observation:{...retainCreated,...change}}));
+ assert.throws(()=>pub.preparePublicOrdinaryRecovery({...retainRecoveryArgs,pins:{...retainArgs.pins,nrRefreshTransition:'enable'}}));
+
  for(const transition of [undefined,'disabled','enable','unknown'])assert.throws(()=>pub.preparePublicOrdinaryUpdate({...retainArgs,pins:{...retainArgs.pins,nrRefreshTransition:transition}}));
  assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,pins:{...publicPins,nrRefreshTransition:'retain'}}),/PUBLIC_BINDINGS/);
  assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,pins:{...publicPins,nrRefreshTransition:'other'}}),/PUBLIC_NR_SCOPE/);
