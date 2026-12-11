@@ -249,15 +249,32 @@ function simpleEventForm(existing=null){
  const documentCount=()=>storedDocs.length+[...docs.values()].filter(o=>o.replaceVersion===null).length;
  const documentBytes=()=>[...docs.values()].reduce((n,o)=>n+o.blob.size,0);
  const docName=d=>d.name||defaultDocName(d.kind);
- function selectDocs(k,files,replaceVersion=null){const picked=[...files];if(!picked.length)return;const existingKey=k+':'+replaceVersion,previous=replaceVersion===null?null:docs.get(existingKey);if(replaceVersion!==null&&picked.length!==1||documentCount()+(replaceVersion===null?picked.length:0)>6||documentBytes()-(previous?.blob.size??0)+picked.reduce((n,o)=>n+o.size,0)>1572864||picked.some(o=>!o.size||o.size>limitFor(k)||o.name.length>120||!(k==='guidance'?/\.pdf$/i:/\.xlsx$/i).test(o.name))){message('資料は合計6件まで、今回追加する容量は合計1.5MBまでです。ファイルの形式・容量を確認してください。');return;}for(const file of picked)docs.set(replaceVersion===null?'new-'+(++nextDoc):existingKey,{kind:k,blob:file,name:file.name,replaceVersion});renderCommon();message('');}
- const docLabel=k=>k==='guidance'?'大会要項PDF':'大会申込書Excel';
+ const fileKind=name=>/\.pdf$/i.test(name)?'guidance':/\.xlsx$/i.test(name)?'template':null;
+ const validName=(n,k)=>n===n.trim()&&n.length<=120&&!/[\\/\x00-\x1f\x7f]/.test(n)&&fileKind(n)===k&&n.slice(0,n.lastIndexOf('.')).trim().length>0;
+ const nameKey=n=>n.normalize('NFKC').toLocaleLowerCase('ja-JP');
+ const currentDocNames=except=>[...storedDocs.map(d=>{const k=d.kind+':'+d.version;return k===except?null:docs.get(k)?.name??docName(d)}),...[...docs].filter(([k,o])=>k!==except&&o.replaceVersion===null).map(([,o])=>o.name)].filter(Boolean);
+ const duplicateName=(name,except)=>currentDocNames(except).some(n=>nameKey(n)===nameKey(name));
+ function selectDocs(k,files,replaceVersion=null){
+  const picked=[...files];if(!picked.length)return;const existingKey=k+':'+replaceVersion,previous=replaceVersion===null?null:docs.get(existingKey),kinds=picked.map(o=>fileKind(o.name));
+  if((replaceVersion!==null&&picked.length!==1)||documentCount()+(replaceVersion===null?picked.length:0)>6||documentBytes()-(previous?.blob.size??0)+picked.reduce((n,o)=>n+o.size,0)>1572864||picked.some((o,i)=>!kinds[i]||(k&&k!==kinds[i])||!o.size||o.size>limitFor(kinds[i])||!validName(o.name,kinds[i]))){message('資料は合計6件まで、今回追加する容量は合計1.5MBまでです。ファイルの形式・容量・名称を確認してください。');return;}
+  if(new Set(picked.map(o=>nameKey(o.name))).size!==picked.length||picked.some(o=>duplicateName(o.name,replaceVersion===null?null:existingKey))){message('同じ名称の資料があります。ファイル名を変更してください。');return;}
+  for(const [i,file] of picked.entries())docs.set(replaceVersion===null?'new-'+(++nextDoc):existingKey,{kind:kinds[i],blob:file,name:file.name,replaceVersion});renderCommon();message('');
+ }
+ async function renameDraftDoc(key,o){
+  if(saving||busy||pending||step!==2||!f.isConnected||docs.get(key)!==o)return;
+  const field=input('text',o.name);field.maxLength=120;field.required=true;const validate=()=>field.setCustomValidity(!validName(field.value,o.kind)?'拡張子を維持し、120文字以内の有効な名称にしてください。':duplicateName(field.value,key)?'同じ名称の資料があります。':'');field.addEventListener('input',validate);validate();
+  if(!window.SMD1UIConfirm?.ask){message('共通確認画面を読み込めませんでした。更新してください。');return;}
+  const ok=await window.SMD1UIConfirm.ask({owner:f,inlineOwner:true,title:'ファイル名変更',message:'原本の内容は変更しません。',action:'変更',inputField:field,inputLabel:'ファイル名'});
+  if(!ok||saving||busy||pending||step!==2||!f.isConnected||docs.get(key)!==o||!validName(field.value,o.kind)||duplicateName(field.value,key))return;
+  docs.set(key,{...o,name:field.value});renderCommon();message('');
+ }
  function renderCommon(){
   content.replaceChildren(e('h3',name.value),dateLab('協会申込締切',association),dateLab('クラブ内募集締切',deadline));const card=e('section',undefined,'wizard-card');card.append(e('h3','大会資料'));
   if(editing)card.append(e('p','変更しない資料は保持します。差替え前の原本も保存されます。','muted'));
-  const choose=(k,replaceVersion=null)=>{const file=input('file');file.accept=k==='guidance'?'.pdf,application/pdf':'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';file.multiple=replaceVersion===null;file.onchange=()=>{selectDocs(k,file.files??[],replaceVersion);file.value='';};return file;};
-  for(const d of storedDocs){const key=d.kind+':'+d.version,o=docs.get(key),row=e('section',undefined,'wizard-card');row.append(e('strong',docName(d)),lab('差替え：'+docName(d),choose(d.kind,d.version)));if(o)row.append(add(e('div',undefined,'row'),e('span','変更後：'+o.name),btn('差替え取消',()=>{docs.delete(key);renderCommon();},'danger')));card.append(row);}
-  for(const k of ['guidance','template'])card.append(lab(docLabel(k)+'を追加',choose(k)));
-  for(const [key,o] of docs)if(o.replaceVersion===null)card.append(add(e('div',undefined,'row'),e('span',o.name),btn('削除',()=>{docs.delete(key);renderCommon();},'danger')));
+  const choose=(k,replaceVersion=null)=>{const file=input('file');file.accept=k==='guidance'?'.pdf,application/pdf':k==='template'?'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'.pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';file.multiple=replaceVersion===null;file.onchange=()=>{selectDocs(k,file.files??[],replaceVersion);file.value='';};return file;};
+  for(const d of storedDocs){const key=d.kind+':'+d.version,o=docs.get(key),row=e('section',undefined,'wizard-card');row.append(e('strong',docName(d)),lab('差替え：'+docName(d),choose(d.kind,d.version)));if(o)row.append(add(e('div',undefined,'row'),e('span','変更後：'+o.name),btn('名称変更',()=>renameDraftDoc(key,o),'primary'),btn('差替え取消',()=>{docs.delete(key);renderCommon();},'danger')));card.append(row);}
+  card.append(lab('大会資料を追加',choose(null)));
+  for(const [key,o] of docs)if(o.replaceVersion===null)card.append(add(e('div',undefined,'row'),e('span',o.name),btn('名称変更',()=>renameDraftDoc(key,o),'primary'),btn('削除',()=>{docs.delete(key);renderCommon();},'danger')));
   card.append(e('p','資料 '+documentCount()+' / 6件','muted'));
   card.append(e('p','添付した大会資料はメンバーも参照できます。','muted'));content.append(card,lab('共通案内（任意）',notice));
  }
