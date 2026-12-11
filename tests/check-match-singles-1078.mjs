@@ -44,3 +44,4 @@ const sr=core.generateOne(p12,sparse,[],1,17,40);assert.equal(sr.courts.length,2
 assert.throws(()=>core.action(next,'singles',{operationId:'op-stale1',expectedSettingsVersion:1,singlesIds:[]}),{code:'VERSION_CONFLICT'});
 assert.deepEqual(core.action(next,'singles',{operationId:'op-confirm',expectedSettingsVersion:1,singlesIds:['P0','P2'],removeConflictingGroups:true}),next);
 console.log('#1078 mixed-match regression passed');
+await import('./check-match-format-fairness-1078.mjs');
