@@ -682,7 +682,7 @@ function preparePublicOrdinaryActivation({candidate,observation:x}={}){
 // The caller must independently authorize and pin the failed upload's evidence.
 function preparePublicOrdinaryRecovery({input,workerId,observation:x,pins,recovery}={}){
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
- if(!pins||pins.nrRefreshTransition!=='enable'||!['targetHash','activeVersionHash','activeDeploymentHash','packageDigest','assetDigest'].every(k=>hex(pins[k]))||
+ if(!pins||!['enable','retain'].includes(pins.nrRefreshTransition)||pins.nrRefreshTransition==='retain'&&pins.activeNumber<11||!['targetHash','activeVersionHash','activeDeploymentHash','packageDigest','assetDigest'].every(k=>hex(pins[k]))||
   !['zs-apac-title-','zs-public-update-','zs-initial-release-'].includes(pins.priorTagPrefix)||!/^[a-f0-9]{40}$/.test(pins.sourceRevision||'')||target.revision===pins.sourceRevision||
   require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId})!==pins.targetHash||
   !recovery||recovery.revision!==target.revision||!hex(recovery.versionHash)||!hex(recovery.packageDigest)||recovery.packageDigest===pins.packageDigest||

@@ -161,7 +161,8 @@ const publicNrModes=Object.freeze({
  'zs-prod-ordinary-public-nr-retain-permit-v1':{approval:'zs-prod-ordinary-public-nr-retain-approval-v1',transition:'retain'},
  'zs-prod-ordinary-public-nr-retain-v12-headroom-permit-v1':{approval:'zs-prod-ordinary-public-nr-retain-v12-headroom-approval-v1',transition:'retain',readPolicy:'v12-2026-12-10'},
  'zs-prod-ordinary-public-nr-retain-resume-permit-v1':{approval:'zs-prod-ordinary-public-nr-retain-resume-approval-v1',transition:'retain',prechangeResume:true},
- 'zs-prod-ordinary-public-nr-recover47-permit-v1':{approval:'zs-prod-ordinary-public-nr-recover47-approval-v1',transition:'enable',recovery:true}
+ 'zs-prod-ordinary-public-nr-recover47-permit-v1':{approval:'zs-prod-ordinary-public-nr-recover47-approval-v1',transition:'enable',recovery:true},
+ 'zs-prod-ordinary-public-nr-retain-recover53-permit-v1':{approval:'zs-prod-ordinary-public-nr-retain-recover53-approval-v1',transition:'retain',recovery:true,recovery53:true}
 });
 // Initial enablement is restricted to the separately accepted V10 (#46).
 // No permissive discovery of the prior configuration and no legacy permit.
@@ -188,6 +189,40 @@ const nrRecovery47Jobs=Object.freeze([
  [148783685993,'deploy_production_candidate','skipped'],[148783686075,'prepare_line_menu','skipped'],
  [148783686150,'publish_initial_surface','skipped']
 ]);
+// #53 only: exact ACKed, not activated V13. Never upload it again.
+const nrRecovery53Prior=Object.freeze({"priorRevision":"7c31564a9eddc742239cef9af4b4f3f5b3cd53b4","priorVersionHash":"8ef8ef7117552bdc3f8d965366de5fb63187a44f82d18bf1d49277ea662e7882","priorDeploymentHash":"a82d13422a3cd854011af670d980a48860cc3869b9245edd4e2c6859257bdc76","priorPackageDigest":"0a82623eba55b1b8ecf235965ed6e5d0aaefdd26b1d5305d0a973008608b0a2d","assetDigest":"4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99","activeNumber":12,"versionCount":11,"deploymentCount":10,"priorTagPrefix":"zs-public-update-","previousProductionRevision":"ff560791bba6e1bfb81ba0072b078c9dd2845b39"});
+const nrRecovery53=Object.freeze({...{"revision":"ff560791bba6e1bfb81ba0072b078c9dd2845b39","versionHash":"ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b","packageDigest":"adbb5021c17a08406cd30c16a65f7561ae6b319ff724228fc08dd9d1ee5054f5","assetDigest":"4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99","bytes":7601829},from:Date.parse('2026-12-11T09:28:09.000Z'),until:Date.parse('2026-12-11T09:28:13.000Z')});
+const nrRecovery53Jobs=Object.freeze([[149875433735,"offline","success"],[149876970052,"deploy_production_candidate","failure"],[149876971890,"migrate_apac","skipped"],[149876972065,"publish_initial_surface","skipped"],[149876972587,"reserve_initial_developer","skipped"],[149876973908,"prepare_line_menu","skipped"],[149876972855,"deploy_closed","skipped"]]);
+function verifyPublicRecovery53Log(log){
+ const bad=()=>fail('PUBLIC_RECOVERY53_LOG');
+ if(typeof log!=='string'||!log.length||log.length>2*1024*1024)bad();
+ const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
+ const phases=(name)=>lines.map((line,i)=>({line,i})).filter(x=>x.line.startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' '));
+ const one=(name)=>{const a=phases(name);if(a.length!==1)bad();return a[0]};
+ const data=(entry,name)=>{let v=entry.line.slice(('PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' ').length);if(v.startsWith('***')&&v.endsWith('***'))v='{'+v.slice(3,-3)+'}';try{return JSON.parse(v)}catch{bad()}};
+ const route=one('PRODUCTION_PUSH_ROUTE_SELECTED'),pkg=one('PUBLIC_PACKAGE_VERIFIED'),intent=one('PUBLIC_UPLOAD_INTENT'),ack=one('PUBLIC_UPLOAD_ACK_NOT_FINAL'),stop=one('PUBLIC_STOP_NO_RETRY');
+ const rate=phases('MUTATION_RATE_SHAPE').filter(x=>x.i>ack.i&&x.i<stop.i);
+ const errors=lines.map((line,i)=>({line,i})).filter(x=>x.line==='PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE');
+ if(!(route.i<pkg.i&&pkg.i<intent.i&&intent.i<ack.i&&ack.i<stop.i)||errors.length!==1||errors[0].i<=stop.i||rate.length!==1||!rate[0].line.includes('"resetSeconds":0')||!rate[0].line.includes('"reset-not-positive"')||lines.some(l=>/^PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_(DEPLOY_|RECOVERY_PIN|EXISTING_VERSION_VERIFIED)|^PRODUCTION_PUBLIC_ORDINARY_RESULT /.test(l)))bad();
+ const p=data(pkg,'PUBLIC_PACKAGE_VERIFIED'),u=data(intent,'PUBLIC_UPLOAD_INTENT'),a=data(ack,'PUBLIC_UPLOAD_ACK_NOT_FINAL'),t=data(stop,'PUBLIC_STOP_NO_RETRY');
+ if(data(route,'PRODUCTION_PUSH_ROUTE_SELECTED')?.mode!=='public-ordinary'||!exactKeys(p,{revision:nrRecovery53.revision,packageDigest:nrRecovery53.packageDigest,assetDigest:nrRecovery53.assetDigest,bytes:nrRecovery53.bytes})||!exactKeys(u,{sourceVersionHash:nrRecovery53Prior.priorVersionHash,sourceDeploymentHash:nrRecovery53Prior.priorDeploymentHash,packageDigest:nrRecovery53.packageDigest,assetDigest:nrRecovery53.assetDigest})||!exactKeys(a,{digest:nrRecovery53.versionHash})||!exactKeys(t,{phase:'UPLOAD',mutationAttempts:1,retryAllowed:false}))bad();
+ return true;
+}
+async function verifyPublicRecovery53Evidence({scope,currentRun,approval,permit,get,comment,body,fetcher,token}){
+ const bad=()=>fail('PUBLIC_RECOVERY53_SOURCE');
+ const policy=await get('/issues/comments/7616212242','PUBLIC_RECOVERY53_POLICY'),oldA=await get('/issues/comments/7615893386','PUBLIC_RECOVERY53_OLD_APPROVAL'),oldP=await get('/issues/comments/7615913751','PUBLIC_RECOVERY53_OLD_PERMIT');
+ const source=await get('/actions/runs/48753651565','PUBLIC_RECOVERY53_RUN'),jobs=await get('/actions/runs/48753651565/attempts/1/jobs?per_page=100','PUBLIC_RECOVERY53_JOBS');
+ const oldScope={...nrRecovery53Prior,revision:nrRecovery53.revision,workflowId:ordinaryWorkflowId,runNumber:53,targetHash,...{"previousProductionRevision":"162728c91edb653bbf58422a84f885671dac9bb5","nrRefreshTransition":"retain","acceptanceRecord":7615888238,"stageRunId":48742629797,"stageJobId":149839139141,"bundleDigest":"f440cb92567869b1144d7287a122806883226e856e4dd2671fefece6cb1e1f0b","liveScriptDigest":"8f3bbef14a103713760c98092582fe6253f67f7c1ab4665148a83a867614dee9"}};
+ if(!comment(policy,7616212242)||policy.created_at!=='2026-12-11T09:35:31Z'||!policy.body.includes('V13限定復旧方針を承認します。既存の安全条件を維持し、再アップロードせず')||Date.parse(policy.created_at)>Date.parse(approval.created_at)||!comment(oldA,7615893386)||!comment(oldP,7615913751)||oldA.created_at!=='2026-12-11T09:21:25Z'||oldP.created_at!=='2026-12-11T09:22:21Z'||!exactKeys(body(oldA),{kind:'zs-prod-public-push-nr-retain-approval-v1',...oldScope})||!exactKeys(body(oldP),{kind:'zs-prod-public-push-nr-retain-permit-v1',approvalRecord:7615893386,...oldScope,validUntil:'2026-12-11T10:16:25.000Z'})||new Set([policy.id,oldA.id,oldP.id,approval.id,permit.id]).size!==5)bad();
+ if(source?.id!==48753651565||source.id===currentRun.id||source.workflow_id!==ordinaryWorkflowId||source.run_number!==53||source.run_attempt!==1||source.head_sha!==nrRecovery53.revision||source.head_branch!=='production'||source.event!=='push'||![workflow,workflow+'@production',workflow+'@refs/heads/production'].includes(source.path)||source.status!=='completed'||source.conclusion!=='failure'||source.actor?.id!==ownerId||source.triggering_actor?.id!==ownerId||source.repository?.id!==repositoryId||source.repository?.full_name!==repo||source.head_repository?.id!==repositoryId||source.created_at!=='2026-12-11T09:23:38Z'||source.updated_at!=='2026-12-11T09:28:15Z')bad();
+ if(jobs?.total_count!==nrRecovery53Jobs.length||!Array.isArray(jobs.jobs)||jobs.jobs.length!==nrRecovery53Jobs.length||new Set(jobs.jobs.map(j=>j.id)).size!==nrRecovery53Jobs.length||nrRecovery53Jobs.some(([id,name,conclusion])=>!jobs.jobs.some(j=>j.id===id&&j.name===name&&j.conclusion===conclusion&&j.status==='completed'&&j.run_id===source.id&&j.head_sha===source.head_sha&&(j.run_attempt===undefined||j.run_attempt===1))))bad();
+ const job=jobs.jobs.find(j=>j.id===149876970052);
+ if(!Array.isArray(job.steps)||job.steps.filter(s=>s.conclusion==='failure').length!==1||!job.steps.some(s=>s.name==='Separately approved public ordinary update (revalidate before execution)'&&s.status==='completed'&&s.conclusion==='failure'))bad();
+ const log=await readPublicPushStageLog({fetcher,token,jobId:job.id});
+ if(log.requestedJobId!==job.id||!verifyPublicRecovery53Log(log.content))bad();
+ return true;
+}
+
 // #1078: immutable V11 prior pins, next single run and explicit user approval.
 const v12HeadroomScope=Object.freeze({"runNumber":52,"priorRevision":"899c77d86ec6e35aed7efa3fcc5a766a70399149","priorVersionHash":"91ef1fc26bd63fe60181a891d7d48dea2b80e2b0455b6b03e5c80f4978abb818","priorDeploymentHash":"2b463436115b7d400d8138269e86320aacc5fd7dca31e3f2c3dac4194c765b18","priorPackageDigest":"4ef467dbb075d151a95f5899cda6ff6656cddc8d48b01102718b0a4ab6377d1d","assetDigest":"4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99","activeNumber":11,"versionCount":10,"deploymentCount":9,"priorTagPrefix":"zs-public-update-","previousProductionRevision":"162728c91edb653bbf58422a84f885671dac9bb5","headroomApproval":7593257854});
 const v12HeadroomEnd=Date.parse('2026-12-11T00:00:00Z');
@@ -198,7 +233,8 @@ function publicNrPurpose(p,scope){
  if(mode.readPolicy&&Object.keys(v12HeadroomScope).some(k=>scope[k]!==v12HeadroomScope[k]))fail('PUBLIC_V12_HEADROOM_SCOPE');
  if(mode.transition==='enable'&&Object.keys(nrEnablePrior).some(k=>scope[k]!==nrEnablePrior[k]))fail('PUBLIC_NR_PRIOR');
  if(mode.transition==='retain'&&scope.activeNumber<11)fail('PUBLIC_NR_PRIOR');
- if(mode.recovery&&(scope.runNumber!==48||scope.revision===nrRecovery47.revision))fail('PUBLIC_RECOVERY_RUN');
+ if(mode.recovery53){if(scope.runNumber!==54||scope.revision===nrRecovery53.revision||Object.keys(nrRecovery53Prior).some(k=>scope[k]!==nrRecovery53Prior[k]))fail('PUBLIC_RECOVERY53_SCOPE');}
+ else if(mode.recovery&&(scope.runNumber!==48||scope.revision===nrRecovery47.revision))fail('PUBLIC_RECOVERY_RUN');
  return mode;
 }
 // #789: narrowly resume a known pre-mutation quota stop via the existing
@@ -309,9 +345,10 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     const conclusion=r?.conclusion===null?'null':r?.conclusion===undefined?'missing':r.conclusion===''?'empty':['success','failure','cancelled','skipped','neutral','timed_out','action_required','stale','startup_failure'].includes(r.conclusion)?r.conclusion:'other';
     report('ORDINARY_RUN_MISMATCH',{fields:mismatches,status,conclusion});fail('ORDINARY_RUN');
    }
-   if(publicMode){const prod=await get('/branches/production','PUBLIC_PRODUCTION_REF');if(prod?.commit?.sha!==p.previousProductionRevision||nrPurpose?.prechangeResume&&prod.protected!==true)fail('PUBLIC_PRODUCTION_CHANGED');}
+   if(publicMode){const prod=await get('/branches/production','PUBLIC_PRODUCTION_REF');if(prod?.commit?.sha!==p.previousProductionRevision||(nrPurpose?.prechangeResume||nrPurpose?.recovery53)&&prod.protected!==true)fail('PUBLIC_PRODUCTION_CHANGED');}
    if(nrPurpose?.prechangeResume&&!pin)await verifyPublicPrechangeResume({scope:approvalScope,currentRun:r,approval:a,permit:c,get,comment,body,fetcher,token:env.GITHUB_TOKEN});
-   if(nrPurpose?.recovery&&!pin){
+   if(nrPurpose?.recovery53&&!pin)await verifyPublicRecovery53Evidence({scope:approvalScope,currentRun:r,approval:a,permit:c,get,comment,body,fetcher,token:env.GITHUB_TOKEN});
+    if(nrPurpose?.recovery&&!nrPurpose.recovery53&&!pin){
     const e=await get('/issues/comments/7570500871','PUBLIC_RECOVERY_EVIDENCE'),policy=await get('/issues/comments/7570638126','PUBLIC_RECOVERY_POLICY');
     const source=await get('/actions/runs/48438191997','PUBLIC_RECOVERY_SOURCE'),jobs=await get('/actions/runs/48438191997/attempts/1/jobs?per_page=100','PUBLIC_RECOVERY_JOBS');
     if(!comment(e,7570500871)||e.created_at!=='2026-12-10T00:26:42Z'||![nrRecovery47.revision,nrRecovery47.versionHash,nrRecovery47.packageDigest,nrRecovery47.assetDigest,'bytes7577172','approval7570265382/permit7570268580','PUBLIC_STOP_NO_RETRY phase CREATED_READBACK mutationAttempts1 retryAllowed=false','PUBLIC_DEPLOY_INTENT/ACKなし'].every(m=>e.body.includes(m))||
@@ -326,7 +363,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
    original=c.body;approvalBody=a.body;deadline=until;at=clock();
-   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.readPolicy?{readPolicy:nrPurpose.readPolicy}:{}),...(nrPurpose.recovery?{nrRecovery:nrRecovery47}:{})}:{})});
+   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.readPolicy?{readPolicy:nrPurpose.readPolicy}:{}),...(nrPurpose.recovery?{nrRecovery:nrPurpose.recovery53?nrRecovery53:nrRecovery47}:{})}:{})});
    return true;
   }catch(e){failed=true;throw e}
  };
