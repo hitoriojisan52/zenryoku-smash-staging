@@ -69,7 +69,13 @@ for(let n=2;n<=50;n++)for(let c=1;c<=4;c++) {
   for(const [s,t,p] of [[n,0,0],[0,0,0],[0,Math.floor(n/3),0],[Math.min(n,3),0,0],
     [Math.max(0,n-6),Math.min(2,Math.floor(n/3)),0],[0,Math.min(1,Math.floor(n/3)),0],
     [Math.min(3,n),Math.min(2,Math.floor((n-Math.min(3,n))/3)),0],[1,0,Math.floor((n-1)/4)]]) {
-    checkSeries([s,t,p,n-s-3*t-2*p,c],17,1,1,[]);
+    const args=[s,t,p,n-s-3*t-2*p,c];
+    checkSeries(args,17,1,1,[]);
+    if(process.env.MATCH_FULL_SWEEP==='1'){
+      const free=args[3]+(s===1?1:0),pairs=p+Math.floor(free/2);
+      const formats=[...(s>=2?'S':''),...(pairs>=2?'D':''),...(t>0 && pairs+t>=2?'T':'')];
+      for(const seed of [17,37,101])checkSeries(args,seed,30,12,formats);
+    }
     boundaryCases++;
   }
 }
@@ -130,4 +136,87 @@ assert.ok(state.rounds.filter(r=>r.state==='planned').flatMap(r=>r.courts.flatMa
 act('roster',{people});
 act('regenerate');
 assert.ok(state.rounds.filter(r=>r.state==='planned').some(r=>r.courts.some(c=>[c.teamA,c.teamB].some(team=>team.length===3))));
+
+
+// Four free players with unequal personal histories still have six legal
+// partnerships when all must play. A fixed trio and fixed pair stay intact.
+{
+  const group=(...participationIds)=>({participationIds});
+  const fixedGroups=[group('E','F','G'),group('H','I')];
+  const people=Array.from('ABCDEFGHI',participationId=>({participationId,attending:true}));
+  let st=core.create({practiceId:'PARTNERS',people,fixedGroups,enabledCourts:[1,2],
+    lookaheadCount:4,excludedIds:['C','D','H']});
+  let op=0;
+  function action(kind,extra={}){
+    st=core.action(st,kind,{operationId:'partners-'+(++op),expectedSessionVersion:st.sessionVersion,
+      expectedSettingsVersion:st.settingsVersion,...extra});
+  }
+  action('start');
+  for(const id of ['C','D','H'])action('status',{participationId:id,status:'include'});
+  action('regenerate');
+  for(let i=0;i<20;i++)action('advance');
+  const partnerships=new Map();
+  for(const round of st.rounds.slice(1,21)){
+    assert.equal(round.courts.length,2);
+    for(const team of round.courts.flatMap(c=>[c.teamA,c.teamB])){
+      if(!team.every(p=>'ABCD'.includes(p)))continue;
+      const key=team.slice().sort().join('');
+      partnerships.set(key,(partnerships.get(key)||0)+1);
+    }
+  }
+  assert.equal(partnerships.size,6);
+  assert.ok(Math.max(...partnerships.values())-Math.min(...partnerships.values())<=3);
+}
+
+// Independent small-roster oracle. Enumerate player subsets and validate
+// whole-group sides and even loose players before counting complete courts.
+for(const args of [[3,1,1,4,2],[2,2,1,1,2],[0,1,2,3,1],[3,0,1,4,2]]){
+  const {ids,people,settings}=fixture(...args),singles=new Set(settings.singlesIds);
+  const grouped=new Set(settings.fixedGroups.flatMap(g=>g.participationIds));
+  const legal=[];
+  for(let mask=0;mask<2**ids.length;mask++){
+    const chosen=ids.filter((_,i)=>mask & (1<<i));
+    const s=chosen.filter(id=>singles.has(id)).length;
+    const loose=chosen.filter(id=>!singles.has(id)&&!grouped.has(id)).length;
+    const groups=settings.fixedGroups.map(g=>g.participationIds.filter(id=>chosen.includes(id)).length);
+    if(s%2 || loose%2 || groups.some((n,i)=>n>0 && n!==settings.fixedGroups[i].participationIds.length))continue;
+    const sides=groups.filter(Boolean).length+loose/2;
+    const courts=(s+sides)/2;
+    if(sides%2===0 && courts>0 && courts<=args[4])legal.push({courts,chosen});
+  }
+  const capacity=Math.max(...legal.map(x=>x.courts));
+  const candidates=legal.filter(x=>x.courts===capacity);
+  for(const seed of [17,37,101]){
+    // Fixed groups can be registered after people accumulated different play counts.
+    const history=[];
+    for(let r=0;r<4;r++){
+      const players=[ids[(r+seed)%ids.length],ids[(r+seed+1)%ids.length]];
+      history.push({state:'completed',courts:[{teamA:players.slice(0,1),teamB:players.slice(1)}]});
+    }
+    const counts=ids.map(id=>history.filter(r=>r.courts.some(c=>[...c.teamA,...c.teamB].includes(id))).length);
+    const vector=chosen=>counts.map((n,i)=>n+Number(chosen.includes(ids[i]))).sort((a,b)=>a-b);
+    function compare(a,b){for(let i=0;i<a.length;i++)if(a[i]!==b[i])return b[i]-a[i];return 0;}
+    const optimal=candidates.map(c=>vector(c.chosen)).sort(compare)[0];
+    const round=core.generateOne(people,settings,history,5,seed,1);
+    assert.equal(round.courts.length,capacity);
+    assert.deepEqual(vector(round.courts.flatMap(c=>[...c.teamA,...c.teamB])),optimal);
+  }
+}
+
+// Forming fixed groups mid-practice can give partners equal counts but quite
+// different consecutive runs. Compare the longest active streak in each group.
+{
+  const people=Array.from('ABCDEFGWXYZ',participationId=>({participationId,attending:true}));
+  const settings={enabledCourts:[1],excludedIds:Array.from('WXYZ'),
+    fixedGroups:['AB','CD','EFG'].map(s=>({participationIds:Array.from(s)}))};
+  const played=[[1,2,3,4,5,6,7,15],[8,9,10,11,12,13,14,15],
+    [1,2,3,4,5,6,14,15],[1,2,3,4,5,6,14,15]];
+  const history=Array.from({length:15},(_,i)=>({state:'completed',roundNumber:i+1,
+    courts:played.flatMap((rounds,j)=>rounds.includes(i+1)?
+      [{courtNumber:j+1,teamA:['ABCD'[j]],teamB:['WXYZ'[j]]}]:[])}));
+  for(const seed of [17,37,101]){
+    const r=core.generateOne(people,settings,history,16,seed,120);
+    assert.deepEqual(r.courts.flatMap(c=>[...c.teamA,...c.teamB]).sort(),Array.from('CDEFG'));
+  }
+}
 console.log('#1078 format fairness passed',boundaryCases,'boundary cases,',series.length*3,'50-round series');

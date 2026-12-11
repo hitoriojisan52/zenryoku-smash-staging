@@ -172,10 +172,16 @@ const engineScope={};
     // Within each team size, picking the least-played members first maximizes
     // the sorted post-round counts. Compare every member of a saved group:
     // members can have different histories when the group was formed mid-session.
-    function sortedTeams(teams){
-      return shuffle(teams,random).map(members=>({members,
-        counts:members.map(count).sort(asc),runs:members.map(p=>streak.get(p)).sort(asc)
-      })).sort((a,b)=>compareRanks(a.counts,b.counts)||compareRanks(a.runs,b.runs)).map(t=>t.members);
+    function sortedTeams(teams,preferStreaks){
+      return shuffle(teams,random).map(members=>{
+        var runs=members.map(p=>streak.get(p));
+        return {members,counts:members.map(count).sort(asc),
+          longestRest:Math.max(0,...runs.map(n=>-n)),
+          savedRest:runs.reduce((sum,n)=>sum+(1-Math.min(n,0))**2,0),
+          longestRun:Math.max(0,...runs)};
+      }).sort((a,b)=>compareRanks(a.counts,b.counts)||(preferStreaks &&
+        (b.longestRest-a.longestRest||b.savedRest-a.savedRest||a.longestRun-b.longestRun)))
+        .map(t=>t.members);
     }
     var fixedKeys=new Set(fixedPairs.map(t=>pairKey(...t)));
     var best=null,bestRank=null;
@@ -184,11 +190,17 @@ const engineScope={};
       var ss=shuffle(singlePlayers,random).sort(byPriority),dd=shuffle(loose,random).sort(byPriority);
       var pairs=fixedPairs.slice();
       for(var j=0;j+1<dd.length;j+=2)pairs.push([dd[j],dd[j+1]]);
-      pairs=sortedTeams(pairs);
-      var triples=sortedTeams(trios);
+      pairs=sortedTeams(pairs,iter%2===0);
+      var triples=sortedTeams(trios,iter%2===0);
       for(var a of alloc){
         var courts=[],chosenS=shuffle(ss.slice(0,2*a.singles),random);
-        var chosenP=shuffle(pairs.slice(0,a.pairs),random),chosenT=shuffle(triples.slice(0,a.trios),random);
+        // A provisional free pair selects two people for this allocation.
+        // Partner selection must still be free to cross play-count cohorts.
+        var selectedPairs=pairs.slice(0,a.pairs);
+        var freePlayers=shuffle(selectedPairs.filter(t=>!fixedKeys.has(pairKey(...t))).flat(),random);
+        var selectedFixed=selectedPairs.filter(t=>fixedKeys.has(pairKey(...t)));
+        while(freePlayers.length)selectedFixed.push([freePlayers.pop(),freePlayers.pop()]);
+        var chosenP=shuffle(selectedFixed,random),chosenT=shuffle(triples.slice(0,a.trios),random);
         function add(teamA,teamB){
           courts.push({teamA,teamB,fixedPairIds:[teamA,teamB].filter(t=>t.length===2)
             .map(t=>pairKey(...t)).filter(k=>fixedKeys.has(k))});
