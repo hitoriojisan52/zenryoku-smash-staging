@@ -126,15 +126,15 @@ assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp2').play
 assert(!JSON.stringify(exportData).includes(subjects.alice));assert(!JSON.stringify(exportData).includes('memo'));
 const pv=(await pref()).members.find(m=>m.memberId==='alice');
 await call('saveEntryProfile','admin',{operationId:op(),memberId:'alice',expectedVersion:pv.version,gender:'female',birthDate:'2001-02-03',associationYears:[{year:2026,status:'not_registered'}]});
-exportData=await exportCall('admin','assoc1');assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp1').players[0].birthDate,'2001-02-03');assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp1').players[0].associationStatus,'registered');assert.equal((await exportCall('admin','assoc1',2027)).applications[0].players[0].associationStatus,'registered');
+exportData=await exportCall('admin','assoc1');assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp1').players[0].birthDate,null);assert.equal(exportData.applications.find(x=>x.applicationId==='assocapp1').players[0].associationStatus,'registered');assert.equal((await exportCall('admin','assoc1',2027)).applications[0].players[0].associationStatus,'registered');
 const profileNow=(await pref()).members.find(m=>m.memberId==='alice'),oldYears=db0.prepare('SELECT * FROM app_entry_association_years WHERE member_id=?').all('alice');const profileNoYear={operationId:op(),memberId:'alice',expectedVersion:profileNow.version,gender:'female',birthDate:profileNow.birthDate};assert.equal((await call('saveEntryProfile','admin',profileNoYear)).version,profileNow.version+1);assert.equal((await call('saveEntryProfile','admin',profileNoYear)).version,profileNow.version+1);assert.deepEqual(db0.prepare('SELECT * FROM app_entry_association_years WHERE member_id=?').all('alice'),oldYears);
 assert.equal((await exportCall('admin','freeCup2')).applications.length,0); // pending only
 // Authentic trio composition, distinct from singles/same-sex doubles rank.
 const tka={id:'entry-tka-role',label:'出場順（TKA）',scope:'player',type:'choice',required:true,maxLength:1,choices:['T','K','A']};const trio={id:'trio',name:'トリダブ',playerCount:3,genderRule:'trio_2m1f',ranks:['A','B'],fields:[{id:'team',label:'トリオ名',scope:'team',type:'text',required:true,maxLength:6,choices:[]},tka]};
 await makeCup('trioCup','2027-03-03',trio);
-const trioPlayers=[{memberId:'alice'},{memberId:'bob'},{memberId:null,name:'架空外部選手',affiliation:'架空',gender:'male',consent:true}];
+const trioPlayers=[{memberId:'alice'},{memberId:'bob'},{memberId:null,name:'架空外部選手',affiliation:'架空',gender:null,consent:true}];
 const trioApp={...makeApp('trioCup','trioApp','trio',trioPlayers[0],{team:{team:'全力組'},players:['T','K','A'].map(v=>({'entry-tka-role':v}))},'A'),players:trioPlayers};
-await reject('changeEntryApplication','admin',{...trioApp,players:[...trioPlayers.slice(0,2),{...trioPlayers[2],gender:'female'}]},'invalid_input','ENTRY_GENDER');
+// External gender is not required; retain field/TKA and all other guards below.
 await reject('changeEntryApplication','admin',{...trioApp,answers:{team:{team:'七文字以上の名前'},players:['T','K','A'].map(v=>({'entry-tka-role':v}))}},'invalid_input','ENTRY_FIELDS');
 await reject('changeEntryApplication','admin',{...trioApp,answers:{...trioApp.answers,players:['T','T','A'].map(v=>({'entry-tka-role':v}))}},'invalid_input','ENTRY_TKA');await reject('changeEntryApplication','admin',{...trioApp,answers:{...trioApp.answers,players:[{}, {}, {}]}},'invalid_input','ENTRY_TKA');
 await call('changeEntryApplication','admin',trioApp);
@@ -385,11 +385,10 @@ assert.throws(()=>fieldApi.normalizeFields([{...composition,choices:['男子0人
 const tReq={...tournament,operationId:op(),tournamentId:'teamCup',eventDate:'2027-04-03',recruitmentDeadline:null,associationDeadline:null,expectedVersion:0,recruitmentOpen:true,categories:[specialTeam]};
 await reject('saveEntryTournament','admin',{...tReq,categories:[{...specialTeam,playerCount:5}]},'invalid_input','ENTRY_TEAM_COMPOSITION');
 await call('saveEntryTournament','admin',tReq);
-const teamPlayers=[{memberId:'alice'},{memberId:'bob'},{memberId:null,name:'架空チーム外部女',affiliation:'架空',gender:'female',consent:true},{memberId:null,name:'架空チーム外部男',affiliation:'架空',gender:'male',consent:true}];
+const teamPlayers=[{memberId:'alice'},{memberId:'bob'},{memberId:null,name:'架空チーム外部女',affiliation:'架空',gender:null,consent:true},{memberId:null,name:'架空チーム外部男',affiliation:'架空',gender:null,consent:true}];
 const teamAnswers={team:{},players:['2部','3部','未設定','2部'].map(v=>({'entry-team-singles-rank':v}))};
 const teamApp={...makeApp('teamCup','teamApp','team4',teamPlayers[0],teamAnswers,null),players:teamPlayers};
-await reject('changeEntryApplication','admin',{...teamApp,players:[...teamPlayers.slice(0,3),{...teamPlayers[3],gender:'female'}]},'invalid_input','ENTRY_GENDER');
-await reject('changeEntryApplication','admin',{...teamApp,players:[...teamPlayers.slice(0,3),{...teamPlayers[3],gender:null}]},'invalid_input','ENTRY_GENDER');
+// A legacy composition field remains readable; external players exempt the application from gender validation.
 await reject('changeEntryApplication','admin',{...teamApp,answers:{...teamAnswers,team:{'entry-team-composition':'男子2人・女子2人'}}},'invalid_input','ENTRY_FIELDS');
 await reject('changeEntryApplication','admin',{...teamApp,answers:{...teamAnswers,players:[{},...teamAnswers.players.slice(1)]}},'invalid_input','ENTRY_FIELDS');
 await reject('changeEntryApplication','admin',{...teamApp,answers:{...teamAnswers,players:[{'entry-team-singles-rank':'1部'},...teamAnswers.players.slice(1)]}},'invalid_input','ENTRY_FIELDS');
@@ -397,5 +396,14 @@ await call('changeEntryApplication','admin',teamApp);
 const teamOutput=(await exportCall('admin','teamCup')).applications[0];assert.deepEqual(teamOutput.players.map(p=>p.fields['entry-team-singles-rank']),['2部','3部','未設定','2部']);assert(!Object.hasOwn(teamOutput.teamFields,'entry-team-composition'));assert.equal(db0.prepare('SELECT rank_kind FROM app_entry_categories WHERE tournament_id=?').get('teamCup').rank_kind,'none');
 const savedTeam=(await call('readEntryTournaments','alice',{})).tournaments.find(t=>t.tournamentId==='teamCup');assert.deepEqual(savedTeam.categories[0].fields,specialTeam.fields);assert(!JSON.stringify(savedTeam.applications[0].answers).includes('entry-team-composition'));
 await reject('saveEntryTournament','admin',{...tReq,operationId:op(),expectedVersion:1,categories:[{...specialTeam,fields:[{...composition,choices:['男子1人・女子3人']},individualRanks]}]},'conflict','ENTRY_EXISTING_APPLICATIONS');
-console.log('PASS custom team: exact verified gender composition, rank declarations, rejection of tampered config and missing ranks, export and existing application guard');
+console.log('PASS custom team: external gender exemption, rank declarations, rejection of tampered config and missing ranks, export and existing application guard');
+// #731: all-known gender mismatch is still rejected; one unknown member exempts the whole application.
+const mdRedesign={id:'md',name:'男子ダブルス',playerCount:2,genderRule:'male',ranks:[],fields:[]};
+await makeCup('genderRedesignCup','2027-04-04',mdRedesign);
+const genderApp={...makeApp('genderRedesignCup','genderRedesignApp','md',{memberId:'alice'},{team:{},players:[{},{}]},null),players:[{memberId:'alice'},{memberId:'bob'}]};
+await reject('changeEntryApplication','admin',genderApp,'invalid_input','ENTRY_GENDER');
+await reject('changeEntryApplication','admin',{...genderApp,players:[{memberId:'alice'},{memberId:'alice'}]},'conflict','ENTRY_DUPLICATE_OR_COUNT');
+await reject('changeEntryApplication','admin',{...genderApp,players:[{memberId:'alice'},{memberId:'inactive'}]},'invalid_input','ENTRY_MEMBER_CHANGED');
+assert.equal((await call('changeEntryApplication','admin',{...genderApp,players:[{memberId:'alice'},{memberId:'other'}]})).status,'approved');
+console.log('PASS #731 gender: known mismatch rejects, unknown member allowed, duplicate and inactive member still reject');
 })().catch(e=>{console.error(e);process.exitCode=1});

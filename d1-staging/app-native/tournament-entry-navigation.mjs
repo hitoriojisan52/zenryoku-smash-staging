@@ -11,7 +11,7 @@ export function entryLaunchTarget(search,enabled){
  if(nested&&[...q.keys()].some(k=>!['entry','tournamentId','view','returnTo'].includes(k)))return null;
  const ids=q.getAll('tournamentId'),views=q.getAll('view'),returns=q.getAll('returnTo');
  if(returns.length>1||returns.length&&returns[0]!=='smash')return null;
- if(ids.length>1||views.length>1||ids.length&&views.length||ids.length&&!/^[A-Za-z0-9_-]{1,100}$/.test(ids[0])||views.length&&!['profiles','history'].includes(views[0]))return null;
+ if(ids.length>1||views.length>1||ids.length&&!/^[A-Za-z0-9_-]{1,100}$/.test(ids[0])||views.length&&!(ids.length?['manage','events']:['profiles','history']).includes(views[0]))return null;
  const args=new URLSearchParams();if(ids.length)args.set('tournamentId',ids[0]);if(views.length)args.set('view',views[0]);if(returns.length)args.set('returnTo','smash');return '/d1-app/liff/tournament-entry.html'+(args.size?'?'+args.toString():'');
 }
 export function entryPageSelection(search){

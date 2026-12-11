@@ -36,6 +36,11 @@ with sync_playwright() as p:
             assert fixture.count(anchor)==1
             fixture=fixture.replace(anchor,'<style nonce="'+nonce+'">'+file.read_text()+'</style>')
         fixture=fixture.replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','')
+        # Intercept only the fixed navigation side effect; the real handler and
+        # query-dependent branch run in the browser. This fixture cannot navigate.
+        target_call="location.replace('/d1-app/liff/my-smash.html')"
+        assert fixture.count(target_call)==1
+        fixture=fixture.replace(target_call,"window.closedBy.push('smash')")
         page.set_content(fixture)
         assert page.locator('body').get_attribute('data-sky-theme')=='premium-sport'
         assert page.evaluate("getComputedStyle(document.body).getPropertyValue('--sky-blue').trim()")=='#1565a8'
@@ -70,12 +75,19 @@ with sync_playwright() as p:
                 page.locator('.form').get_by_role('button',name='✕ 閉じる',exact=True).click()
             page.get_by_role('tab',name='大会一覧').click();expect(page.get_by_text('別大会',exact=True)).to_be_visible()
         previous_url=page.url
-        page.evaluate('''(mode)=>{window.closedBy=[];window.close=()=>window.closedBy.push('browser');window.liff={isInClient:()=>mode!=='external',closeWindow:()=>{if(mode==='failure')throw Error('SDK failure');window.closedBy.push('liff')}}}''', 'failure' if target=='?tournamentId=unknown' else 'liff' if 'returnTo=smash' in target else 'external')
-        page.locator('#entryClose').click();expect(page.locator('.entry-shell')).to_be_hidden();expect(page.locator('#entryClosed')).to_be_visible()
-        assert page.evaluate('window.closedBy')==(['liff'] if 'returnTo=smash' in target else ['browser'])
+        page.evaluate('''(mode)=>{window.closedBy=[];window.close=()=>window.closedBy.push('browser');window.liff={isInClient:()=>mode!=='external',closeWindow:()=>{if(mode==='failure')throw Error('SDK failure');window.closedBy.push('liff')}}}''', 'failure' if target=='?tournamentId=unknown' else 'liff' if admin or 'returnTo=smash' in target else 'external')
+        page.locator('#entryClose').click()
+        if 'returnTo=smash' in target:
+            expect(page.locator('.entry-shell')).to_be_visible()
+            expect(page.locator('#entryClosed')).to_be_hidden()
+            assert page.evaluate('window.closedBy')==['smash']
+        else:
+            expect(page.locator('.entry-shell')).to_be_hidden()
+            expect(page.locator('#entryClosed')).to_be_visible()
+            assert page.evaluate('window.closedBy')==(['liff'] if admin and target!='?tournamentId=unknown' else ['browser'])
         assert page.url==previous_url
         assert not errors,errors
         assert all(u.startswith('/d1-app/v1/') for u in calls)
         page.close()
     browser.close()
-print('PASS candidate DOM with nonce CSP and injected query: targeted tournament, inaccessible target, admin profile entry, recruitment link copy, return to full list, LIFF close and browser fallback without navigation')
+print('PASS candidate DOM with nonce CSP and injected query: targeted tournament, inaccessible target, admin profile entry, recruitment link copy, return to full list, fixed My Smash return, LINE close and browser fallback without navigation')

@@ -5,7 +5,9 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
  const replace=(s,a,b,n=1)=>{if(typeof s!=='string'||s.split(a).length!==n+1)fail();return s.split(a).join(b)};
  if(![10,12].includes(version))fail();
  const literal=JSON.stringify,full=target.fullLiffId;
- let tabs=replace(tabsSource,"if(![7,8,9,10,11,12].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!=="+version+"||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
+ let tabs=replace(tabsSource,"if(![7,8,9,10,11,12,13].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!=="+version+"||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
+ // V13 is staging-only. Remove its exact source block from fixed closed production builds.
+ tabs=replace(tabs,"  // V13 is the new open catalog candidate. Do not change already provisioned V11/V12 IDs.\n  if(version===13){body=[u(0,150,1200,120,'大会エントリー','tournamentEntry'),...body.map(t=>({...t,bounds:{...t.bounds,y:t.bounds.y===150?270:540,height:270}}))];}\n",'');
  const oldGuard=tabs.split('\n').find(l=>l.includes("full===tall||full.split"));
  if(!oldGuard||!oldGuard.includes("RICH_MENU_NO_GO"))fail();
  tabs=replace(tabs,oldGuard," // Exact Full-only target checked above; historical Tall generation is unavailable.");
@@ -70,7 +72,7 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
  messaging=messaging.slice(0,a)+"export const messagingReady=productionMessagingReady;\n"+messaging.slice(b);
  messaging=replace(messaging,"2012771887-50YzlwL5",full,4);
  messaging=replace(messaging,"(participantTallId(env)||'"+full+"?entry=participants')","'"+full+"?entry=participants'");
- messaging=replace(messaging,"^zs-v(?:[789]|10|11|12):","^zs-prd-v"+version+":");
+ messaging=replace(messaging,"^zs-v(?:[789]|10|11|12|13):","^zs-prd-v"+version+":");
  if(messaging.includes('2012771887-50YzlwL5')||tabs.includes("'https://liff.line.me/'+tall"))fail();
  return Object.freeze({tabs,menus,messaging});
 }

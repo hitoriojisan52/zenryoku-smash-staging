@@ -742,13 +742,25 @@ const {DatabaseSync}=require('node:sqlite');
    assert.equal((await stageEntry('association-detail',bh,signedSelection,documentFetch)).status,403);assert.equal(associationCalls.length,0);
    const detailResponse=await stageEntry('association-detail',ah,signedSelection,documentFetch);assert.equal(detailResponse.status,200);const detailData=(await detailResponse.json()).data;assert.equal(detailData.files.length,1);assert.equal(detailData.files[0].kind,'guidance');assert.equal(Buffer.from(detailData.files[0].base64,'base64').toString(),'%PDF-1.4\nfixture');assert.deepEqual(associationCalls,[associationOrigin+'/fixture.pdf']);
    const mid=boundI.memberId,day='2027-01-10';
-   await data('profile',ah,{operationId:'entry-http-profile-1',memberId:mid,expectedVersion:0,gender:'female',birthDate:'1995-04-10',associationYears:[{year:2026,status:'registered'}]});
+   const profile={operationId:'entry-http-profile-1',memberId:mid,expectedVersion:0,gender:'female',birthDate:'1995-04-10',associationYears:[{year:2026,status:'registered'}]};
+   await data('profile',ah,profile,403);await data('profiles',ah,{},403);
+   sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/developer-candidate.sql'),'utf8'));
+   ee.APP_NATIVE_DEVELOPER_ENABLED='true';ee.ZS_APP_STAGE_MESSAGING_ENABLED='true'; // Required by the existing developer configuration guard; fixture only.
+   await data('profile',ah,profile,403);await data('profiles',ah,{},403);
+   const fixtureDeveloper=sql.prepare('SELECT member_id FROM members WHERE line_user_id=? AND active=1 AND is_admin=1').get(sub).member_id;
+   sql.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run(fixtureDeveloper,'1'.repeat(64));
+   await data('profile',ah,profile);assert.equal((await data('profiles',ah,{})).members.find(x=>x.memberId===mid).birthDate,'1995-04-10');
+   await data('profiles',bh,{},403);
+   sql.prepare('UPDATE app_developer_accounts SET elevated=0 WHERE member_id=?').run(fixtureDeveloper);
+   await data('profile',ah,profile,403);await data('profiles',ah,{},403);await data('lookup',ah,{kind:'profile',operationId:profile.operationId},403);
+   sql.prepare('UPDATE app_developer_accounts SET elevated=1 WHERE member_id=?').run(fixtureDeveloper);
+   assert.equal((await data('lookup',ah,{kind:'profile',operationId:profile.operationId})).found,true);
    const legacy={operationId:'entry-http-cup-1',tournamentId:'entry-http-cup',expectedVersion:0,name:'架空大会',eventDate:day,venue:'架空会場',recruitmentOpen:true,recruitmentDeadline:null,associationDeadline:null,categories:[{id:'single',name:'シングルス',playerCount:1,genderRule:'any',ranks:['3部'],rankKind:'singles'}]};
    const oldRegistration=await reqEntry('tournament',ah,legacy);assert.equal(oldRegistration.status,400);assert.equal((await oldRegistration.json()).detail,'ENTRY_REGISTRATION_REVIEW');assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_entry_tournaments').get().n,0);
-   const t={...legacy,recruitmentOpen:false,recruitmentDeadline:'2026-12-10T14:59:00.000Z',associationDeadline:'2026-12-15',registration:{reviewed:true,layout:null}};
+   const t={...legacy,recruitmentOpen:false,recruitmentDeadline:'2026-12-10T14:59:00.000Z',associationDeadline:'2026-12-15',associationDeadlineAt:'2026-12-15T14:59:00.000Z',multipleCategoriesAllowed:false,categories:[{id:'LS',name:'女子シングルス',playerCount:1,genderRule:'female',ranks:['1部','2部','3部'],rankKind:'singles'}],scheduleOverrides:[{categoryId:'LS',rankKey:'',eventDate:day,venue:'架空会場',recruitmentDeadline:null,associationDeadlineAt:null}],registration:{reviewed:true,layout:null,skipExcel:true,mode:'simple-v1'}};
    assert.equal((await data('tournament',ah,t)).version,1);assert.equal(sql.prepare('SELECT recruitment_open FROM app_entry_tournaments WHERE tournament_id=?').get(t.tournamentId).recruitment_open,0);assert.equal((await data('list',bh,{})).tournaments.length,0);
    const {registration:reviewedRegistration,...openBody}=t;assert.equal((await data('tournament',ah,{...openBody,operationId:'entry-http-cup-2',expectedVersion:1,recruitmentOpen:true})).version,2);assert.equal((await data('list',bh,{})).tournaments[0].name,'架空大会');
-   const app={operationId:'entry-http-app-1',applicationId:'entry-http-application',tournamentId:t.tournamentId,expectedVersion:0,ownerMemberId:mid,categoryId:'single',action:'submit',rank:'3部',players:[{memberId:mid}],reason:'',memo:'架空審査情報',ackExternalDuplicate:false};
+   const app={operationId:'entry-http-app-1',applicationId:'entry-http-application',tournamentId:t.tournamentId,expectedVersion:0,ownerMemberId:mid,categoryId:'LS',action:'submit',rank:'3部',players:[{memberId:mid}],reason:'',memo:'架空審査情報',ackExternalDuplicate:false};
    assert.equal((await data('application',bh,app)).status,'pending');
    assert.equal((await data('lookup',bh,{kind:'application',operationId:app.operationId})).found,true);
    const approve={...app,operationId:'entry-http-app-2',expectedVersion:1,action:'approve'};
@@ -758,7 +770,7 @@ const {DatabaseSync}=require('node:sqlite');
    assert.equal((await data('export',ah,{tournamentId:t.tournamentId,associationYear:2026})).applications.length,1);
    const page=await worker(new Request(origin+'/d1-app/liff/tournament-entry.html?tournamentId='+t.tournamentId,{headers:bh}),ee,{clock:()=>now,legacyAssets:{'tournament-entry.html':fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8')}});
    assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/script-src 'self' 'nonce-/);assert.match(page.headers.get('content-security-policy'),/style-src 'self' 'nonce-/);const entryHtml=await page.text();assert.match(entryHtml,/大会エントリー/);for(const name of ['style.css','stage-ui.css','d1-sky-premium.css'])assert.ok(entryHtml.includes('href="'+name+'"'));assert.match(entryHtml,/data-sky-theme="premium-sport"/);
-   const roster=await lc('member/manage/list',ah,{},ee);assert.equal(roster.status,200);assert(JSON.stringify(await roster.json()).includes('1995-04-10'));
+   const roster=await lc('member/manage/list',ah,{},ee);assert.equal(roster.status,200);assert(!JSON.stringify(await roster.json()).includes('1995-04-10'));
    assert.equal((await lc('member/manage/list',bh,{},ee)).status,403);for(const [route,body] of [['list',{}],['history',{mode:'mine'}]]){const visible=JSON.stringify(await data(route,bh,body));assert(!/birthDate|birth_date|1995-04-10|生年月日/.test(visible));}
    // Actual member withdrawal in a cloned DB: the added privacy triggers must
    // not disturb the existing retirement workflow or historical finance rows.
