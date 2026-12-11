@@ -45,7 +45,7 @@ function notificationCronPair(cron){return Array.isArray(cron)&&cron.length===2&
 const TOURNAMENT_SCHEMA='d1-staging/app-native/my-smash-candidate.sql';
 const ENTRY_SCHEMA='d1-staging/app-native/tournament-entry-schema-candidate.sql';
 const entryDeployment=require('./tournament-entry-deployment-witness.cjs');
-const {ENTRY_RELEASE_PAUSED,ENTRY_PAUSED_HTML}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
+const {ENTRY_RELEASE_PAUSED,ENTRY_STAGE_VALIDATION,ENTRY_PAUSED_HTML}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
 const entryStageUpgrade=require('./tournament-entry-stage-upgrade.cjs');
 const SMASH_READ_SCHEMA='d1-staging/app-native/my-smash-publication-candidate.sql';
 const SMASH_STORE_SCHEMA='d1-staging/app-native/my-smash-store-candidate.sql';
@@ -247,7 +247,7 @@ function config(c,dir,assets,initialOverrides){
  const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
  const revision=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?process.env.GITHUB_SHA:null;
  const buildInfo=revision?{revision,builtAt:new Date().toISOString()}:null;
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(assets,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(assets,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,entryStageValidation:'+ENTRY_STAGE_VALIDATION+',waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
@@ -2349,7 +2349,7 @@ async function main(){
       console.log('ZS_APP_STAGE_TOURNAMENT_READY: exact UI and anonymous refusal; actual authenticated operations require device');
      }
      stageWitnessPhase('ENTRY_PUBLIC');
-     if(schemaMode.entryState&&ENTRY_RELEASE_PAUSED){
+     if(schemaMode.entryState&&ENTRY_RELEASE_PAUSED&&!ENTRY_STAGE_VALIDATION){
       for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const res=await witnessFetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==404)stop('ENTRY_PAUSED_ASSET_WITNESS_FAILED');}
       for(const route of ['list','association-list','association-detail','tournament','application']){const denied=await witnessFetch(c.origin+'/d1-app/v1/tournament-entry/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==404)stop('ENTRY_PAUSED_PUBLIC_WITNESS_FAILED');}
       const lookup=await witnessFetch(c.origin+'/d1-app/v1/tournament-entry/lookup',{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(lookup.status!==401)stop('ENTRY_PAUSED_LOOKUP_WITNESS_FAILED');
@@ -2357,7 +2357,7 @@ async function main(){
       console.log('ZS_APP_STAGE_ENTRY_PAUSED_READY: exact disabled page, entry routes/assets blocked, authenticated receipt lookup retained');
      }else if(schemaMode.entryState){
       for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const res=await witnessFetch(c.origin+'/d1-app/liff/'+name,{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(res.status!==200||res.redirected||await res.text()!==deploymentAssets[name])stop('ENTRY_ASSET_WITNESS_FAILED');}
-      for(const route of ['list','association-list','association-detail']){const denied=await witnessFetch(c.origin+'/d1-app/v1/tournament-entry/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('ENTRY_PUBLIC_WITNESS_FAILED');}
+      for(const route of ['list','association-list','association-detail','tournament','application','lookup']){const denied=await witnessFetch(c.origin+'/d1-app/v1/tournament-entry/'+route,{method:'POST',cache:'no-store',redirect:'manual',headers:{origin:c.origin,'x-zs-request':'1','content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});if(denied.status!==401)stop('ENTRY_PUBLIC_WITNESS_FAILED');}
       const page=await witnessFetch(c.origin+'/d1-app/liff/tournament-entry.html',{method:'GET',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});if(page.status!==303||page.headers.get('location')!=='/d1-app/liff/?entry=tournamentEntry')stop('ENTRY_PAGE_WITNESS_FAILED');
       console.log('ZS_APP_STAGE_ENTRY_CORE_READY: exact assets, anonymous API refusal and LINE login redirect; actual authenticated operations require device');
      }

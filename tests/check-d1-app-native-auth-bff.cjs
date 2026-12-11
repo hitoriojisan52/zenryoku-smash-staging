@@ -731,6 +731,13 @@ const {DatabaseSync}=require('node:sqlite');
    for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js'])assert.equal((await pausedRequest('/d1-app/liff/'+name)).status,404);
    assert.equal((await pausedRequest(P+'tournament-entry/lookup','POST',ah,{operationId:'entry-pause-lookup-fixture',kind:'tournament'})).status,200);
    assert.equal(associationCalls.length,0);
+   // Same outer Worker, now with the exact stage identity and generated HTTP opt-in.
+   // The auth fixture's original tokens are not valid for this different identity.
+   const validationEnv={...stageEnv,LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629'};
+   const validationRequest=(url,method='GET',head={},body=null,e=validationEnv)=>handleBusinessStage(new Request(stageOrigin+url,{method,headers:{...head,origin:stageOrigin},...(body===null?{}:{body:JSON.stringify(body)})}),e,{clock:()=>now,fetchImpl:noUpstream,entryStageValidation:true,legacyAssets:{'d1-tournament-entry-documents.js':'fixture','d1-tournament-entry-export.js':'fixture'}});
+   for(const route of entryRoutes(P).values())assert.equal((await validationRequest(P+'tournament-entry/'+route.name,'POST',anonymous,{})).status,401,route.name);
+   for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const result=await validationRequest('/d1-app/liff/'+name);assert.equal(result.status,200);assert.equal(await result.text(),'fixture');}
+   for(const flag of ['APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'])assert.equal((await validationRequest(P+'tournament-entry/list','POST',anonymous,{}, {...validationEnv,[flag]:'true'})).status,404,flag);
    const associationHttp=(head,fetcher)=>stageEntry('association-list',head,{},fetcher);
    const refusal=async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');assert.equal(opt.credentials,'omit');return new Response(null,{status:429});};
    assert.equal((await associationHttp(bh,refusal)).status,403);assert.equal(associationCalls.length,0);

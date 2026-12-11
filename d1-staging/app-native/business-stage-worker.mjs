@@ -3,7 +3,7 @@ import {handleAppNativeWorker,receiptLegacyCloseStage,financeRecoveryStage,recei
 import {lineLastAccessEnabled} from './member-last-access.mjs';
 import releasePolicy from './tournament-entry-release-policy.cjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection} from './tournament-entry-navigation.mjs';
-const {entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
+const {entryStageValidationAllowed,entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
 import {settleEntryRewards} from './tournament-entry-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
@@ -75,6 +75,9 @@ export async function handleBusinessStage(req,env,options={}){
   const liffOnly=scheduleOnly&&env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-');
   // Check the publication fence before exposing entry assets/routes or LINE hooks.
   // An existing, authenticated operation receipt remains read-only and available.
+  // The stage build alone can opt in; no request parameter/header or scheduled
+  // event can select this exception. The outer identity and ready guards remain.
+  if(liffOnly&&entryStageValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME,u.pathname===LINE_WEBHOOK_PATH))options={...options,entryReleasePaused:false};
   if(entryReleasePaused(env,options)){
    if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&req.method==='GET'&&(
       u.pathname==='/d1-app/liff/'&&entryLaunchTarget(u.search,true)||
