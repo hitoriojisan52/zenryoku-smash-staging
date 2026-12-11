@@ -135,7 +135,7 @@ function renderMemberEvents(){
  }
  // Preserve the existing notification target and own status without exposing a past-event browser.
  const own=e('details',undefined,'entry-own-status');own.append(e('summary','自分の申請状況'));
- const applications=(t?.applications??[]).filter(a=>a.status!=='withdrawn'&&(a.ownerMemberId===state.actorMemberId||a.status==='approved'&&a.players.some(p=>p.memberId===state.actorMemberId)));
+ const applications=(t?.applications??[]).filter(a=>a.status!=='withdrawn'&&(a.ownerMemberId===state.actorMemberId||a.status==='approved'&&(!state.isAdmin||a.players.some(p=>p.memberId===state.actorMemberId))));
  if(!applications.length)own.append(e('p','申請はありません。'));
  for(const a of applications){const c=t.categories.find(x=>x.id===a.categoryId);if(!c)continue;const item=e('section',undefined,'member-entry-card stack'),rank=a.finalRank??a.approvedRank??a.requestedRank;item.dataset.entryConfirmOwner='true';item.append(add(e('div',undefined,'row'),e('strong',entrySpeciesName(c)+(rank?' ／ '+rank:'')),badge(statuses[a.status]??a.status,a.status==='pending'?'wait':a.status==='approved'?'open':'')),entryNameLine(a.players,a.answers?.players));if(!past&&a.ownerMemberId===state.actorMemberId&&a.status==='pending'&&a.accepting)item.append(actions(btn('修正',()=>show(detail,entryForm(t,a,{fixedCategory:a.categoryId,selfService:true})),'primary'),writeBtn('削除',()=>withdrawOwnEntry(t,a,item),'danger')));if(a.answers?.team?.['entry-note'])item.append(e('p','備考：'+a.answers.team['entry-note']));own.append(item)}
  detail.append(own);lock();
