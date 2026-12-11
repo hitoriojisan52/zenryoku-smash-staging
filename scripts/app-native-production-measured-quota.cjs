@@ -4,9 +4,16 @@
 const {checkQuota}=require('./d1-quota-preflight.cjs');
 const stop=c=>{throw Error('PRODUCTION_INIT_PACKAGE_NO_GO_'+c)};
 const fail=c=>{throw Error('PRODUCTION_INIT_PREFLIGHT_NO_GO_'+c)};
-function verifyQuota(q,now=Date.now()){
- const at=Date.parse(q?.observedAt);
- if(q?.withinReserve!==true||!Number.isFinite(at)||at>now||now-at>300000||q.day!==new Date(now).toISOString().slice(0,10)||![q.rowsRead,q.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0)||q.rowsRead+50000>=3500000||q.rowsWritten+2000>=70000)stop('QUOTA');
+// #1078: one measured-read exception, never NO_DATA; default remains 70%.
+function readCeilingFor(policy,now){
+ if(policy===undefined)return 3500000;
+ if(policy!=='v12-2026-12-10'||!Number.isFinite(now)||new Date(now).toISOString().slice(0,10)!=='2026-12-10')stop('QUOTA');
+ return 4750000;
+}
+function verifyQuota(q,now=Date.now(),readPolicy){
+ const at=Date.parse(q?.observedAt),ceiling=readCeilingFor(readPolicy,now);
+ const reserveValid=readPolicy===undefined?q?.withinReserve===true:q?.withinReserve===(q?.rowsRead<3500000&&q?.rowsWritten<70000);
+ if(!reserveValid||!Number.isFinite(at)||at>now||now-at>300000||q.day!==new Date(now).toISOString().slice(0,10)||![q.rowsRead,q.rowsWritten].every(v=>Number.isSafeInteger(v)&&v>=0)||q.rowsRead+50000>=ceiling||q.rowsWritten+2000>=70000)stop('QUOTA');
  return true;
 }
 const requestReserve=1000,workerCeiling=70000; // existing production policy; unchanged
@@ -23,23 +30,24 @@ async function checkWorkerQuota({account,token,fetcher=fetch,now=Date.now()}={})
  if(g.length!==1||!Number.isSafeInteger(requests)||requests<0)fail('WORKER_ANALYTICS_UNKNOWN');
  return {day,observedAt:end,requests,withinReserve:requests+requestReserve<workerCeiling};
 }
-function verifyCombinedQuota(q,now=Date.now()){
- verifyQuota(q?.d1,now);
+function verifyCombinedQuota(q,now=Date.now(),readPolicy){
+ verifyQuota(q?.d1,now,readPolicy);
  const w=q?.worker,at=Date.parse(w?.observedAt);
  if(w?.withinReserve!==true||at<Date.parse(q.d1.observedAt)||w.day!==new Date(now).toISOString().slice(0,10)||!Number.isFinite(at)||at>now||now-at>300000||!Number.isSafeInteger(w.requests)||w.requests<0||w.requests+requestReserve>=workerCeiling)fail('WORKER_RESERVE');
  return true;
 }
-async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=checkQuota,readWorker=checkWorkerQuota,report=()=>{}}={}){
+async function collectQuota({account,token,fetcher=fetch,clock=Date.now,readD1=checkQuota,readWorker=checkWorkerQuota,report=()=>{},readPolicy}={}){
+ readCeilingFor(readPolicy,clock());
  const d1=await readD1({account,token,fetcher,now:clock()});
  const n=clock();
  const safeInt=v=>Number.isSafeInteger(v)&&v>=0?v:null;
  const safeTime=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString()===v?v:null;
- const d1Evidence={day:/^\d{4}-\d\d-\d\d$/.test(d1?.day||'')?d1.day:null,observedAt:safeTime(d1?.observedAt),rowsRead:safeInt(d1?.rowsRead),rowsWritten:safeInt(d1?.rowsWritten),readCeiling:3500000,writeCeiling:70000,readReserve:50000,writeReserve:2000};
- try{verifyQuota(d1,n)}catch(e){report('PUBLIC_D1_QUOTA_MEASURED',{...d1Evidence,decision:'STOP'});throw e}
+ const d1Evidence={day:/^\d{4}-\d\d-\d\d$/.test(d1?.day||'')?d1.day:null,observedAt:safeTime(d1?.observedAt),rowsRead:safeInt(d1?.rowsRead),rowsWritten:safeInt(d1?.rowsWritten),readCeiling:readCeilingFor(readPolicy,n),writeCeiling:70000,readReserve:50000,writeReserve:2000};
+ try{verifyQuota(d1,n,readPolicy)}catch(e){report('PUBLIC_D1_QUOTA_MEASURED',{...d1Evidence,decision:'STOP'});throw e}
  report('PUBLIC_D1_QUOTA_MEASURED',{...d1Evidence,decision:'PASS'});
  const worker=await readWorker({account,token,fetcher,now:clock()});
  const q={d1,worker},workerEvidence={day:/^\d{4}-\d\d-\d\d$/.test(worker?.day||'')?worker.day:null,observedAt:safeTime(worker?.observedAt),requests:safeInt(worker?.requests),ceiling:workerCeiling,reserve:requestReserve};
- try{verifyCombinedQuota(q,clock())}catch(e){report('PUBLIC_WORKER_QUOTA_MEASURED',{...workerEvidence,decision:'STOP'});throw e}
+ try{verifyCombinedQuota(q,clock(),readPolicy)}catch(e){report('PUBLIC_WORKER_QUOTA_MEASURED',{...workerEvidence,decision:'STOP'});throw e}
  report('PUBLIC_WORKER_QUOTA_MEASURED',{...workerEvidence,decision:'PASS'});return q;
 }
 
