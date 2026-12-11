@@ -2,6 +2,9 @@
 
 採用日：2026-11-22／機能完成優先へ改訂：2026-11-23。適用先：検証用 `hitoriojisan52/zenryoku-smash-staging` のGitHubと、通常のChatGPTおよび利用可能なCodex/ChatGPT Workでの開発。**確定済み業務仕様・D1移行承認境界・本番承認制を変更しない**。優先順位は [SPEC_PRIORITY_POLICY.md](SPEC_PRIORITY_POLICY.md) が上位。
 
+## 2026/12/11 最新承認：実ソースに基づくUI改修案の提示
+[本人訂正・共通ルール](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1078#issuecomment-7595271661)・[本人承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1078#issuecomment-7595341651)。画面改修案は最新対象版の実HTML/CSS/JS（生成時上書き含む）・共通テーマ・タイトル専用アイコン・文字/余白・ボタン色/位置/順序/活性・メッセージ位置を確認し、既存画面を基準に承認対象だけを変えた実際に近いサンプルを提示する。可能な限り実ソース派生HTMLをブラウザ描画し、架空データと必要な狭幅/状態を用いる。近似箇所・実機未検証を明記し、汎用モックや設計サンプルを実画面/配備済みと扱わない。未承認の配置・業務変更を含めない。追加課金・個人情報利用は不要。
+
 ## 2026/12/09 最新承認：設定操作のAI実行原則（D方式共通）
 
 [#789 確定方針](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/789#issuecomment-7548969323)・[#517 実行方式](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7548970330)・[実装承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7549125639)。Cron、公開入口、LINE Webhook・リッチメニュー、GAS/LIFF等の外部設定はユーザーがチャット上で承認、AIが調査・設定・読戻し・保存・復旧を担当。既存直接連携→標準API/既存自動実行→既存実行器の最小適合を優先し、直接管理画面操作不可だけを理由に手動依頼しない。新規汎用実行器・起動専用コミット・無断拡権・課金なし。同一承認の再要求不要、現行owner/独立Environment/単回認可/排他/非再送/実データ・無料運用保護は承認済代替の実装検証まで維持。本人作業不可避時のみ事前可否と具体手順。初回V9公開の限定欠測条件を通常運用へ拡大しない。設定実績・読戻し・復旧可能性と手動操作削減を確認し、未実証は明記する。

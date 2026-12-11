@@ -121,79 +121,121 @@ const engineScope={};
     penalty-=round.courts.length*100;
     return penalty;
   }
-  // Mixed rounds use the same shared history, regardless of match type.
-  // Allocate a variable number of courts to each pool, not a reserved court.
-  function generateMixed(people,settings,history,roundNumber,seed,tries,context,singlePlayers){
-    var singleSet=new Set(singlePlayers),loose=context.singles.filter(function(p){return !singleSet.has(p);});
-    var fixedTeams=context.groups.map(function(g){return {members:g.participationIds.slice(),fixed:g.kind==='pair'};});
-    var maxS=Math.floor(singlePlayers.length/2),maxD=Math.floor((fixedTeams.length+Math.floor(loose.length/2))/2);
-    var enabled=validCourts(settings.enabledCourts),random=rng(seed),prepared=opponentPairCounts(history);
-    // A pool with no feasible match must not permanently skew the other pool's fairness.
-    // It remains configured; callers can report why its members cannot play.
-    var eligible=singlePlayers.concat(maxD?loose.concat.apply(loose,fixedTeams.map(function(t){return t.members;})):[]);
-    var best=null,bestRank=null,alloc=[];
-    for(var s=0;s<=Math.min(maxS,enabled.length);s++)
-      for(var d=0;d<=Math.min(maxD,enabled.length-s);d++)if(s+d)alloc.push([s,d]);
+  function compareRanks(a,b) {
+    for(var i=0;i<Math.min(a.length,b.length);i++)if(a[i]!==b[i])return a[i]-b[i];
+    return b.length-a.length;
+  }
+  function courtFormat(court) {
+    return court.teamA.length===1?'singles':Math.max(court.teamA.length,court.teamB.length)===3?'trio':'doubles';
+  }
+  // Each entry describes a full, feasible allocation. A fixed trio is one team
+  // and can face either another trio or a two-person team.
+  function mixedAllocations(courts,singles,pairs,trios) {
+    var capacity=Math.min(courts,Math.floor(singles/2)+Math.floor((pairs+trios)/2)),out=[];
+    if(!capacity)return out;
+    for(var s=0;s<=Math.min(capacity,Math.floor(singles/2));s++){
+      var sides=2*(capacity-s);
+      for(var t=Math.max(0,sides-pairs);t<=Math.min(sides,trios);t++){
+        var p=sides-t;
+        for(var cross=t%2;cross<=Math.min(t,p);cross+=2)
+          out.push({singles:s,pairs:p,trios:t,cross:cross});
+      }
+    }
+    return out;
+  }
+  function generateMixed(settings,history,roundNumber,seed,tries,context,singlePlayers){
+    var singleSet=new Set(singlePlayers),loose=context.singles.filter(p=>!singleSet.has(p));
+    var fixedPairs=context.groups.filter(g=>g.kind==='pair').map(g=>g.participationIds);
+    var trios=context.groups.filter(g=>g.kind==='trio').map(g=>g.participationIds);
+    var pairCount=fixedPairs.length+Math.floor(loose.length/2),enabled=validCourts(settings.enabledCourts);
+    var alloc=mixedAllocations(enabled.length,singlePlayers.length,pairCount,trios.length);
+    if(!alloc.length)return null;
+    var eligible=singlePlayers.slice();
+    if(pairCount+trios.length>=2){
+      eligible.push(...fixedPairs.flat(),...trios.flat());
+      if(loose.length>=2)eligible.push(...loose);
+    }
+    var prepared=opponentPairCounts(history),random=rng(seed),streak=new Map(),formats={singles:0,doubles:0,trio:0};
+    for(var round of history||[])if(round.state!=='not_played')
+      for(var court of round.courts)formats[courtFormat(court)]++;
+    for(var p of eligible){
+      var run=0;
+      for(var i=prepared.pastRounds.length-1;i>=0;i--){
+        var sign=prepared.pastRounds[i].has(p)?1:-1;
+        if(run*sign<0)break;
+        run+=sign;
+      }
+      streak.set(p,run);
+    }
+    var count=p=>prepared.plays[p]||0,asc=(a,b)=>a-b;
+    var byPriority=(a,b)=>count(a)-count(b)||streak.get(a)-streak.get(b);
+    // Within each team size, picking the least-played members first maximizes
+    // the sorted post-round counts. Compare every member of a saved group:
+    // members can have different histories when the group was formed mid-session.
+    function sortedTeams(teams,preferStreaks){
+      return shuffle(teams,random).map(members=>{
+        var runs=members.map(p=>streak.get(p));
+        return {members,counts:members.map(count).sort(asc),
+          longestRest:Math.max(0,...runs.map(n=>-n)),
+          savedRest:runs.reduce((sum,n)=>sum+(1-Math.min(n,0))**2,0),
+          longestRun:Math.max(0,...runs)};
+      }).sort((a,b)=>compareRanks(a.counts,b.counts)||(preferStreaks &&
+        (b.longestRest-a.longestRest||b.savedRest-a.savedRest||a.longestRun-b.longestRun)))
+        .map(t=>t.members);
+    }
+    var fixedKeys=new Set(fixedPairs.map(t=>pairKey(...t)));
+    var best=null,bestRank=null;
     tries=Math.min(400,Math.max(1,Number(tries)||90));
-    // Total candidate budget stays near the existing generator's budget, rather than
-    // multiplying it by every possible singles/doubles allocation.
-    var iterations=Math.max(1,Math.ceil(tries/alloc.length)),priorStreak=new Map();
-    eligible.forEach(function(p){
-      if(!prepared.pastRounds.length){priorStreak.set(p,{playing:false,count:0});return;}
-      var playing=prepared.pastRounds[prepared.pastRounds.length-1].has(p),count=0;
-      for(var h=prepared.pastRounds.length-1;h>=0&&prepared.pastRounds[h].has(p)===playing;h--)count++;
-      priorStreak.set(p,{playing:playing,count:count});
-    });
-    function count(p){return prepared.plays[p]||0;}
-    function sortedPlayers(players){
-      return shuffle(players,random).sort(function(a,b){return count(a)-count(b);});
-    }
-    function better(a,b){
-      if(!b)return true;
-      for(var i=0;i<a.length;i++){if(a[i]!==b[i])return a[i]<b[i];}
-      return false;
-    }
-    for(var iter=0;iter<iterations;iter++){
-      var ss=sortedPlayers(singlePlayers),dd=sortedPlayers(loose);
-      var teams=fixedTeams.slice();
-      for(var i=0;i+1<dd.length;i+=2)teams.push({members:[dd[i],dd[i+1]],fixed:false});
-      teams=shuffle(teams,random).sort(function(a,b){
-        function avg(t){return t.members.reduce(function(sum,p){return sum+count(p);},0)/t.members.length;}
-        return avg(a)-avg(b);
-      });
-      alloc.forEach(function(a){
-        var courts=[],chosenS=shuffle(ss.slice(0,2*a[0]),random),chosenD=shuffle(teams.slice(0,2*a[1]),random);
-        for(var i=0;i<a[0];i++)courts.push({teamA:[chosenS[2*i]],teamB:[chosenS[2*i+1]],fixedPairIds:[]});
-        for(var j=0;j<a[1];j++){
-          var x=chosenD[2*j],y=chosenD[2*j+1];
-          courts.push({teamA:x.members,teamB:y.members,fixedPairIds:[x,y].filter(function(t){return t.fixed;})
-            .map(function(t){return pairKey(t.members[0],t.members[1]);})});
+    for(var iter=0;iter<Math.ceil(tries/alloc.length);iter++){
+      var ss=shuffle(singlePlayers,random).sort(byPriority),dd=shuffle(loose,random).sort(byPriority);
+      var pairs=fixedPairs.slice();
+      for(var j=0;j+1<dd.length;j+=2)pairs.push([dd[j],dd[j+1]]);
+      pairs=sortedTeams(pairs,iter%2===0);
+      var triples=sortedTeams(trios,iter%2===0);
+      for(var a of alloc){
+        var courts=[],chosenS=shuffle(ss.slice(0,2*a.singles),random);
+        // A provisional free pair selects two people for this allocation.
+        // Partner selection must still be free to cross play-count cohorts.
+        var selectedPairs=pairs.slice(0,a.pairs);
+        var freePlayers=shuffle(selectedPairs.filter(t=>!fixedKeys.has(pairKey(...t))).flat(),random);
+        var selectedFixed=selectedPairs.filter(t=>fixedKeys.has(pairKey(...t)));
+        while(freePlayers.length)selectedFixed.push([freePlayers.pop(),freePlayers.pop()]);
+        var chosenP=shuffle(selectedFixed,random),chosenT=shuffle(triples.slice(0,a.trios),random);
+        function add(teamA,teamB){
+          courts.push({teamA,teamB,fixedPairIds:[teamA,teamB].filter(t=>t.length===2)
+            .map(t=>pairKey(...t)).filter(k=>fixedKeys.has(k))});
         }
-        courts=shuffle(courts,random).map(function(c,i){return Object.assign({courtNumber:enabled[i]},c);});
-        var round={roundNumber:roundNumber,state:'planned',courts:courts},current=new Set(roundPeople(round));
-        var after=eligible.map(function(p){return count(p)+(current.has(p)?1:0);});
-        var gap=Math.max.apply(null,after)-Math.min.apply(null,after);
-        var mean=after.reduce(function(sum,n){return sum+n;},0)/after.length;
-        var variance=after.reduce(function(sum,n){return sum+(n-mean)*(n-mean);},0);
-        var maxRest=0,restDebt=0,maxRun=0;
-        eligible.forEach(function(p){
-          var playing=current.has(p),prior=priorStreak.get(p),streak=prior.playing===playing?prior.count+1:1;
-          if(playing)maxRun=Math.max(maxRun,streak);
-          else {maxRest=Math.max(maxRest,streak);restDebt+=streak*streak;}
-        });
-        // Equalize counts first; maximize actual people playing when equally fair.
-        // Repeat penalties cannot override frequency or force an unavoidable pairing to starve.
-        var rank=[Math.max(0,gap-1),-current.size,gap,Math.round(variance*1000000),maxRest,restDebt,maxRun,-courts.length,
-          scoreCandidate(round,history,eligible,prepared)];
-        if(better(rank,bestRank)){best=round;bestRank=rank;}
-      });
+        while(chosenS.length)add([chosenS.pop()],[chosenS.pop()]);
+        for(var k=0;k<a.cross;k++)add(chosenP.pop(),chosenT.pop());
+        while(chosenP.length)add(chosenP.pop(),chosenP.pop());
+        while(chosenT.length)add(chosenT.pop(),chosenT.pop());
+        var candidate={roundNumber,state:'planned',courts},current=new Set(roundPeople(candidate));
+        var after=[],maxRest=0,restDebt=0,maxRun=0;
+        for(var who of eligible){
+          var playing=current.has(who),prior=streak.get(who);
+          after.push(count(who)+(playing?1:0));
+          if(playing)maxRun=Math.max(maxRun,Math.max(0,prior)+1);
+          else {var rest=1-Math.min(0,prior);maxRest=Math.max(maxRest,rest);restDebt+=rest*rest;}
+        }
+        // Lexicographic max-min fairness sees improvements to any underserved
+        // participant, even when a different resting player pins the global minimum.
+        var rank=after.sort(asc).map(n=>-n);
+        rank.push(maxRest,restDebt,maxRun);
+        var totals={...formats};
+        for(var c of courts)totals[courtFormat(c)]++;
+        rank.push(...Object.values(totals).sort(asc).map(n=>-n));
+        rank.push(scoreCandidate(candidate,history,eligible,prepared));
+        if(!bestRank||compareRanks(rank,bestRank)<0){best=candidate;bestRank=rank;}
+      }
     }
+    best.courts=shuffle(best.courts,random).map((c,i)=>({...c,courtNumber:enabled[i]}));
     return best;
   }
   function generateOne(people, settings, history, roundNumber, seed, tries) {
     var context=rosterContext(people,settings), random=rng(seed);
     var activeSingles=singlesContext(people,settings,context);
-    if(activeSingles.length>=2)return generateMixed(people,settings,history,roundNumber,seed,tries,context,activeSingles);
+    if(activeSingles.length>=2||context.groups.some(g=>g.kind==='trio'))
+      return generateMixed(settings,history,roundNumber,seed,tries,context,activeSingles);
     var fixedTeams=context.groups.map(function(g){return {members:g.participationIds.slice(),fixed:g.kind==='pair'};});
     var numTeams=fixedTeams.length+Math.floor(context.singles.length/2);
     var courtCount=Math.min(validCourts(settings.enabledCourts).length,Math.floor(numTeams/2));
