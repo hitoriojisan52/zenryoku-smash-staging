@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#731 GEN20 検証限定有効化**：本人承認7622895724、GEN19配備成功7622481790。基準main `d8578b9f448f4b1d0119413320101c9201317add`、専用 `fix/731-stage-entry-validation`。共通公開休止true、本番・実通知/報酬/LINEメニュー不変、検証生成HTTPのみ既存identity/core/権限を照合して許可。Webhook/scheduled休止維持、副作用フラグ混入拒否。既存CI/独立評価/差分保全→通常検証配備→実機確認。新Workflow/DDL/環境/権限/費用変更なし。最新状態はIssue #731。
+
 - **#517/#1078 V13限定復旧（#53）**：本人承認 [7616212242](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7616212242)、停止証跡7616088785。基準main/production `ff560791bba6e1bfb81ba0072b078c9dd2845b39`、専用 `fix/517-v13-recover53-20261211`、draft PR #1090。#53 attempt1のACK版のみ再利用、旧V12/履歴・旧承認/permit・全job・固定ログ・コード/asset/binding・N/R retain/DB/公開面の前後照合。既存owner dispatch/Environment/単回#54/通常70%・reserve・REST reset>0・共有排他・非再送維持。upload0、切替POST最大1、設定/DB変異なし。既存24/24受入・品質証跡を再利用し復旧差分のみCI/独立評価/保全。初回差分独立保全 https://chatgpt.com/space/page_fb2b676b5d0c8191bca350ac273dd1ff （4patch読戻し一致）。復旧候補CI/独立評価未完、main未統合・本番追加変異なし。実行前に最新状態と本人作業可否確認、失敗時再送なし。#731・出場数可視化対象外。
 
 - **#1078 試合形式混在時の参加機会**：実機19/19合格と追加報告 [7613886559](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1078#issuecomment-7613886559)。基準 `bbd3cea9493a9d52be23c28f8a3c1ab42d86d720`、専用 `fix/1078-mixed-trio-fairness`。12人2面・単3人/固定トリオ1組/ペア1組/自由4人で30ラウンド単0を再現。成立最大面数内で参加者別回数、公平性同点時の形式・対戦組合せを評価。自動回帰、今回限りの高推論独立評価、CI、独立保全・通常検証配備はIssue/PRを正本とする。本番別承認。

@@ -51,6 +51,16 @@ assert.equal(w.entryCoreFromSurface(sf([])),false);assert.equal(w.entryCoreFromS
 for(const extra of [{name:'APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED',type:'plain_text',text:'true'},{name:'APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED',type:'plain_text',text:'true'},{name:'APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED',type:'plain_text',text:'true'},{name:'APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED',type:'plain_text',text:'true'}])assert.throws(()=>w.entryCoreFromSurface(sf([...w.entryCoreBindings(),extra])),/CORE_SURFACE/);
 assert.throws(()=>w.entryCoreFromSurface(sf([...w.entryCoreBindings(),...w.entryCoreBindings()])),/CORE_SURFACE/);
 assert.throws(()=>w.entryCoreFromSurface(sf([{...w.entryCoreBindings()[0],text:'false'}])),/CORE_SURFACE/);
+// Stage-only HTTP exception: fixed build opt-in, identity and side-effect fences.
+const policy=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
+const stage={APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'false',ZS_APP_STAGE_AUTH_ONLY:'true',ZS_APP_STAGE_SETUP_ONLY:'true',ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_LIFF_ENABLED:'true',LINE_LOGIN_CHANNEL_ID:'2012771887',APP_NATIVE_LIFF_ID:'2012771887-50YzlwL5',APP_NATIVE_MESSAGING_CHANNEL_ID:'2012782629',APP_NATIVE_BFF_ORIGIN:'https://zenryoku-smash-app-native-business-stage.fixture.workers.dev'};
+const stageOpt={entryStageValidation:true};
+assert.equal(policy.ENTRY_RELEASE_PAUSED,true);assert.equal(policy.ENTRY_STAGE_VALIDATION,true);
+assert.equal(policy.entryStageValidationAllowed(stage,stageOpt,false,false),true);
+assert.equal(policy.entryReleasePaused(stage,stageOpt),true,'build option alone does not bypass scheduled fence');
+for(const [key,value] of Object.entries(stage)){assert.equal(policy.entryStageValidationAllowed({...stage,[key]:undefined},stageOpt,false,false),false,key);}
+for(const extra of [{ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_OTHER_ENABLED:'unexpected'},{APP_NATIVE_BFF_ORIGIN:'https://production.example.invalid'},{LINE_LOGIN_CHANNEL_ID:'wrong'}])assert.equal(policy.entryStageValidationAllowed({...stage,...extra},stageOpt,false,false),false,JSON.stringify(extra));
+assert.equal(policy.entryStageValidationAllowed(stage,{},false,false),false);assert.equal(policy.entryStageValidationAllowed(stage,stageOpt,true,false),false);assert.equal(policy.entryStageValidationAllowed(stage,stageOpt,false,true),false);
 const deploy=require('../scripts/app-native-business-stage.cjs');
 const legacy=deploy.expectedSchema(...Array(15).fill(true)),withEntry=deploy.expectedSchema(...Array(16).fill(true));
 const defs=w.expectedEntrySchema('current');
