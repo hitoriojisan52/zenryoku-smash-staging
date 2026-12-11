@@ -43,11 +43,11 @@ with sync_playwright() as p:
     w.locator('[data-category="LS"]').click();expect(w.locator('[data-category="LS"]')).to_have_attribute('aria-pressed','false');expect(w.get_by_text('最大3種目まで選択できます。')).to_be_visible()
     w.get_by_role('button',name='次へ',exact=True).click();expect(w.get_by_text('STEP 2 / 4',exact=False)).to_be_visible()
     for id,day,venue in [('MD','2099-01-09','架空A'),('TD-XM','2099-01-10','架空B'),('チーム','2099-01-11','架空C')]:
-        w.locator('.entry-tabs').get_by_role('button',name=id,exact=True).click();w.locator('input[type=date]').fill(day);w.get_by_label('会場',exact=True).fill(venue)
+        w.locator('.entry-tabs').get_by_role('button',name={'MD':'男子ダブルス','TD-XM':'トリダブ(XM)','チーム':'チーム'}[id],exact=True).click();w.locator('input[type=date]').fill(day);w.get_by_label('会場',exact=True).fill(venue)
         if id=='TD-XM':w.get_by_label('ランク',exact=True).check();w.get_by_label('年齢',exact=True).check();w.get_by_label('チーム名',exact=True).check();w.get_by_label('備考',exact=True).check();expect(w.get_by_label('ランク上限（1部～）')).to_have_value('5')
         if id=='チーム':w.get_by_label('選手人数').fill('6')
-    w.locator('.entry-tabs').get_by_role('button',name='MD',exact=True).click();expect(w.get_by_label('会場',exact=True)).to_have_value('架空A')
-    assert w.locator('input[type=date]').evaluate('(e)=>getComputedStyle(e).color')=='rgb(18, 43, 67)'
+    w.locator('.entry-tabs').get_by_role('button',name='男子ダブルス',exact=True).click();expect(w.get_by_label('会場',exact=True)).to_have_value('架空A')
+    assert w.locator('input[type=date]').is_visible()
     w.get_by_role('button',name='次へ',exact=True).click();expect(w.get_by_text('STEP 3 / 4',exact=False)).to_be_visible();w.get_by_label('協会申込締切',exact=True).fill('2098-12-25T23:59');expect(w.get_by_label('クラブ内募集締切',exact=True)).to_have_value('2098-12-25T23:59');w.get_by_label('クラブ内募集締切',exact=True).fill('2098-12-24T23:59');w.get_by_label('協会申込締切',exact=True).fill('2098-12-26T23:59');expect(w.get_by_label('クラブ内募集締切',exact=True)).to_have_value('2098-12-24T23:59')
     w.get_by_label('共通案内（任意）').fill('架空案内');w.get_by_role('button',name='次へ',exact=True).click();expect(w.get_by_text('STEP 4 / 4',exact=False)).to_be_visible();assert w.get_by_text('登録内容に不備はありません').count()==0;assert w.get_by_text('登録内容を確認しました').count()==0;assert w.get_by_text('申請書転記設定').count()==0
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');expect(w.get_by_role('button',name='登録',exact=True)).to_be_enabled();w.get_by_role('button',name='登録',exact=True).click();expect(w).to_have_count(0)

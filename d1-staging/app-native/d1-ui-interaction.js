@@ -6,7 +6,7 @@
  // and lost owner/permission always return false. Callers recheck business state.
  let confirming=false;
  window.SMD1UIConfirm=Object.freeze({ask({owner,title,message,action='実行する',danger=false,inlineOwner=false}){
-  const active=()=>!!owner?.isConnected&&!owner.inert&&!window.SMStageUX?.isBusy()&&(inlineOwner?owner.matches('.form')&&!owner.closest('[hidden],[inert]'):owner.open===true);
+  const active=()=>!!owner?.isConnected&&!owner.inert&&!window.SMStageUX?.isBusy()&&(inlineOwner?(owner.matches('.form')||(owner.matches('[data-entry-confirm-owner="true"]')&&owner.closest('body.entry-page')))&&!owner.closest('[hidden],[inert]'):owner.open===true);
   if(confirming||!active())return Promise.resolve(false);
   confirming=true;
   return new Promise(resolve=>{
