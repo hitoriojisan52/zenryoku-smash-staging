@@ -988,7 +988,7 @@ function legacyAssets(root){
  // View uses the same generated rendering, with server-selected read-only mode.
 
  // #1078 native mixed singles/doubles, scoped to the shared native match assets.
- replaceAsset("match.js","function maxNativeCourts_(cfg){return Math.min(4,Math.floor((S.view?.participants||[]).filter(p=>!cfg.excludedIds.includes(p.participationId)).length/4));}","function nativeSinglesPools_(cfg){\n const active=(S.view?.participants||[]).map(p=>p.participationId).filter(id=>!cfg.excludedIds.includes(id));\n const activeSet=new Set(active),selected=new Set(cfg.singlesIds||[]),single=active.filter(id=>selected.has(id));\n const effective=single.length>=2?new Set(single):new Set();\n const groups=(cfg.fixedGroups||[]).filter(g=>g.enabled!==false),groupMembers=new Set(groups.flatMap(g=>g.participationIds));\n const validGroups=groups.filter(g=>g.participationIds.every(id=>activeSet.has(id)));\n const loose=active.filter(id=>!effective.has(id)&&!groupMembers.has(id));\n const doubles=loose.length+validGroups.reduce((n,g)=>n+g.participationIds.length,0);\n const doublesCourts=Math.floor((validGroups.length+Math.floor(loose.length/2))/2);\n return {active,single,effective,doubles,doublesCourts};\n}\nfunction maxNativeCourts_(cfg){const p=nativeSinglesPools_(cfg);return Math.min(4,p.effective.size?Math.floor(p.effective.size/2)+p.doublesCourts:Math.floor(p.active.length/4));}\nfunction canDraftSingles_(){const n=(S.view?.participants||[]).length;return !S.view?.session&&((n>=2&&n<4)||!!draft().singlesIds?.length);}\nfunction nativeSinglesWarning_(cfg){\n const p=nativeSinglesPools_(cfg),messages=[];\n if(p.single.length===1)messages.push('シングルス対象者が1名のため、新しく生成する試合では一時的にダブルスとして組み合わせます。2名以上で自動的に有効になります。');\n if(p.effective.size&&p.doubles&&!p.doublesCourts)messages.push('現在のダブルス対象者・固定ペア設定ではダブルスが成立しません。');\n if(S.view?.session&&maxNativeCourts_(cfg)<1)messages.push('新しい対戦を生成できません。参加者・固定ペア設定を確認してください。');\n const warning=$('matchSinglesWarning');warning.textContent=messages.join(' ');warning.hidden=!messages.length;\n}\nfunction changeSinglesControl_(p,cfg,single,session){\n const who=p.participationId,previous=(cfg.singlesIds||[]).includes(who);\n single.addEventListener('change',async()=>{\n  const checked=single.checked;single.checked=previous;\n  if(S.busy||SMMatchConfirm.isOpen()||checked===previous)return;\n  const practiceId=S.practiceId,version=session?.settingsVersion;\n  const ids=checked?[...new Set([...(settings().singlesIds||[]),who])]:(settings().singlesIds||[]).filter(id=>id!==who);\n  const conflict=checked&&settings().fixedGroups.some(g=>g.participationIds.includes(who));\n  if(conflict){\n   const ok=await SMMatchConfirm.ask({title:'【シングルス設定の確認】',message:p.displayName+'さんの固定ペア・トリオを解除して、シングルスに変更しますか？',confirmLabel:'変更'});\n   if(!ok)return;\n  }\n  if(S.practiceId!==practiceId||S.view?.session?.settingsVersion!==version)return;\n  await guard(async()=>{\n   if(session){await change('singles',{singlesIds:ids,...(conflict?{removeConflictingGroups:true}:{})});notice('新規生成・再生成からシングルス設定を反映します。');}\n   else draftEdit(d=>{d.singlesIds=ids;});\n  });\n });\n}");
+ replaceAsset("match.js","function maxNativeCourts_(cfg){return Math.min(4,Math.floor((S.view?.participants||[]).filter(p=>!cfg.excludedIds.includes(p.participationId)).length/4));}","function nativeSinglesPools_(cfg){\n const active=(S.view?.participants||[]).map(p=>p.participationId).filter(id=>!cfg.excludedIds.includes(id));\n const activeSet=new Set(active),selected=new Set(cfg.singlesIds||[]),single=active.filter(id=>selected.has(id));\n const effective=single.length>=2?new Set(single):new Set();\n const groups=(cfg.fixedGroups||[]).filter(g=>g.enabled!==false),groupMembers=new Set(groups.flatMap(g=>g.participationIds));\n const validGroups=groups.filter(g=>g.participationIds.every(id=>activeSet.has(id)));\n const loose=active.filter(id=>!effective.has(id)&&!groupMembers.has(id));\n const doubles=loose.length+validGroups.reduce((n,g)=>n+g.participationIds.length,0);\n const doublesCourts=Math.floor((validGroups.length+Math.floor(loose.length/2))/2);\n return {active,single,effective,doubles,doublesCourts,looseCount:loose.length,fixedTeamCount:validGroups.length};\n}\nfunction maxNativeCourts_(cfg){const p=nativeSinglesPools_(cfg);return Math.min(4,p.effective.size?Math.floor(p.effective.size/2)+p.doublesCourts:Math.floor(p.active.length/4));}\nfunction canDraftSingles_(){const n=(S.view?.participants||[]).length;return !S.view?.session&&((n>=2&&n<4)||!!draft().singlesIds?.length);}\nfunction nativeSinglesWarning_(cfg){\n const p=nativeSinglesPools_(cfg),messages=[];\n if(p.single.length===1)messages.push('シングルス対象者が1名のため、新しく生成する試合では一時的にダブルスとして組み合わせます。2名以上で自動的に有効になります。');\n if(p.effective.size&&p.doubles&&!p.doublesCourts)messages.push('現在のダブルス対象者・固定ペア設定ではダブルスが成立しません。');\n if(S.view?.session&&maxNativeCourts_(cfg)<1)messages.push('新しい対戦を生成できません。参加者・固定ペア設定を確認してください。');\n const warning=$('matchSinglesWarning');warning.textContent=messages.join(' ');warning.hidden=!messages.length;\n}\nfunction changeSinglesControl_(p,cfg,single,session){\n const who=p.participationId,previous=(cfg.singlesIds||[]).includes(who);\n single.addEventListener('change',async()=>{\n  const checked=single.checked;single.checked=previous;\n  if(S.busy||SMMatchConfirm.isOpen()||checked===previous)return;\n  const practiceId=S.practiceId,version=session?.settingsVersion;\n  const ids=checked?[...new Set([...(settings().singlesIds||[]),who])]:(settings().singlesIds||[]).filter(id=>id!==who);\n  const conflict=checked&&settings().fixedGroups.some(g=>g.participationIds.includes(who));\n  if(conflict){\n   const ok=await SMMatchConfirm.ask({title:'【シングルス設定の確認】',message:p.displayName+'さんの固定ペア・トリオを解除して、シングルスに変更しますか？',confirmLabel:'変更'});\n   if(!ok)return;\n  }\n  if(S.practiceId!==practiceId||S.view?.session?.settingsVersion!==version)return;\n  await guard(async()=>{\n   if(session){await change('singles',{singlesIds:ids,...(conflict?{removeConflictingGroups:true}:{})});notice('新規生成・再生成からシングルス設定を反映します。');}\n   else draftEdit(d=>{d.singlesIds=ids;});\n  });\n });\n}");
  replaceAsset("match.js","const cfg=initialDraft();const max=maxNativeCourts_(cfg)","const cfg=clone(draft());if(!cfg.singlesIds?.length)delete cfg.singlesIds;const max=maxNativeCourts_(cfg)");
  replaceAsset("match.js","?'この開催日の参加者はまだ登録されていません。4名以上の参加登録後に対戦表を作成できます。'","?'この開催日の参加者はまだ登録されていません。シングルスは2名以上、ダブルスは4名以上で対戦表を作成できます。'");
  replaceAsset("match.js",":count<4\n     ?'参加者は現在'+count+'名です。対戦表の作成には4名以上必要です。'",":count<4&&maxNativeCourts_(draft())<1\n     ?'参加者は現在'+count+'名です。2名以上をシングルスに設定すると対戦表を作成できます。'");
@@ -1008,6 +1008,79 @@ function legacyAssets(root){
  assets['match.css']+='\n.match-person .match-singles-label{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px;flex:none}.match-singles-check{width:18px;height:18px;flex:none}.match-person{display:grid;grid-template-columns:minmax(0,1fr) 83px max-content;justify-content:normal}.match-person-name{min-width:0;overflow-wrap:anywhere}.match-person select{width:83px;min-width:83px;box-sizing:border-box;flex:none}';
  // #1078: preserve action/settings DOM order, constrain only native management viewport.
  assets['match.css']+="\nbody[data-match-mode=\"management\"] > main.match-container{height:100dvh;max-height:100dvh;min-height:0;margin-block:0;padding-bottom:max(8px,env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] > main.match-container > :not(.match-body):not(.match-controls){flex-shrink:0}body[data-match-mode=\"management\"] .match-body{flex:1 1 0;min-height:64px;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] .match-controls:not([hidden]){display:flex;flex-direction:column;flex:0 1 auto;min-height:0}body[data-match-mode=\"management\"] .match-controls > :not(.match-settings-panels){flex-shrink:0}body[data-match-mode=\"management\"] .match-settings-panels{flex:0 1 auto;min-height:0;max-height:47dvh;overflow-y:auto;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] .match-settings-panels:not(:has(details[open])){flex-shrink:0} @media(max-height:400px){body[data-match-mode=\"management\"] > main.match-container{height:auto;min-height:100dvh;max-height:none;overflow:visible}body[data-match-mode=\"management\"] .match-body{flex:0 0 auto;max-height:40dvh;min-height:80px}body[data-match-mode=\"management\"] .match-controls:not([hidden]){flex:none}}";
+
+ // #1078: native-only three independent settings; preserve progression DOM order.
+ {const html=assets['match.html'];
+  const deleteRow=/<div class="match-delete-row">(<button[^>]*id="deleteMatch"[^>]*>[\s\S]*?<\/button>)<\/div>/;
+  const deletion=html.match(deleteRow);
+  if(!deletion||html.match(new RegExp(deleteRow.source,'g')).length!==1)throw Error('native match delete row contract');
+  const lookahead=/<div class="settings-row">(<label for="lookahead">[\s\S]*?<button[^>]*id="saveLookahead"[^>]*>[\s\S]*?<\/button>)<\/div>/;
+  if(!lookahead.test(html))throw Error('native match lookahead row contract');
+  assets['match.html']=html.replace(deleteRow,'').replace(lookahead,(_,row)=>'<div class="settings-row native-match-lookahead-row">'+row+deletion[1]+'</div>')
+   .replace('<summary>参加者・固定ペア設定</summary>','<summary>参加者・シングルス設定</summary>')
+   .replace('<h2>固定ペア・トリオ</h2><div id="currentGroups">','</section></details><details class="match-settings" id="fixedGroupSettings"><summary>固定ペア設定</summary><section class="match-settings-body"><h2>固定ペア・トリオ</h2><div id="currentGroups">');
+  if(!assets['match.html'].includes('id="fixedGroupSettings"')||!assets['match.html'].includes('native-match-lookahead-row'))throw Error('native match settings split contract');
+ }
+ {const from="!$('courtSettings').open&&!$('participantSettings').open";
+  if(assets['match.js'].split(from).length!==3)throw Error('native match third-panel polling contract');
+  assets['match.js']=assets['match.js'].replaceAll(from,from+"&&!$('fixedGroupSettings').open");
+ }
+ replaceAsset('match.js'," const warning=$('matchSinglesWarning');warning.textContent=messages.join(' ');"," const singleCount=p.effective.size,doublesCount=p.doubles;\n if(singleCount&&doublesCount&&p.doublesCourts){\n  const capacity=Math.floor(singleCount/2),m=Math.min(cfg.enabledCourts.length,capacity+p.doublesCourts),lo=Math.max(0,m-p.doublesCourts),hi=Math.min(m,capacity);\n  // A fixed pair or trio occupies one team slot, and all its members share one play count.\n  // If every individual plays with frequency q, singles use q*S/2 courts; doubles use\n  // q*(loose/2 + fixedTeams)/2 courts. A trio is one team, NOT three loose players.\n  // Across maximum-fill allocations s is in [lo,hi]. Warn only if equal individual\n  // frequency is provably impossible (a necessary condition, not a fairness guarantee).\n  const equivalentDoubles=p.looseCount+2*p.fixedTeamCount,den=equivalentDoubles+2*singleCount,num=2*m*singleCount;\n  const impossible=m>0&&(num<lo*den||num>hi*den||4*m>den||(p.looseCount>0&&4*m*p.looseCount>2*Math.floor(p.looseCount/2)*den));\n  if(impossible)messages.push('現在の参加人数とシングルス設定では、全コートを使用した場合にプレイ回数に差が生じます。');\n }\n const warning=$('matchSinglesWarning');warning.textContent=messages.join(' ');");
+ // Keep list scroll independent; no sticky/fixed progression controls or settings-panel scroller.
+ assets['stage-ui.css']+='\nbody[data-match-mode="management"] #fixedGroupSettings.match-settings{margin-top:2px}body[data-match-mode="management"] #fixedGroupSettings>summary{display:flex;align-items:center;gap:7px;min-height:36px!important;padding-block:1px!important;line-height:1.2;list-style:none}body[data-match-mode="management"] #fixedGroupSettings>summary::-webkit-details-marker{display:none}body[data-match-mode="management"] #fixedGroupSettings>summary::before{content:"▸";flex:0 0 auto;color:#546e7a;font-size:15px}body[data-match-mode="management"] #fixedGroupSettings[open]>summary::before{content:"▾"}body[data-match-mode="management"] #fixedGroupSettings .match-settings-body{padding:4px}';
+ assets['match.css']+='\n'+`
+body[data-match-mode="management"] > main.match-container{height:var(--match-visible-height,100dvh);max-height:var(--match-visible-height,100dvh);overflow-y:auto}
+body[data-match-mode="management"] .match-controls:not([hidden]){flex:0 0 auto}
+body[data-match-mode="management"] .match-settings-panels{flex:none;max-height:none;overflow:visible}
+body[data-match-mode="management"] .match-settings-body{max-height:none;overflow:visible}
+body[data-match-mode="management"] #matchPeople{max-height:var(--match-people-height,200px);overflow-y:auto;overscroll-behavior-y:contain}
+body[data-match-mode="management"] #currentGroups{max-height:var(--match-groups-height,120px);overflow-y:auto;overscroll-behavior-y:contain}
+body[data-match-mode="management"] .native-match-lookahead-row{flex-wrap:nowrap;gap:4px;min-width:0;margin-bottom:0}
+body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:48px;min-width:36px;flex:0 1 48px}
+body[data-match-mode="management"] .native-match-lookahead-row #saveLookahead{flex:none;white-space:nowrap}
+body[data-match-mode="management"] .native-match-lookahead-row #deleteMatch{margin-inline-start:auto;flex:none;white-space:nowrap;min-width:0;font-size:12px;padding-inline:6px}
+@media(max-width:350px){body[data-match-mode="management"] .native-match-lookahead-row{gap:3px;font-size:11px}body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:38px;flex-basis:38px}body[data-match-mode="management"] .native-match-lookahead-row button{font-size:11px;padding-inline:4px}}
+`;
+ // Measure only visible layout, never touch business settings, focus or scroll position.
+ // A short viewport falls back to accessible outer scrolling if even one panel cannot fit.
+ replaceAsset('match.js',"\ninit();","\n"+`
+(function nativeMatchSettingsLayout_(){
+ if(document.body.dataset.matchMode!=='management')return;
+ const main=document.querySelector('main.match-container'),controls=$('matchControls'),body=$('matchBody');
+ const panels=[$('courtSettings'),$('participantSettings'),$('fixedGroupSettings')],people=$('matchPeople'),groups=$('currentGroups');
+ let scheduled=false,latest=null,opened=[];
+ const measure=()=>{
+  scheduled=false;
+  if(!main||controls.hidden)return;
+  const viewport=window.visualViewport;
+  const height=Math.max(1,Math.floor(Math.min(window.innerHeight,viewport?.height||window.innerHeight)));
+  main.style.setProperty('--match-visible-height',height+'px');
+  const lists=[{el:people,open:panels[1].open,cap:200,key:'--match-people-height'},{el:groups,open:panels[2].open,cap:120,key:'--match-groups-height'}];
+  const active=lists.filter(x=>x.open&&x.el.scrollHeight>0);
+  // Fixed layout overhead includes the minimum 64px match list and all non-list controls.
+  const overhead=controls.getBoundingClientRect().height-active.reduce((n,x)=>n+x.el.getBoundingClientRect().height,0)+Math.max(0,body.getBoundingClientRect().top-main.getBoundingClientRect().top+main.scrollTop)+64+12;
+  let available=Math.max(0,height-overhead);
+  const floor=36;
+  const desired=active.map(x=>Math.min(x.cap,x.el.scrollHeight));
+  // Reserve at least a row of each visible list. Collapse the oldest other open panel only
+  // when the fixed elements themselves cannot fit; never hide the most recently opened one.
+  if(available<active.reduce((n,x,i)=>n+Math.min(floor,desired[i]),0)||height<overhead){
+   const victim=opened.find(p=>p.open&&p!==latest&&!p.contains(document.activeElement));
+   if(panels.filter(p=>p.open).length>1&&victim){victim.open=false;return;}
+  }
+  for(let i=0;i<active.length;i++){
+   const x=active[i],remaining=active.length-i,share=Math.max(Math.min(floor,desired[i]),Math.floor(available/remaining)),size=Math.min(desired[i],share);
+   main.style.setProperty(x.key,size+'px');available-=size;
+  }
+ };
+ const schedule=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(measure);}};
+ panels.forEach(p=>p.addEventListener('toggle',()=>{opened=opened.filter(x=>x!==p);if(p.open){latest=p;opened.push(p);}schedule();}));
+ window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
+ if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(schedule);observer.observe(controls);observer.observe(main);}
+ schedule();
+})();
+`+"\ninit();");
+
  assets['match-view.html']=assets['match.html'].replace('data-match-mode="management"','data-match-mode="view"');
  // Native-only notification navigation; legacy Pages/GAS contract stays unchanged.
  assets['live.html']=assets['live.html'].replaceAll('メンバー権限管理','利用者情報');

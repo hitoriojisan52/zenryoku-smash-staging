@@ -203,3 +203,27 @@ console.log('Reviewed business and gacha success-only notification dismissal PAS
 for(const [status,action] of [['smashAdminStatus','smashRevealDemo'],['smashManagedUrStatus','smashManagedUrResolve'],['smashManagedFixedStatus','smashManagedFixedResolve']]){
  const html=assets['my-smash-gacha.html'];assert.ok(html.indexOf('id="'+status+'"')>=0&&html.indexOf('id="'+status+'"')<html.indexOf('id="'+action+'"'),status);
 }
+
+
+ // #1078: evaluate the actual generated warning functions, with synthetic roster.
+ // Fixed trios occupy a single team slot, and all three members play together.
+ {
+  const js=assets['match.js'],begin=js.indexOf('function nativeSinglesPools_('),end=js.indexOf('function changeSinglesControl_(',begin);
+  assert.ok(begin>=0&&end>begin);
+  const warning={textContent:'',hidden:true},S={view:{participants:[],session:{}}};
+  const context={S,$:id=>{assert.equal(id,'matchSinglesWarning');return warning;}};
+  vm.runInNewContext(js.slice(begin,end)+'\nthis.warn=nativeSinglesWarning_;',context);
+  const check=(n,singles,groups,courts,expected,excluded=[])=>{
+   S.view.participants=Array.from({length:n},(_,i)=>({participationId:'P'+i}));
+   const cfg={enabledCourts:courts,singlesIds:singles.map(i=>'P'+i),excludedIds:excluded.map(i=>'P'+i),fixedGroups:groups.map((g,i)=>({groupId:'G'+i,participationIds:g.map(j=>'P'+j)}))};
+   context.warn(cfg);
+   assert.equal(warning.textContent.includes('全コートを使用した場合にプレイ回数に差が生じます'),expected,JSON.stringify(cfg));
+  };
+  check(7,[0,1],[[2,3,4],[5,6]],[1,2],false);
+  check(8,[0,1],[[2,3,4],[5,6,7]],[1,2],false);
+  check(7,[0,1,2],[],[1,2],true);
+  check(29,[0,1,2,3,4,5,6],[],[1,2,3],false);
+  check(10,[0,1],[[2,3,4],[5,6]],[1,2],true);
+  check(10,[0,1],[[2,3,4],[5,6]],[1],false);
+  check(7,[0,1],[[2,3,4],[5,6]],[1,2],false,[2]);
+ }
