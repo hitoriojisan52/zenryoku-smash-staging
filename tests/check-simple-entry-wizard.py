@@ -1,7 +1,7 @@
 """Actual candidate HTML in mobile Chromium; no network, DB or LINE. Capture the
 real registration request. Server contract validation is separate."""
 from pathlib import Path
-import json, re, hashlib
+import json, re, hashlib, base64
 from playwright.sync_api import sync_playwright, expect
 root=Path(__file__).resolve().parents[1]
 html=(root/'d1-staging/app-native/tournament-entry-candidate.html').read_text()
@@ -49,9 +49,16 @@ with sync_playwright() as p:
     w.locator('.entry-tabs').get_by_role('button',name='男子ダブルス',exact=True).click();expect(w.get_by_label('会場',exact=True)).to_have_value('架空A')
     assert w.locator('input[type=date]').is_visible()
     w.get_by_role('button',name='次へ',exact=True).click();expect(w.get_by_text('STEP 3 / 4',exact=False)).to_be_visible();w.get_by_label('協会申込締切',exact=True).fill('2098-12-25T23:59');expect(w.get_by_label('クラブ内募集締切',exact=True)).to_have_value('2098-12-25T23:59');w.get_by_label('クラブ内募集締切',exact=True).fill('2098-12-24T23:59');w.get_by_label('協会申込締切',exact=True).fill('2098-12-26T23:59');expect(w.get_by_label('クラブ内募集締切',exact=True)).to_have_value('2098-12-24T23:59')
-    w.get_by_label('共通案内（任意）').fill('架空案内');w.get_by_role('button',name='次へ',exact=True).click();expect(w.get_by_text('STEP 4 / 4',exact=False)).to_be_visible();assert w.get_by_text('登録内容に不備はありません').count()==0;assert w.get_by_text('登録内容を確認しました').count()==0;assert w.get_by_text('申請書転記設定').count()==0
+    # Use the real shared dialog for the attachment edit, after the earlier discard fixture.
+    page.add_script_tag(content=(root/'d1-staging/app-native/d1-ui-interaction.js').read_text())
+    raw_pdf=b'%PDF-1.4\nfictional\n%%EOF';raw_xlsx=b'PK\x03\x04fictional workbook'
+    w.get_by_label('大会資料を追加').set_input_files([dict(name='旧資料.pdf',mimeType='application/pdf',buffer=raw_pdf),dict(name='申込.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=raw_xlsx)])
+    expect(w.get_by_text('資料 2 / 6件')).to_be_visible()
+    w.get_by_role('button',name='名称変更').first.click();dialog=page.locator('#d1SharedConfirm');expect(dialog).to_be_visible();dialog.get_by_label('ファイル名').fill('誤拡張子.xlsx');dialog.get_by_role('button',name='変更',exact=True).click();expect(dialog).to_be_visible();dialog.get_by_label('ファイル名').fill('新資料.pdf');dialog.get_by_role('button',name='変更',exact=True).click();expect(dialog).to_have_count(0);expect(w.get_by_text('新資料.pdf',exact=True)).to_be_visible()
+    w.get_by_label('共通案内（任意）').fill('架空案内');w.get_by_role('button',name='次へ',exact=True).click();expect(w.get_by_text('STEP 4 / 4',exact=False)).to_be_visible();assert w.get_by_text('登録内容に不備はありません').count()==0;assert w.get_by_text('登録内容を確認しました').count()==0;assert w.get_by_text('申請書転記設定').count()==0;expect(w.get_by_text('新資料.pdf',exact=False)).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');expect(w.get_by_role('button',name='登録',exact=True)).to_be_enabled();w.get_by_role('button',name='登録',exact=True).click();expect(w).to_have_count(0)
     browser.close()
 assert not errors,errors
 saved=[b for r,b in requests if r=='tournament'];assert len(saved)==1;body=saved[0];assert body['registration']=={'mode':'simple-v1','reviewed':True,'layout':None,'skipExcel':True};assert not body['recruitmentOpen'];assert not body['multipleCategoriesAllowed'];assert [c['id'] for c in body['categories']]==['MD','TD-XM','TEAM'];assert body['eventDate']=='2099-01-09';assert body['venue']=='架空A';assert [s['eventDate'] for s in body['scheduleOverrides']]==['2099-01-09','2099-01-10','2099-01-11'];assert len(body['categories'][1]['ranks'])==5;assert body['categories'][2]['playerCount']==6;assert {x['id'] for x in body['categories'][1]['fields']}=={'entry-age','entry-team-name','entry-note','entry-tka-role'};assert body['eligibilityNotice']=='架空案内';assert body['recruitmentDeadline']=='2098-12-24T14:59:00.000Z';assert len([r for r,b in requests if r=='association-list'])==1;assert len([r for r,b in requests if r=='association-detail'])==1
+assert [(x['kind'],x['name'],base64.b64decode(x['fileBase64'])) for x in body['attachments']]==[('guidance','新資料.pdf',raw_pdf),('template','申込.xlsx',raw_xlsx)]
 print('PASS: real HTML, 10 presets, 3 limit, source candidate, multi-day unresolved, independent settings, deadline preservation, no forced mapping/checkbox, closed draft payload, mobile width and field contrast')

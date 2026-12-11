@@ -249,6 +249,7 @@ function simpleEventForm(existing=null){
  const documentCount=()=>storedDocs.length+[...docs.values()].filter(o=>o.replaceVersion===null).length;
  const documentBytes=()=>[...docs.values()].reduce((n,o)=>n+o.blob.size,0);
  const docName=d=>d.name||defaultDocName(d.kind);
+ const docLabel=k=>k==='guidance'?'大会要項PDF':'大会申込書Excel';
  const fileKind=name=>/\.pdf$/i.test(name)?'guidance':/\.xlsx$/i.test(name)?'template':null;
  const validName=(n,k)=>n===n.trim()&&n.length<=120&&!/[\\/\x00-\x1f\x7f]/.test(n)&&fileKind(n)===k&&n.slice(0,n.lastIndexOf('.')).trim().length>0;
  const nameKey=n=>n.normalize('NFKC').toLocaleLowerCase('ja-JP');
