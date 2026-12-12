@@ -12,17 +12,22 @@ const catalog=s=>s.prepare(schemaSql).all().map(x=>({...x}));
 const envelope=objects=>({success:true,result:[{success:true,results:objects,meta:{rows_read:400,rows_written:0}}]});
 const execute=(s,items)=>{s.exec('BEGIN IMMEDIATE');try{for(const x of items){const result=s.prepare(x.sql).all(...x.params);if(x.sql.startsWith('SELECT CASE'))assert.equal(result[0]?.authorized,1)}s.exec('COMMIT')}catch(e){s.exec('ROLLBACK');throw e}};
 const ident=s=>'"'+s.replace(/"/g,'""')+'"';
-function fixture(){
+async function fixture(){
  const s=new DatabaseSync(':memory:');s.exec('PRAGMA foreign_keys=ON');
  const original=buildPlan();execute(s,original.batch);
  for(const o of plan.before.filter(x=>!original.expected.objects.some(y=>y.name===x.name)))s.exec(o.sql);
  s.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES('M-SYN','架空',?,1,1,'カクウ')").run(sub);
- s.exec("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready','M-SYN',1,'OP-SYN-admin','2026-12-12T00:00:00Z'); INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-admin','setup.admin','M-SYN','2026-12-12T00:00:00Z','app','{}'); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPENING-SYN','2026-12-12','架空初期残高',0,0,1000,'opening','confirmed',1,'M-SYN'); UPDATE app_setup_state SET state='ready',opening_row_id='OPENING-SYN',generation=2,operation_id='OP-SYN-opening' WHERE singleton_key='app'; INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-opening','setup.opening','M-SYN','2026-12-12T00:00:00Z','OPENING-SYN','{}'); INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled) VALUES('PR-FIXTURE-0001','2026-12-19','架空','09:00','13:00',4,1); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,practice_id,created_by_member_id) VALUES('R-SYN-00000001','2026-12-19','架空練習',0,0,1000,'practice','open',1,'PR-FIXTURE-0001','M-SYN'); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('R-SYN-00000002','2026-12-12','架空支出',0,100,900,'reimbursement','open',1,'M-SYN');");
+ s.exec("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready','M-SYN',1,'OP-SYN-admin','2026-12-12T00:00:00Z'); INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-admin','setup.admin','M-SYN','2026-12-12T00:00:00Z','app','{}'); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPENING-SYN','2026-12-12','架空初期残高',0,0,1000,'opening','confirmed',1,'M-SYN'); UPDATE app_setup_state SET state='ready',opening_row_id='OPENING-SYN',generation=2,operation_id='OP-SYN-opening' WHERE singleton_key='app'; INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-opening','setup.opening','M-SYN','2026-12-12T00:00:00Z','OPENING-SYN','{}'); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('R-SYN-00000002','2026-12-12','架空支出',0,100,900,'reimbursement','open',1,'M-SYN');");
  s.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES('M-ORD','一般',?,1,0,'イッパン')").run(other);
+ const {addAppNativeSchedule}=require('../d1-staging/app-native/schedule-add.mjs');
+ const {confirmAppNativeSchedule}=require('../d1-staging/app-native/schedule-confirm.mjs');
+ const args={db:adapter(s),verifiedLineSubject:sub,auditHmacKey:key,now:new Date('2026-12-12T00:00:00Z')};
+ assert.equal((await addAppNativeSchedule({...args,body:{operationId:'OP-FIXTURE-SCHEDULE-ADD',practiceId:'PR-FIXTURE-0001',date:'2026-12-19',place:'架空',startTime:'09:00',endTime:'13:00',hours:4,remark:''}})).ok,true);
+ assert.equal((await confirmAppNativeSchedule({...args,body:{operationId:'OP-FIXTURE-SCHEDULE-CONFIRM',practiceId:'PR-FIXTURE-0001',expectedVersion:1}})).ok,true);
  return s;
 }
 const data=s=>JSON.stringify(plan.before.filter(o=>o.type==='table').map(o=>[o.name,s.prepare('SELECT * FROM '+ident(o.name)+' ORDER BY rowid').all()]));
-const row=(s,id='R-SYN-00000001')=>({...s.prepare('SELECT * FROM ledger_rows WHERE row_id=?').get(id)});
+const row=(s,id='P-PR-FIXTURE-0001')=>({...s.prepare('SELECT * FROM ledger_rows WHERE row_id=?').get(id)});
 const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sql).get(...v)||null,all:async()=>({success:true,results:s.prepare(sql).all(...v)}),exec:()=>/^SELECT /i.test(sql)?{success:true,results:s.prepare(sql).all(...v)}:{success:true,meta:{changes:Number(s.prepare(sql).run(...v).changes)}}});return {...bind(),bind};},async batch(stmts){s.exec('BEGIN IMMEDIATE');try{const result=stmts.map(x=>x.exec());s.exec('COMMIT');return result}catch(e){s.exec('ROLLBACK');throw e}}});
 (async()=>{
  assert.equal(plan.remoteAuthorized,false);assert.equal(plan.deploymentAllowed,false);
@@ -31,12 +36,12 @@ const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sq
  assert.throws(()=>verifyProductionReceiptSchema(envelope(plan.before)));
  assert.throws(()=>verifyInitialFriendshipSchema(envelope(plan.objects)));
  assert.equal(verifyProductionReceiptSchema(envelope(plan.objects)).catalogDigest,plan.afterDigest);
- const s=fixture();try{
+ const s=await fixture();try{
   assert.deepEqual(catalog(s),plan.before);const original=data(s);
   let probes=0,creates=0;const files=new Map(),db=adapter(s);
   const store={async probeV2(){probes++;return {ready:true,protocol:2}},async createV2(f){const fileId='FAKE-RECEIPT-'+String(++creates).padStart(12,'0');const verifiedFile={...f,fileId,folderVerified:true};files.set(fileId,verifiedFile);return {fileId,verifiedFile}},async read({marker,fileId}){const f=files.get(fileId);assert.equal(f.marker,marker);return f}};
   const args={db,verifiedLineSubject:sub,auditHmacKey:key,store,receiptOptionalEnabled:true,clock:Date.now};
-  const body={rowId:'R-SYN-00000001',expectedVersion:1,operationId:'OP-PROD-RECEIPT-0001',fileName:'fixture.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')};
+  const body={rowId:'P-PR-FIXTURE-0001',expectedVersion:1,operationId:'OP-PROD-RECEIPT-0001',fileName:'fixture.pdf',mimeType:'application/pdf',base64:Buffer.from('%PDF-1.4\nfictional').toString('base64')};
   // Reproduce the user's future-practice/zero-expense failure against the
   // exact old production catalog: even a healthy GAS is never called.
   await assert.rejects(()=>stageOptionalReceipt({...args,body}),e=>e.code==='unavailable');assert.equal(probes,0);assert.equal(creates,0);assert.equal(data(s),original);
@@ -44,7 +49,7 @@ const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sq
   assert.throws(()=>execute(s,broken));assert.deepEqual(catalog(s),plan.before);assert.equal(data(s),original);
   // Pending legacy claim blocks migration before any trigger changes.
   s.exec('SAVEPOINT pending');
-  s.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-LEGACY-PENDING-01','receipt.claim','M-SYN','2026-12-12T00:00:00Z','R-SYN-00000001',?)").run(JSON.stringify({terminalId:'RA-pending',requestHash:'pending'}));
+  s.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-LEGACY-PENDING-01','receipt.claim','M-SYN','2026-12-12T00:00:00Z','P-PR-FIXTURE-0001',?)").run(JSON.stringify({terminalId:'RA-pending',requestHash:'pending'}));
   assert.throws(()=>s.prepare(plan.batch[0].sql).get(...plan.batch[0].params));
   s.exec('ROLLBACK TO pending; RELEASE pending');assert.equal(data(s),original);
   s.exec('CREATE TABLE unexpected_fixture(x TEXT)');assert.throws(()=>execute(s,plan.batch));s.exec('DROP TABLE unexpected_fixture');assert.deepEqual(catalog(s),plan.before);
