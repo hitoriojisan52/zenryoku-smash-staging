@@ -150,7 +150,8 @@ throw Error('unexpected path '+path);}};`;
  const skyArt=require('../scripts/sky-premium-art.cjs');
  const skyTabs=await import('../d1-staging/app-native/rich-menu-tabs.mjs');
  const skyMenus=skyTabs.tabbedTiles('1234567890-FullTest','1234567890-TallTest',8);
- const skyPreviews=Object.fromEntries(Object.entries(skyMenus).map(([k,v])=>[k,skyArt.skyMenuHtml(v)]));
+ const rev4Menus=Object.fromEntries([14,15].flatMap(version=>Object.entries(skyTabs.tabbedTiles('1234567890-FullTest','1234567890-TallTest',version)).map(([key,v])=>[version+'/'+key,v])));
+ const skyPreviews=Object.fromEntries(Object.entries({...skyMenus,...rev4Menus}).map(([k,v])=>[k,skyArt.skyMenuHtml(v)]));
  // #731 REV4: exact generated page and real common scripts/styles. Only the
  // auth and business transport use fictional in-memory replies on loopback.
  const {entryPageHtml}=await import('../d1-staging/app-native/tournament-entry-navigation.mjs');
@@ -1213,7 +1214,9 @@ throw Error('unexpected path '+path);}};`;
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width:1200,height:810,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    const distinct=new Map();for(const [k,v] of Object.entries(skyMenus))if(!distinct.has(skyTabs.tabbedImageKey(k)))distinct.set(skyTabs.tabbedImageKey(k),[k,v]);
    assert.equal(distinct.size,6);
-   for(const [k,tiles] of distinct.values()){
+   const rev4Distinct=new Map();for(const [key,v] of Object.entries(rev4Menus)){const [version,k]=key.split('/'),group=version+'/'+skyTabs.tabbedImageKey(k);if(!rev4Distinct.has(group))rev4Distinct.set(group,[key,v]);else assert.equal(skyPreviews[key],skyPreviews[rev4Distinct.get(group)[0]]);}
+   assert.equal(rev4Distinct.size,12);
+   for(const [k,tiles] of [...distinct.values(),...rev4Distinct.values()]){
     const url='/sky-menu-preview/'+k;await evalInPage('location.href='+JSON.stringify(url)+';true');
     await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(url)+'&&document.readyState==="complete"&&document.querySelectorAll(".tile").length==='+tiles.length);}catch{return false;}});
     const result=await evalInPage('(()=>[...document.querySelectorAll(".tile")].map(t=>{const r=t.getBoundingClientRect(),p=t.querySelector(".panel"),l=t.querySelector(".label"),a=t.querySelector(".art"),b=l.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,label:l.textContent,fit:b.left>=r.left&&b.right<=r.right&&b.top>=r.top&&b.bottom<=r.bottom&&p.scrollWidth<=p.clientWidth+1,art:!!a,src:a?getComputedStyle(a).backgroundImage.startsWith("url(\\\"data:image/webp;base64,"):false};}))()');
@@ -1221,7 +1224,7 @@ throw Error('unexpected path '+path);}};`;
     for(let i=0;i<tiles.length;i++){const t=tiles[i],v=result[i];assert.deepEqual({x:v.x,y:v.y,width:v.width,height:v.height},t.bounds);assert.equal(v.label,t.label);assert.ok(v.fit,JSON.stringify(v));assert.equal(v.art,!t.tab);if(v.art)assert.ok(v.src);}
    }
   }
-  console.log('Sky generated sprite: 768x576 asset, application header, six V8 preview layouts and exact labels/bounds PASS');
+  console.log('Sky generated sprite: 768x576 asset, application header, six V8 and twelve REV4 V14/V15 preview layouts and exact labels/bounds PASS');
 
 
 
