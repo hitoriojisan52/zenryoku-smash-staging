@@ -1193,7 +1193,7 @@ throw Error('unexpected path '+path);}};`;
    assert.equal(await evalInPage('document.querySelector("#d1SharedConfirm").textContent.includes("2件")'),true);
    await entryClick('キャンセル','document.querySelector("#d1SharedConfirm")');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")'));assert.equal(entryDeleteWrites.length,0);
    await entryClick('大会削除');await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
-   await evalInPage('document.querySelector("#d1SharedConfirm .btn-danger").click();true');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")&&document.body.textContent.includes("大会登録から")'));
+   await evalInPage('document.querySelector("#d1SharedConfirm .btn-danger").click();true');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")&&document.querySelector(".entry-admin-panel").textContent.includes("大会登録から")&&document.querySelector("#message").textContent.includes("保存しました")&&!document.querySelector("#entryRefresh").disabled'));
    assert.equal(entryDeleteWrites.length,1);assert.equal(entryDeleteWrites[0].relatedBasis,'fictional-delete-basis');assert.equal(entryDeleteWrites[0].expectedVersion,2);
    console.log('Actual generated tournament REV4 Chromium: related delete preview, cancel, confirm, version and empty state PASS');
    console.log('Actual generated tournament REV4 Chromium: external consent cancel/accept, optional message separated from memo, pending-only cards, duplicate confirmation, approved edit preserved, reject audit reason PASS');
