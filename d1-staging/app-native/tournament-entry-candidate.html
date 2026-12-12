@@ -198,7 +198,7 @@ function simpleEventForm(existing=null){
  const names=['大会概要','種目別設定','共通募集設定','確認・登録'];
  const presets=[...entryPresets.filter(p=>p[0]!=='TD-AF'),['TEAM','チーム',null,'any']];
  const additional=[['entry-age','年齢','player','number',false,3],['entry-team-name','チーム名','team','text',true,10],['entry-note','備考','team','text',false,200]];
- const name=input('text',existing?.name),association=input('datetime-local',local(existing?.associationDeadlineAt)),deadline=input('datetime-local',local(existing?.recruitmentDeadline)),notice=e('textarea',existing?.eligibilityNotice??''),reason=input('text'),docs=new Map(),draft=new Map(),suggestions=new Map();reason.maxLength=300;notice.value=existing?.eligibilityNotice??'';
+ const name=input('text',existing?.name),association=input('datetime-local',local(existing?.associationDeadlineAt)),deadline=input('datetime-local',local(existing?.recruitmentDeadline)),notice=e('textarea',existing?.eligibilityNotice??''),reason=input('text'),docs=new Map(),renames=new Map(),draft=new Map(),suggestions=new Map();reason.maxLength=300;notice.value=existing?.eligibilityNotice??'';
  const dateLabels=new WeakMap();
  const dateLab=(label,n)=>{let field=dateLabels.get(n);if(!field){const l=e('label',label),wrap=e('span',undefined,'entry-date-box'),formatted=e('span'),glyph=e('span','▦','entry-date-icon');formatted.setAttribute('aria-hidden','true');glyph.setAttribute('aria-hidden','true');n.setAttribute('aria-label',label);const refresh=()=>{formatted.textContent=n.value?(n.type==='datetime-local'?window.SMDate.dateTimeJst(n.value):window.SMDate.date(n.value)):(n.type==='datetime-local'?'日時を選択':'日付を選択')};n.addEventListener('input',refresh);n.addEventListener('change',refresh);n.addEventListener('click',()=>{try{n.showPicker?.()}catch{}});wrap.append(formatted,glyph,n);l.append(wrap);field={element:l,refresh};dateLabels.set(n,field);}field.refresh();return field.element;};
  name.maxLength=200;notice.maxLength=2000;notice.rows=3;status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.className='stage-system-message stage-system-message--warning';status.dataset.skyTransient='true';progress.setAttribute('aria-label','大会登録の進行状況');
@@ -208,7 +208,7 @@ function simpleEventForm(existing=null){
  const makeDraft=(id,seed={})=>({eventDate:'',venue:'',count:preset(id)[2]??4,rank:false,rankMax:5,extras:[],...sourceDefaults,...seed});
  const current=()=>[...draft.keys()];
  for(const c of existing?.categories??[]){const p=preset(c.id);if(!p)throw Error('ENTRY_SIMPLE_EDIT_CATEGORY');const o=existing.scheduleOverrides?.find(o=>o.categoryId===c.id&&o.rankKey==='')??c.options?.[0]??existing;draft.set(c.id,makeDraft(c.id,{eventDate:o.eventDate??existing.eventDate,venue:o.venue??existing.venue,count:c.playerCount,rank:c.ranks.length>0,rankMax:c.ranks.length||5,extras:c.fields.filter(x=>additional.some(a=>a[0]===x.id)).map(x=>x.id)}));}
- const signature=()=>JSON.stringify([name.value,association.value,deadline.value,notice.value,reason.value,[...draft],guidanceLink,[...docs].map(([k,v])=>[k,v.name,v.blob.size])]);const initialSignature=signature();
+ const signature=()=>JSON.stringify([name.value,association.value,deadline.value,notice.value,reason.value,[...draft],guidanceLink,[...docs].map(([k,v])=>[k,v.name,v.blob.size]),[...renames]]);const initialSignature=signature();
  const dirty=()=>editing?signature()!==initialSignature:!!(name.value||draft.size||association.value||deadline.value||notice.value||docs.size);
  const scheduleChanged=()=>editing&&[...draft].some(([id,d])=>{const c=existing.categories.find(c=>c.id===id),o=existing.scheduleOverrides?.find(o=>o.categoryId===id&&o.rankKey==='')??c?.options?.[0]??existing;return o.eventDate!==d.eventDate||o.venue!==d.venue.trim()});
  const confirmDiscard=async(label,text)=>await (window.SMD1UIConfirm?.ask({owner:f,inlineOwner:true,title:label,message:text,action:'選択',danger:true})??Promise.resolve(window.confirm(text)));
@@ -249,31 +249,34 @@ function simpleEventForm(existing=null){
  const documentCount=()=>storedDocs.length+[...docs.values()].filter(o=>o.replaceVersion===null).length;
  const documentBytes=()=>[...docs.values()].reduce((n,o)=>n+o.blob.size,0);
  const docName=d=>d.name||defaultDocName(d.kind);
+ const shownName=d=>docs.get(d.kind+':'+d.version)?.name??renames.get(d.kind+':'+d.version)??docName(d);
+ const extension=n=>n.slice(n.lastIndexOf('.'));
  const docLabel=k=>k==='guidance'?'大会要項PDF':'大会申込書Excel';
  const fileKind=name=>/\.pdf$/i.test(name)?'guidance':/\.xlsx$/i.test(name)?'template':null;
- const validName=(n,k)=>n===n.trim()&&n.length<=120&&!/[\\/\x00-\x1f\x7f]/.test(n)&&fileKind(n)===k&&n.slice(0,n.lastIndexOf('.')).trim().length>0;
+ const validName=(n,k)=>n===n.trim()&&n.length<=120&&!/[\\/\x00-\x1f\x7f<>:"|?*]/.test(n)&&fileKind(n)===k&&n.slice(0,n.lastIndexOf('.')).trim().length>0;
  const nameKey=n=>n.normalize('NFKC').toLocaleLowerCase('ja-JP');
- const currentDocNames=except=>[...storedDocs.map(d=>{const k=d.kind+':'+d.version;return k===except?null:docs.get(k)?.name??docName(d)}),...[...docs].filter(([k,o])=>k!==except&&o.replaceVersion===null).map(([,o])=>o.name)].filter(Boolean);
+ const currentDocNames=except=>[...storedDocs.map(d=>{const k=d.kind+':'+d.version;return k===except?null:shownName(d)}),...[...docs].filter(([k,o])=>k!==except&&o.replaceVersion===null).map(([,o])=>o.name)].filter(Boolean);
  const duplicateName=(name,except)=>currentDocNames(except).some(n=>nameKey(n)===nameKey(name));
  function selectDocs(k,files,replaceVersion=null){
   const picked=[...files];if(!picked.length)return;const existingKey=k+':'+replaceVersion,previous=replaceVersion===null?null:docs.get(existingKey),kinds=picked.map(o=>fileKind(o.name));
   if((replaceVersion!==null&&picked.length!==1)||documentCount()+(replaceVersion===null?picked.length:0)>6||documentBytes()-(previous?.blob.size??0)+picked.reduce((n,o)=>n+o.size,0)>1572864||picked.some((o,i)=>!kinds[i]||(k&&k!==kinds[i])||!o.size||o.size>limitFor(kinds[i])||!validName(o.name,kinds[i]))){message('資料は合計6件まで、今回追加する容量は合計1.5MBまでです。ファイルの形式・容量・名称を確認してください。');return;}
   if(new Set(picked.map(o=>nameKey(o.name))).size!==picked.length||picked.some(o=>duplicateName(o.name,replaceVersion===null?null:existingKey))){message('同じ名称の資料があります。ファイル名を変更してください。');return;}
-  for(const [i,file] of picked.entries())docs.set(replaceVersion===null?'new-'+(++nextDoc):existingKey,{kind:kinds[i],blob:file,name:file.name,replaceVersion});renderCommon();message('');
+  for(const [i,file] of picked.entries())docs.set(replaceVersion===null?'new-'+(++nextDoc):existingKey,{kind:kinds[i],blob:file,name:file.name,replaceVersion});if(replaceVersion!==null)renames.delete(existingKey);renderCommon();message('');
  }
- async function renameDraftDoc(key,o){
-  if(saving||busy||pending||step!==2||!f.isConnected||docs.get(key)!==o)return;
-  const field=input('text',o.name);field.maxLength=120;field.required=true;const validate=()=>field.setCustomValidity(!validName(field.value,o.kind)?'拡張子を維持し、120文字以内の有効な名称にしてください。':duplicateName(field.value,key)?'同じ名称の資料があります。':'');field.addEventListener('input',validate);validate();
+ async function renameDraftDoc(key,o,stored=false){
+  const initial=stored?renames.get(key)??docName(o):o.name,active=()=>stored?!docs.has(key)&&(renames.get(key)??docName(o))===initial:docs.get(key)===o;
+  if(saving||busy||pending||step!==2||!f.isConnected||!active())return;
+  const field=input('text',initial);field.maxLength=120;field.required=true;const valid=()=>validName(field.value,o.kind)&&extension(field.value)===extension(initial);const validate=()=>field.setCustomValidity(!valid()?'拡張子を維持し、120文字以内の有効な名称にしてください。':duplicateName(field.value,key)?'同じ名称の資料があります。':'');field.addEventListener('input',validate);validate();
   if(!window.SMD1UIConfirm?.ask){message('共通確認画面を読み込めませんでした。更新してください。');return;}
   const ok=await window.SMD1UIConfirm.ask({owner:f,inlineOwner:true,title:'ファイル名変更',message:'原本の内容は変更しません。',action:'変更',inputField:field,inputLabel:'ファイル名'});
-  if(!ok||saving||busy||pending||step!==2||!f.isConnected||docs.get(key)!==o||!validName(field.value,o.kind)||duplicateName(field.value,key))return;
-  docs.set(key,{...o,name:field.value});renderCommon();message('');
+  if(!ok||saving||busy||pending||step!==2||!f.isConnected||!active()||!valid()||duplicateName(field.value,key))return;
+  if(stored){if(field.value===docName(o))renames.delete(key);else renames.set(key,field.value);}else docs.set(key,{...o,name:field.value});renderCommon();message('');
  }
  function renderCommon(){
   content.replaceChildren(e('h3',name.value),dateLab('協会申込締切',association),dateLab('クラブ内募集締切',deadline));const card=e('section',undefined,'wizard-card');card.append(e('h3','大会資料'));
   if(editing)card.append(e('p','変更しない資料は保持します。差替え前の原本も保存されます。','muted'));
   const choose=(k,replaceVersion=null)=>{const file=input('file');file.accept=k==='guidance'?'.pdf,application/pdf':k==='template'?'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'.pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';file.multiple=replaceVersion===null;file.onchange=()=>{selectDocs(k,file.files??[],replaceVersion);file.value='';};return file;};
-  for(const d of storedDocs){const key=d.kind+':'+d.version,o=docs.get(key),row=e('section',undefined,'wizard-card');row.append(e('strong',docName(d)),lab('差替え：'+docName(d),choose(d.kind,d.version)));if(o)row.append(add(e('div',undefined,'row'),e('span','変更後：'+o.name),btn('名称変更',()=>renameDraftDoc(key,o),'primary'),btn('差替え取消',()=>{docs.delete(key);renderCommon();},'danger')));card.append(row);}
+  for(const d of storedDocs){const key=d.kind+':'+d.version,o=docs.get(key),row=e('section',undefined,'wizard-card');row.append(e('strong',shownName(d)),lab('差替え：'+docName(d),choose(d.kind,d.version)));if(!o)row.append(btn('名称変更',()=>renameDraftDoc(key,d,true),'primary'));if(o)row.append(add(e('div',undefined,'row'),e('span','変更後：'+o.name),btn('名称変更',()=>renameDraftDoc(key,o),'primary'),btn('差替え取消',()=>{docs.delete(key);renderCommon();},'danger')));card.append(row);}
   card.append(lab('大会資料を追加',choose(null)));
   for(const [key,o] of docs)if(o.replaceVersion===null)card.append(add(e('div',undefined,'row'),e('span',o.name),btn('名称変更',()=>renameDraftDoc(key,o),'primary'),btn('削除',()=>{docs.delete(key);renderCommon();},'danger')));
   card.append(e('p','資料 '+documentCount()+' / 6件','muted'));
@@ -283,9 +286,9 @@ function simpleEventForm(existing=null){
  function renderVerify(){
   const payload=readPayload();content.replaceChildren(summaryCard('大会概要',0,e('p',payload.name)));
   const species=e('section',undefined,'wizard-card');species.append(add(e('div',undefined,'wizard-summary-row'),e('h3','種目'),btn('修正',()=>showStep(1),'primary')));for(const c of payload.categories){const d=draft.get(c.id);species.append(add(e('section',undefined,'wizard-card'),e('strong',caption(c.id)),e('p',dayText(d.eventDate)+'　'+d.venue),e('p','選手 '+c.playerCount+'名'),e('p',[c.ranks.length?'ランク（1～'+c.ranks.length+'部）':'',...c.fields.filter(x=>x.id!=='entry-tka-role').map(x=>x.label)].filter(Boolean).join('・')||'追加項目なし','muted')));}content.append(species);
-  content.append(summaryCard('共通設定',2,e('p','協会申込締切：'+dt(payload.associationDeadlineAt)),e('p','クラブ内募集締切：'+dt(payload.recruitmentDeadline)),e('p',[...storedDocs.map(d=>docs.get(d.kind+':'+d.version)?.name??docName(d)),...[...docs.values()].filter(o=>o.replaceVersion===null).map(o=>o.name)].join('・')||'大会資料なし'),...(notice.value.trim()?[e('p',notice.value)]:[])));
+  content.append(summaryCard('共通設定',2,e('p','協会申込締切：'+dt(payload.associationDeadlineAt)),e('p','クラブ内募集締切：'+dt(payload.recruitmentDeadline)),e('p',[...storedDocs.map(shownName),...[...docs.values()].filter(o=>o.replaceVersion===null).map(o=>o.name)].join('・')||'大会資料なし'),...(notice.value.trim()?[e('p',notice.value)]:[])));
   const register=writeBtn(editing?'保存':'登録',async()=>{const error=errorsAt(2);if(error){message(error);return;}if(saving||busy||pending)return;saving=true;f.inert=true;register.disabled=true;let body;
-   try{body=readPayload();const attachments=[];if(documentCount()>6||documentBytes()>1572864)throw Error('size');for(const o of docs.values()){const bytes=new Uint8Array(await o.blob.arrayBuffer());if(!bytes.length||bytes.length>limitFor(o.kind))throw Error('size');let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));attachments.push({kind:o.kind,name:o.name,replaceVersion:o.replaceVersion,fileBase64:btoa(raw)});}if(!f.isConnected||busy||pending||step!==3)throw Error('stale');if(attachments.length)body.attachments=attachments;}
+   try{body=readPayload();const attachments=[];if(documentCount()>6||documentBytes()>1572864)throw Error('size');for(const o of docs.values()){const bytes=new Uint8Array(await o.blob.arrayBuffer());if(!bytes.length||bytes.length>limitFor(o.kind))throw Error('size');let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));attachments.push({kind:o.kind,name:o.name,replaceVersion:o.replaceVersion,fileBase64:btoa(raw)});}if(!f.isConnected||busy||pending||step!==3)throw Error('stale');if(attachments.length)body.attachments=attachments;if(renames.size)body.documentRenames=storedDocs.filter(d=>renames.has(d.kind+':'+d.version)).map(d=>({kind:d.kind,version:d.version,name:renames.get(d.kind+':'+d.version)}));}
    catch{message('大会資料または入力内容を確認してください。','error');return;}finally{saving=false;f.inert=false;register.disabled=busy||!!pending;}
    return mutate('tournament','tournament',{...body,tournamentId:editing?existing.tournamentId:'cup-'+crypto.randomUUID()});
   },'primary');navigation.append(register);

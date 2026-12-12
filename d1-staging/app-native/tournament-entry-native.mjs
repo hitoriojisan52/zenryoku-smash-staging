@@ -189,9 +189,13 @@ const entryAttachmentManifest=tid=>`COALESCE((SELECT COALESCE(json_extract(o.res
 const entryOriginalTable=kind=>kind==='guidance'?'app_entry_guidance_originals':'app_entry_originals';
 const attachmentLimit=6;
 const attachmentName=(value,kind)=>{const n=txt(value,120,true);if(/[\\/\x00-\x1f\x7f]/.test(n)||!(kind==='guidance'?/\.pdf$/i:/\.xlsx$/i).test(n))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');return n;};
+const documentDisplayName=d=>d.name||(d.kind==='guidance'?'大会要項.pdf':'大会申込書.xlsx');
+const documentNameKey=n=>n.normalize('NFKC').toLocaleLowerCase('ja-JP');
+const documentExtension=n=>n.slice(n.lastIndexOf('.'));
+const documentRenameName=(value,kind)=>{const n=attachmentName(value,kind);if(n!==value||/[<>:"|?*]/.test(n)||!n.slice(0,n.lastIndexOf('.')).trim())deny('invalid_input','ENTRY_DOCUMENT_LIMIT');return n;};
 export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted,requireRegistrationReview=false,requireSimpleRegistration=false}){
  if(b?.action==='delete')return deleteEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now});
- optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals','registration','attachments']);
+ optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals','registration','attachments','documentRenames']);
  if(Object.hasOwn(b,'associationDeadlineAt')&&b.associationDeadlineAt!==null&&!instant(b.associationDeadlineAt))deny('invalid_input','ENTRY_SCHEDULE');
  const suppliedEligibility=Object.hasOwn(b,'eligibilityNotice')?txt(b.eligibilityNotice,2000):undefined,suppliedGuidance=Object.hasOwn(b,'guidanceUrl')?guidanceUrl(b.guidanceUrl):undefined;
  const guidanceHash=suppliedEligibility!==undefined||suppliedGuidance!==undefined?[['guidance.v1',suppliedEligibility??null,suppliedGuidance??null,suppliedGuidance!==undefined]]:[];
@@ -232,20 +236,40 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
    const contentHash=await sha256(bytes),operationId='entry-original-'+await hash(auditHmacKey,['entry.attachment.v1',tid,b.operationId,i]);attachments.push({kind:d.kind,name,replaceVersion:d.replaceVersion,raw:d.fileBase64,contentHash,sizeBytes:bytes.length,operationId});
   }
  }
+ const documentRenames=[];
+ if(Object.hasOwn(b,'documentRenames')){
+  if(!b.expectedVersion||Object.hasOwn(b,'originals')||!Array.isArray(b.documentRenames)||!b.documentRenames.length||b.documentRenames.length>attachmentLimit)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+  const seen=new Set();
+  for(const d of b.documentRenames){
+   exact(d,['kind','version','name']);if(!['guidance','template'].includes(d.kind)||!version(d.version)||!d.version)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+   const k=d.kind+':'+d.version;if(seen.has(k)||attachments.some(x=>x.kind===d.kind&&x.replaceVersion===d.version))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');seen.add(k);
+   documentRenames.push({kind:d.kind,version:d.version,name:documentRenameName(d.name,d.kind)});
+  }
+ }
  if(wizard&&!registration&&b.registration.skipExcel!==true&&originals.some(o=>o.kind==='template'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');
  if(registration){const template=originals.find(o=>o.kind==='template');if(template&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');const supplied=template?.contentHash??(Object.hasOwn(b.registration,'templateBase64')?await sha256(submissionBytes(b.registration.templateBase64)):null);if(supplied!==registration.templateHash)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
- const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(wizard?[['registration.v1',registration],...(b.registration.skipExcel===true?[['skipExcel',true]]:[]),...(Object.hasOwn(b.registration,'mode')?[['registrationMode',b.registration.mode]]:[])]:[]),...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[]),...(attachments.length?[['entry-attachments.v1',attachments.map(({kind,name,replaceVersion,contentHash,sizeBytes})=>({kind,name,replaceVersion,contentHash,sizeBytes}))]]:[])]);
+ const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(wizard?[['registration.v1',registration],...(b.registration.skipExcel===true?[['skipExcel',true]]:[]),...(Object.hasOwn(b.registration,'mode')?[['registrationMode',b.registration.mode]]:[])]:[]),...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[]),...(attachments.length?[['entry-attachments.v1',attachments.map(({kind,name,replaceVersion,contentHash,sizeBytes})=>({kind,name,replaceVersion,contentHash,sizeBytes}))]]:[]),...(documentRenames.length?[['entry-document-renames.v1',documentRenames]]:[])]);
  const [,ops,ts,cs,apps,multipleClaims,storedSchedules,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id',tid),q(db,applicationScheduleSql,tid),q(db,'SELECT member_id FROM app_entry_player_claims WHERE tournament_id=? GROUP BY member_id HAVING COUNT(*)>1 LIMIT 1',tid),q(db,'SELECT * FROM app_entry_schedule_overrides WHERE tournament_id=? ORDER BY category_id,rank_key LIMIT 121',tid),q(db,"SELECT CASE WHEN "+entryNotDeletedSql+" THEN 1 ELSE 0 END AS live, EXISTS(SELECT 1 FROM app_entry_tournament_operations o WHERE o.tournament_id=? AND json_extract(o.response_json,'$.registrationMode')='simple-v1') AS simple_registration",tid,tid)]);
  const prior=replay(ops,a,h);if(prior)return prior;if(live[0]?.live!==1)deny('conflict','ENTRY_DELETE_PROTECTED');const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
  // Public registration is a new closed draft only. Historical completed
  // receipts remain replayable above; callers cannot set this server option.
  if(requireRegistrationReview&&b.expectedVersion===0&&!wizard)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
  if(requireSimpleRegistration&&b.expectedVersion===0&&(!wizard||b.registration.mode!=='simple-v1'))deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
- let publishedDocuments=null,attachmentGuards=[];
- if(attachments.length){
+ let publishedDocuments=null,attachmentGuards=[],renamedDocuments=[];
+ if(attachments.length||documentRenames.length){
   if(old?live[0]?.simple_registration!==1:!wizard||b.registration.mode!=='simple-v1')deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
   const [,manifest,guidance,template]=await batch(db,[auth(db,sub,a,true),q(db,`SELECT ${entryAttachmentManifest('?')} AS documents`,tid),...['guidance','template'].map(kind=>q(db,`SELECT version,content_hash AS contentHash FROM ${entryOriginalTable(kind)} WHERE tournament_id=? ORDER BY version`,tid))]);
   publishedDocuments=JSON.parse(manifest[0].documents);if(!Array.isArray(publishedDocuments)||publishedDocuments.length>attachmentLimit)deny('unavailable');
+  // Tournament version fences concurrent public manifest updates. Rename only
+  // the already-shared original metadata; never rewrite or republish bytes.
+  for(const r of documentRenames){
+   const idx=publishedDocuments.findIndex(x=>x.kind===r.kind&&x.version===r.version);
+   if(idx<0)deny('conflict','ENTRY_STALE');
+   const prev=publishedDocuments[idx],priorName=documentDisplayName(prev),rows=r.kind==='guidance'?guidance:template;
+   if(!rows.some(x=>x.version===r.version&&x.contentHash===prev.contentHash))deny('conflict','ENTRY_STALE');
+   if(documentExtension(priorName)!==documentExtension(r.name))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+   if(priorName!==r.name){renamedDocuments.push({kind:r.kind,version:r.version,previousName:priorName,name:r.name});publishedDocuments[idx]={...prev,name:r.name};}
+  }
   for(const [kind,rows] of [['guidance',guidance],['template',template]]){
    const next=attachments.filter(d=>d.kind===kind);if(!next.length)continue;const table=entryOriginalTable(kind),last=rows.at(-1)?.version??0;
    if(last+next.length>10)deny('conflict','ENTRY_DOCUMENT_LIMIT');
@@ -258,6 +282,8 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
    }
   }
   if(publishedDocuments.length>attachmentLimit)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+  const changed=[...documentRenames,...attachments];
+  for(const d of changed){const k=documentNameKey(d.name);if(publishedDocuments.some(x=>(x.kind!==d.kind||x.version!==d.version)&&documentNameKey(documentDisplayName(x))===k))deny('conflict','ENTRY_DOCUMENT_LIMIT');}
  }
  if(registration)await validateRegistrationWorkbook(originals.find(o=>o.kind==='template')?.raw??b.registration.templateBase64,registration);
  const eligibilityNotice=suppliedEligibility??old?.eligibility_notice??'',guidanceLink=suppliedGuidance!==undefined?suppliedGuidance:old?.guidance_url??null;
@@ -309,7 +335,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  const response={operationId:b.operationId,tournamentId:tid,version:b.expectedVersion+1,...(wizard&&b.registration.skipExcel===true?{excelNotConfigured:true}:{}),...(wizard&&b.registration.mode==='simple-v1'?{registrationMode:'simple-v1'}:{})};
  const ss=[auth(db,sub,a,true),guard(db,'COALESCE((SELECT version FROM app_entry_tournaments WHERE tournament_id=?),0)=? AND '+entryNotDeletedSql,tid,b.expectedVersion,tid)];
  if(originals.length){response.originals=originals.map(({kind,contentHash,sizeBytes})=>({kind,version:1,contentHash,sizeBytes}));for(const o of originals){const table=o.kind==='guidance'?'app_entry_guidance_originals':'app_entry_originals';ss.push(guard(db,'(SELECT COUNT(*) FROM '+table+')<100'));}}
- if(attachments.length){response.publicDocuments=publishedDocuments;ss.push(...attachmentGuards);}
+ if(attachments.length||documentRenames.length){response.publicDocuments=publishedDocuments;ss.push(...attachmentGuards);}
  if(old&&!sameCats)ss.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_entry_applications WHERE tournament_id=?)',tid));
  if(old&&scheduleChanged){
   const raw=JSON.stringify(apps.map(a=>[a.application_id,a.version,a.status,a.category_id,a.rank_key,a.event_date,a.venue]));
@@ -327,7 +353,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
   ss.push(q(db,'INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)',o.operationId,a.member_id,h,encodeEntryReceipt(result),now.toISOString()),q(db,'INSERT INTO '+table+' VALUES(?,?,?,?,?,?)',tid,v,o.operationId,o.contentHash,o.raw,o.sizeBytes));
  }
  if(registration){const layoutKey=await entryRegistrationLayoutKey(tid),operationId='entry-layout-'+await hash(auditHmacKey,['entry.registration.layout.v1',tid,b.operationId]),layoutResponse={operationId,mode:'registration-layout',tournamentId:tid,version:1,templateHash:registration.templateHash};ss.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_entry_shared_layouts WHERE template_hash=?) AND (SELECT COUNT(*) FROM app_entry_shared_layouts)<500',layoutKey),q(db,'INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)',operationId,a.member_id,h,encodeEntryReceipt(layoutResponse),now.toISOString()),q(db,'INSERT INTO app_entry_shared_layouts VALUES(?,?,?,?)',layoutKey,1,operationId,JSON.stringify(registration)));response.registrationLayout={version:1,templateHash:registration.templateHash};}
- ss.push(q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,now.toISOString(),JSON.stringify({tournament:old??null,categories:oldCats,scheduleOverrides:oldSchedules}),JSON.stringify({name,eventDate:b.eventDate,venue,recruitmentOpen:b.recruitmentOpen,recruitmentDeadline:b.recruitmentDeadline,associationDeadline:b.associationDeadline,categories,multipleCategoriesAllowed,associationDeadlineAt:exactDeadline,scheduleOverrides:nextSchedules,scheduleChangeReason,eligibilityNotice,guidanceUrl:guidanceLink,affectedScheduleApplications:affected}),encodeEntryReceipt(response)));
+ ss.push(q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,now.toISOString(),JSON.stringify({tournament:old??null,categories:oldCats,scheduleOverrides:oldSchedules,...(renamedDocuments.length?{documentNames:renamedDocuments.map(({kind,version,previousName})=>({kind,version,name:previousName}))}:{})}),JSON.stringify({name,eventDate:b.eventDate,venue,recruitmentOpen:b.recruitmentOpen,recruitmentDeadline:b.recruitmentDeadline,associationDeadline:b.associationDeadline,categories,multipleCategoriesAllowed,associationDeadlineAt:exactDeadline,scheduleOverrides:nextSchedules,scheduleChangeReason,eligibilityNotice,guidanceUrl:guidanceLink,affectedScheduleApplications:affected,...(renamedDocuments.length?{documentRenames:renamedDocuments}:{})}),encodeEntryReceipt(response)));
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response,onCommitted:!wizard&&typeof onEntryTournamentCommitted==='function'?()=>onEntryTournamentCommitted({kind:'schedule',operationId:b.operationId,tournamentId:tid,version:response.version,at:now.toISOString(),affectedCount:affected.length}):undefined});
 }
 const categoryView=c=>({id:c.category_id,name:c.name,playerCount:c.player_count,genderRule:c.gender_rule,ranks:JSON.parse(c.ranks_json),fields:JSON.parse(c.fields_json),fee:JSON.parse(c.fee_json),rankKind:c.rank_kind});

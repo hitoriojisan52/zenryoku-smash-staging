@@ -246,6 +246,22 @@ await publicSave({...multiEdit,operationId:op(),expectedVersion:3,recruitmentOpe
 assert.deepEqual((await rosterCall('bob',docsBody,new Date('2027-06-01T00:00:00Z'))).documents,publicDocs);
 await assert.rejects(publicSave({...multiEdit,tournamentId:'legacy-cup',expectedVersion:1,operationId:op(),attachments:[doc('非対応.pdf',6)]}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
 console.log('PASS multi-attachment manifest: same-kind creation, private archive exclusion, replace/add, immutable old versions, role/limit/stale, rollback/lost reply/replay, closed/past access');
+const rename={...multiEdit,operationId:op(),expectedVersion:4,recruitmentOpen:false,documentRenames:[{kind:'guidance',version:4,name:'正式要項.pdf'}]};
+await assert.rejects(publicSave(rename,'alice'),e=>e.code==='forbidden');
+for(const [version,name,detail] of [[3,'private.pdf','ENTRY_STALE'],[1,'old.pdf','ENTRY_STALE'],[4,'会場案内.pdf','ENTRY_DOCUMENT_LIMIT'],[4,'bad.xlsx','ENTRY_DOCUMENT_LIMIT'],[4,'bad.PDF','ENTRY_DOCUMENT_LIMIT'],[4,'../bad.pdf','ENTRY_DOCUMENT_LIMIT'],[4,'bad?.pdf','ENTRY_DOCUMENT_LIMIT']])await assert.rejects(publicSave({...rename,documentRenames:[{kind:'guidance',version,name}]}),e=>e.detail===detail);
+await assert.rejects(publicSave({...rename,attachments:[doc('差替.pdf',6,4)]}),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');
+await assert.rejects(publicSave({...rename,documentRenames:[...rename.documentRenames,...rename.documentRenames]}),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');
+failAudit=true;await assert.rejects(publicSave(rename),e=>e.code==='result_unknown');failAudit=false;assert.deepEqual((await rosterCall('bob',docsBody)).documents,publicDocs);
+const origRows=db0.prepare('SELECT * FROM app_entry_guidance_originals WHERE tournament_id=? ORDER BY version').all(multiDocs.tournamentId);
+const docOps=db0.prepare('SELECT COUNT(*) n FROM app_entry_document_operations').get().n;
+lose=true;const renamed=(await publicSave(rename)).data;assert.equal(renamed.version,5);assert.deepEqual((await publicSave(rename)).data,renamed);
+assert.deepEqual(db0.prepare('SELECT * FROM app_entry_guidance_originals WHERE tournament_id=? ORDER BY version').all(multiDocs.tournamentId),origRows);assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_document_operations').get().n,docOps);
+const changedNames=(await rosterCall('bob',docsBody)).documents;assert.deepEqual(changedNames,publicDocs.map(d=>d.kind==='guidance'&&d.version===4?{...d,name:'正式要項.pdf'}:d));
+assert.equal((await getDoc('guidance',4)).fileBase64,pdf(4));
+await assert.rejects(publicSave({...rename,operationId:op()}),e=>e.detail==='ENTRY_STALE');
+await assert.rejects(publicSave({...rename,documentRenames:[{kind:'guidance',version:4,name:'別名.pdf'}]}),e=>e.code==='conflict');
+const audit=db0.prepare('SELECT before_json,after_json FROM app_entry_tournament_operations WHERE operation_id=?').get(rename.operationId);assert.deepEqual(JSON.parse(audit.before_json).documentNames,[{kind:'guidance',version:4,name:'変更後要項.pdf'}]);assert.deepEqual(JSON.parse(audit.after_json).documentRenames,[{kind:'guidance',version:4,previousName:'変更後要項.pdf',name:'正式要項.pdf'}]);
+console.log('PASS REV4 metadata-only document rename: authorization, private/version/conflict/extension/duplicate rejection, rollback and replay, unchanged original bytes/versions, public label and audit');
 
 // Personal data is projected only in the developer route. The role flag is
 // supplied by the session-fenced BFF, not the request body.
