@@ -205,7 +205,7 @@ throw Error('unexpected path '+path);}};`;
   if(req.url==='/month-test.js'){res.setHeader('content-type','text/javascript');return res.end(monthRunner);}
   if(req.url==='/match-view-test'||req.url==='/match-manage-test'){res.setHeader('content-type','text/html');return res.end(matchFixture(req.url==='/match-view-test'?'match-view.html':'match.html'));}
   if(req.url==='/match-mock.js'){res.setHeader('content-type','text/javascript');return res.end(matchMock);}
-  if(req.url==='/d1-app/liff/live.html'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
+  if(req.url==='/d1-app/liff/live.html'||req.url==='/d1-app/liff/live.html?screen=adminManagement'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
   if(req.url==='/participant-standalone-test'){res.setHeader('content-type','text/html');return res.end(generated['participants.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
    if(req.url==='/participant-tall-test'){res.setHeader('content-type','text/html');return res.end(generated['participants-tall.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js"><\/script>/,'').replace(/src="d1-participant-tall\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
    if(req.url==='/roster-admin-test'){res.setHeader('content-type','text/html');return res.end(rosterAdminHtml);}
@@ -1139,7 +1139,7 @@ throw Error('unexpected path '+path);}};`;
    await evalInPage(ownDelete+'.click()');await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));await evalInPage('document.querySelector("#d1SharedConfirm .btn-danger").click()');
    await until(()=>evalInPage('document.querySelector("#message").textContent.includes("保存しました")&&!!document.querySelector(".entry-own-status")'));
    assert.equal(entryWrites.length,1);assert.equal(entryWrites[0].expectedVersion,1);assert.equal(await evalInPage('document.querySelector(".entry-own-status").textContent.includes("架空ペア本人・架空代表者")&&!document.querySelector(".entry-own-status").textContent.includes("架空本人")'),true);
-   entryRole='admin';await command('Emulation.setDeviceMetricsOverride',{width:400,height:844,deviceScaleFactor:1,mobile:false});await evalInPage('location.href="/entry-rev4-test?view=manage";true');
+   entryRole='admin';await command('Emulation.setDeviceMetricsOverride',{width:400,height:844,deviceScaleFactor:1,mobile:false});await evalInPage('location.href="/entry-rev4-test?view=manage&returnTo=management";true');
    await until(async()=>{try{return await evalInPage('!!document.querySelector(".entry-admin-panel")');}catch{return false;}});
    assert.equal(await evalInPage('document.querySelector(".entry-tournament-heading").contains(document.querySelector("#entryRegister"))'),true);
    const clickText=(label,root='document')=>evalInPage('([...'+root+'.querySelectorAll("button")].find(b=>b.textContent==='+JSON.stringify(label)+')).click();true');
@@ -1155,7 +1155,9 @@ throw Error('unexpected path '+path);}};`;
    await clickText('次へ',wiz);assert.equal(await evalInPage(wiz+'.textContent.includes("正式要項.pdf")'),true);assert.equal(await evalInPage('document.documentElement.scrollWidth<=innerWidth+1'),true);
    await clickText('保存',wiz);await until(()=>evalInPage('document.querySelector("#message").textContent.includes("保存しました")'));
    assert.equal(entryWrites.length,2);assert.deepEqual(entryWrites[1].documentRenames,[{kind:'guidance',version:1,name:'正式要項.pdf'}]);assert.equal(entryWrites[1].attachments,undefined);assert.equal(entryDocs[0].name,'正式要項.pdf');
-   console.log('Actual generated tournament REV4 Chromium: 360/400/680 widths, sprite, role tabs, numeric ranks, redacted own status, withdrawal cancel/confirm, JST deadline, stored rename validation and payload PASS');
+   await evalInPage('document.querySelector("#entryClose").click();true');await until(async()=>{try{return await evalInPage('location.pathname==="/d1-app/liff/live.html"&&location.search==="?screen=adminManagement"');}catch{return false;}});
+   assert.match(generated['live.html'],/<button id="d1EntryManageOpen"[^>]*hidden[^>]*disabled[^>]*data-sky-icon="smash"[^>]*>大会管理<\/button>/);assert.ok(generated['live.js'].includes('/d1-app/liff/tournament-entry.html?view=manage&returnTo=management'));
+   console.log('Actual generated tournament REV4 Chromium: 360/400/680 widths, sprite, role tabs, numeric ranks, redacted own status, withdrawal cancel/confirm, JST deadline, stored rename validation and payload, fixed management return PASS');
   }
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
