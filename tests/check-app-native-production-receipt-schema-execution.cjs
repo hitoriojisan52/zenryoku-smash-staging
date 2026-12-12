@@ -46,7 +46,7 @@ async function transportRegression(){
   const bindings=[{name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database},{name:'APP_NATIVE_RECEIPT_GAS_KEY',type:'secret_text'},...Object.entries(binding).map(([name,text])=>({name,type:'plain_text',text}))];
   const w={id:worker,name:spec.worker,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false};
   const created=new Date(now-60000).toISOString(),run={id:12345678,workflow_id:scope.workflowId,run_number:99,run_attempt:1,head_sha:rev,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:{id:357278270},triggering_actor:{id:357278270},repository:{id:1459765623},head_repository:{id:1459765623},created_at:new Date(now-1000).toISOString()};
-  const envelope=result=>({success:true,result});
+  const envelope=result=>({success:true,errors:[],result});
   const list=result=>({...envelope(result),result_info:{page:1,count:result.length,total_count:result.length,total_pages:1}});
   const response=(body,{remaining=1000,missing=false,status=200}={})=>new Response(JSON.stringify(body),{status,headers:missing?{}:{ratelimit:'"global";r='+remaining+';t=30','ratelimit-policy':'"global";q=1200;w=300'}});
   for(const fault of ['none','pre-rate-missing','post-rate-missing','permit-expired','ddl-rate-70','ack-lost','post-read-lost','ack-over-budget','bookmark-mismatch','pre-rate-stale']){
