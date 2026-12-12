@@ -799,9 +799,6 @@ function legacyAssets(root){
  for(const line of [
   "  $('visitorMinePractice').addEventListener('change',renderMine);",
   "  $('visitorAdminClose').addEventListener('click',()=>$('visitorAdminDialog').close());",
-  "  $('visitorMineDeleteCancel').addEventListener('click',()=>{deleteTarget=null;$('visitorMineDeleteDialog').close()});",
-  "  $('visitorMineDeleteSave').addEventListener('click',deleteMine);",
-  "  $('visitorMineDeleteDialog').addEventListener('cancel',()=>{deleteTarget=null});",
   "   $('visitorAdminMenu').hidden=actor?.role!=='admin';"
  ]){if(adminReview.split(line).length!==2)throw Error('visitor admin shared listener contract');adminReview=adminReview.replace(line,'');}
  assets['d1-visitor-admin-review.js']=adminReview;
@@ -810,7 +807,7 @@ function legacyAssets(root){
  const adminClose=/<div class="modal-actions">\s*<button\b[^>]*\bid="visitorAdminClose"[^>]*>[^<]*<\/button>\s*<\/div>/;
  if(!adminClose.test(adminContent))throw Error('visitor admin close contract');
  adminContent=adminContent.replace(adminClose,'');
- const adminDialogs=['visitorDecisionDialog','visitorMineEditDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
+ const adminDialogs=['visitorDecisionDialog','visitorMineEditDialog','visitorMineDeleteDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
  const adminScripts=['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'];
  const adminTags=scriptTagsFor(adminScripts);
  assets['visitor-admin.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター管理</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorAdminDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター管理</h1><button id="visitorAdminPageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorAdminPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">審査情報を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorAdminContent">'+adminContent+'</section><p id="visitorAdminClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+adminDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+adminTags+'</body></html>';
@@ -918,7 +915,7 @@ function legacyAssets(root){
  // The all-visitor screen uses the proven visitor cards, forms, and operation
  // journal. The server authorizes developer withdrawal separately.
  // Consolidated developer-only removal in the existing administrator view.
- const vr='visitor-approval.js';
+ for(const vr of ['visitor-approval.js','d1-visitor-admin-review.js']){
  replaceAsset(vr,"  if(admin){\n   for(const [action,label]","  if(admin){\n   if(actor?.developerAvailable===true){const remove=node('button','btn-danger participant-btn-delete','削除');remove.type='button';remove.disabled=isHistory||data.status!=='pending'||adminConfirmed.has(data.practiceId);if(!remove.disabled)remove.addEventListener('click',()=>openDelete(data,true));actions.append(remove);}\n   for(const [action,label]");
  replaceAsset(vr,'function openDelete(data){','function openDelete(data,developer=false){');
  replaceAsset(vr,"if(data.status!=='pending'||(data.date&&data.date<w.SMDate.todayJst()))return;","if(data.status!=='pending'||(data.date&&data.date<w.SMDate.todayJst())||developer&&(actor?.role!=='admin'||actor?.developerAvailable!==true||adminConfirmed.has(data.practiceId)))return;");
@@ -926,6 +923,7 @@ function legacyAssets(root){
  replaceAsset(vr,"  if(!current)return;\n  await busy('承認待ちの申請を削除しています…'","  if(!current||current.developer&&(actor?.role!=='admin'||actor?.developerAvailable!==true||adminConfirmed.has(current.practiceId)))return;\n  await busy('承認待ちの申請を削除しています…'");
  replaceAsset(vr,"...current,action:'delete',operationId:crypto.randomUUID()","requestId:current.requestId,expectedVersion:current.expectedVersion,action:current.developer?'adminDelete':'delete',operationId:crypto.randomUUID()");
  replaceAsset(vr,"   await loadMine();\n  });\n }\n function bind(){","   if(current.developer)await loadAdmin();else await loadMine();\n  });\n }\n function bind(){");
+ }
  // Search already rendered, authorized selected-day visitor cards on all admin routes.
  const visitorSearchMarkup=id=>'<input id="'+id+'Search" type="search" class="native-roster-search" placeholder="ビジター・申請者の氏名・フリガナで検索" aria-label="ビジター・申請者の氏名・フリガナで検索" autocomplete="off" disabled><p id="'+id+'SearchCount" role="status" class="schedule-note"></p>';
  for(const page of ['live.html','visitor-admin.html'])replaceAsset(page,'<div id="visitorAdminTabs"',visitorSearchMarkup('visitorAdmin')+'<div id="visitorAdminTabs"');
