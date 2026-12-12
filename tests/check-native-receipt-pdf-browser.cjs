@@ -151,9 +151,38 @@ throw Error('unexpected path '+path);}};`;
  const skyTabs=await import('../d1-staging/app-native/rich-menu-tabs.mjs');
  const skyMenus=skyTabs.tabbedTiles('1234567890-FullTest','1234567890-TallTest',8);
  const skyPreviews=Object.fromEntries(Object.entries(skyMenus).map(([k,v])=>[k,skyArt.skyMenuHtml(v)]));
+ // #731 REV4: exact generated page and real common scripts/styles. Only the
+ // auth and business transport use fictional in-memory replies on loopback.
+ const {entryPageHtml}=await import('../d1-staging/app-native/tournament-entry-navigation.mjs');
+ const entryNonce='fixture-entry-731-rev4';
+ const entryHtml=entryPageHtml(generated['tournament-entry.html'],entryNonce,'1234567890-FullTest').replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'');
+ const entryPdf=Buffer.from('%PDF-1.4\nfictional entry\n%%EOF\n');
+ const entryDocs=[{kind:'guidance',version:1,name:'旧要項.pdf',sizeBytes:entryPdf.length}];
+ const entryCat=(id,name,playerCount,accepting)=>({id,name,playerCount,genderRule:'male',ranks:[],fields:[],fee:null,rankKind:'none',options:[{rankKey:'',eventDate:'2099-01-10',venue:'架空体育館',accepting,recruitmentDeadline:'2099-01-01T00:00:00.000Z',associationDeadlineAt:'2099-01-02T00:00:00.000Z'}]});
+ const entryCats=[entryCat('MD','男子ダブルス',2,true),entryCat('MS','男子シングルス',1,false)];
+ const entryApps=[{applicationId:'own-pending',ownerMemberId:'fixture-entry',categoryId:'MD',status:'pending',version:1,accepting:true,players:[{memberId:'fixture-entry',name:'架空本人'},{memberId:'other',name:'架空選手'}],answers:{team:{},players:[{},{}]},eventDate:'2099-01-10',venue:'架空体育館'},{applicationId:'other-approved',categoryId:'MD',status:'approved',version:2,accepting:false,players:[{name:'架空ペア本人'},{name:'架空代表者'}],eventDate:'2099-01-10',venue:'架空体育館'}];
+ let entryRole='member',entryVersion=1;const entryWrites=[];
+ const entryTournament=()=>({tournamentId:'fixture-cup',version:entryVersion,name:'架空大会',published:true,simpleRegistration:true,canDelete:false,eventDate:'2099-01-10',venue:'架空体育館',recruitmentOpen:true,accepting:true,recruitmentDeadline:'2099-01-01T00:00:00.000Z',associationDeadline:'2099-01-02',associationDeadlineAt:'2099-01-02T00:00:00.000Z',eligibilityNotice:'架空共通案内',multipleCategoriesAllowed:false,scheduleOverrides:[],categories:entryCats,documents:entryDocs,applications:entryRole==='admin'?[]:entryApps});
+ function entryReply(res,data,status=200){res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(status===200?{ok:true,data}:{ok:false,error:'invalid_input'}));}
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
+  if(req.url.split('?')[0]==='/entry-rev4-test'){
+   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+entryNonce+"'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self';");
+   res.setHeader('content-type','text/html');return res.end(entryHtml);
+  }
+  if(req.url==='/d1-app/v1/auth/session')return entryReply(res,{authenticated:true,active:true,admin:entryRole==='admin',memberId:'fixture-entry',csrfToken:'fictional-token',tournamentEntryAvailable:true});
+  if(req.url.startsWith('/d1-app/v1/tournament-entry/')){
+   let raw='';req.on('data',b=>raw+=b.toString());req.on('end',()=>{try{
+    const route=req.url.split('/').at(-1),body=JSON.parse(raw);
+    if(req.method!=='POST'||req.headers['x-csrf-token']!=='fictional-token')return entryReply(res,null,400);
+    if(route==='list'&&!Object.keys(body).length)return entryReply(res,{isAdmin:entryRole==='admin',actorMemberId:'fixture-entry',today:'2026-12-12',availableMembers:[{memberId:'fixture-entry',name:'架空本人',maleEligible:true},{memberId:'other',name:'架空選手',maleEligible:true}],tournaments:[entryTournament()]});
+    if(route==='list'&&body.mode==='public-roster'&&body.tournamentId==='fixture-cup')return entryReply(res,{actorMemberId:'fixture-entry',tournamentId:'fixture-cup',name:'架空大会',past:false,eligibilityNotice:'架空共通案内',recruitmentDeadline:entryTournament().recruitmentDeadline,categories:entryCats,documents:entryDocs,approved:[{categoryId:'MD',rank:'10部',players:[{name:'架空10部',kana:'非表示カナ'}]},{categoryId:'MD',rank:'2部',players:[{name:'架空2部'},{name:'架空相手'}]}]});
+    if(route==='application'&&entryRole==='member'&&body.action==='withdraw'&&body.applicationId==='own-pending'&&body.expectedVersion===1&&body.selfService===true){entryWrites.push(body);entryApps[0].status='withdrawn';return entryReply(res,{version:2});}
+    if(route==='tournament'&&entryRole==='admin'&&body.expectedVersion===entryVersion&&body.documentRenames?.length===1&&!body.attachments&&body.documentRenames[0].version===1){entryWrites.push(body);entryDocs[0].name=body.documentRenames[0].name;return entryReply(res,{version:++entryVersion});}
+    return entryReply(res,null,400);
+   }catch{return entryReply(res,null,400);}});return;
+  }
   if(req.url==='/native-layout-visitor-test'||req.url==='/native-layout-participant-test'||req.url==='/native-layout-notice-test'){
    res.setHeader('content-type','text/html');
    if(req.url==='/native-layout-participant-test')return res.end(generated['participants.html'].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,''));
@@ -1088,6 +1117,45 @@ throw Error('unexpected path '+path);}};`;
    assert.deepEqual(result,{issues:[],calls:2,width:400,height},JSON.stringify(result));
    await command('Emulation.setEmulatedMedia',{features:[]});
    console.log('Release QA gacha reveal actual controller at 400x'+height+' CSS px: five rarities waiting/result/close, long names, private image fail/retry, no draw or fallback art PASS');
+  }
+  // Tournament UI: reuse this Chromium and generated asset server instead of
+  // creating another workflow/browser install. Exercise real session transport,
+  // shared confirmation and fixture writes; no live LINE or D1 requests.
+  {
+   const command=async(method,params)=>{const id=++seq;const result=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method,params}));});assert.ok(!result.error,JSON.stringify(result.error));};
+   for(const width of [360,400,680]){
+    await command('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:false});
+    const url='/entry-rev4-test?view=events&width='+width;
+    await evalInPage('location.href='+JSON.stringify(url)+';true');
+    await until(async()=>{try{return await evalInPage('location.search.includes("width='+width+'")&&document.querySelector(".entry-rank-card")!==null');}catch{return false;}});
+    const result=await evalInPage('(()=>{const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],title=q(".app-header h1"),summary=q(".entry-member-roster");return {width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth+1,tabs:all("#tabs button").map(b=>b.textContent),ranks:all(".entry-rank-card h3").map(h=>h.textContent),apply:all(".member-entry-card button").filter(b=>b.textContent==="参加申請").length,kana:summary.textContent.includes("非表示カナ"),icon:getComputedStyle(title,"::before").backgroundImage,doc:q(".member-entry-panel details button")?.textContent};})()');
+    assert.equal(result.width,width);assert.equal(result.overflow,false,JSON.stringify(result));assert.deepEqual(result.tabs,['大会エントリー']);assert.deepEqual(result.ranks,['2部','10部']);assert.equal(result.apply,1);assert.equal(result.kana,false);assert.match(result.icon,/sky-premium-icons\.webp/);assert.equal(result.doc,'旧要項.pdf');
+   }
+   await evalInPage('document.querySelector(".entry-own-status summary").click()');
+   assert.equal(await evalInPage('document.querySelector(".entry-own-status").textContent.includes("架空ペア本人・架空代表者")'),true);
+   const ownDelete='[...document.querySelectorAll(".entry-own-status button")].find(b=>b.textContent==="削除")';
+   await evalInPage(ownDelete+'.click()');await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
+   await evalInPage('document.querySelector("#d1SharedConfirm .btn-outline").click()');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")'));assert.equal(entryWrites.length,0);
+   await evalInPage(ownDelete+'.click()');await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));await evalInPage('document.querySelector("#d1SharedConfirm .btn-danger").click()');
+   await until(()=>evalInPage('document.querySelector("#message").textContent.includes("保存しました")&&!!document.querySelector(".entry-own-status")'));
+   assert.equal(entryWrites.length,1);assert.equal(entryWrites[0].expectedVersion,1);assert.equal(await evalInPage('document.querySelector(".entry-own-status").textContent.includes("架空ペア本人・架空代表者")&&!document.querySelector(".entry-own-status").textContent.includes("架空本人")'),true);
+   entryRole='admin';await command('Emulation.setDeviceMetricsOverride',{width:400,height:844,deviceScaleFactor:1,mobile:false});await evalInPage('location.href="/entry-rev4-test?view=manage";true');
+   await until(async()=>{try{return await evalInPage('!!document.querySelector(".entry-admin-panel")');}catch{return false;}});
+   assert.equal(await evalInPage('document.querySelector(".entry-tournament-heading").contains(document.querySelector("#entryRegister"))'),true);
+   const clickText=(label,root='document')=>evalInPage('([...'+root+'.querySelectorAll("button")].find(b=>b.textContent==='+JSON.stringify(label)+')).click();true');
+   await clickText('大会修正');await until(()=>evalInPage('!!document.querySelector(".simple-entry-wizard")'));
+   const wiz='document.querySelector(".simple-entry-wizard")';
+   await clickText('次へ',wiz);await clickText('次へ',wiz);
+   await until(()=>evalInPage('!!document.querySelector(".simple-entry-wizard [aria-label=協会申込締切]")'));
+   assert.equal(await evalInPage('document.querySelector(".simple-entry-wizard [aria-label=協会申込締切]").parentElement.textContent.includes("2099/01/02")'),true);
+   await clickText('名称変更',wiz);await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
+   const changeName=n=>evalInPage('(()=>{const i=document.querySelector("#d1SharedConfirm input");i.value='+JSON.stringify(n)+';i.dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("#d1SharedConfirm .btn-green").click();return true;})()');
+   await changeName('誤.xlsx');assert.equal(await evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'),true);assert.equal(entryWrites.length,1);
+   await changeName('正式要項.pdf');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")'));
+   await clickText('次へ',wiz);assert.equal(await evalInPage(wiz+'.textContent.includes("正式要項.pdf")'),true);assert.equal(await evalInPage('document.documentElement.scrollWidth<=innerWidth+1'),true);
+   await clickText('保存',wiz);await until(()=>evalInPage('document.querySelector("#message").textContent.includes("保存しました")'));
+   assert.equal(entryWrites.length,2);assert.deepEqual(entryWrites[1].documentRenames,[{kind:'guidance',version:1,name:'正式要項.pdf'}]);assert.equal(entryWrites[1].attachments,undefined);assert.equal(entryDocs[0].name,'正式要項.pdf');
+   console.log('Actual generated tournament REV4 Chromium: 360/400/680 widths, sprite, role tabs, numeric ranks, redacted own status, withdrawal cancel/confirm, JST deadline, stored rename validation and payload PASS');
   }
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
