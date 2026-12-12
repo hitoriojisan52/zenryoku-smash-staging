@@ -17,8 +17,8 @@ function fixture(){
  const original=buildPlan();execute(s,original.batch);
  for(const o of plan.before.filter(x=>!original.expected.objects.some(y=>y.name===x.name)))s.exec(o.sql);
  s.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES('M-SYN','架空',?,1,1,'カクウ')").run(sub);
- s.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES('M-ORD','一般',?,1,0,'イッパン')").run(other);
  s.exec("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready','M-SYN',1,'OP-SYN-admin','2026-12-12T00:00:00Z'); INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-admin','setup.admin','M-SYN','2026-12-12T00:00:00Z','app','{}'); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPENING-SYN','2026-12-12','架空初期残高',0,0,1000,'opening','confirmed',1,'M-SYN'); UPDATE app_setup_state SET state='ready',opening_row_id='OPENING-SYN',generation=2,operation_id='OP-SYN-opening' WHERE singleton_key='app'; INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES('OP-SYN-opening','setup.opening','M-SYN','2026-12-12T00:00:00Z','app','{}'); INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled) VALUES('PR-FIXTURE-0001','2026-12-19','架空','09:00','13:00',4,1); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,practice_id,created_by_member_id) VALUES('R-SYN-00000001','2026-12-19','架空練習',0,0,1000,'practice','open',1,'PR-FIXTURE-0001','M-SYN'); INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('R-SYN-00000002','2026-12-12','架空支出',0,100,900,'reimbursement','open',1,'M-SYN');");
+ s.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES('M-ORD','一般',?,1,0,'イッパン')").run(other);
  return s;
 }
 const data=s=>JSON.stringify(plan.before.filter(o=>o.type==='table').map(o=>[o.name,s.prepare('SELECT * FROM '+ident(o.name)+' ORDER BY rowid').all()]));
@@ -63,6 +63,8 @@ const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sq
   assert.equal(done.status,'attached');assert.equal(creates,1);
   const after=row(s);assert.equal(after.version,old.version+1);assert.ok(after.receipt_file_id);
   assert.deepEqual({...after,version:old.version,receipt_file_id:old.receipt_file_id},old);
+  const viewed=await readReceipt({...args,body:{rowId:body.rowId}});assert.equal(viewed.data.base64,body.base64);assert.equal(viewed.data.mimeType,body.mimeType);
+  await assert.rejects(()=>readReceipt({...args,body:{rowId:body.rowId},verifiedLineSubject:other}));
   await assert.rejects(()=>attachOptionalReceipt({...args,body:attach}));assert.equal(creates,1);
   const journal={path:'ledger/change',operationId:'OP-FINANCE-VERIFY-01',rowId:'R-SYN-00000002',action:'edit'};
   const recovery=await inspectFinanceRecovery({db,verifiedLineSubject:sub,body:{journal},auditHmacKey:key,now:new Date(),financeRecoveryEnabled:true});
