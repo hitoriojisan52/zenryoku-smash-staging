@@ -1,0 +1,212 @@
+'use strict';
+// #1094: one separately approved V13/APAC trigger-only repair.
+// No old initialization permission, Worker deployment, receipt upload,
+// business row writes, fallback/retry or automatic Time Travel restoration.
+const fs=require('node:fs'),{createHash}=require('node:crypto'),{execFileSync}=require('node:child_process');
+const {productionReceiptSchemaPlan,verifyProductionReceiptSchema,verifyProductionReceiptSchemaBatch}=require('./app-native-production-receipt-schema.cjs');
+const {verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
+const {plan:tablePlan,normalize,verifyDatabases}=require('./app-native-production-apac-migration.cjs');
+const {pins:apac}=require('./app-native-production-release-surface.cjs');
+const {spec}=require('./app-native-production-target.cjs');
+const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
+const {createClient,createBoundedReadRate,targetHash,versionHash}=require('./app-native-production-version-reset.cjs');
+const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
+const {complete}=require('./app-native-production-upload-diagnostic.cjs');
+const {sameNormalizedBindings}=require('./app-native-production-normal-deployment.cjs');
+const {createMainProof,createReadOnlyFetch}=require('./app-native-production-initialization-inspect.cjs');
+const {buildPlan}=require('./app-native-production-schema.cjs');
+const {checkQuota}=require('./d1-quota-preflight.cjs');
+const {verifyQuota}=require('./app-native-production-measured-quota.cjs');
+const {rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
+const {mutationRate,confirmBracket}=require('./app-native-production-normal-execution.cjs');
+const {requiredReceiptProbeMode,verifyReceiptCompatibility}=require('./app-native-production-receipt-connect.cjs');
+const {receiptKey}=require('./app-native-production-receipt.cjs');
+const {digest}=require('./app-native-production-protected.cjs');
+const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repoId=1459765623;
+const workflow='.github/workflows/app-native-production-last-access-schema.yml',workflowId=442091881;
+const pins=Object.freeze({revision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',version:13,versionCount:12,deploymentCount:11,versionHash:'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b',deploymentHash:'49351bf9437f8348dab7b39cf734c0b4459eabb90681d44f20725dc6e6895585',versionRun:48757900188,receiptRun:48946754912});
+const limits=Object.freeze({maxRead:49000,maxWrite:1999,maxDdlBatches:1,maxCfCalls:60});
+const need=(v,c)=>{if(!v)throw Error('PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_'+c)};
+const hash=v=>createHash('sha256').update(v).digest('hex'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const pos=n=>Number.isSafeInteger(n)&&n>0,nonneg=n=>Number.isSafeInteger(n)&&n>=0,empty=x=>Array.isArray(x)&&x.length===0;
+const hex40=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v);
+const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>a[k]===b[k]);
+function scopeFor(revision,runNumber){
+ need(hex40(revision)&&pos(runNumber),'SCOPE');
+ const p=productionReceiptSchemaPlan();
+ return {revision,workflowId,runNumber,targetHash,database:apac.database,activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,versionRun:pins.versionRun,receiptRun:pins.receiptRun,planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,...limits};
+}
+const approvals=new WeakSet();
+async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
+ const rev=env?.GITHUB_SHA,run=Number(env?.GITHUB_RUN_ID),n=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
+ need(env?.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB==='repair_receipt_schema'&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&hex40(rev)&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&event.inputs.receipt_schema_recovery==='true'&&event.inputs.initial_friendship==='false'&&['main','refs/heads/main'].includes(event.ref)&&[run,n,id].every(pos)&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')&&/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&typeof proveMain==='function','AUTH');
+ const scope=scopeFor(rev,n);
+ const get=async p=>{
+  const r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
+  need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'GITHUB_READ');return r.json();
+ };
+ const record=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/1094'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user?.login===owner&&c.user?.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
+ const parse=c=>{try{return JSON.parse(c.body)}catch{need(false,'RECORD')}};
+ let original=null,at=null,until=null,failed=false,busy=false,checks=0,claimed=false;
+ const check=async()=>{
+  at=null;need(!failed&&!busy&&++checks<=3,'AUTH_REPEAT');busy=true;
+  try{
+   need(await proveMain(rev)===true,'MAIN');
+   const p=await get('/issues/comments/'+id);need(record(p,id),'PERMIT');const v=parse(p);
+   need(pos(v?.approvalRecord)&&v.approvalRecord!==id&&exact(v,{kind:'zs-prod-receipt-schema-permit-v1',approvalRecord:v.approvalRecord,...scope,validUntil:v.validUntil}),'PERMIT');
+   const a=await get('/issues/comments/'+v.approvalRecord),r=await get('/actions/runs/'+run);
+   need(record(a,v.approvalRecord)&&exact(parse(a),{kind:'zs-prod-receipt-schema-approval-v1',...scope}),'APPROVAL');
+   need(r?.id===run&&r.workflow_id===workflowId&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===ownerId&&r.triggering_actor?.id===ownerId&&r.repository?.id===repoId&&r.head_repository?.id===repoId,'RUN');
+   const now=clock(),expiry=Date.parse(v.validUntil),approved=Date.parse(a.created_at),created=Date.parse(p.created_at),started=Date.parse(r.created_at);
+   need([now,expiry,approved,created,started].every(Number.isFinite)&&new Date(expiry).toISOString()===v.validUntil&&approved<=created&&created<=started&&started<=now&&now<expiry&&expiry-created<=3600000,'WINDOW');
+   const immutable=[a.body,p.body,a.created_at,p.created_at];need(original===null||same(original,immutable),'REVOKED');original=immutable;
+   need(await proveMain(rev)===true&&clock()<expiry,'MAIN');at=clock();until=expiry;return true;
+  }catch(e){failed=true;throw e}finally{busy=false}
+ };
+ const local=()=>{const now=clock();need(!failed&&!busy&&Number.isFinite(at)&&now>=at&&now-at<=15000&&now<until,'LOCAL_AUTH');return true};
+ const auth=Object.freeze({check,local,claim(){local();need(!claimed,'AUTH_CONSUMED');claimed=true;return scope}});
+ await check();approvals.add(auth);return auth;
+}
+function snapshotPlan(){
+ const p=productionReceiptSchemaPlan();
+ // Reuse typed, ordered, capped rows from the previously verified APAC
+ // snapshot; only the three business tables relevant to this DDL are read.
+ const tables=tablePlan().filter(t=>['app_setup_state','ledger_rows','operation_audit'].includes(t.name));
+ need(tables.length===3,'SNAPSHOT_PLAN');
+ return {tables,batch:[p.query,...tables.map(t=>({sql:t.sql,params:[]}))]};
+}
+function verifySnapshot(body,after=false){
+ const plan=snapshotPlan(),rs=body?.result;
+ need(body?.success===true&&(body.errors==null||empty(body.errors))&&Array.isArray(rs)&&rs.length===plan.batch.length,'READ_RESULT');
+ let reads=0;
+ for(const r of rs){need(r?.success===true&&Array.isArray(r.results)&&nonneg(r.meta?.rows_read)&&r.meta?.rows_written===0,'READ_METRICS');reads+=r.meta.rows_read}
+ const checked=(after?verifyProductionReceiptSchema:verifyInitialFriendshipSchema)({success:true,result:[rs[0]]});
+ const data=rs.slice(1).map((r,i)=>{const rows=normalize(r.results);need(rows.every(x=>x.length===plan.tables[i].columns.length),'ROW_SHAPE');return rows});
+ need(reads<=limits.maxRead&&data[plan.tables.findIndex(t=>t.name==='app_setup_state')].length===1,'SNAPSHOT');
+ return {catalogDigest:checked.catalogDigest,dataDigest:hash(JSON.stringify(data)),rowsRead:reads,counts:data.map(x=>x.length)};
+}
+function verifyLiveBindings(active,settings){
+ const b=active?.resources?.bindings;
+ need(active?.number===pins.version&&uuid(active.id)&&versionHash(active.id)===pins.versionHash&&Array.isArray(b)&&sameNormalizedBindings(b,settings?.bindings)&&new Set(b.map(x=>x.name)).size===b.length,'BINDINGS');
+ const value=(n,v)=>b.filter(x=>x.name===n).length===1&&b.some(x=>x.name===n&&x.type==='plain_text'&&x.text===v);
+ const db=b.filter(x=>x.type==='d1');
+ need(db.length===1&&db[0].name==='APP_NATIVE_BFF_DB'&&(db[0].id??db[0].database_id)===apac.database&&value('ZS_APP_PRODUCTION_REVISION',pins.revision)&&value('ZS_APP_PRODUCTION_RELEASE_ENABLED','true')&&value('APP_NATIVE_SETUP_ENABLED','false')&&value('APP_NATIVE_FINANCE_RECOVERY_ENABLED','true')&&requiredReceiptProbeMode(b)==='inspect-v2','PROFILE');
+ const u=b.find(x=>x.name==='APP_NATIVE_RECEIPT_GAS_URL'),m=u?.type==='plain_text'&&/^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]{30,180})\/exec$/.exec(u.text);
+ need(m&&digest('receiptDeploymentIds',m[1])==='ae007da9b6e5fa1f25b384b851f4d330e47707e657866f6361e6b0e4f7da7433'&&b.some(x=>x.name==='APP_NATIVE_RECEIPT_GAS_KEY'&&x.type==='secret_text'),'RECEIPT_TARGET');
+ return {bindings:b,receiptUrl:u.text};
+}
+// Pure order/one-shot contract; injected callbacks carry no authority. The
+// real executor below additionally fences target, permission, URL and body.
+function createSequence({observe,probe,measure,read,bookmark,authorize,fresh,write,bracket,clock=Date.now,report=()=>{}}={}){
+ need([observe,probe,measure,read,bookmark,authorize,fresh,write,bracket,clock,report].every(f=>typeof f==='function'),'SEQUENCE_CONFIG');
+ let attempted=false;
+ return async()=>{
+  need(!attempted,'REPEAT');attempted=true;let sent=false,reads=0;
+  const p=productionReceiptSchemaPlan();
+  try{
+   const initial=await observe();need(initial?.verified===true,'TARGET');need(await probe(initial)===true,'PROBE');
+   const quota=await measure();const room=()=>verifyQuota(quota,clock());room();
+   const first=await bookmark();need(/^[a-f0-9-]{20,128}$/.test(first||''),'BOOKMARK');
+   const at=new Date(clock()).toISOString(),before=verifySnapshot(await read(),false);reads+=before.rowsRead;
+   need(reads<limits.maxRead&&before.catalogDigest===p.beforeDigest,'BEFORE');
+   need(same(await observe(),initial),'TARGET_CHANGED');
+   need(await bookmark()===first,'CONCURRENT_WRITE');
+   need(await authorize()===true,'AUTH');room();
+   const pre=await fresh();requireFresh(pre,clock());room();
+   report('RECOVERY_POINT_VERIFIED',{capturedAt:at,bookmarkDigest:hash(first)});
+   // The 18-statement atomic DDL has its own exact catalog and pending guards.
+   // Set the consumed flag BEFORE invoking transport; failure is not replayable.
+   sent=true;report('DDL_INTENT',{statements:18,planDigest:p.digest});
+   const body=await write(p.batch,pre);
+   const ack=verifyProductionReceiptSchemaBatch(body,{rowsReadLimit:limits.maxRead-reads,rowsWrittenLimit:limits.maxWrite});reads+=ack.rowsRead;
+   report('DDL_ACK_NOT_FINAL',{rowsRead:ack.rowsRead,rowsWritten:ack.rowsWritten});
+   need(await bracket(pre)===true,'REST_BRACKET');
+   const second=await bookmark();need(/^[a-f0-9-]{20,128}$/.test(second||''),'BOOKMARK');
+   const after=verifySnapshot(await read(),true);reads+=after.rowsRead;
+   need(reads<=limits.maxRead&&after.catalogDigest===p.afterDigest&&before.dataDigest===after.dataDigest&&same(before.counts,after.counts),'DATA_OR_CATALOG_DRIFT');
+   need(await bookmark()===second,'CONCURRENT_WRITE');
+   need(same(await observe(),initial)&&await authorize()===true,'FINAL_TARGET');room();
+   return Object.freeze({state:'receipt-schema-verified',version:13,tables:61,objectsBefore:166,objectsAfter:178,ddlBatches:1,rowsRead:reads,rowsWritten:ack.rowsWritten,accountingAuditPreserved:true,bookmarkVerified:true,workerInvocations:0,deploymentPosts:0,retryAllowed:false});
+  }catch(e){if(sent)need(false,'RESULT_UNKNOWN_NO_RETRY');throw e}
+ };
+}
+async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
+ need(approvals.has(auth),'AUTH');const scope=auth.claim();
+ const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN,seed=env.ZS_APP_PROD_KEY_SEED;
+ need(/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))&&/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')&&scope.revision===env.GITHUB_SHA,'CONFIG');
+ const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,queryUrl=prefix+'d1/database/'+apac.database+'/query',bookmarkUrl=prefix+'d1/database/'+apac.database+'/time_travel/bookmark',zoneUrl=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
+ const start=clock(),day=new Date(start).toISOString().slice(0,10),tick=()=>{const n=clock();need(n>=start&&n-start<300000&&new Date(n).toISOString().slice(0,10)===day,'WINDOW');return n};
+ const fixedBody=JSON.stringify({batch:productionReceiptSchemaPlan().batch}),readBody=JSON.stringify({batch:snapshotPlan().batch}),headers={authorization:'Bearer '+token,'content-type':'application/json'};
+ let calls=0,workerId=null,workerVersion=null,receipt=null,measuring=false,reading=false,armed=false,sent=false,bookmarkCalls=0,readCalls=0,mutationHeaders=null;
+ const rate=createBoundedReadRate({report});
+ const send=async(url,o)=>{
+  tick();need(++calls<=limits.maxCfCalls&&o?.redirect==='manual','HTTP_SCOPE');
+  if(o.method==='GET')need(o.body===undefined&&(url.startsWith(prefix)||url===zoneUrl),'GET_SCOPE');
+  else if(o.method==='POST'&&url===root+'graphql')need(measuring&&o.headers?.authorization==='Bearer '+analytics,'QUOTA_SCOPE');
+  else if(o.method==='POST'&&url===queryUrl){
+   need(o.headers?.authorization==='Bearer '+token,'SQL_SCOPE');
+   if(reading&&o.body===readBody){}else{need(armed&&!sent&&o.body===fixedBody,'DDL_SCOPE');auth.local();sent=true;armed=false}
+  }else need(false,'HTTP_SCOPE');
+  const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
+ };
+ const get=createClient({account,token,zoneToken,closureReadOnly:true,boundedReadRate:rate,fetcher:send,clock:tick,report});
+ const getResult=async path=>(await get({path})).result;
+ const checkWorker=w=>{need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:apac.sourceDb})===targetHash&&(!workerId||w.id===workerId)&&w.subdomain?.enabled===true&&w.subdomain?.previews_enabled===false&&w.observability?.enabled===false&&w.logpush===false,'WORKER');workerId=w.id;return w};
+ const observe=async()=>{
+  checkWorker(complete(await get({path:wl}),1)[0]);verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));
+  const versions=complete(await get({path:'workers/workers/'+workerId+'/versions?page=1&per_page=100'}),pins.versionCount),v=versions.find(x=>x.number===pins.version);
+  need(uuid(v?.id)&&versionHash(v.id)===pins.versionHash&&(!workerVersion||v.id===workerVersion),'VERSION');workerVersion=v.id;
+  const ds=await getResult(sp+'/deployments?page=1&per_page=100'),d=ds?.deployments?.[0];
+  need(ds?.deployments?.length===pins.deploymentCount&&uuid(d?.id)&&deploymentCommitment(d.id)===pins.deploymentHash&&d.versions?.length===1&&d.versions[0].version_id===v.id&&d.versions[0].percentage===100,'DEPLOYMENT');
+  const active=await getResult(sp+'/versions/'+v.id),settings=await getResult(sp+'/settings'),sub=await getResult(sp+'/subdomain');
+  need(sub?.enabled===true&&sub.previews_enabled===false,'PUBLIC_SURFACE');
+  const observed=verifyLiveBindings(active,settings);
+  if(receipt)need(receipt.receiptUrl===observed.receiptUrl&&sameNormalizedBindings(receipt.bindings,observed.bindings),'BINDING_CHANGED');else receipt=observed;
+  return {verified:true,versionHash:pins.versionHash,deploymentHash:pins.deploymentHash};
+ };
+ const bounded=async(url,o,credential)=>{rate.before();const r=await send(url,o);rate.after({headers:r.headers,credential,status:r.status});return r};
+ const fresh=async()=>{const r=await bounded(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap');const at=tick(),b=await r.json();checkWorker(complete(b,1)[0]);const s=rateSample(r.headers,at);requireFresh(s,tick());return s};
+ const read=async()=>{
+  need(++readCalls===(sent?2:1)&&!reading,'READ_SCOPE');reading=true;
+  try{const r=await bounded(queryUrl,{method:'POST',redirect:'manual',headers,body:readBody,signal:AbortSignal.timeout(30000)},'bootstrap');const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'READ_SIZE');return JSON.parse(raw)}finally{reading=false}
+ };
+ const bookmark=async()=>{
+  need(++bookmarkCalls<=4,'BOOKMARK_SCOPE');
+  const r=await bounded(bookmarkUrl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap'),b=await r.json();
+  need(b?.success===true&&(b.errors==null||empty(b.errors))&&/^[a-f0-9-]{20,128}$/.test(b.result?.bookmark||''),'BOOKMARK');return b.result.bookmark;
+ };
+ const measure=async()=>{
+  need(!measuring&&!sent,'QUOTA_SCOPE');measuring=true;
+  try{
+   const fence=createReadOnlyFetch(account,(url,o)=>bounded(url,o,'analytics'),buildPlan());
+   const q=await checkQuota({account,token:analytics,fetcher:fence.read,now:tick()});verifyQuota(q,tick());report('D1_QUOTA_VERIFIED',{rowsRead:q.rowsRead,rowsWritten:q.rowsWritten,workerInvocationsPlanned:0});return q;
+  }finally{measuring=false}
+ };
+ const probe=async()=>{
+  need(receipt!==null&&!sent,'RECEIPT_SCOPE');const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
+  const store=createReceiptGasStore({url:receipt.receiptUrl,key:receiptKey(seed)});
+  return verifyReceiptCompatibility({bindings:receipt.bindings,store,report:n=>report(n,{})});
+ };
+ const write=async(batch,pre)=>{
+  need(!sent&&!armed&&JSON.stringify({batch})===fixedBody,'DDL_SCOPE');requireFresh(pre,tick());auth.local();
+  rate.before();armed=true;
+  try{
+   const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:fixedBody,signal:AbortSignal.timeout(30000)});
+   mutationRate(r.headers,pre,report,0);rate.afterMutation({headers:r.headers,status:r.status,globalName:pre.name});mutationHeaders=r.headers;
+   const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'DDL_SIZE');return JSON.parse(raw);
+  }finally{armed=false}
+ };
+ const bracket=async pre=>{need(sent&&mutationHeaders!==null,'DDL_SCOPE');confirmBracket(pre,await fresh(),report);return true};
+ const result=await createSequence({observe,probe,measure,read,bookmark,authorize:auth.check,fresh,write,bracket,clock:tick,report})();
+ need(sent&&readCalls===2&&bookmarkCalls===4,'FINAL');return {...result,apiCalls:calls};
+}
+async function main(){
+ const env=process.env;need(env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+ const auth=await authorize({env,event,proveMain:createMainProof(execFileSync)});
+ const result=await execute({env,auth,report:(n,d)=>console.log('PRODUCTION_RECEIPT_SCHEMA_PHASE '+n+' '+JSON.stringify(d??{}))});
+ console.log('PRODUCTION_RECEIPT_SCHEMA_RESULT '+JSON.stringify(result));
+}
+if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_STOP');process.exitCode=1});
+module.exports={scopeFor,snapshotPlan,verifySnapshot,verifyLiveBindings,createSequence,authorize,execute};
