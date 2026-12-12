@@ -256,7 +256,7 @@ const origRows=db0.prepare('SELECT * FROM app_entry_guidance_originals WHERE tou
 const docOps=db0.prepare('SELECT COUNT(*) n FROM app_entry_document_operations').get().n;
 lose=true;const renamed=(await publicSave(rename)).data;assert.equal(renamed.version,5);assert.deepEqual((await publicSave(rename)).data,renamed);
 assert.deepEqual(db0.prepare('SELECT * FROM app_entry_guidance_originals WHERE tournament_id=? ORDER BY version').all(multiDocs.tournamentId),origRows);assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_document_operations').get().n,docOps);
-const changedNames=(await rosterCall('bob',docsBody)).documents;assert.deepEqual(changedNames,publicDocs.map(d=>d.kind==='guidance'&&d.version===4?{...d,name:'正式要項.pdf'}:d));
+const changedNames=(await rosterCall('bob',docsBody)).documents;assert.deepEqual(changedNames.map(d=>({...d})),publicDocs.map(d=>({...d,...(d.kind==='guidance'&&d.version===4?{name:'正式要項.pdf'}:{})})));
 assert.equal((await getDoc('guidance',4)).fileBase64,pdf(4));
 await assert.rejects(publicSave({...rename,operationId:op()}),e=>e.detail==='ENTRY_STALE');
 await assert.rejects(publicSave({...rename,documentRenames:[{kind:'guidance',version:4,name:'別名.pdf'}]}),e=>e.code==='conflict');
