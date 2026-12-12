@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const {buildPlan,schemaSql}=require('../scripts/app-native-production-schema.cjs');
-const {productionReceiptSchemaPlan,verifyProductionReceiptSchema}=require('../scripts/app-native-production-receipt-schema.cjs');
+const {productionReceiptSchemaPlan,verifyProductionReceiptSchema,verifyProductionReceiptSchemaBatch}=require('../scripts/app-native-production-receipt-schema.cjs');
 const {verifyInitialFriendshipSchema}=require('../scripts/app-native-production-last-access-schema.cjs');
 const {receiptCloseSchemaMatches}=require('../d1-staging/app-native/receipt-recovery-policy.mjs');
 const {financeRecoverySchemaMatches,inspectFinanceRecovery}=require('../d1-staging/app-native/finance-recovery.mjs');
@@ -36,6 +36,15 @@ const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sq
  assert.throws(()=>verifyProductionReceiptSchema(envelope(plan.before)));
  assert.throws(()=>verifyInitialFriendshipSchema(envelope(plan.objects)));
  assert.equal(verifyProductionReceiptSchema(envelope(plan.objects)).catalogDigest,plan.afterDigest);
+ // Fixed atomic REST acknowledgement is distinct from independent readback.
+ const goodAck=()=>({success:true,errors:[],result:plan.batch.map((_,i)=>({success:true,results:i===0||i===17?[{authorized:1}]:[],meta:{rows_read:1,rows_written:i===0||i===17?0:2}}))});
+ const limits={rowsReadLimit:18,rowsWrittenLimit:32};
+ assert.deepEqual(verifyProductionReceiptSchemaBatch(goodAck(),limits),{rowsRead:18,rowsWritten:32,ddlAcknowledged:true,final:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+ for(const mutate of [x=>x.result.pop(),x=>x.result[0].results[0].authorized=0,x=>x.result[17].results[0].extra=1,x=>x.result[0].meta.rows_written=1,x=>x.result[1].success=false,x=>x.result[1].results.push({bad:1}),x=>x.result[1].meta.rows_read=NaN,x=>x.result[1].meta.rows_written=-1,x=>x.result[1].meta.rows_written=33,x=>x.errors.push({code:1}),x=>x.result[1].meta.rows_read=18]){
+  const b=goodAck();mutate(b);assert.throws(()=>verifyProductionReceiptSchemaBatch(b,limits),/PRODUCTION_RECEIPT_SCHEMA_NO_GO_DDL_/);
+ }
+ assert.throws(()=>verifyProductionReceiptSchemaBatch(goodAck()),/DDL_BUDGET/);
+ assert.throws(()=>verifyProductionReceiptSchemaBatch(goodAck(),{rowsReadLimit:50000,rowsWrittenLimit:2000}),/DDL_BUDGET/);
  const s=await fixture();try{
   assert.deepEqual(catalog(s),plan.before);const original=data(s);
   let probes=0,creates=0;const files=new Map(),db=adapter(s);
