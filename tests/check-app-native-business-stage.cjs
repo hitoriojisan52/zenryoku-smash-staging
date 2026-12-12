@@ -641,7 +641,35 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  for(const name of ['d1-visitor.js','d1-visitor-review.js'])new (require('node:vm').Script)(assets[name],{filename:name});
  assert.match(assets['visitor-admin.html'],/id="visitorAdminCards"/);assert.match(assets['visitor-admin.html'],/id="visitorDecisionDialog"/);
  assert.match(assets['visitor-admin.html'],/id="visitorMineEditForm"/);assert.match(assets['visitor-admin.html'],/id="visitorAdminPageClose"/);
- assert.doesNotMatch(assets['visitor-admin.html'],/src="live\.js|id="manageDialog"|id="visitorForm"|id="visitorMineDeleteDialog"/);
+ // The former all-visitor screen is gone, but both administrator routes reuse
+ // the existing confirmation dialog for developer-only pending withdrawal.
+ assert.doesNotMatch(assets['visitor-admin.html'],/src="live\.js|id="manageDialog"|id="visitorForm"/);
+ for(const [page,script] of [['live.html','visitor-approval.js'],['visitor-admin.html','d1-visitor-admin-review.js']]){
+  const html=assets[page],ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+  for(const id of ['visitorMineDeleteDialog','visitorMineDeleteText','visitorMineDeleteCancel','visitorMineDeleteSave','visitorAdminCards','visitorAdminPractice','visitorAdminStatus'])assert.equal(ids.filter(x=>x===id).length,1,page+' '+id);
+  // Exercise the delivered scripts with synthetic data and a minimal DOM/API.
+  // The real authorization/transaction checks remain in the auth-BFF regression.
+  const vm=require('node:vm'),nodes=new Map();
+  const make=()=>({children:[],handlers:{},value:'',open:false,disabled:false,append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},addEventListener(k,f){this.handlers[k]=f},setAttribute(){},showModal(){this.open=true},close(){this.open=false}});
+  const document={createElement:make,getElementById(id){if(!ids.includes(id))return null;if(!nodes.has(id))nodes.set(id,make());return nodes.get(id)}};
+  const $=id=>document.getElementById(id),today='2026-12-13';
+  let errors=[],calls=[],confirmed=[],rows=[{requestId:'VR-pending',practiceId:'P',date:today,name:'架空',version:2,status:'pending'},{requestId:'VR-approved',practiceId:'P',date:today,name:'承認済',version:3,status:'approved'},{requestId:'VR-rejected',practiceId:'P',date:today,name:'却下',version:4,status:'rejected'},{requestId:'VR-past',practiceId:'OLD',date:'2026-12-12',name:'過去',version:0,status:'pending'}];
+  const window={SMDate:{todayJst:()=>today,date:x=>x,dateTimeJst:()=> '2026/12/13 10:00'},SMStageUX:{run:async(_,fn)=>fn(),showError:async(e)=>{errors.push(String(e))}}};
+  const api=async(path,body)=>{calls.push({path,body});if(path.endsWith('/admin-list'))return {requests:rows,confirmedPracticeIds:confirmed};if(path.endsWith('/modify')){rows=rows.filter(r=>r.requestId!==body.requestId);return {requestId:body.requestId,status:'withdrawn',version:body.expectedVersion+1}}throw Error(path)};
+  vm.runInNewContext(assets[script],{window,document,crypto:{randomUUID:()=> 'fictional-op'}},{filename:script});
+  const setup=developerAvailable=>window.SMVisitor.setup({api,actor:{role:'admin',developerAvailable}});
+  const flatten=n=>[n,...n.children.flatMap(flatten)];
+  const deletes=()=>$('visitorAdminCards').children.map(c=>flatten(c).filter(x=>x.textContent==='削除'));
+  const writes=()=>calls.filter(x=>x.path.endsWith('/modify'));
+  setup(false);await window.SMVisitor.loadAdmin();assert.equal(deletes().flat().length,0,page+' ordinary admin');
+  setup(true);await window.SMVisitor.loadAdmin();assert.equal(deletes()[0][0].disabled,false);assert.equal(deletes()[1][0].disabled,true);assert.equal(deletes()[2][0].disabled,true);assert.equal(deletes()[1][0].handlers.click,undefined);assert.equal(deletes()[2][0].handlers.click,undefined);
+  $('visitorAdminPractice').value='OLD';$('visitorAdminPractice').handlers.change();assert.equal(deletes()[0][0].disabled,true);assert.equal(deletes()[0][0].handlers.click,undefined);
+  $('visitorAdminPractice').value='P';$('visitorAdminPractice').handlers.change();
+  confirmed=['P'];await window.SMVisitor.loadAdmin();assert.equal(deletes()[0][0].disabled,true);assert.equal(deletes()[0][0].handlers.click,undefined);
+  confirmed=[];await window.SMVisitor.loadAdmin();deletes()[0][0].handlers.click();assert.equal($('visitorMineDeleteDialog').open,true);$('visitorMineDeleteCancel').handlers.click();await $('visitorMineDeleteSave').handlers.click();assert.equal(writes().length,0,page+' cancellation');
+  deletes()[0][0].handlers.click();setup(false);await $('visitorMineDeleteSave').handlers.click();assert.equal(writes().length,0,page+' revoked authority');
+  setup(true);await window.SMVisitor.loadAdmin();deletes()[0][0].handlers.click();await $('visitorMineDeleteSave').handlers.click();await $('visitorMineDeleteSave').handlers.click();assert.equal(writes().length,1,page+' no duplicate confirmation');assert.equal(writes()[0].body.action,'adminDelete');assert.equal(writes()[0].body.requestId,'VR-pending');assert.equal(writes()[0].body.expectedVersion,2);assert.equal(writes()[0].body.operationId,'fictional-op');assert.equal(errors.length,0);
+ }
  for(const name of ['d1-visitor-admin.js','d1-visitor-admin-review.js'])new (require('node:vm').Script)(assets[name],{filename:name});
  assert.match(assets['schedule-master.html'],/id="scheduleMonth"/);assert.match(assets['schedule-master.html'],/id="scheduleEditForm"/);assert.match(assets['schedule-master.html'],/id="scheduleActionDialog"/);assert.match(assets['schedule-master.html'],/id="schedulePageClose"/);
  assert.doesNotMatch(assets['schedule-master.html'],/src="live\.js|id="manageDialog"|id="visitorForm"/);
