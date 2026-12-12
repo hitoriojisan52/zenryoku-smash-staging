@@ -19,8 +19,8 @@ for(const id of ['1234567890-TestApp123','12345-Abcd12','1'.repeat(20)+'-'+'A'.r
 for(const id of ['1234-Abcd12','1234567890-Abcd1','1234567890-'+ 'A'.repeat(41),'1234567890-Abcd12\"'])assert.throws(()=>entryPageHtml(actual,nonce,id));
 const reg=entryRegistrationHtml('<main>登録</main>',sel);assert.ok(reg.includes('/d1-app/liff/?entry=tournamentEntry&amp;tournamentId='+id));assert.ok(reg.includes('登録'));
 const management=entryManagementHtml('<div id="memberAccessMembers"></div><section>権限・通知設定</section>');assert.ok(!management.includes('view=profiles'));assert.ok(management.includes('利用者情報'));assert.throws(()=>entryManagementHtml('missing'));
-const smash=entrySmashHtml('<div id="smashContent" hidden><p>既存履歴</p></div>');assert.ok(smash.includes('hidden><section'));assert.ok(smash.includes('既存履歴'));assert.ok(smash.includes('?view=history'));
-console.log('PASS fixed entry launch, duplicate/invalid IDs, LIFF state, registration roundtrip, no arbitrary redirects, nonce, management and history link assets');
+const smash=entrySmashHtml('<div id="smashContent" hidden><p>既存履歴</p></div>');assert.ok(smash.includes('hidden><section'));assert.ok(smash.includes('既存履歴'));assert.ok(!smash.includes('?view=history')&&!smash.includes('大会参加履歴'));
+console.log('PASS fixed entry launch, duplicate/invalid IDs, LIFF state, registration roundtrip, no arbitrary redirects, nonce, management and REV4 scope link assets');
 
 assert.equal(launch('?entry=tournamentEntry&returnTo=smash',true),target+'?returnTo=smash');assert.equal(page('?view=history&returnTo=smash').path,target+'?view=history&returnTo=smash');for(const v of ['evil','https://evil.example','smash&returnTo=smash'])assert.equal(page('?returnTo='+v),null);assert(smash.includes('?returnTo=smash'));
 assert(actual.includes("location.replace('/d1-app/liff/live.html?screen=adminManagement')"));
@@ -30,5 +30,5 @@ assert.match(html,/<button type="button" class="btn-outline" id="entryClose">/);
 // Release pause keeps the original navigation test and renders inert placeholders.
 const paused=entrySmashHtml('<div id="smashContent" hidden><p>既存履歴</p></div>',false);
 assert.match(paused,/<button type="button" class="smash-menu-link" disabled>大会募集・申請状況<\/button>/);
-assert.match(paused,/<button type="button" class="smash-menu-link" disabled>大会参加履歴<\/button>/);
+assert.ok(!paused.includes("大会参加履歴"));
 assert(!paused.includes('href='));assert(paused.includes('既存履歴'));

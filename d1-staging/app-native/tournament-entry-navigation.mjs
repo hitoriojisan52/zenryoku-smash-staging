@@ -44,6 +44,6 @@ export function entryManagementHtml(html){
  return html.replaceAll('権限・通知設定','利用者情報');
 }
 export function entrySmashHtml(html,available=true){
- if(!available)return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><button type="button" class="smash-menu-link" disabled>大会募集・申請状況</button><button type="button" class="smash-menu-link" disabled>大会参加履歴</button><p>準備中</p></section>');
- return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?returnTo=smash">大会募集・申請状況</a><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?view=history&amp;returnTo=smash">大会参加履歴</a></section>');
+ if(!available)return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><button type="button" class="smash-menu-link" disabled>大会募集・申請状況</button><p>準備中</p></section>');
+ return once(html,'<div id="smashContent" hidden>','<div id="smashContent" hidden><section class="smash-card"><h2>大会エントリー</h2><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?returnTo=smash">大会募集・申請状況</a></section>');
 }

@@ -20,3 +20,15 @@ const target=ids[13]['admin-n-admin'],img=images.get(target);images.delete(targe
 let count=0;assert.equal(await run({...options,entryMenuState:async()=>++count===1}),'changed_during_sync');assert.equal(writes,before);
 assert.equal(await run(),'linked');assert.equal(linked,target);
 console.log('PASS V13 synthetic sync: legacy, V13 selection, normal menu restore, role/tab preservation, no partial/invalid image/race write, idempotence, recovery');
+
+ // A new catalog is never selected when its paired open/closed catalog is absent.
+ addVersion(14);assert.equal(await run(),'unchanged');assert.equal(linked,target);
+ addVersion(15);assert.equal(await run(),'linked');assert.equal(linked,ids[15]['admin-n-admin']);
+ assert.equal(await run(),'unchanged');opened=false;assert.equal(await run(),'linked');assert.equal(linked,ids[14]['admin-n-admin']);
+ role='member';assert.equal(await run(),'linked');assert.equal(linked,ids[14]['member-n-member-0']);
+ role='admin';opened=true;assert.equal(await run(),'linked');assert.equal(linked,ids[15]['admin-n-member-0']);
+ const missingRev4=aliases.pop();before=writes;await assert.rejects(run(),/RICH_MENU_NO_GO/);assert.equal(writes,before);aliases.push(missingRev4);
+ const rev4Target=ids[15]['admin-n-member-0'],rev4Img=images.get(rev4Target);images.delete(rev4Target);await assert.rejects(run(),/RICH_MENU_NO_GO/);assert.equal(writes,before);images.set(rev4Target,rev4Img);
+ // A null recruitment state does not activate the new candidates.
+ assert.equal(await run({...options,entryMenuState:null,requireEntryReady:false}),'linked');assert.equal(linked,ids[12]['admin-n-member-0']);
+ console.log('PASS REV4 synthetic sync: paired catalogs, closed/open, role/tab, partial aliases/image refusal, old-gate fallback');

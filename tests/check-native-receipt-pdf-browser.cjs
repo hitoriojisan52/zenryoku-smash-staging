@@ -1194,6 +1194,19 @@ throw Error('unexpected path '+path);}};`;
   // Both application sprite delivery and all six distinct V8 image layouts.
   await evalInPage('location.href="/sky-layout-test";true');
   await until(async()=>{try{return await evalInPage('location.pathname==="/sky-layout-test"&&document.readyState==="complete"');}catch{return false;}});
+  // Actual generated full-width ordinary personal-info screen, with existing permission,
+  // dirty state and close/clear handling. Only fictional records.
+  {
+   const personalSetup=require('../scripts/tournament-entry-personal-info-ui.cjs').setupEntryPersonalInfo;
+   const setup='('+personalSetup.toString()+')';
+   const setMetrics=async width=>{const id=++seq;const r=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:844,deviceScaleFactor:1,mobile:false}}));});assert.ok(!r.error);};
+   for(const width of [360,400,680]){
+    await setMetrics(width);
+    const result=await evalInPage(`(async()=>{const d=document.getElementById('d1PersonalInfoDialog'),open=document.getElementById('d1PersonalInfoOpen');window.personalFixtureCalls=0;const call=async()=>{personalFixtureCalls++;return {actorMemberId:'fictional-dev',members:[{memberId:'fictional-m',name:'架空選手',nameKana:'カクウ',version:1,gender:null,birthDate:null}]}};const setup=${setup};setup({developerAvailable:false,tournamentEntryAvailable:true,memberId:'fictional-dev'},call);const denied=open.hidden&&open.disabled&&!d.open;setup({developerAvailable:true,tournamentEntryAvailable:true,memberId:'fictional-dev'},call);open.click();await new Promise(r=>setTimeout(r,30));const a=d.getBoundingClientRect(),h=d.querySelector('.stage-dialog-toolbar'),controls=[...h.querySelectorAll('button')].map(b=>b.id),title=h.querySelector('h2');const v={denied,width:a.width,viewport:innerWidth,overflow:d.scrollWidth>d.clientWidth+1,controls,icon:title.dataset.skyIcon,loaded:!!d.querySelector('[data-personal-member]'),calls:personalFixtureCalls};document.getElementById('d1PersonalInfoClose').click();await new Promise(r=>setTimeout(r,30));v.cleared=!d.open&&!d.querySelector('[data-personal-member]');setup(null,call);return v;})()`);
+    assert.equal(result.denied,true);assert.ok(result.width>=width-18&&result.width<=width,JSON.stringify(result));assert.equal(result.overflow,false);assert.deepEqual(result.controls,['d1PersonalInfoRefresh','d1PersonalInfoClose']);assert.equal(result.icon,'access');assert.equal(result.loaded,true);assert.equal(result.calls,1);assert.equal(result.cleared,true);
+   }
+   console.log('REV4 actual generated personal info ordinary screen: 360/400/680 width, shared icon/toolbar, permission, fictional load and close clear PASS');
+  }
   const appArt=await evalInPage('new Promise(resolve=>{const image=new Image();image.onload=()=>{const c=document.createElement("canvas");c.width=image.naturalWidth;c.height=image.naturalHeight;const ctx=c.getContext("2d");ctx.drawImage(image,0,0);const transparent=Array.from({length:12},(_,i)=>ctx.getImageData((i%4)*192+1,Math.floor(i/4)*192+1,1,1).data[3]);const pixels=ctx.getImageData(0,0,c.width,c.height).data;let opaque=0;for(let j=3;j<pixels.length;j+=4)if(pixels[j]===255)opaque++;const icon=getComputedStyle(document.querySelector("h1"),"::before"),button=getComputedStyle(document.querySelector("#cashCounter"),"::before");resolve({w:image.naturalWidth,h:image.naturalHeight,icon:icon.backgroundImage,bg:icon.backgroundColor,buttonBg:button.backgroundColor,transparent,opaque,menu:document.querySelector("#cashCounter").textContent});};image.onerror=()=>resolve(null);image.src="/sky-premium-icons.webp"})');
   assert.ok(appArt&&appArt.w===768&&appArt.h===576&&appArt.icon.includes("sky-premium-icons.webp")&&appArt.menu.includes("現金確認")&&appArt.bg==="rgba(0, 0, 0, 0)"&&appArt.buttonBg==="rgba(0, 0, 0, 0)"&&appArt.transparent.every(a=>a===0)&&appArt.opaque>50000,JSON.stringify(appArt));
   {
