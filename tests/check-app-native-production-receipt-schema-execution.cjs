@@ -1,12 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {productionReceiptSchemaPlan}=require('../scripts/app-native-production-receipt-schema.cjs');
-const {scopeFor,snapshotPlan,createSequence,verifySnapshot,execute,authorize,dispatchSql,readBudget}=require('../scripts/app-native-production-receipt-schema-execution.cjs');
+const {scopeFor,snapshotPlan,createSequence,verifySnapshot,execute,authorize,dispatchSql,readBudget,sealRecoveryPoint,openRecoveryPoint}=require('../scripts/app-native-production-receipt-schema-execution.cjs');
 const p=productionReceiptSchemaPlan(),snapshot=snapshotPlan(),now=Date.parse('2026-12-12T09:00:00Z');
 const good={day:'2026-12-12',observedAt:new Date(now).toISOString(),rowsRead:100,rowsWritten:10,withinReserve:true};
 const data=after=>({success:true,result:[{success:true,results:after?p.objects:p.before,meta:{rows_read:480,rows_written:0}},...snapshot.tables.map(t=>({success:true,results:t.name==='app_setup_state'?[{v:JSON.stringify(t.columns.map(()=>['text','AA']))}]:[],meta:{rows_read:2,rows_written:0}}))]});
 const ack=()=>({success:true,result:p.batch.map((_,i)=>({success:true,results:i===0||i===17?[{authorized:1}]:[],meta:{rows_read:1,rows_written:0}}))});
-const point1='a'.repeat(32),point2='b'.repeat(32);
+const point1='a'.repeat(32),point2='b'.repeat(32),testSeed='s'.repeat(48),testScope=scopeFor('a'.repeat(40),99),testRun=12345678;
 function fixture(change={}){
  let calls=[],reads=0,writes=0,bookmarks=0;
  const f={
@@ -14,12 +14,13 @@ function fixture(change={}){
   probe:async()=>{calls.push('probe');return true},
   measure:async()=>{calls.push('measure');return good},
   read:async()=>{calls.push('read');return data(++reads===2)},
-  bookmark:async()=>{calls.push('bookmark');return ++bookmarks<=3?point1:point2},
+  bookmark:async(...args)=>{assert.equal(args.length,0);calls.push('bookmark');return ++bookmarks<=2?point1:point2},
+  protect:(point,proof)=>sealRecoveryPoint(testSeed,testScope,testRun,point,proof),
   authorize:async()=>{calls.push('auth');return true},
   fresh:async()=>{calls.push('fresh');return {name:'global',at:now,remaining:1000,seconds:20}},
   write:async (batch,pre,mark)=>{calls.push('write');assert.equal(batch,p.batch);mark();writes++;return ack()},
   bracket:async()=>{calls.push('bracket');return true},
-  clock:()=>now,report:()=>{}
+  clock:()=>now,report:()=>true
  };
  const seq=createSequence({...f,...change});return {seq,calls,writes:()=>writes};
 }
@@ -49,7 +50,7 @@ async function transportRegression(){
   const envelope=result=>({success:true,errors:[],result});
   const list=result=>({...envelope(result),result_info:{page:1,count:result.length,total_count:result.length,total_pages:1}});
   const response=(body,{remaining=1000,missing=false,status=200}={})=>new Response(JSON.stringify(body),{status,headers:missing?{}:{ratelimit:'"global";r='+remaining+';t=30','ratelimit-policy':'"global";q=1200;w=300'}});
-  for(const fault of ['none','pre-rate-missing','post-rate-missing','permit-expired','ddl-rate-70','ack-lost','post-read-lost','ack-over-budget','bookmark-mismatch','pre-rate-stale']){
+  for(const fault of ['none','pre-rate-missing','post-rate-missing','permit-expired','ddl-rate-70','ack-lost','post-read-lost','ack-over-budget','bookmark-mismatch','pre-rate-stale','historical-different','post-bookmark-drift','evidence-write-failed']){
    let stamp=now,sqlReads=0,ddl=0,workerReads=0,gas=0,authChecks=0,bookmarks=0,reportRows=[];
    const validUntil=new Date(now+(fault==='permit-expired'?1000:120000)).toISOString();
    const rec=(id,body)=>({id,issue_url:'https://api.github.com/repos/'+repo+'/issues/1094',author_association:'OWNER',user:{id:357278270,login:owner,type:'User'},created_at:created,updated_at:created,body:JSON.stringify(body)});
@@ -84,7 +85,8 @@ async function transportRegression(){
     if(route===sp+'/versions/'+version)return response(envelope({id:version,number:13,resources:{bindings}}));
     if(route===sp+'/settings')return response(envelope({bindings}));
     if(route===sp+'/subdomain')return response(envelope(w.subdomain));
-    if(route===bm||route.startsWith(bm+'?timestamp=')){assert.equal(o.method,'GET');bookmarks++;if(route!==bm)assert.equal(decodeURIComponent(route.split('timestamp=')[1]),new Date(stamp).toISOString());return response(envelope({bookmark:fault==='bookmark-mismatch'&&route!==bm?point2:ddl?point2:point1}))}
+    if(route.startsWith(bm+'?timestamp=')){throw Error('timestamp lookup is not a current bookmark')}
+    if(route===bm){assert.equal(o.method,'GET');bookmarks++;return response(envelope({bookmark:fault==='bookmark-mismatch'&&bookmarks===2||fault==='post-bookmark-drift'&&bookmarks===3?point1===point2?point1:'c'.repeat(32):ddl?point2:point1}))}
     if(route===sqlUrl){
      assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+token);const body=JSON.parse(o.body);
      if(JSON.stringify(body.batch)===JSON.stringify(p.batch)){ddl++;assert.equal(ddl,1);if(fault==='ack-lost')throw Error('synthetic disconnect');const a=ack();if(fault==='ack-over-budget')a.result[0].meta.rows_read=48500;return response(a)}
@@ -93,20 +95,20 @@ async function transportRegression(){
     throw Error('unexpected CF route '+route);
    };
    const auth=await real.authorize({env,event,proveMain:async x=>x===rev,fetcher:github,clock:()=>stamp});
-   const runExec=()=>real.execute({env,auth,fetcher:cf,clock:()=>stamp,report:(n,d)=>reportRows.push([n,d])});
-   if(fault==='none'){const result=await runExec();assert.equal(result.state,'receipt-schema-verified');assert.equal(sqlReads,2);assert.equal(ddl,1);assert.equal(authChecks,5);assert.equal(bookmarks,5)}
-   else{await assert.rejects(runExec());const post=['post-rate-missing','ack-lost','post-read-lost','ack-over-budget'].includes(fault);assert.equal(ddl,post?1:0,fault);assert.equal(sqlReads,['pre-rate-missing','permit-expired','pre-rate-stale'].includes(fault)?0:fault==='post-read-lost'?2:1,fault);const stop=reportRows.find(x=>x[0]==='STOP');assert.equal(stop[1].state==='not-sent',!post,fault)}
-   assert.equal(gas,3);await assert.rejects(runExec());assert.equal(ddl,fault==='none'||['post-rate-missing','ack-lost','post-read-lost','ack-over-budget'].includes(fault)?1:0);
+   const runExec=()=>real.execute({env,auth,fetcher:cf,clock:()=>stamp,report:(n,d)=>{reportRows.push([n,d]);return !(n==='RECOVERY_POINT_VERIFIED'&&fault==='evidence-write-failed')}});
+   if(['none','historical-different'].includes(fault)){const result=await runExec();assert.equal(result.state,'receipt-schema-verified');assert.equal(sqlReads,2);assert.equal(ddl,1);assert.equal(authChecks,5);assert.equal(bookmarks,4);const proof=reportRows.find(x=>x[0]==='RECOVERY_POINT_VERIFIED')[1];assert.equal(real.openRecoveryPoint(seed,proof.recovery.context,proof.recovery.capsule),point1);assert.ok(!JSON.stringify(proof).includes(point1))}
+   else{await assert.rejects(runExec());const post=['post-rate-missing','ack-lost','post-read-lost','ack-over-budget','post-bookmark-drift'].includes(fault);assert.equal(ddl,post?1:0,fault);assert.equal(sqlReads,['pre-rate-missing','permit-expired','pre-rate-stale'].includes(fault)?0:['post-read-lost','post-bookmark-drift'].includes(fault)?2:1,fault);const stop=reportRows.find(x=>x[0]==='STOP');assert.equal(stop[1].state==='not-sent',!post,fault)}
+   assert.equal(gas,3);await assert.rejects(runExec());assert.equal(ddl,['none','historical-different','post-rate-missing','ack-lost','post-read-lost','ack-over-budget','post-bookmark-drift'].includes(fault)?1:0);
   }
  }finally{global.fetch=originalFetch;[v.versionHash,init.targetCommitment,pkg.deploymentCommitment,prot.digest]=saved;require.cache[entry]=previous}
- console.log('Production receipt schema actual authorization/transport synthetic regression: 10 cases, no real network PASS');
+ console.log('Production receipt schema actual authorization/transport synthetic regression: 13 cases, no real network PASS');
 }
 
 (async()=>{
  assert.equal(scopeFor('a'.repeat(40),99).planDigest,p.digest);
  assert.equal(snapshot.tables.length,3);assert.equal(verifySnapshot(data(false)).catalogDigest,p.beforeDigest);
  const ok=fixture(),v=await ok.seq();assert.equal(v.state,'receipt-schema-verified');assert.equal(v.accountingAuditPreserved,true);assert.equal(v.ddlBatches,1);assert.equal(ok.writes(),1);
- assert.deepEqual(ok.calls,['observe','probe','measure','bookmark','read','observe','bookmark','bookmark','auth','fresh','write','bracket','bookmark','read','bookmark','observe','auth']);
+ assert.deepEqual(ok.calls,['observe','probe','measure','bookmark','read','observe','bookmark','auth','fresh','write','bracket','bookmark','read','bookmark','observe','auth']);
  await assert.rejects(ok.seq(),/REPEAT/);assert.equal(ok.writes(),1);
  for(const change of [
   {observe:async()=>({verified:false})},{probe:async()=>false},{measure:async()=>({...good,rowsRead:3499999})},
@@ -133,14 +135,36 @@ async function transportRegression(){
  await assert.rejects(notSent.seq(),/PRECHECK/);await assert.rejects(notSent.seq(),/REPEAT/);
  const reserve70=fixture({fresh:async()=>({name:'global',at:now,remaining:70,seconds:20})});
  await assert.rejects(reserve70.seq(),/REST_RESERVE/);assert.equal(reserve70.writes(),0);
- // M3: durable aggregate evidence precedes intent; timestamp lookup must
- // resolve the exact original recovery point, not merely any bookmark.
- let evidence=[],timestamp;
- const saved=fixture({report:(n,d)=>evidence.push([n,d]),bookmark:(()=>{let i=0;return async at=>{if(at!==undefined)timestamp=at;return ++i<=3?point1:point2}})()});
- await saved.seq();assert.equal(timestamp,new Date(now).toISOString());
+ // M3: exact current point is encrypted, authenticated and written before
+ // intent. Historical timestamp identifiers are not used as equality evidence.
+ let evidence=[];
+ const saved=fixture({report:(n,d)=>{evidence.push([n,d]);return true}});
+ await saved.seq();
  const proof=evidence.find(x=>x[0]==='RECOVERY_POINT_VERIFIED');
  assert.equal(proof[1].dataDigest,verifySnapshot(data(false)).dataDigest);assert.equal(proof[1].catalogDigest,p.beforeDigest);
  assert.deepEqual(proof[1].counts,verifySnapshot(data(false)).counts);assert.ok(evidence.indexOf(proof)<evidence.findIndex(x=>x[0]==='DDL_INTENT'));assert.ok(!JSON.stringify(proof).includes(point1));
+ const {context,capsule}=proof[1].recovery;
+ assert.equal(openRecoveryPoint(testSeed,context,capsule),point1);
+ assert.equal(context.capturedAt,new Date(now).toISOString());
+ assert.equal(context.scope.planDigest,p.digest);
+ assert.equal(context.runId,testRun);
+ assert.notEqual(sealRecoveryPoint(testSeed,testScope,testRun,point1,proof[1]).capsule,capsule);
+ const tampered=capsule.slice(0,-1)+(capsule.endsWith('0')?'1':'0');
+ for(const [key,ctx,cap] of [
+  ['z'.repeat(48),context,capsule],[testSeed,context,tampered],
+  [testSeed,{...context,runId:testRun+1},capsule],
+  [testSeed,{...context,scope:scopeFor('b'.repeat(40),99)},capsule],
+  [testSeed,{...context,scope:{...context.scope,database:'wrong'}},capsule],
+  [testSeed,{...context,capturedAt:new Date(now+1000).toISOString()},capsule],
+  [testSeed,{...context,bookmarkDigest:'0'.repeat(64)},capsule],
+  [testSeed,{...context,dataDigest:'1'.repeat(64)},capsule],
+  [testSeed,{...context,counts:[0,0,0]},capsule]
+ ])assert.throws(()=>openRecoveryPoint(key,ctx,cap),/RECOVERY_/);
+ for(const change of [
+  {protect:()=>{throw Error('seal failed')}},
+  {report:(n)=>n!=='RECOVERY_POINT_VERIFIED'},
+  {report:async n=>{if(n==='RECOVERY_POINT_VERIFIED')throw Error('stdout failed');return true}}
+ ]){const failed=fixture(change);await assert.rejects(failed.seq());assert.equal(failed.writes(),0);await assert.rejects(failed.seq(),/REPEAT/)}
  // H1/H2: same final gate used by both read and DDL transport. Count actual
  // fetch invocations, including expiry between reserve and dispatch.
  for(const phase of ['before','after','ddl']){
