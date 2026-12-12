@@ -6,7 +6,7 @@ const p=productionReceiptSchemaPlan(),snapshot=snapshotPlan(),now=Date.parse('20
 const good={day:'2026-12-12',observedAt:new Date(now).toISOString(),rowsRead:100,rowsWritten:10,withinReserve:true};
 const data=after=>({success:true,result:[{success:true,results:after?p.objects:p.before,meta:{rows_read:480,rows_written:0}},...snapshot.tables.map(t=>({success:true,results:t.name==='app_setup_state'?[{v:JSON.stringify(t.columns.map(()=>['text','AA']))}]:[],meta:{rows_read:2,rows_written:0}}))]});
 const ack=()=>({success:true,result:p.batch.map((_,i)=>({success:true,results:i===0||i===17?[{authorized:1}]:[],meta:{rows_read:1,rows_written:0}}))});
-const point1='a'.repeat(32),point2='b'.repeat(32),testSeed='s'.repeat(48),testScope=scopeFor('a'.repeat(40),99),testRun=12345678;
+const point1='00000085-0000024c-00004c6d-8e61117bf38d7adb71b934ebbf891683',point2='00000085-0000024c-00004c6e-9e61117bf38d7adb71b934ebbf891684',testSeed='s'.repeat(48),testScope=scopeFor('a'.repeat(40),99),testRun=12345678;
 function fixture(change={}){
  let calls=[],reads=0,writes=0,bookmarks=0;
  const f={
@@ -51,7 +51,7 @@ async function transportRegression(){
   const list=result=>({...envelope(result),result_info:{page:1,count:result.length,total_count:result.length,total_pages:1}});
   const response=(body,{remaining=1000,missing=false,status=200}={})=>new Response(JSON.stringify(body),{status,headers:missing?{}:{ratelimit:'"global";r='+remaining+';t=30','ratelimit-policy':'"global";q=1200;w=300'}});
   for(const fault of ['none','pre-rate-missing','post-rate-missing','permit-expired','ddl-rate-70','ack-lost','post-read-lost','ack-over-budget','bookmark-mismatch','pre-rate-stale','historical-different','post-bookmark-drift','evidence-write-failed']){
-   let stamp=now,sqlReads=0,ddl=0,workerReads=0,gas=0,authChecks=0,bookmarks=0,reportRows=[];
+   let stamp=now,sqlReads=0,ddl=0,workerReads=0,gas=0,authChecks=0,bookmarks=0,historicalCalls=0,reportRows=[];
    const validUntil=new Date(now+(fault==='permit-expired'?1000:120000)).toISOString();
    const rec=(id,body)=>({id,issue_url:'https://api.github.com/repos/'+repo+'/issues/1094',author_association:'OWNER',user:{id:357278270,login:owner,type:'User'},created_at:created,updated_at:created,body:JSON.stringify(body)});
    const github=async(url,o)=>{
@@ -85,8 +85,8 @@ async function transportRegression(){
     if(route===sp+'/versions/'+version)return response(envelope({id:version,number:13,resources:{bindings}}));
     if(route===sp+'/settings')return response(envelope({bindings}));
     if(route===sp+'/subdomain')return response(envelope(w.subdomain));
-    if(route.startsWith(bm+'?timestamp=')){throw Error('timestamp lookup is not a current bookmark')}
-    if(route===bm){assert.equal(o.method,'GET');bookmarks++;return response(envelope({bookmark:fault==='bookmark-mismatch'&&bookmarks===2||fault==='post-bookmark-drift'&&bookmarks===3?point1===point2?point1:'c'.repeat(32):ddl?point2:point1}))}
+    if(route.startsWith(bm+'?timestamp=')){historicalCalls++;return response(envelope({bookmark:fault==='historical-different'?'c'.repeat(32):point1}))}
+    if(route===bm){assert.equal(o.method,'GET');bookmarks++;return response(envelope({bookmark:fault==='bookmark-mismatch'&&bookmarks===2||fault==='post-bookmark-drift'&&bookmarks===3?'c'.repeat(32):ddl?point2:point1}))}
     if(route===sqlUrl){
      assert.equal(o.method,'POST');assert.equal(o.headers.authorization,'Bearer '+token);const body=JSON.parse(o.body);
      if(JSON.stringify(body.batch)===JSON.stringify(p.batch)){ddl++;assert.equal(ddl,1);if(fault==='ack-lost')throw Error('synthetic disconnect');const a=ack();if(fault==='ack-over-budget')a.result[0].meta.rows_read=48500;return response(a)}
@@ -96,7 +96,7 @@ async function transportRegression(){
    };
    const auth=await real.authorize({env,event,proveMain:async x=>x===rev,fetcher:github,clock:()=>stamp});
    const runExec=()=>real.execute({env,auth,fetcher:cf,clock:()=>stamp,report:(n,d)=>{reportRows.push([n,d]);return !(n==='RECOVERY_POINT_VERIFIED'&&fault==='evidence-write-failed')}});
-   if(['none','historical-different'].includes(fault)){const result=await runExec();assert.equal(result.state,'receipt-schema-verified');assert.equal(sqlReads,2);assert.equal(ddl,1);assert.equal(authChecks,5);assert.equal(bookmarks,4);const proof=reportRows.find(x=>x[0]==='RECOVERY_POINT_VERIFIED')[1];assert.equal(real.openRecoveryPoint(seed,proof.recovery.context,proof.recovery.capsule),point1);assert.ok(!JSON.stringify(proof).includes(point1))}
+   if(['none','historical-different'].includes(fault)){const result=await runExec();assert.equal(result.state,'receipt-schema-verified');assert.equal(sqlReads,2);assert.equal(ddl,1);assert.equal(authChecks,5);assert.equal(bookmarks,4);assert.equal(historicalCalls,0);const proof=reportRows.find(x=>x[0]==='RECOVERY_POINT_VERIFIED')[1];assert.equal(real.openRecoveryPoint(seed,proof.recovery.context,proof.recovery.capsule),point1);assert.ok(!JSON.stringify(proof).includes(point1))}
    else{await assert.rejects(runExec());const post=['post-rate-missing','ack-lost','post-read-lost','ack-over-budget','post-bookmark-drift'].includes(fault);assert.equal(ddl,post?1:0,fault);assert.equal(sqlReads,['pre-rate-missing','permit-expired','pre-rate-stale'].includes(fault)?0:['post-read-lost','post-bookmark-drift'].includes(fault)?2:1,fault);const stop=reportRows.find(x=>x[0]==='STOP');assert.equal(stop[1].state==='not-sent',!post,fault)}
    assert.equal(gas,3);await assert.rejects(runExec());assert.equal(ddl,['none','historical-different','post-rate-missing','ack-lost','post-read-lost','ack-over-budget','post-bookmark-drift'].includes(fault)?1:0);
   }
