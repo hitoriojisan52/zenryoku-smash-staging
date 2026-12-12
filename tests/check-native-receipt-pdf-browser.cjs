@@ -161,8 +161,8 @@ throw Error('unexpected path '+path);}};`;
  const entryCat=(id,name,playerCount,accepting)=>({id,name,playerCount,genderRule:'male',ranks:[],fields:[],fee:null,rankKind:'none',options:[{rankKey:'',eventDate:'2099-01-10',venue:'架空体育館',accepting,recruitmentDeadline:'2099-01-01T00:00:00.000Z',associationDeadlineAt:'2099-01-02T00:00:00.000Z'}]});
  const entryCats=[entryCat('MD','男子ダブルス',2,true),entryCat('MS','男子シングルス',1,false)];
  const entryApps=[{applicationId:'own-pending',ownerMemberId:'fixture-entry',categoryId:'MD',status:'pending',version:1,accepting:true,players:[{memberId:'fixture-entry',name:'架空本人'},{memberId:'other',name:'架空選手'}],answers:{team:{},players:[{},{}]},eventDate:'2099-01-10',venue:'架空体育館'},{applicationId:'other-approved',categoryId:'MD',status:'approved',version:2,accepting:false,players:[{name:'架空ペア本人'},{name:'架空代表者'}],eventDate:'2099-01-10',venue:'架空体育館'}];
- let entryRole='member',entryVersion=1;const entryWrites=[];
- const entryTournament=()=>({tournamentId:'fixture-cup',version:entryVersion,name:'架空大会',published:true,simpleRegistration:true,canDelete:false,eventDate:'2099-01-10',venue:'架空体育館',recruitmentOpen:true,accepting:true,recruitmentDeadline:'2099-01-01T00:00:00.000Z',associationDeadline:'2099-01-02',associationDeadlineAt:'2099-01-02T00:00:00.000Z',eligibilityNotice:'架空共通案内',multipleCategoriesAllowed:false,scheduleOverrides:[],categories:entryCats,documents:entryDocs,applications:entryRole==='admin'?[]:entryApps});
+ let entryRole='member',entryVersion=1;const entryWrites=[],entryActionWrites=[],entryAdminApps=[];
+ const entryTournament=()=>({tournamentId:'fixture-cup',version:entryVersion,name:'架空大会',published:true,simpleRegistration:true,canDelete:false,eventDate:'2099-01-10',venue:'架空体育館',recruitmentOpen:true,accepting:true,recruitmentDeadline:'2099-01-01T00:00:00.000Z',associationDeadline:'2099-01-02',associationDeadlineAt:'2099-01-02T00:00:00.000Z',eligibilityNotice:'架空共通案内',multipleCategoriesAllowed:false,scheduleOverrides:[],categories:entryCats,documents:entryDocs,applications:entryRole==='admin'?entryAdminApps:entryApps});
  function entryReply(res,data,status=200){res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(status===200?{ok:true,data}:{ok:false,error:'invalid_input'}));}
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
@@ -179,6 +179,8 @@ throw Error('unexpected path '+path);}};`;
     if(route==='list'&&!Object.keys(body).length)return entryReply(res,{isAdmin:entryRole==='admin',actorMemberId:'fixture-entry',today:'2026-12-12',availableMembers:[{memberId:'fixture-entry',name:'架空本人',maleEligible:true},{memberId:'other',name:'架空選手',maleEligible:true}],tournaments:[entryTournament()]});
     if(route==='list'&&body.mode==='public-roster'&&body.tournamentId==='fixture-cup')return entryReply(res,{actorMemberId:'fixture-entry',tournamentId:'fixture-cup',name:'架空大会',past:false,eligibilityNotice:'架空共通案内',recruitmentDeadline:entryTournament().recruitmentDeadline,categories:entryCats,documents:entryDocs,approved:[{categoryId:'MD',rank:'10部',players:[{name:'架空10部',kana:'非表示カナ'}]},{categoryId:'MD',rank:'2部',players:[{name:'架空2部'},{name:'架空相手'}]}]});
     if(route==='application'&&entryRole==='member'&&body.action==='withdraw'&&body.applicationId==='own-pending'&&body.expectedVersion===1&&body.selfService===true){entryWrites.push(body);entryApps[0].status='withdrawn';return entryReply(res,{version:2});}
+    if(route==='application'&&entryRole==='member'&&body.action==='submit'&&body.selfService===true){entryActionWrites.push(body);return entryReply(res,{version:1});}
+    if(route==='application'&&entryRole==='admin'&&['approve','reject'].includes(body.action)){const a=entryAdminApps.find(x=>x.applicationId===body.applicationId&&x.version===body.expectedVersion&&x.status==='pending');if(!a)return entryReply(res,null,400);entryActionWrites.push(body);a.status=body.action==='approve'?'approved':'rejected';a.version++;return entryReply(res,{version:a.version});}
     if(route==='tournament'&&entryRole==='admin'&&body.expectedVersion===entryVersion&&body.documentRenames?.length===1&&!body.attachments&&body.documentRenames[0].version===1){entryWrites.push(body);entryDocs[0].name=body.documentRenames[0].name;return entryReply(res,{version:++entryVersion});}
     return entryReply(res,null,400);
    }catch{return entryReply(res,null,400);}});return;
@@ -1139,6 +1141,18 @@ throw Error('unexpected path '+path);}};`;
    await evalInPage(ownDelete+'.click()');await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));await evalInPage('document.querySelector("#d1SharedConfirm .btn-danger").click()');
    await until(()=>evalInPage('document.querySelector("#message").textContent.includes("保存しました")&&!!document.querySelector(".entry-own-status")'));
    assert.equal(entryWrites.length,1);assert.equal(entryWrites[0].expectedVersion,1);assert.equal(await evalInPage('document.querySelector(".entry-own-status").textContent.includes("架空ペア本人・架空代表者")&&!document.querySelector(".entry-own-status").textContent.includes("架空本人")'),true);
+   const entryClick=(label,root='document')=>evalInPage('([...'+root+'.querySelectorAll("button")].find(b=>b.textContent==='+JSON.stringify(label)+')).click();true');
+   await entryClick('参加申請');await until(()=>evalInPage('!!document.querySelector(".member-entry-panel .form")'));
+   const form='document.querySelector(".member-entry-panel .form")';
+   await evalInPage('(()=>{const f='+form+',s=f.querySelectorAll("select[aria-label=選手を選択]")[1];s.value="external";s.dispatchEvent(new Event("change"));const name=s.closest("fieldset").querySelector("input[type=text]");name.value="架空外部選手";name.dispatchEvent(new Event("input",{bubbles:true}));return true;})()');
+   assert.equal(await evalInPage(form+'.textContent.includes("フリガナ（任意）")||'+form+'.textContent.includes("了承を得た")'),false);
+   await entryClick('申請する',form);await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
+   assert.equal(await evalInPage('document.querySelector("#d1SharedConfirm").textContent.includes("本人から大会申込・氏名共有の了承")'),true);
+   await entryClick('キャンセル','document.querySelector("#d1SharedConfirm")');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")'));assert.equal(entryActionWrites.length,0);
+   await entryClick('申請する',form);await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
+   await evalInPage('document.querySelector("#d1SharedConfirm textarea").value="架空申請メッセージ";document.querySelector("#d1SharedConfirm .btn-green").click();true');
+   await until(()=>evalInPage('!document.querySelector(".member-entry-panel .form")&&document.querySelector("#message").textContent.includes("保存しました")'));
+   assert.equal(entryActionWrites.length,1);assert.equal(entryActionWrites[0].players[1].consent,true);assert.equal(entryActionWrites[0].message,'架空申請メッセージ');assert.equal(entryActionWrites[0].memo,'');assert.equal(entryActionWrites[0].ackExternalDuplicate,false);
    entryRole='admin';await command('Emulation.setDeviceMetricsOverride',{width:400,height:844,deviceScaleFactor:1,mobile:false});await evalInPage('location.href="/entry-rev4-test?view=manage&returnTo=management";true');
    await until(async()=>{try{return await evalInPage('!!document.querySelector(".entry-admin-panel")');}catch{return false;}});
    assert.equal(await evalInPage('document.querySelector(".entry-tournament-heading").contains(document.querySelector("#entryRegister"))'),true);
@@ -1155,6 +1169,24 @@ throw Error('unexpected path '+path);}};`;
    await clickText('次へ',wiz);assert.equal(await evalInPage(wiz+'.textContent.includes("正式要項.pdf")'),true);assert.equal(await evalInPage('document.documentElement.scrollWidth<=innerWidth+1'),true);
    await clickText('保存',wiz);await until(()=>evalInPage('document.querySelector("#message").textContent.includes("保存しました")'));
    assert.equal(entryWrites.length,2);assert.deepEqual(entryWrites[1].documentRenames,[{kind:'guidance',version:1,name:'正式要項.pdf'}]);assert.equal(entryWrites[1].attachments,undefined);assert.equal(entryDocs[0].name,'正式要項.pdf');
+   const pendingFixture=(id,person)=>({applicationId:id,ownerMemberId:'other',categoryId:'MD',status:'pending',version:1,accepting:true,requestedRank:null,players:[{memberId:'other',name:'架空選手'},{memberId:null,name:person,kana:'カクウ',affiliation:'架空所属',gender:null,consent:true}],answers:{team:{},players:[{},{}]},memo:'保持する備考',eventDate:'2099-01-10',venue:'架空体育館'});
+   entryAdminApps.push(pendingFixture('review-one','架空外部A'),pendingFixture('review-two','架空外部A'),{...pendingFixture('approved-before','架空外部B'),status:'approved'});
+   await evalInPage('document.querySelector("#entryRefresh").click();true');await until(()=>evalInPage('document.querySelectorAll(".admin-reviews .record").length===2'));
+   assert.equal(await evalInPage('document.querySelector(".admin-reviews").textContent.includes("カクウ")||document.querySelector(".admin-reviews").textContent.includes("承認待ち（")'),false);
+   assert.equal(await evalInPage('document.querySelector(".admin-reviews .record .entry-actions").querySelectorAll("button").length'),3);
+   const first='document.querySelector(".admin-reviews .record")';
+   await entryClick('承認',first);await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
+   assert.equal(await evalInPage('document.querySelector("#d1SharedConfirm").textContent.includes("重複候補")'),true);
+   await entryClick('キャンセル','document.querySelector("#d1SharedConfirm")');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")'));assert.equal(entryActionWrites.length,1);
+   await entryClick('承認',first);await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
+   await evalInPage('document.querySelector("#d1SharedConfirm textarea").value="架空承認メッセージ";document.querySelector("#d1SharedConfirm .btn-green").click();true');
+   await until(()=>evalInPage('document.querySelectorAll(".admin-reviews .record").length===1'));assert.equal(entryActionWrites.length,2);assert.equal(entryActionWrites[1].ackExternalDuplicate,true);assert.equal(entryActionWrites[1].message,'架空承認メッセージ');assert.equal(entryActionWrites[1].players[1].kana,'カクウ');assert.equal(entryActionWrites[1].memo,'保持する備考');
+   await entryClick('却下',first);await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
+   await evalInPage('document.querySelector("#d1SharedConfirm .btn-danger").click();true');assert.equal(await evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'),true);assert.equal(entryActionWrites.length,2);
+   await evalInPage('document.querySelector("#d1SharedConfirm input").value="架空監査理由";document.querySelector("#d1SharedConfirm textarea").value="架空却下メッセージ";document.querySelector("#d1SharedConfirm .btn-danger").click();true');
+   await until(()=>evalInPage('document.querySelector(".admin-reviews").textContent.includes("承認待ちの申請はありません。")'));assert.equal(entryActionWrites.length,3);assert.equal(entryActionWrites[2].reason,'架空監査理由');assert.equal(entryActionWrites[2].message,'架空却下メッセージ');assert.deepEqual(entryActionWrites[2].players,[]);
+   assert.equal(await evalInPage('document.documentElement.scrollWidth<=innerWidth+1'),true);
+   console.log('Actual generated tournament REV4 Chromium: external consent cancel/accept, optional message separated from memo, pending-only cards, duplicate confirmation, approved edit preserved, reject audit reason PASS');
    await evalInPage('document.querySelector("#entryClose").click();true');await until(async()=>{try{return await evalInPage('location.pathname==="/d1-app/liff/live.html"&&location.search==="?screen=adminManagement"');}catch{return false;}});
    assert.match(generated['live.html'],/<button id="d1EntryManageOpen"[^>]*hidden[^>]*disabled[^>]*data-sky-icon="smash"[^>]*>大会管理<\/button>/);assert.ok(generated['live.js'].includes('/d1-app/liff/tournament-entry.html?view=manage&returnTo=management'));
    console.log('Actual generated tournament REV4 Chromium: 360/400/680 widths, sprite, role tabs, numeric ranks, redacted own status, withdrawal cancel/confirm, JST deadline, stored rename validation and payload, fixed management return PASS');
