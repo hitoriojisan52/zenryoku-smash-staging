@@ -2,7 +2,7 @@
 // #1094: one separately approved V13/APAC trigger-only repair.
 // No old initialization permission, Worker deployment, receipt upload,
 // business row writes, fallback/retry or automatic Time Travel restoration.
-const fs=require('node:fs'),{createHash}=require('node:crypto'),{execFileSync}=require('node:child_process');
+const fs=require('node:fs'),{createHash,createHmac,createCipheriv,createDecipheriv,randomBytes}=require('node:crypto'),{execFileSync}=require('node:child_process');
 const {productionReceiptSchemaPlan,verifyProductionReceiptSchema,verifyProductionReceiptSchemaBatch}=require('./app-native-production-receipt-schema.cjs');
 const {verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
 const {plan:tablePlan,normalize,verifyDatabases}=require('./app-native-production-apac-migration.cjs');
@@ -36,6 +36,48 @@ function scopeFor(revision,runNumber){
  need(hex40(revision)&&pos(runNumber),'SCOPE');
  const p=productionReceiptSchemaPlan();
  return {revision,workflowId,runNumber,targetHash,database:apac.database,activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,versionRun:pins.versionRun,receiptRun:pins.receiptRun,planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,...limits};
+}
+// #1094 GEN11: preserve the exact current bookmark, not an assumed
+// equivalent timestamp-derived point. Use the existing protected production
+// seed with a distinct purpose label; do not publish plaintext or the key.
+// The logged ciphertext can be opened only in a separately authorized recovery
+// context with the original seed. No restore or network operation is provided.
+const recoveryTag='zs-prod-receipt-schema-bookmark-v1';
+const hex64=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const validBookmark=v=>typeof v==='string'&&/^[a-f0-9-]{20,128}$/.test(v);
+function recoveryAad(c){
+ need(c&&typeof c==='object'&&!Array.isArray(c)&&Object.keys(c).length===6&&pos(c.runId)&&c.scope&&exact(c.scope,scopeFor(c.scope.revision,c.scope.runNumber))&&typeof c.capturedAt==='string'&&Number.isFinite(Date.parse(c.capturedAt))&&new Date(Date.parse(c.capturedAt)).toISOString()===c.capturedAt&&hex64(c.bookmarkDigest)&&hex64(c.dataDigest)&&Array.isArray(c.counts)&&c.counts.length===3&&c.counts.every(n=>nonneg(n)&&n<=2000),'RECOVERY_CONTEXT');
+ // Canonical ordered fields; the approved scope includes target, database,
+ // both catalogs, exact DDL plan, revision, workflow/run number and budgets.
+ return Buffer.from(JSON.stringify([recoveryTag,c.runId,scopeFor(c.scope.revision,c.scope.runNumber),c.capturedAt,c.bookmarkDigest,c.dataDigest,c.counts]),'utf8');
+}
+function recoveryKey(seed){
+ need(typeof seed==='string'&&/^[A-Za-z0-9_-]{43,128}$/.test(seed),'RECOVERY_KEY');
+ return createHmac('sha256',seed).update(recoveryTag).digest();
+}
+function openRecoveryPoint(seed,context,capsule){
+ need(typeof capsule==='string'&&/^[a-f0-9]{24}\.[a-f0-9]{40,256}\.[a-f0-9]{32}$/.test(capsule)&&capsule.split('.')[1].length%2===0,'RECOVERY_CAPSULE');
+ const aad=recoveryAad(context),key=recoveryKey(seed);
+ try{
+  const [iv,ct,tag]=capsule.split('.').map(x=>Buffer.from(x,'hex'));
+  const dec=createDecipheriv('aes-256-gcm',key,iv);dec.setAAD(aad);dec.setAuthTag(tag);
+  const point=Buffer.concat([dec.update(ct),dec.final()]).toString('utf8');
+  need(validBookmark(point)&&hash(point)===context.bookmarkDigest,'RECOVERY_DIGEST');
+  return point;
+ }catch{need(false,'RECOVERY_DECRYPT')}finally{key.fill(0)}
+}
+function sealRecoveryPoint(seed,scope,runId,point,proof){
+ need(validBookmark(point)&&proof?.bookmarkDigest===hash(point)&&proof.catalogDigest===scope?.beforeDigest&&proof.planDigest===scope?.planDigest,'RECOVERY_PROOF');
+ const context={scope,runId,capturedAt:proof.capturedAt,bookmarkDigest:proof.bookmarkDigest,dataDigest:proof.dataDigest,counts:proof.counts};
+ const aad=recoveryAad(context),key=recoveryKey(seed);
+ let capsule;
+ try{
+  const iv=randomBytes(12),enc=createCipheriv('aes-256-gcm',key,iv);enc.setAAD(aad);
+  const ct=Buffer.concat([enc.update(point,'utf8'),enc.final()]);
+  capsule=[iv,ct,enc.getAuthTag()].map(x=>x.toString('hex')).join('.');
+ }finally{key.fill(0)}
+ need(openRecoveryPoint(seed,context,capsule)===point,'RECOVERY_ROUNDTRIP');
+ return {context,capsule};
 }
 const approvals=new WeakSet();
 async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
@@ -118,8 +160,8 @@ function dispatchSql({sample,clock,assertLocal,reserve,room,dispatch,fetcher}){
 }
 // Pure order/one-shot contract; injected callbacks carry no authority. The
 // real executor below additionally fences target, permission, URL and body.
-function createSequence({observe,probe,measure,read,bookmark,authorize,fresh,write,bracket,clock=Date.now,report=()=>{}}={}){
- need([observe,probe,measure,read,bookmark,authorize,fresh,write,bracket,clock,report].every(f=>typeof f==='function'),'SEQUENCE_CONFIG');
+function createSequence({observe,probe,measure,read,bookmark,protect,authorize,fresh,write,bracket,clock=Date.now,report=()=>{}}={}){
+ need([observe,probe,measure,read,bookmark,protect,authorize,fresh,write,bracket,clock,report].every(f=>typeof f==='function'),'SEQUENCE_CONFIG');
  let attempted=false;
  return async()=>{
   need(!attempted,'REPEAT');attempted=true;let sent=false,acked=false,reads=0;
@@ -127,17 +169,21 @@ function createSequence({observe,probe,measure,read,bookmark,authorize,fresh,wri
   try{
    const initial=await observe();need(initial?.verified===true,'TARGET');need(await probe(initial)===true,'PROBE');
    const quota=await measure();const room=()=>verifyQuota(quota,clock());room();
-   const first=await bookmark();need(/^[a-f0-9-]{20,128}$/.test(first||''),'BOOKMARK');
+   const first=await bookmark();need(validBookmark(first),'BOOKMARK');const at=new Date(clock()).toISOString();
    const before=verifySnapshot(await read(),false);reads+=before.rowsRead;
    need(reads<limits.maxRead&&before.catalogDigest===p.beforeDigest,'BEFORE');
    const budget=readBudget(before);
-   // Timestamp must resolve to the same bookmark; never expose the bookmark or
-   // individual rows. A later authorized read can recover the point by time.
-   const at=new Date(clock()).toISOString();
+   // Keep current-to-current concurrency checks. A timestamp is supplementary
+   // metadata, not an interchangeable identifier. Seal the exact current point.
    need(same(await observe(),initial),'TARGET_CHANGED');
-   need(await bookmark(at)===first,'RECOVERY_POINT_MISMATCH');
    need(await bookmark()===first,'CONCURRENT_WRITE');
-   report('RECOVERY_POINT_VERIFIED',{capturedAt:at,bookmarkDigest:hash(first),catalogDigest:before.catalogDigest,dataDigest:before.dataDigest,counts:before.counts,tableOrder:snapshotPlan().tables.map(t=>t.name),activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,planDigest:p.digest,rowsRead:before.rowsRead,postReadReserve:budget.post,guardReadEstimate:budget.guard,ddlReadLimit:budget.ddl});
+   const proof={capturedAt:at,bookmarkDigest:hash(first),catalogDigest:before.catalogDigest,dataDigest:before.dataDigest,counts:before.counts,tableOrder:snapshotPlan().tables.map(t=>t.name),activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,planDigest:p.digest,rowsRead:before.rowsRead,postReadReserve:budget.post,guardReadEstimate:budget.guard,ddlReadLimit:budget.ddl};
+   const recovery=protect(first,proof);
+   need(recovery?.context?.bookmarkDigest===proof.bookmarkDigest&&typeof recovery.capsule==='string','RECOVERY_PROOF');
+   // Require the runner's stdout write acknowledgement before any DDL intent.
+   // This is not a remote log-retention acknowledgement; preserve the encrypted
+   // evidence from the completed job. No plaintext/row values are logged.
+   need(await report('RECOVERY_POINT_VERIFIED',{...proof,recovery})===true,'RECOVERY_EVIDENCE_WRITE');
    need(await authorize()===true,'AUTH');room();
    const pre=await fresh();requireFresh(pre,clock());room();
    need(pre.remaining>70,'REST_RESERVE');
@@ -146,7 +192,7 @@ function createSequence({observe,probe,measure,read,bookmark,authorize,fresh,wri
    const ack=verifyProductionReceiptSchemaBatch(body,{rowsReadLimit:budget.ddl,rowsWrittenLimit:limits.maxWrite});reads+=ack.rowsRead;acked=true;
    report('DDL_ACK_NOT_FINAL',{rowsRead:ack.rowsRead,rowsWritten:ack.rowsWritten});
    need(await bracket(pre)===true,'REST_BRACKET');
-   const second=await bookmark();need(/^[a-f0-9-]{20,128}$/.test(second||''),'BOOKMARK');
+   const second=await bookmark();need(validBookmark(second),'BOOKMARK');
    need(limits.maxRead-reads>=budget.post,'POST_READ_BUDGET');room();
    const after=verifySnapshot(await read(),true);reads+=after.rowsRead;
    need(reads<=limits.maxRead&&after.catalogDigest===p.afterDigest&&before.dataDigest===after.dataDigest&&same(before.counts,after.counts),'DATA_OR_CATALOG_DRIFT');
@@ -200,11 +246,10 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
   await auth.check();verifyQuota(quota,tick());sqlSample=await fresh();reading=true;
   try{const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:readBody,signal:AbortSignal.timeout(30000)});rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'READ_SIZE');return JSON.parse(raw)}finally{reading=false;sqlSample=null}
  };
- const bookmark=async(at)=>{
-  need(++bookmarkCalls<=5&&(at===undefined||!sent&&bookmarkCalls===2&&typeof at==='string'&&Number.isFinite(Date.parse(at))&&new Date(Date.parse(at)).toISOString()===at&&Date.parse(at)<=tick()),'BOOKMARK_SCOPE');
-  const url=at===undefined?bookmarkUrl:bookmarkUrl+'?timestamp='+encodeURIComponent(at);
-  const r=await bounded(url,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap'),b=await r.json();
-  need(b?.success===true&&(b.errors==null||empty(b.errors))&&/^[a-f0-9-]{20,128}$/.test(b.result?.bookmark||''),'BOOKMARK');return b.result.bookmark;
+ const bookmark=async(...args)=>{
+  need(args.length===0&&++bookmarkCalls<=(sent?4:2),'BOOKMARK_SCOPE');
+  const r=await bounded(bookmarkUrl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap'),b=await r.json();
+  need(b?.success===true&&(b.errors==null||empty(b.errors))&&validBookmark(b.result?.bookmark),'BOOKMARK');return b.result.bookmark;
  };
  const measure=async()=>{
   need(!measuring&&!sent,'QUOTA_SCOPE');measuring=true;
@@ -228,15 +273,20 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
   }finally{armed=false;sqlSample=null;onDispatch=null}
  };
  const bracket=async pre=>{need(sent&&mutationHeaders!==null,'DDL_SCOPE');confirmBracket(pre,await fresh(),report);return true};
- const result=await createSequence({observe,probe,measure,read,bookmark,authorize:auth.check,fresh,write,bracket,clock:tick,report})();
- need(sent&&readCalls===2&&bookmarkCalls===5,'FINAL');return {...result,apiCalls:calls};
+ const protect=(point,proof)=>sealRecoveryPoint(seed,scope,Number(env.GITHUB_RUN_ID),point,proof);
+ const result=await createSequence({observe,probe,measure,read,bookmark,protect,authorize:auth.check,fresh,write,bracket,clock:tick,report})();
+ need(sent&&readCalls===2&&bookmarkCalls===4,'FINAL');return {...result,apiCalls:calls};
 }
 async function main(){
  const env=process.env;need(env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
  const auth=await authorize({env,event,proveMain:createMainProof(execFileSync)});
- const result=await execute({env,auth,report:(n,d)=>console.log('PRODUCTION_RECEIPT_SCHEMA_PHASE '+n+' '+JSON.stringify(d??{}))});
+ const result=await execute({env,auth,report:(n,d)=>{
+  const line='PRODUCTION_RECEIPT_SCHEMA_PHASE '+n+' '+JSON.stringify(d??{});
+  if(n==='RECOVERY_POINT_VERIFIED')return new Promise((resolve,reject)=>process.stdout.write(line+'\n',e=>e?reject(e):resolve(true)));
+  console.log(line);
+ }});
  console.log('PRODUCTION_RECEIPT_SCHEMA_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_STOP');process.exitCode=1});
-module.exports={scopeFor,snapshotPlan,verifySnapshot,verifyLiveBindings,readBudget,dispatchSql,createSequence,authorize,execute};
+module.exports={scopeFor,snapshotPlan,verifySnapshot,verifyLiveBindings,readBudget,dispatchSql,createSequence,authorize,execute,sealRecoveryPoint,openRecoveryPoint};
