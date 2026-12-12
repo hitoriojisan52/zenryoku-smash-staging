@@ -779,7 +779,14 @@ const {DatabaseSync}=require('node:sqlite');
    assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/script-src 'self' 'nonce-/);assert.match(page.headers.get('content-security-policy'),/style-src 'self' 'nonce-/);const entryHtml=await page.text();assert.match(entryHtml,/大会エントリー/);for(const name of ['style.css','stage-ui.css','d1-sky-premium.css'])assert.ok(entryHtml.includes('href="'+name+'"'));assert.match(entryHtml,/data-sky-theme="premium-sport"/);
    const managementPath='/d1-app/liff/tournament-entry.html?view=manage&returnTo=management';
    const managementRequest=h=>worker(new Request(origin+managementPath,{headers:h}),ee,{clock:()=>now,legacyAssets:{'tournament-entry.html':fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8')}});
-   assert.equal((await managementRequest(bh)).status,403);assert.equal((await managementRequest(ah)).status,200);
+   assert.equal((await managementRequest(bh)).status,403);assert.equal((await managementRequest(ah)).status,303); // OIDC alone is not LIFF identity.
+   const priorLiffSubject=liffSubject,priorAccessToken=accessToken;
+   try{
+    liffSubject=sub;accessToken='fictional-entry-management-admin-access';
+    const adminBrowser=await newChallenge(undefined,ee),adminLogin=await exchange(adminBrowser,{},ee);assert.equal(adminLogin.status,200);
+    const adminAuth={browser:adminBrowser.browser,session:cookie(adminLogin,'__Host-zs_app_session')},adminInfo=await session(adminAuth,ee);
+    assert.equal(adminInfo.admin,true);assert.equal((await managementRequest(headers(adminAuth,adminInfo.csrfToken))).status,200);
+   }finally{liffSubject=priorLiffSubject;accessToken=priorAccessToken;}
    assert.equal((await managementRequest({})).headers.get('location'),'/d1-app/liff/?entry=tournamentEntry&view=manage&returnTo=management');
    const roster=await lc('member/manage/list',ah,{},ee);assert.equal(roster.status,200);assert(!JSON.stringify(await roster.json()).includes('1995-04-10'));
    assert.equal((await lc('member/manage/list',bh,{},ee)).status,403);for(const [route,body] of [['list',{}],['history',{mode:'mine'}]]){const visible=JSON.stringify(await data(route,bh,body));assert(!/birthDate|birth_date|1995-04-10|生年月日/.test(visible));}
