@@ -1478,11 +1478,11 @@ async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fet
  const schema=async()=>{
   if(await authorize()!==true)fail('PUBLIC_AUTHORITY');
   const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();
-  const body=JSON.stringify({batch:[require('./app-native-production-last-access-schema.cjs').initialFriendshipSchemaPlan().query]});
+  const body=JSON.stringify({batch:[require('./app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan().query]});
   rate.before();
   const r=await transport(prefix+'d1/database/'+target.databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(20000)});
   mutationRate(r.headers,pre,report,2);rate.afterMutation({headers:r.headers,status:r.status,globalName:pre.name});
-  const b=await r.json(),v=verifyInitialFriendshipSchema(b);rowsRead+=v.rowsRead;
+  const b=await r.json(),v=require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema(b);rowsRead+=v.rowsRead;
   confirmBracket(pre,await fresh(),report);
   return b;
  };
