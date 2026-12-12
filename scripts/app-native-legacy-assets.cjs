@@ -452,7 +452,7 @@ const receiptProgressUiEdits=[
 const dutyTodoUiEdits=[["function syncPaymentControls(){","function syncPaymentControls(){\n try{("+renderDutyTodo.toString()+")($(\'d1DutyTodo\'),S,"+dutyTodoSnapshot.toString()+");}catch{const todo=$(\'d1DutyTodo\');if(todo)todo.hidden=true;}"],...[
  [
   "try{d=await call('/api/overview',{practiceId:S.practiceId,selectEligible:true});}",
-  "try{const ev=S.todoEvidence;const hint=!refreshDates&&ev?.practiceId===selected&&Number.isSafeInteger(ev.version)&&typeof ev.expenseRecorded==='boolean'&&typeof ev.receiptCheckPending==='boolean'?{todoKnownVersion:ev.version}:{};d=await call('/api/overview',{practiceId:S.practiceId,selectEligible:true,...hint});}"
+  "try{const ev=S.todoEvidence;const hint=!refreshDates&&S.todoReceiptUncertain!==selected&&ev?.practiceId===selected&&Number.isSafeInteger(ev.version)&&typeof ev.expenseRecorded==='boolean'&&typeof ev.receiptCheckPending==='boolean'?{todoKnownVersion:ev.version}:{};d=await call('/api/overview',{practiceId:S.practiceId,selectEligible:true,...hint});}"
  ],
  [
   "S.practiceId=target;$('date').value=target;S.overview=d;",
