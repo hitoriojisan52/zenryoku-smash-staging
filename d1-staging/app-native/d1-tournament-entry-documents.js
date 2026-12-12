@@ -31,6 +31,14 @@ export function extractCategoryCandidates(raw){
  }
  const marked=text.match(/(?:^|[\n○〇●◯])\s*(?:男子|女子|男女|混合|ミックス)/g)??[];return out.length<=20&&marked.length===matches.length?out:[];
 }
+// Normalize known equivalent venue spelling without guessing when multiple sites differ.
+export function resolveEntryCommonVenue(listVenue,pdfVenue,schedules=[]){
+ const clean=v=>typeof v==='string'?v.normalize('NFKC').replace(/\s+/g,'').trim():'';
+ const key=v=>clean(v).replace(/^市川市/,'').replace(/市民体育館$/,'体育館');
+ const candidates=[listVenue,pdfVenue,...schedules.map(x=>x.venue)].filter(v=>clean(v));
+ if(!candidates.length||new Set(candidates.map(key)).size!==1)return '';
+ return clean(pdfVenue)||clean(listVenue)||clean(candidates[0]);
+}
 export function extractEntryGuidance(raw){
  if(typeof raw!=='string'||raw.length>150000)throw Error('要項の文字数が上限を超えています。');
  const text=norm(raw),parts={},warnings=[];let current=null;

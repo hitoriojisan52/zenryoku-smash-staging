@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 const path=new URL('../d1-staging/app-native/d1-tournament-entry-documents.js',import.meta.url);
-const {extractEntryGuidance,readEntryPdf}=await import('data:text/javascript;base64,'+fs.readFileSync(path).toString('base64'));
+const {extractEntryGuidance,readEntryPdf,resolveEntryCommonVenue}=await import('data:text/javascript;base64,'+fs.readFileSync(path).toString('base64'));
 const sample=`【大会名称】 架空大会\n【日 時】 ２０２６年１２月２０日\n【会 場】 架空体育館\n【種目ランク】 男子ダブルス\n【参加費】 １人１０００円、学生５００円\n【申込期間】 2026年12月1日(火)～12月10日(木)`;
 let r=extractEntryGuidance(sample);assert.equal(r.fields.name.value,'架空大会');assert.equal(r.fields.eventDate.value,'2026-12-20');assert.equal(r.fields.associationDeadline.value,'2026-12-10');assert(!('prices' in r));assert(!('fees' in r.sections));assert(!r.warnings.some(x=>x.includes('参加費')));assert(!('recruitmentDeadline' in r.fields));
 r=extractEntryGuidance(sample.replace('2026年12月1日','2023年12月1日'));assert(!r.fields.associationDeadline);assert(r.warnings.some(x=>x.includes('年が一致しません')));
@@ -39,3 +39,5 @@ for(const sample of ['○ 男子シングルス 5～1部','○ 男子シング�
 console.log('PASS explicit winter categories, rank expansion, no-rank trio and ambiguous candidate refusal');
 
 const yearless=extractEntryGuidance('令和8年11月23日\n【大会名称】架空冬季大会\n【日時会場】令和9年1月9日 <架空体育館>\n【申込締切】12月25日(金) 17:00必着\n【参加資格】架空条件\n【参加費】800円');assert.equal(yearless.fields.associationDeadline.value,'2026-12-25');assert.equal(yearless.fields.associationDeadline.time,'17:00');assert(!('eligibility' in yearless.sections));assert(!('fees' in yearless.sections));assert(yearless.warnings.some(x=>x.includes('発行日と開催日')));assert(!extractEntryGuidance('令和8年11月23日\n【日時会場】令和9年1月9日 <架空体育館>\n【申込締切】12月25日(土) 17:00必着').fields.associationDeadline);console.log('PASS yearless deadline bounded by explicit issue/event day and weekday; fee and qualification excluded');
+
+assert.equal(resolveEntryCommonVenue('塩浜体育館','市川市 塩浜市民体育館'),'市川市塩浜市民体育館');assert.equal(resolveEntryCommonVenue('', '架空体育館'),'架空体育館');assert.equal(resolveEntryCommonVenue('架空体育館','別体育館'),'');assert.equal(resolveEntryCommonVenue('', '',[{venue:'架空体育館'},{venue:'架空体育館'}]),'架空体育館');assert.equal(resolveEntryCommonVenue('架空体育館','',[{venue:'別体育館'}]),'');console.log('PASS common venue spelling and ambiguity protection');
