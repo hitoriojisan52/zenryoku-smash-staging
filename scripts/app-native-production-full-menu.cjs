@@ -72,7 +72,7 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
  messaging=messaging.slice(0,a)+"export const messagingReady=productionMessagingReady;\n"+messaging.slice(b);
  messaging=replace(messaging,"2012771887-50YzlwL5",full,4);
  messaging=replace(messaging,"(participantTallId(env)||'"+full+"?entry=participants')","'"+full+"?entry=participants'");
- messaging=replace(messaging,"^zs-v(?:[789]|10|11|12|13):","^zs-prd-v"+version+":");
+ messaging=replace(messaging,"^zs-v(?:[789]|10|11|12|13|14|15):","^zs-prd-v"+version+":");
  if(messaging.includes('2012771887-50YzlwL5')||tabs.includes("'https://liff.line.me/'+tall"))fail();
  return Object.freeze({tabs,menus,messaging});
 }
