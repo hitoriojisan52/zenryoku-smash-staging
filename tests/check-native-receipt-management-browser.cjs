@@ -395,7 +395,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  };
  `;
  const todoSource=[slice('function nativeHomeMenuAllowed_(){','function nativeHomeAuthorityError_(e){'),slice('function syncPaymentControls(){','function drainPaymentQueue_(){'),slice('function collectionFilter_(','function renderHome(){')].join('\n');
- const todoHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+assets['style.css']+assets['live-access.css']+assets['live-access-v2.css']+assets['stage-ui.css']+inline+assets['d1-sky-premium.css']+'</style><body class="stage-ui" data-sky-theme="premium-sport">'+todoMain+'<script>'+todoFixture+'\n'+todoSource+'</script>';
+ const todoHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+assets['style.css']+assets['live-access.css']+assets['live-access-v2.css']+assets['stage-ui.css']+inline+assets['d1-sky-premium.css']+'</style><body class="stage-ui" data-sky-theme="premium-sport">'+todoMain+'<script>;(function(){try{'+todoFixture+'\n'+todoSource+'\n}catch(e){window.todoCheck=()=>{throw e};}})();</script>';
  await evaluate('document.open();document.write('+JSON.stringify(todoHtml)+');document.close();true');
  for(const width of [320,390,400]){
   await command('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
