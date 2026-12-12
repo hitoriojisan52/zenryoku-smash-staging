@@ -47,7 +47,25 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   for(const p of rows){const c=ui.participantCard(p,'メンバー'),h=c.children[0];assert.equal(h.children[0].children[0].textContent,p.number?'1.':'');assert.equal(h.children[0].children[1].children[0].textContent,p.name);assert.equal(h.children[0].children[1].children[2].textContent,p.nameKana||'カナ未登録');assert.equal(h.children[1].textContent,({attend:'参加',undecided:'未定',absent:'欠席'})[p.attendanceStatus]);}
  }
  assert.match(assets['live.html'],/id="participantTabsSearch"[^>]*type="search"/);assert.match(assets['live.js'],/SMD1LocalUI\.participantManagementDetails\(card,content\)/);
- assert.match(assets['live.html'],/id="d1CollectionProgress"[^>]*max="1"/);assert.match(assets['live.js'],/progress\.max=Math\.max\(1,rows\.length\)/);assert.match(assets['live.html'],/id="d1CollectionFilter"/);assert.match(assets['live.js'],/function collectionFilter_/);assert.doesNotMatch(assets['match.html'],/id="(?:matchPeopleSearch|matchPeopleCount|matchFixedSearch)"/);assert.match(assets['match.html'],/id="matchPeopleState"/);assert.match(assets['match.css'],/text-decoration:line-through/);assert.match(assets['match.js'],/function filterMatchPeople_/);
+ assert.match(assets['live.html'],/id="d1DutyTodo"/);assert.doesNotMatch(assets['live.html'],/id="d1CollectionProgress"/);assert.match(assets['d1-sky-premium.css'],/native-duty-todo-tile\[data-state=na\]/);assert.match(assets['live.html'],/id="d1CollectionFilter"/);assert.match(assets['live.js'],/function collectionFilter_/);assert.doesNotMatch(assets['match.html'],/id="(?:matchPeopleSearch|matchPeopleCount|matchFixedSearch)"/);assert.match(assets['match.html'],/id="matchPeopleState"/);assert.match(assets['match.css'],/text-decoration:line-through/);assert.match(assets['match.js'],/function filterMatchPeople_/);
+
+ {
+  const {dutyTodoSnapshot:f,renderDutyTodo}=require('../scripts/duty-todo-ui.cjs');
+  const x={actor:{role:'duty',collectionAvailable:true},pending:new Set(),overview:{practice:{practiceId:'PR-test-001'},participants:Array.from({length:11},(_,i)=>({attending:true,collectionCompleted:i<10})),ledger:{status:'open',expense:3570,expenseRecorded:true,receiptFileId:'',receiptCheckPending:false}}};
+  const l=x.overview.ledger;
+  const states=()=>f(x).cards.map(c=>c.state);
+  assert.deepEqual(states(),['pending','done','pending','pending']);assert.equal(f(x).cards[0].text,'11名中10名');assert.equal(f(x).summary,'1/4 完了');
+  l.status='confirmed';assert.deepEqual(states(),['na','done','na','done']);assert.equal(f(x).summary,'2/2 完了');assert.equal(f(x).cards[0].text,'11名中10名・対象外');
+  l.status='open';assert.deepEqual(states(),['pending','done','pending','pending']);
+  x.overview.participants[10].collectionCompleted=true;l.receiptFileId='attached';assert.equal(f(x).summary,'3/4 完了');l.status='confirmed';assert.equal(f(x).summary,'4/4 完了');
+  l.status='open';l.expense=0;l.expenseRecorded=false;assert.equal(states()[1],'pending');l.expenseRecorded=true;assert.equal(f(x).cards[1].text,'0円');
+  l.receiptFileId='';l.receiptCheckPending=true;l.status='confirmed';assert.equal(states()[2],'unknown');assert.equal(f(x).value,null);
+  l.receiptCheckPending=false;x.paymentNeedsRefresh=true;assert.ok(states().every(s=>s==='unknown'));x.paymentNeedsRefresh=false;x.homeReadFailed=true;assert.equal(f(x).summary,'要確認');x.homeReadFailed=false;
+  x.pending.add('payment');assert.ok(states().every(s=>s==='processing'));x.pending.clear();
+  x.overview.participants=[];assert.equal(states()[0],'na');
+  x.actor.role='member';assert.equal(f(x),null);x.actor.role='admin';assert.ok(f(x));x.homeAccessDenied=true;assert.equal(f(x),null);
+  console.log('Duty TODO: collection count, confirmed exclusions, reopening, zero evidence, pending/unknown and role gate PASS');
+ }
  // Exercise the exact generated local visibility functions without any API requests.
  {
   const home=assets['live.js'],match=assets['match.js'],access=assets['live-access-v2.js'];
@@ -58,9 +76,9 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   cash.collectionFilter_('uncollected',true);assert.equal(cashRows.filter(r=>!r.hidden).length,25);assert.equal(list.scrollTop,0);assert.equal(buttons[1]['aria-pressed'],'true');
   cashRows[1].checked=true;assert.equal(cashRows[1].hidden,false);cash.collectionFilter_('complete');assert.equal(cashRows.filter(r=>!r.hidden).length,26);cash.collectionFilter_('all');assert.ok(cashRows.every(r=>!r.hidden));
   assert.doesNotMatch(home.slice(home.indexOf('async function setPayment('),home.indexOf('function setupLongPress(')),/collectionFilter_\(/);
-  const footerNodes=Object.fromEntries(['adjustment','adjustmentDirection','expense','income','adjustmentDisplay','expenseDisplay','balance','completedCount','d1CollectionProgress','d1CollectionRemaining'].map(id=>[id,{value:0,removeAttribute(k){delete this[k]}}]));
+  const footerNodes=Object.fromEntries(['adjustment','adjustmentDirection','expense','income','adjustmentDisplay','expenseDisplay','balance','completedCount'].map(id=>[id,{value:0,removeAttribute(k){delete this[k]}}]));
   const state={overview:{participants:Array.from({length:50},(_,i)=>({attending:true,collectionCompleted:i<25,fee:500})),ledger:{balance:0,income:0,expense:0}},paymentNeedsRefresh:false};
-  const footer={$:id=>footerNodes[id],S:state,yen:x=>String(x)};vm.createContext(footer);const adjust=home.split('\n').find(line=>line.startsWith('function adjustmentValue_(){'));assert.ok(adjust);vm.runInContext(adjust+'\n'+home.slice(home.indexOf('function updateFooter('),home.indexOf('async function setPayment(')),footer);footer.updateFooter();assert.equal(footerNodes.d1CollectionProgress.max,50);assert.equal(footerNodes.d1CollectionProgress.value,25);assert.equal(footerNodes.d1CollectionRemaining.textContent,'残り25名');state.paymentNeedsRefresh=true;footer.updateFooter();assert.equal(footerNodes.d1CollectionRemaining.textContent,'残人数未確認（更新）');assert.equal(footerNodes.d1CollectionProgress.value,undefined);
+  const footer={$:id=>footerNodes[id],S:state,yen:x=>String(x)};vm.createContext(footer);const adjust=home.split('\n').find(line=>line.startsWith('function adjustmentValue_(){'));assert.ok(adjust);vm.runInContext(adjust+'\n'+home.slice(home.indexOf('function updateFooter('),home.indexOf('async function setPayment(')),footer);footer.updateFooter();assert.equal(footerNodes.completedCount.textContent,'集金完了：25名');
   const matchRows=Array.from({length:30},(_,i)=>({dataset:{status:i%2?'include':'exclude'}}));const mn={matchPeopleState:{value:'all'},matchPeople:{querySelectorAll:()=>matchRows}};
   const mc={$:id=>mn[id]};vm.createContext(mc);vm.runInContext(extract(match,'filterMatchPeople_','selectOptions'),mc);mc.filterMatchPeople_();assert.equal(matchRows.filter(x=>!x.hidden).length,30);mn.matchPeopleState.value='exclude';mc.filterMatchPeople_();assert.equal(matchRows.filter(x=>!x.hidden).length,15);assert.equal(matchRows[0].hidden,false);
   const selection={value:'',disabled:false,options:[],replaceChildren(...a){this.options=a;this.value='';},add(o){this.options.push(o);}};
@@ -356,7 +374,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
    const x=scenario(role,e);await x.result;assert.equal(x.get('manageBtn').disabled,false);assert.equal(x.get('refresh').disabled,false);
    for(const id of ['date','receiptBtn','homeReceipt','confirm','adjustment','expense','cashCounter','reimbursementBtn'])assert.equal(x.get(id).disabled,true,id);
    assert.equal(x.get('d1HomeUnavailableNotice').hidden,false);assert.equal(x.state.homeReadFailed,true);
-   assert.equal(x.get('balance').textContent,'残金：--');assert.equal(x.get('adjustment').value,'');assert.equal(x.get('d1CollectionRemaining').textContent,'残人数未確認（更新）');
+   assert.equal(x.get('balance').textContent,'残金：--');assert.equal(x.get('adjustment').value,'');
    assert.equal(x.get('d1ReceiptReviewOpen').disabled,false);
    if(e.code==='D1_OPERATION_UNKNOWN')assert.match(x.get('stageInlineError').textContent,/再送せず/);
   }

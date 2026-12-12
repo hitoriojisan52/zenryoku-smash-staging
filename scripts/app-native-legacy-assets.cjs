@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
+const {dutyTodoSnapshot,renderDutyTodo,markup:dutyTodoMarkup}=require('./duty-todo-ui.cjs');
 const files=['style.css','live-access.css','live-access-v2.css','stage-ui.css','date-format.js','model.js','access-v2-mode.js','live-access.js','stage-ui.js','dialog-close.js','live-access-v2.js','cash-reconcile.js','visitor-approval.js','stage-role-preview.js','live.js','registration.css','registration.js','match.css','access.css','match-confirm.js','match.js','qrcode.min.js','access-ui.js'];
 const multiuserUiEdits=[
- [" $('completedCount').textContent='集金完了：'+complete.length+'名';"," $('completedCount').textContent='集金完了：'+complete.length+'名';\n const progress=$('d1CollectionProgress'),remaining=$('d1CollectionRemaining');if(progress&&remaining){progress.max=Math.max(1,rows.length);if(S.paymentNeedsRefresh){progress.removeAttribute('value');remaining.textContent='残人数未確認（更新）';}else{progress.value=complete.length;remaining.textContent='残り'+(rows.length-complete.length)+'名';}}"],
  ['function renderHome(){','function collectionFilter_(mode,resetScroll=false){const group=$("d1CollectionFilter"),list=$("list");if(!group||!list)return;if(!["all","uncollected","complete"].includes(mode))mode="all";group.dataset.filter=mode;for(const b of group.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.filter===mode));for(const row of list.querySelectorAll(".participant-card"))row.hidden=mode==="all"?false:mode==="complete"?!row.classList.contains("checked"):row.classList.contains("checked");if(resetScroll)list.scrollTop=0;}\nfunction renderHome(){'],
  [" }list.scrollTop=pos;updateFooter();\n}"," }const group=$('d1CollectionFilter');if(group){if(group.dataset.practiceId!==S.practiceId){group.dataset.practiceId=S.practiceId;group.dataset.filter='all';}collectionFilter_(group.dataset.filter||'all');}list.scrollTop=pos;updateFooter();\n}"],
  [" $('date').addEventListener('change',async()=>{"," $('d1CollectionFilter')?.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{if(!S.pending.size)collectionFilter_(b.dataset.filter,true);}));\n $('date').addEventListener('change',async()=>{"],
@@ -406,7 +406,7 @@ const faultIsolationUiEdits=[
   ],
   [
     " if($('refresh')&&S.pending.size===0)$('refresh').disabled=false;\n}\nasync function reload",
-    " // Do not present stale totals as a current snapshot.\n for(const [id,label] of Object.entries({place:'場所',hours:'時間区分',count:'参加者',completedCount:'集金完了',income:'集金額',adjustmentDisplay:'当日補正',expenseDisplay:'支出',balance:'残金'})){\n  if($(id))$(id).textContent=label+'：--';\n }\n for(const id of ['adjustment','expense'])if($(id))$(id).value='';\n $('d1CollectionProgress')?.removeAttribute?.('value');\n if($('d1CollectionRemaining'))$('d1CollectionRemaining').textContent='残人数未確認（更新）';\n if($('manageBtn'))$('manageBtn').disabled=!allowed||S.pending.size>0;\n if($('refresh')&&S.pending.size===0)$('refresh').disabled=false;\n}\nasync function reload"
+    " // Do not present stale totals as a current snapshot.\n for(const [id,label] of Object.entries({place:'場所',hours:'時間区分',count:'参加者',completedCount:'集金完了',income:'集金額',adjustmentDisplay:'当日補正',expenseDisplay:'支出',balance:'残金'})){\n  if($(id))$(id).textContent=label+'：--';\n }\n for(const id of ['adjustment','expense'])if($(id))$(id).value='';\n if($('manageBtn'))$('manageBtn').disabled=!allowed||S.pending.size>0;\n if($('refresh')&&S.pending.size===0)$('refresh').disabled=false;\n}\nasync function reload"
   ],
   [
     "el.disabled=pending||(S.homeReadFailed&&id!=='refresh')||",
@@ -449,6 +449,24 @@ const receiptProgressUiEdits=[
     "async function uploadReceipt_(file,row){\n // UI-only callback. A display failure must never change the write outcome.\n const phase=n=>{try{window.SMStageUX?.receiptProgress?.(n);}catch{}};\n phase(0);\n try{\n  const prepared=await prepareReceiptFile_(file);\n  if(!prepared)throw new Error('領収書を選択してください');\n  if(!row?.rowId||!Number.isSafeInteger(row.version))throw new Error('収支行を確認できません。更新してください');\n  const base64=await receiptBase64_(prepared);\n  phase(1);\n  const result=await call('/api/receipt/upload',{operationId:uuid(),rowId:row.rowId,\n   expectedVersion:row.version,fileName:prepared.name,mimeType:prepared.type,base64},phase);\n  if(['skipped','not_confirmed'].includes(result?.status))phase(null);\n  else phase(3);\n  return result;\n }catch(e){phase(null);throw e;}\n}"
   ]
 ];
+const dutyTodoUiEdits=[["function syncPaymentControls(){","function syncPaymentControls(){\n try{("+renderDutyTodo.toString()+")($(\'d1DutyTodo\'),S,"+dutyTodoSnapshot.toString()+");}catch{const todo=$(\'d1DutyTodo\');if(todo)todo.hidden=true;}"],...[
+ [
+  "try{d=await call('/api/overview',{practiceId:S.practiceId,selectEligible:true});}",
+  "try{const ev=S.todoEvidence;const hint=!refreshDates&&ev?.practiceId===selected&&Number.isSafeInteger(ev.version)&&typeof ev.expenseRecorded==='boolean'&&typeof ev.receiptCheckPending==='boolean'?{todoKnownVersion:ev.version}:{};d=await call('/api/overview',{practiceId:S.practiceId,selectEligible:true,...hint});}"
+ ],
+ [
+  "S.practiceId=target;$('date').value=target;S.overview=d;",
+  "if(d.ledger&&d.practice){const l=d.ledger,ev=S.todoEvidence,same=ev?.practiceId===d.practice.practiceId&&ev.version===l.version;if(l.expenseRecorded===null&&same)l.expenseRecorded=ev.expenseRecorded;if(l.receiptCheckPending===null&&same)l.receiptCheckPending=ev.receiptCheckPending;S.todoEvidence={practiceId:d.practice.practiceId,version:l.version,expenseRecorded:l.expenseRecorded,receiptCheckPending:l.receiptCheckPending};}else S.todoEvidence=null;\n   S.todoReceiptUncertain=null;\n   S.practiceId=target;$('date').value=target;S.overview=d;"
+ ],
+ [
+  "restoreAmount_(kind,ledger[kind]);updateFooter();",
+  "if(kind==='expense')ledger.expenseRecorded=true;\n  restoreAmount_(kind,ledger[kind]);updateFooter();"
+ ],
+ [
+  "let result;try{result=await uploadReceipt_(file,target);}catch(e){if(!S.actor?.receiptOptionalAvailable)throw e;",
+  "let result;try{result=await uploadReceipt_(file,target);}catch(e){if(!S.actor?.receiptOptionalAvailable){if(['D1_OPERATION_UNKNOWN','OPERATION_UNKNOWN','OPERATION_UNCONFIRMED','result_unknown','REQUEST_TIMEOUT'].includes(e?.code)||e?.name==='TimeoutError'){S.todoReceiptUncertain=S.practiceId;syncPaymentControls();}throw e;}"
+ ]
+]];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
@@ -890,8 +908,8 @@ function legacyAssets(root){
   assets[name]=x.replace('function renderScheduleMaster_(){','function renderScheduleMaster_(){\n window.SMD1LocalUI?.schedule(SC.rows,$("scheduleMonth").value);');
  }
  // Read-only collection progress, calculated by the existing footer from the same attending rows.
- replaceAsset('live.html','<span id="completedCount">集金完了：0名</span></div>','<span id="completedCount">集金完了：0名</span></div><div class="native-collection-progress"><progress id="d1CollectionProgress" max="1" value="0" aria-label="集金処理の進捗"></progress><span id="d1CollectionRemaining" aria-live="polite">残り0名</span></div>');
- assets['stage-ui.css']+='\n.stage-ui .native-collection-progress{display:flex;gap:8px;align-items:center;font-size:12px;padding:3px 0}.stage-ui .native-collection-progress progress{flex:1;min-width:0;height:10px;accent-color:#168454}.stage-ui .native-collection-progress span{white-space:nowrap;font-weight:600}';
+ // Keep the two legacy text nodes for existing home render/error paths, without a second visible summary.
+ replaceAsset('live.html','<div class="summary-info"><span id="count">参加者：0名</span><span id="completedCount">集金完了：0名</span></div>','<div hidden style="display:none"><span id="count"></span><span id="completedCount"></span></div>'+dutyTodoMarkup);
  // Collection filtering only changes visibility; a successful check never removes its row immediately.
  replaceAsset('live.html','<div class="list" id="list"','<div id="d1CollectionFilter" class="native-filter-tabs native-collection-filter" role="group" aria-label="集金処理状況"><button type="button" class="btn-outline" data-filter="all" aria-pressed="true">全件</button><button type="button" class="btn-outline" data-filter="uncollected" aria-pressed="false">未集金</button><button type="button" class="btn-outline" data-filter="complete" aria-pressed="false">集金済</button></div><div class="list" id="list"');
  assets['stage-ui.css']+='\n.stage-ui .native-collection-filter{grid-template-columns:repeat(3,minmax(0,1fr))}.stage-ui #list .participant-card[hidden]{display:none!important}';
@@ -1137,6 +1155,7 @@ body[data-match-mode="management"] .native-match-lookahead-row #deleteMatch{marg
 
  // Final screen UI (#886): native generated assets only.
  for(const [from,to] of finalScreenUiEdits)replaceAsset('live.js',from,to);
+ for(const [from,to] of dutyTodoUiEdits)replaceAsset('live.js',from,to);
  replaceAsset('stage-ui.js'," function inlineError(message){\n  const active=Array.from(document.querySelectorAll('dialog[open]'))\n   .filter(d=>d!==busyDialog&&d!==errorDialog);\n  const surface=active[active.length-1];"," function activeNoticeSurface(){\n  const active=Array.from(document.querySelectorAll('dialog[open]')).filter(d=>d!==busyDialog&&d!==errorDialog);\n  return active.slice().reverse().find(d=>d.contains(document.activeElement))||active[active.length-1]||null;\n }\n // Use the same screen-owned region for read/error/warning notices.\n // Only direct screen-level notices move; never move form validation,\n // amount-field status, a confirmation body or any control.\n function messageRegion(surface){\n  if(!surface||surface.dataset.popupKind!=='screen')return null;\n  const direct=[...surface.children];\n  let region=direct.find(n=>n.classList.contains('stage-message-region'));\n  const notices=direct.filter(n=>n.matches('p.stage-system-message:not(.stage-form-input-error)'));\n  if(!region){\n   region=document.createElement('div');region.className='stage-message-region';\n   region.setAttribute('aria-label','システムメッセージ');\n   const title=direct.find(n=>n.matches('.stage-dialog-toolbar,.participant-heading,.schedule-heading,h2'));\n   if(notices.length)surface.insertBefore(region,notices[0]);\n   else if(title)title.insertAdjacentElement('afterend',region);\n   else surface.prepend(region);\n  }\n  for(const n of notices)region.append(n);\n  return region;\n }\n function placeNotice(surface,note){\n  const region=messageRegion(surface);\n  if(region){region.prepend(note);return;}\n  const title=surface.querySelector('.stage-dialog-toolbar')||surface.querySelector('h2');\n  if(title)title.insertAdjacentElement('afterend',note);else surface.prepend(note);\n }\n function inlineError(message){\n  const surface=activeNoticeSurface();\n  if(surface)messageRegion(surface);");
  replaceAsset('stage-ui.js',"    const region=surface.querySelector('.stage-message-region');\n    if(region)region.insertAdjacentElement('afterbegin',note);\n    else surface.querySelector('h2')?.insertAdjacentElement('afterend',note);","    placeNotice(surface,note);");
  replaceAsset('stage-ui.js',"  const active=Array.from(document.querySelectorAll('dialog[open]')).filter(d=>d!==busyDialog&&d!==errorDialog),surface=active.slice().reverse().find(d=>d.contains(document.activeElement))||active[active.length-1];\n  if(!surface)return false;","  const surface=activeNoticeSurface();\n  if(!surface){\n   const region=$('stageHomeMessageRegion');if(!region)return false;\n   let note=region.querySelector('.stage-inline-warning');\n   if(!note){note=document.createElement('p');note.className='stage-inline-warning stage-system-message stage-system-message--warning';note.setAttribute('role','status');note.setAttribute('aria-live','polite');note.dataset.skyTransient='true';region.prepend(note);}\n   note.hidden=false;note.textContent=message;return true;\n  }\n  messageRegion(surface);");
@@ -1178,4 +1197,4 @@ body[data-match-mode="management"] .native-match-lookahead-row #deleteMatch{marg
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits};
