@@ -279,4 +279,38 @@ const lookup={kind:'profile',operationId:pb.operationId};await assert.rejects(pe
 const reloaded=(await personalCall(personalRoute,{},true)).data.members.find(m=>m.memberId==='alice');assert.equal(reloaded.birthDate,'1990-02-01');assert.equal(reloaded.version,updated.version);
 console.log('PASS developer personal API: redacted normal projection, denied admin/spoof/member, authorized read/write, stale and invalid date, lost reply replay/lookup, unrelated years preserved');
 
+
+// REV4 related deletion: actual immutable copy, application and layout fixture;
+// preview fences related writes and preserves old empty-delete compatibility.
+{
+ const tid='ranked-cup',preview=(m='admin',time=now)=>call('readEntryTournaments',m,{mode:'delete-preview',tournamentId:tid},time);
+ await assert.rejects(preview('alice'),e=>e.code==='forbidden');
+ const p=await preview();assert.equal(p.canDelete,true);assert.equal(p.applicationCount,7);assert.equal(p.copyCount,2);assert.equal(typeof p.relatedBasis,'string');
+ const elapsed=await preview('admin',new Date('2027-01-10T07:00:00.000Z'));assert.equal(elapsed.canDelete,false);assert.equal(elapsed.relatedBasis,null);
+ const oldCopies=db0.prepare('SELECT * FROM app_entry_submission_copies WHERE tournament_id=? ORDER BY version').all(tid),oldApps=db0.prepare('SELECT * FROM app_entry_applications WHERE tournament_id=? ORDER BY application_id').all(tid);
+ const request={action:'delete',operationId:op(),tournamentId:tid,expectedVersion:p.version,relatedBasis:p.relatedBasis};
+ await assert.rejects(publicSave(request,'alice'),e=>e.code==='forbidden');
+ await assert.rejects(publicSave({...request,relatedBasis:'[]'}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+ db0.exec("UPDATE app_entry_applications SET version=version+1 WHERE application_id='split-app-0'");
+ await assert.rejects(publicSave(request),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+ const fresh=await preview();assert.notEqual(fresh.relatedBasis,p.relatedBasis);
+ const next={...request,operationId:op(),relatedBasis:fresh.relatedBasis};
+ db0.prepare("INSERT INTO app_entry_reward_receipts VALUES(?,?,?,?,?,?,?)").run(tid,'alice','split-app-0',1,'2027-01-10T15:00:00.000Z','2027-01-10T15:00:00.000Z','fictional-reward');
+ assert.equal((await preview()).canDelete,false);
+ // Reward receipt is immutable: use a different not-yet-awarded tournament
+ // for the destructive fixture. Reuse the awarded tournament only for refusal.
+ await assert.rejects(publicSave(next),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+ const otherTid='simple-v1-cup',other=await call('readEntryTournaments','admin',{mode:'delete-preview',tournamentId:otherTid});
+ assert.equal(other.canDelete,true);const before=db0.prepare('SELECT * FROM app_entry_applications WHERE tournament_id=? ORDER BY application_id').all(otherTid),beforeOriginal=db0.prepare('SELECT * FROM app_entry_originals WHERE tournament_id=?').all(otherTid);
+ const body={action:'delete',operationId:op(),tournamentId:otherTid,expectedVersion:other.version,relatedBasis:other.relatedBasis};
+ failAudit=true;await assert.rejects(publicSave(body),e=>e.code==='result_unknown');failAudit=false;assert.equal((await call('readEntryTournaments','admin',{mode:'delete-preview',tournamentId:otherTid})).version,other.version);
+ lose=true;const result=(await publicSave(body)).data;assert.equal(result.deleted,true);assert.deepEqual((await publicSave(body)).data,result);
+ for(const m of ['admin','alice','other'])assert(!(await call('readEntryTournaments',m,{})).tournaments.some(t=>t.tournamentId===otherTid));
+ for(const mode of ['list','registration-layout','original-list','guidance-original-list'])await assert.rejects(read({mode,tournamentId:otherTid}),e=>e.code==='not_found');
+ await assert.rejects(read({mode:'original',tournamentId:otherTid,version:1}),e=>e.code==='not_found');
+ await assert.rejects(readEntryExport({db,verifiedLineSubject:subjects.admin,body:{tournamentId:otherTid,associationYear:2027},now}),e=>e.code==='not_found');
+ assert.deepEqual(db0.prepare('SELECT * FROM app_entry_applications WHERE tournament_id=? ORDER BY application_id').all(otherTid),before);assert.deepEqual(db0.prepare('SELECT * FROM app_entry_originals WHERE tournament_id=?').all(otherTid),beforeOriginal);
+ assert.deepEqual(db0.prepare('SELECT * FROM app_entry_submission_copies WHERE tournament_id=? ORDER BY version').all(tid),oldCopies);assert.equal(oldApps.length,7);
+ console.log('PASS REV4 preview-bound related delete: permissions, stale related state, elapsed/awarded protection, atomic tombstone, replay, hidden data, immutable evidence');
+}
 })().catch(e=>{console.error(e);process.exitCode=1;});
