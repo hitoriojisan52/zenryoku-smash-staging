@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');
-const {target,prepareProductionReceipt,receiptKey,commitment,assertProductionGoogleAccount}=require('../scripts/app-native-production-receipt.cjs');
+const {target,prepareProductionReceipt,prepareProductionReceiptProtocolV2Candidate,receiptKey,commitment,assertProductionGoogleAccount}=require('../scripts/app-native-production-receipt.cjs');
 const root=path.join(__dirname,'..'),src=fs.readFileSync(path.join(root,'gas-native-receipt-stage/Code.gs'),'utf8'),manifest=fs.readFileSync(path.join(root,'gas-native-receipt-stage/appsscript.json'),'utf8');
 const seed='s'.repeat(64),key=receiptKey(seed),nonce='b'.repeat(64),commit=commitment(seed);
 let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++},ok=a=>{assert.ok(a);n++},reject=f=>{assert.throws(f);n++};
@@ -43,4 +43,64 @@ folderAcl=acl(true);eq(JSON.parse(post(signed('probe')).body).ok,false);folderAc
 parentAcl=acl();eq(JSON.parse(post(signed('probe')).body).ok,false);parentAcl=acl(true);
 eq(JSON.parse(post(signed('probe')).body).ok,true);
 props.set('ZS_PROD_RECEIPT_FOLDER_ID','wrong-folder-identifier');const b=reads;eq(JSON.parse(post(signed('probe')).body).ok,false);eq(reads,b);eq(lists,listed);
+
+// #1094: reproduce the actual old generated helper rejecting the V2 action,
+// then exercise the candidate with the same pinned properties, signer and ACL.
+props.set('ZS_PROD_RECEIPT_FOLDER_ID',fixture);
+eq(post(signed('probe-v2')),{ok:false});
+const snapshot=new Map(props),candidate=prepareProductionReceiptProtocolV2Candidate(src,manifest);
+eq(candidate.activationAllowed,false);eq(candidate.manifest,manifest);
+eq(prepareProductionReceipt(src,manifest).code,g.code);
+vm.runInContext(candidate.code.replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',commit).replace(target.folderHash,hash).split(target.accountHash).join(ownerHash),context);
+eq(props,snapshot);
+p.getProperties=()=>Object.fromEntries(props);p.deleteProperty=k=>props.delete(k);
+context.Utilities.base64Decode=s=>Array.from(Buffer.from(s,'base64'));
+context.Utilities.base64Encode=b=>Buffer.from(b).toString('base64');
+context.Utilities.getUuid=()=> 'fictional-uuid';
+const marker='RV2-'+'c'.repeat(64),requestHash='d'.repeat(64),bytes=Buffer.from('%PDF-1.4\nfictional'),fileId='fictional-receipt-file-id';
+const payload={marker,requestHash,fileName:'fixture.pdf',mimeType:'application/pdf',size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),base64:bytes.toString('base64')};
+let created=0;
+const fakeMeta=q=>{
+ if(q.startsWith('drive/v3/files?')&&q.includes('appProperties')){
+  const filter=new URL('https://fixture/'+q).searchParams.get('q');
+  assert.ok(filter.includes("'"+fixture+"' in parents"));
+  const matches=created&&filter.includes("'"+marker+"'");
+  return {files:matches?[{id:fileId,trashed:false,parents:[fixture],appProperties:{zs_receipt_marker:marker}}]:[]};
+ }
+ if(q.startsWith('drive/v3/files/'+fileId+'?'))return {id:fileId,name:payload.fileName,mimeType:payload.mimeType,size:String(bytes.length),trashed:false,parents:[fixture],appProperties:{zs_receipt_marker:marker}};
+ if(q.startsWith('drive/v3/files/'+fileId+'/permissions?'))return {permissions:folderAcl};
+ return meta(q);
+};
+context.receiptJson_=fakeMeta;context.receiptParallel_=paths=>paths.map(fakeMeta);
+context.receiptDrive_=(url,method,data)=>{
+ if(method==='post'){
+  assert.equal(url,'upload/drive/v3/files?uploadType=multipart&fields=id');
+  assert.ok(Buffer.from(data).toString().includes(JSON.stringify({name:payload.fileName,mimeType:payload.mimeType,parents:[fixture],appProperties:{zs_receipt_marker:marker}})));
+  created++;return {getContentText:()=>JSON.stringify({id:fileId})};
+ }
+ assert.equal(url,'drive/v3/files/'+fileId+'?alt=media');
+ return {getContent:()=>Array.from(bytes)};
+};
+const signedData=(action,data={})=>{const x=post(signed(action,data));eq(x.mac,crypto.createHmac('sha256',key).update('zs-receipt-response-v1\n'+x.body).digest('hex'));return JSON.parse(x.body);};
+eq(signedData('probe').data,{ready:true,storage:'approved-receipt-folder',revision:'receipt-management-v3',trashSupported:true});
+eq(signedData('probe-v2').data,{ready:true,protocol:2});
+eq(signedData('probe-close').data,{ready:true,protocol:1,permanentFence:true});
+eq(created,0);eq(post(signed('probe-v2',{},'f'.repeat(64))),{ok:false});
+const stored=signedData('create-v2',payload);eq(stored.ok,true);eq(stored.data.fileId,fileId);eq(stored.data.verifiedFile.base64,payload.base64);eq(created,1);
+eq(signedData('create-v2',payload).ok,false);eq(created,1);
+const proof=signedData('recovery-proof-v2',{marker,requestHash});eq(proof.ok,true);eq(proof.data.status,'stored');eq(proof.data.verifiedFile.fileId,fileId);
+eq(signedData('read',{marker,fileId}).data.base64,payload.base64);
+eq(signedData('find',{marker,diagnose:true}).data.diagnostic,{fence:'done',observation:'active'});
+const legacyMarker='e'.repeat(64),legacyHash='f'.repeat(64);
+eq(signedData('close-legacy',{marker:legacyMarker,requestHash:legacyHash}).data.status,'closed_unknown');
+eq(props.get('receipt-claim-v1:'+legacyMarker),'closed:'+legacyHash);
+const {requestHash:_requestHash,...legacyPayload}=payload;
+eq(signedData('create',{...legacyPayload,marker:legacyMarker}).ok,false);eq(created,1);
+folderAcl=acl().filter(x=>x.id!=='c');
+eq(signedData('probe-v2').data,{reason:'RECEIPT_SHARING'});
+const noSave=signedData('create-v2',{...payload,marker:'RV2-'+'1'.repeat(64),requestHash:'2'.repeat(64)});
+eq(noSave.ok,true);eq(noSave.data.status,'not_saved');eq(noSave.data.reason,'RECEIPT_SHARING');eq(created,1);folderAcl=acl();
+eq(props.get('ZS_RECEIPT_ACL_SHA256'),snapshot.get('ZS_RECEIPT_ACL_SHA256'));
+eq(props.get('ZS_RECEIPT_KEY'),snapshot.get('ZS_RECEIPT_KEY'));
+
 console.log('Production receipt: shared ACL, exact folder pin, no repeated discovery, isolated key and locked bootstrap: '+n+' checks PASS');
