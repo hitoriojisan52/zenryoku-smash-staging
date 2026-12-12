@@ -369,10 +369,12 @@ function simpleEventForm(existing=null){
  }
  async function removeStoredDoc(d){
   const key=d.kind+':'+d.version;if(saving||busy||pending||step!==2||!f.isConnected||removals.has(key))return;
-  const removeLink=!!guidanceLink&&visibleDocs().length===1;
-  const ok=await (window.SMD1UIConfirm?.ask({owner:f,inlineOwner:true,title:'添付資料の削除',message:'大会資料から除外します。原本・履歴は保持されます。'+(removeLink?' 協会HPの要項リンクも除外します。':''),action:'削除',danger:true})??Promise.resolve(window.confirm('大会資料から除外しますか？')));
-  if(!ok||saving||busy||pending||step!==2||!f.isConnected||removals.has(key))return;
-  removals.add(key);renames.delete(key);docs.delete(key);if(removeLink)guidanceLink=null;renderCommon();message('');
+  // Older saved originals have no source-URL provenance. Never infer that an
+  // unrelated link points to this PDF simply from the number of attachments.
+  const url=guidanceLink,relatedLink=url?input('checkbox'):null;
+  const ok=await (window.SMD1UIConfirm?.ask({owner:f,inlineOwner:true,title:'添付資料の削除',message:'大会資料から除外します。原本・履歴は保持されます。'+(url?' 同じ資料を指す協会HPの要項リンクも除外する場合はチェックしてください。':''),action:'削除',danger:true,inputField:relatedLink,inputLabel:'協会HPの要項リンクも削除'})??Promise.resolve(window.confirm('大会資料から除外しますか？')));
+  if(!ok||saving||busy||pending||step!==2||!f.isConnected||removals.has(key)||guidanceLink!==url)return;
+  removals.add(key);renames.delete(key);docs.delete(key);if(relatedLink?.checked)guidanceLink=null;renderCommon();message('');
  }
  function removeDraftDoc(key,o){if(docs.get(key)!==o)return;docs.delete(key);if(o.sourceUrl&&o.sourceUrl===guidanceLink)guidanceLink=null;renderCommon();message('');}
  function renderCommon(){

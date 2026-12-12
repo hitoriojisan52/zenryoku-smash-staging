@@ -276,7 +276,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  if(requireRegistrationReview&&b.expectedVersion===0&&!wizard)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
  if(requireSimpleRegistration&&b.expectedVersion===0&&(!wizard||b.registration.mode!=='simple-v1'))deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
  // Keep historical idempotent receipts replayable; new public attachments are PDF only.
- if(attachments.some(x=>x.kind!=='guidance')||documentRenames.some(x=>x.kind!=='guidance'))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+ if(attachments.some(x=>x.kind!=='guidance')||documentRenames.some(x=>x.kind!=='guidance')||requireSimpleRegistration&&originals.some(x=>x.kind==='template'))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
  let publishedDocuments=null,attachmentGuards=[],renamedDocuments=[],removedDocuments=[];
  if(attachments.length||documentRenames.length||documentRemovals.length){
   if(old?live[0]?.simple_registration!==1:!wizard||b.registration.mode!=='simple-v1')deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
