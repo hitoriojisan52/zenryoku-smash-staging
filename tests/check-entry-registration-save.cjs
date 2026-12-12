@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');const assert=require('node:assert/st
 (async()=>{
 const api=await import('../d1-staging/app-native/tournament-entry-native.mjs');const db0=new DatabaseSync(':memory:');db0.exec(`PRAGMA foreign_keys=ON; CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT UNIQUE,active INTEGER,is_admin INTEGER,display_name TEXT,name_kana TEXT);CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INTEGER);INSERT INTO app_setup_state VALUES('app','ready',2);`);db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-schema-candidate.sql'),'utf8'));db0.exec('BEGIN');db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-category-claims-migration-candidate.sql'),'utf8'));db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-schedules-migration-candidate.sql'),'utf8'));db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-document-migration-candidate.sql'),'utf8'));db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-guidance-notice-migration-candidate.sql'),'utf8'));db0.exec('COMMIT');
 const subjects={admin:'U'+'a'.repeat(32),alice:'U'+'b'.repeat(32),bob:'U'+'c'.repeat(32),other:'U'+'d'.repeat(32),inactive:'U'+'e'.repeat(32)};for(const [m,s] of Object.entries(subjects))db0.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run(m,s,+(m!=='inactive'),+(m==='admin'),m,m);
-let lose=false, failAudit=false, raceDocument=false,raceSchedule=false;const db={prepare(sql){return {bind(...v){return {sql,first:async()=>db0.prepare(sql).get(...v)??null,run(){if(failAudit&&/INSERT INTO app_entry_.*operations/.test(sql))throw Error('audit failure');const st=db0.prepare(sql);return /^\s*(SELECT|WITH)/i.test(sql)?st.all(...v):(st.run(...v),[]);}};}};},async batch(ss){if(raceSchedule&&ss.some(s=>/INSERT INTO app_entry_tournament_operations/.test(s.sql))){raceSchedule=false;db0.exec("UPDATE app_entry_applications SET version=version+1 WHERE application_id='timedApp'");}if(raceDocument&&ss.some(s=>/INSERT INTO app_entry_document_operations/.test(s.sql))){raceDocument=false;db0.exec("UPDATE members SET display_name='架空の変更名' WHERE member_id='alice'");}db0.exec('BEGIN');let r;try{r=ss.map(s=>({success:true,results:s.run()}));db0.exec('COMMIT');}catch(e){db0.exec('ROLLBACK');throw e;}if(lose&&ss.some(s=>/INSERT INTO app_entry_.*operations/.test(s.sql))){lose=false;throw Error('lost reply');}return r;}};
+let lose=false, failAudit=false, raceDocument=false,raceSchedule=false,raceDelete=false;const db={prepare(sql){return {bind(...v){return {sql,first:async()=>db0.prepare(sql).get(...v)??null,run(){if(failAudit&&/INSERT INTO app_entry_.*operations/.test(sql))throw Error('audit failure');const st=db0.prepare(sql);return /^\s*(SELECT|WITH)/i.test(sql)?st.all(...v):(st.run(...v),[]);}};}};},async batch(ss){if(raceDelete&&ss.some(s=>/INSERT INTO app_entry_tournament_operations/.test(s.sql))){raceDelete=false;db0.exec("UPDATE app_entry_applications SET version=version+1 WHERE application_id='split-app-0'");}if(raceSchedule&&ss.some(s=>/INSERT INTO app_entry_tournament_operations/.test(s.sql))){raceSchedule=false;db0.exec("UPDATE app_entry_applications SET version=version+1 WHERE application_id='timedApp'");}if(raceDocument&&ss.some(s=>/INSERT INTO app_entry_document_operations/.test(s.sql))){raceDocument=false;db0.exec("UPDATE members SET display_name='架空の変更名' WHERE member_id='alice'");}db0.exec('BEGIN');let r;try{r=ss.map(s=>({success:true,results:s.run()}));db0.exec('COMMIT');}catch(e){db0.exec('ROLLBACK');throw e;}if(lose&&ss.some(s=>/INSERT INTO app_entry_.*operations/.test(s.sql))){lose=false;throw Error('lost reply');}return r;}};
 const now=new Date('2026-11-29T07:00:00.000Z');const key='test-key-only-'.repeat(4);let n=0;const op=()=>`fictional-op-${++n}`;const call=(f,m,body,time=now)=>api[f]({db,verifiedLineSubject:subjects[m],body,auditHmacKey:key,now:time});const reject=(f,m,b,code,detail)=>assert.rejects(call(f,m,b),e=>e.code===code&&(!detail||e.detail===detail));
 const archive=await import('../d1-staging/app-native/tournament-entry-archive.mjs');
 const {entryRoutes,entryErrorDetails}=await import('../d1-staging/app-native/tournament-entry-routes.mjs');const route=entryRoutes('/d1-app/v1/').get('/d1-app/v1/tournament-entry/tournament');const publicSave=(body,role='admin')=>route.run({db,verifiedLineSubject:subjects[role],body,auditHmacKey:key,now});
@@ -246,6 +246,22 @@ await publicSave({...multiEdit,operationId:op(),expectedVersion:3,recruitmentOpe
 assert.deepEqual((await rosterCall('bob',docsBody,new Date('2027-06-01T00:00:00Z'))).documents,publicDocs);
 await assert.rejects(publicSave({...multiEdit,tournamentId:'legacy-cup',expectedVersion:1,operationId:op(),attachments:[doc('非対応.pdf',6)]}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
 console.log('PASS multi-attachment manifest: same-kind creation, private archive exclusion, replace/add, immutable old versions, role/limit/stale, rollback/lost reply/replay, closed/past access');
+const rename={...multiEdit,operationId:op(),expectedVersion:4,recruitmentOpen:false,documentRenames:[{kind:'guidance',version:4,name:'正式要項.pdf'}]};
+await assert.rejects(publicSave(rename,'alice'),e=>e.code==='forbidden');
+for(const [version,name,detail] of [[3,'private.pdf','ENTRY_STALE'],[1,'old.pdf','ENTRY_STALE'],[4,'会場案内.pdf','ENTRY_DOCUMENT_LIMIT'],[4,'bad.xlsx','ENTRY_DOCUMENT_LIMIT'],[4,'bad.PDF','ENTRY_DOCUMENT_LIMIT'],[4,'../bad.pdf','ENTRY_DOCUMENT_LIMIT'],[4,'bad?.pdf','ENTRY_DOCUMENT_LIMIT']])await assert.rejects(publicSave({...rename,documentRenames:[{kind:'guidance',version,name}]}),e=>e.detail===detail);
+await assert.rejects(publicSave({...rename,attachments:[doc('差替.pdf',6,4)]}),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');
+await assert.rejects(publicSave({...rename,documentRenames:[...rename.documentRenames,...rename.documentRenames]}),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');
+failAudit=true;await assert.rejects(publicSave(rename),e=>e.code==='result_unknown');failAudit=false;assert.deepEqual((await rosterCall('bob',docsBody)).documents,publicDocs);
+const origRows=db0.prepare('SELECT * FROM app_entry_guidance_originals WHERE tournament_id=? ORDER BY version').all(multiDocs.tournamentId);
+const docOps=db0.prepare('SELECT COUNT(*) n FROM app_entry_document_operations').get().n;
+lose=true;const renamed=(await publicSave(rename)).data;assert.equal(renamed.version,5);assert.deepEqual((await publicSave(rename)).data,renamed);
+assert.deepEqual(db0.prepare('SELECT * FROM app_entry_guidance_originals WHERE tournament_id=? ORDER BY version').all(multiDocs.tournamentId),origRows);assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_document_operations').get().n,docOps);
+const changedNames=(await rosterCall('bob',docsBody)).documents;assert.deepEqual(changedNames.map(d=>({...d})),publicDocs.map(d=>({...d,...(d.kind==='guidance'&&d.version===4?{name:'正式要項.pdf'}:{})})));
+assert.equal((await getDoc('guidance',4)).fileBase64,pdf(4));
+await assert.rejects(publicSave({...rename,operationId:op()}),e=>e.detail==='ENTRY_STALE');
+await assert.rejects(publicSave({...rename,documentRenames:[{kind:'guidance',version:4,name:'別名.pdf'}]}),e=>e.code==='conflict');
+const audit=db0.prepare('SELECT before_json,after_json FROM app_entry_tournament_operations WHERE operation_id=?').get(rename.operationId);assert.deepEqual(JSON.parse(audit.before_json).documentNames,[{kind:'guidance',version:4,name:'変更後要項.pdf'}]);assert.deepEqual(JSON.parse(audit.after_json).documentRenames,[{kind:'guidance',version:4,previousName:'変更後要項.pdf',name:'正式要項.pdf'}]);
+console.log('PASS REV4 metadata-only document rename: authorization, private/version/conflict/extension/duplicate rejection, rollback and replay, unchanged original bytes/versions, public label and audit');
 
 // Personal data is projected only in the developer route. The role flag is
 // supplied by the session-fenced BFF, not the request body.
@@ -263,4 +279,41 @@ const lookup={kind:'profile',operationId:pb.operationId};await assert.rejects(pe
 const reloaded=(await personalCall(personalRoute,{},true)).data.members.find(m=>m.memberId==='alice');assert.equal(reloaded.birthDate,'1990-02-01');assert.equal(reloaded.version,updated.version);
 console.log('PASS developer personal API: redacted normal projection, denied admin/spoof/member, authorized read/write, stale and invalid date, lost reply replay/lookup, unrelated years preserved');
 
+
+// REV4 related deletion: actual immutable copy, application and layout fixture;
+// preview fences related writes and preserves old empty-delete compatibility.
+{
+ const tid='ranked-cup',preview=(m='admin',time=now)=>call('readEntryTournaments',m,{mode:'delete-preview',tournamentId:tid},time);
+ await assert.rejects(preview('alice'),e=>e.code==='forbidden');
+ const p=await preview();assert.equal(p.canDelete,true);assert.equal(p.applicationCount,7);assert.equal(p.copyCount,2);assert.equal(typeof p.relatedBasis,'string');
+ const elapsed=await preview('admin',new Date('2027-01-10T07:00:00.000Z'));assert.equal(elapsed.canDelete,false);assert.equal(elapsed.relatedBasis,null);
+ const oldCopies=db0.prepare('SELECT * FROM app_entry_submission_copies WHERE tournament_id=? ORDER BY version').all(tid),beforeOriginal=db0.prepare('SELECT * FROM app_entry_originals WHERE tournament_id=?').all(tid);
+ const request={action:'delete',operationId:op(),tournamentId:tid,expectedVersion:p.version,relatedBasis:p.relatedBasis};
+ await assert.rejects(publicSave(request,'alice'),e=>e.code==='forbidden');
+ await assert.rejects(publicSave({...request,relatedBasis:'[]'}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+ db0.exec("UPDATE app_entry_applications SET version=version+1 WHERE application_id='split-app-0'");
+ await assert.rejects(publicSave(request),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+ const fresh=await preview();assert.notEqual(fresh.relatedBasis,p.relatedBasis);
+ raceDelete=true;await assert.rejects(publicSave({...request,operationId:op(),relatedBasis:fresh.relatedBasis}),e=>e.code==='result_unknown');
+ const latest=await preview();assert.equal(latest.version,p.version);assert.notEqual(latest.relatedBasis,fresh.relatedBasis);
+ const before=db0.prepare('SELECT * FROM app_entry_applications WHERE tournament_id=? ORDER BY application_id').all(tid);assert.equal(before.length,7);
+ const body={...request,operationId:op(),relatedBasis:latest.relatedBasis};
+ failAudit=true;await assert.rejects(publicSave(body),e=>e.code==='result_unknown');failAudit=false;assert.equal((await preview()).version,p.version);
+ lose=true;const result=(await publicSave(body)).data;assert.equal(result.deleted,true);assert.deepEqual((await publicSave(body)).data,result);
+ for(const m of ['admin','alice','other'])assert(!(await call('readEntryTournaments',m,{})).tournaments.some(t=>t.tournamentId===tid));
+ for(const mode of ['list','registration-layout','original-list','guidance-original-list'])await assert.rejects(read({mode,tournamentId:tid}),e=>e.code==='not_found');
+ for(const mode of ['original','copy'])await assert.rejects(read({mode,tournamentId:tid,version:1}),e=>e.code==='not_found');
+ assert.deepEqual(await read({mode:'layout',templateHash:await api.entryRegistrationLayoutKey(tid)}),{version:0,settings:null});
+ await assert.rejects(readEntryExport({db,verifiedLineSubject:subjects.admin,body:{tournamentId:tid,associationYear:2027},now}),e=>e.code==='not_found');
+ await assert.rejects(rosterCall('alice',{mode:'public-roster',tournamentId:tid}),e=>e.code==='not_found');
+ assert.deepEqual(db0.prepare('SELECT * FROM app_entry_applications WHERE tournament_id=? ORDER BY application_id').all(tid),before);assert.deepEqual(db0.prepare('SELECT * FROM app_entry_originals WHERE tournament_id=?').all(tid),beforeOriginal);
+ assert.deepEqual(db0.prepare('SELECT * FROM app_entry_submission_copies WHERE tournament_id=? ORDER BY version').all(tid),oldCopies);
+ const otherTid='simple-v1-cup',other=await call('readEntryTournaments','admin',{mode:'delete-preview',tournamentId:otherTid});assert.equal(other.canDelete,true);
+ const rewardBasis=db0.prepare("SELECT a.version,strftime('%Y-%m-%dT%H:%M:%fZ',s.event_date||' 00:00:00','+1 day','-9 hours') ended FROM app_entry_applications a JOIN app_entry_application_schedule s USING(application_id,tournament_id,category_id) WHERE a.application_id='public-trio'").get();
+ db0.prepare('INSERT INTO app_entry_reward_receipts VALUES(?,?,?,?,?,?,?)').run(otherTid,'alice','public-trio',rewardBasis.version,rewardBasis.ended,rewardBasis.ended,'fictional-reward');
+ assert.equal((await call('readEntryTournaments','admin',{mode:'delete-preview',tournamentId:otherTid})).canDelete,false);
+ await assert.rejects(publicSave({action:'delete',operationId:op(),tournamentId:otherTid,expectedVersion:other.version,relatedBasis:other.relatedBasis}),e=>e.detail==='ENTRY_DELETE_PROTECTED');
+ assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_reward_receipts WHERE tournament_id=?').get(otherTid).n,1);
+ console.log('PASS REV4 preview-bound related delete: permissions, stale related state, elapsed/awarded protection, atomic tombstone, replay, hidden data, immutable evidence');
+}
 })().catch(e=>{console.error(e);process.exitCode=1;});
