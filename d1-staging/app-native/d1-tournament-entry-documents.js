@@ -31,6 +31,15 @@ export function extractCategoryCandidates(raw){
  }
  const marked=text.match(/(?:^|[\n○〇●◯])\s*(?:男子|女子|男女|混合|ミックス)/g)??[];return out.length<=20&&marked.length===matches.length?out:[];
 }
+// Normalize known equivalent venue spelling without guessing when multiple sites differ.
+const entryVenueText=v=>typeof v==='string'?v.normalize('NFKC').replace(/\s+/g,' ').trim():'';
+const entryVenueKey=v=>{const k=entryVenueText(v).replace(/\s+/g,'').replace(/^市川市/,'');return /^(?:塩浜(?:市民)?体育館)$/.test(k)?'塩浜市民体育館':k;};
+function uniqueEntryVenue(values){const v=values.filter(x=>entryVenueText(x));return v.length&&new Set(v.map(entryVenueKey)).size===1?entryVenueText(v[0]):'';}
+export function resolveEntryCommonVenue(listVenue,pdfVenue,schedules=[]){return uniqueEntryVenue([pdfVenue,listVenue,...schedules.map(x=>x.venue)]);}
+export function resolveEntrySpeciesVenue(id,name,schedules=[],common=''){
+ const label=String(name??'').normalize('NFKC').replace(/\s+/g,'');const rows=schedules.filter(x=>{const evidence=String(x.evidence??'').normalize('NFKC').replace(/\s+/g,'');return !!label&&evidence.includes(label)||/^TD-(?:AM|AL|XM|XL|AF)$/.test(id)&&evidence.includes(id)});
+ const values=rows.map(x=>x.venue).filter(x=>entryVenueText(x));return values.length?uniqueEntryVenue(values):common;
+}
 export function extractEntryGuidance(raw){
  if(typeof raw!=='string'||raw.length>150000)throw Error('要項の文字数が上限を超えています。');
  const text=norm(raw),parts={},warnings=[];let current=null;
