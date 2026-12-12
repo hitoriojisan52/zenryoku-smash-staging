@@ -1,5 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#731 個人ランク一括更新**：本人承認 [7658719408](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-7658719408)、案7658695140、基準main `007566445867a9eb00fa237f8c2b56b0ec2b5cd9`、専用 `task/731-personal-rank-unified-20261213`。協会登録直下S/D未設定・1〜5部、変更理由・専用保存廃止、更新1回の原子batch、既存ランク版/大会basis/監査/結果照会・旧値保持。旧受入11/11維持、DDL/実データ/実LINE/本番/費用/安全条件変更なし。CI・独立評価・保全・配備はIssue/PR。
 - **#731 実機指摘・管理機能整理12項目**：一括本人承認 [7655583246](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-7655583246)、案7654971623・7655464145、基準main `fb07799246525db471950cc39400c133b5ede452`、専用 `task/731-device-management-followup-20261213`。大会選手初期値/確認ボタン配置/STEP4統一/緑登録/登録確認、全ビジター申請廃止と開発者限定削除引継ぎ、領収書全幅、個人情報カード・選択タブ・年度別協会登録、個人ランク・LINE通知履歴移管/開発者権限。共通テーマ・既存データ/版/監査・通知設定/権限保護・非再送・公開休止維持。検証配備と本人受入はIssue/PR。DDL/実データ/本番/実LINE/費用変更なし。
 
 - **#731 PDF一本化・資料削除追加改修**：本人承認 [7651028870](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-7651028870)、案7650996342、基準main `0c82442a7b87bf441e917a467b74a8afccf4fce7`、専用 `task/731-pdf-only-followup-20261212`。PDFのみ公開添付、Excel出力導線除外・協会Excel解析維持、選択タブ/関連ボタン、資料除外・保存原本/版/監査保持。実装候補・CI/独立評価/保全・配備・本人受入はIssue/PRに記録。公開休止・実LINE/通知/報酬/実データ/本番/費用/権限/安全ゲート不変。

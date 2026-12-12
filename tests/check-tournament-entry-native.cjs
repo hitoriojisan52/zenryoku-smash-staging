@@ -152,7 +152,7 @@ const search=(b,time=histAt)=>history('admin',{mode:'search',...b},time);
 let found=await search({singlesRank:'4部',gender:'female',ageOn:'2027-02-02',minAge:25,maxAge:25,associationYear:2026,associationStatus:'not_registered',pastSinglesRank:'4部'});assert.deepEqual(found.members.map(x=>x.memberId),['alice']);
 found=await search({targetTournamentId:'freeCup2',targetStatus:'pending'});assert(found.members.some(x=>x.memberId==='bob'));assert(!found.members.some(x=>x.memberId==='alice'));
 found=await search({targetTournamentId:'freeCup2',targetStatus:'not_applied'});assert(found.members.some(x=>x.memberId==='alice'));
-const otherRank=(await call('readEntryProfiles','admin',{},histAt)).members.find(x=>x.memberId==='other').ranks.singles;await call('saveEntryRank','admin',{operationId:op(),memberId:'other',rankKind:'singles',rank:'候補ランク',reason:'初期登録',basis:otherRank.basis},histAt);found=await search({query:'other',singlesRank:'候補ランク'});assert(found.members.some(x=>x.memberId==='other'&&x.pastCount===0)); // no past event needed
+const otherRank=(await call('readEntryProfiles','admin',{},histAt)).members.find(x=>x.memberId==='other').ranks.singles;await assert.rejects(call('saveEntryRank','admin',{operationId:op(),memberId:'other',rankKind:'singles',rank:'候補ランク',reason:'初期登録',basis:otherRank.basis},histAt),e=>e.code==='invalid_input');await call('saveEntryRank','admin',{operationId:op(),memberId:'other',rankKind:'singles',rank:'5部',reason:'初期登録',basis:otherRank.basis},histAt);db0.prepare("UPDATE app_entry_rank_operations SET rank='候補ランク' WHERE member_id='other' AND rank_kind='singles'").run();found=await search({query:'other',singlesRank:'候補ランク'});assert(found.members.some(x=>x.memberId==='other'&&x.pastCount===0)); // no past event needed
 found=await search({tournamentId:'rank2',from:'2027-02-01',to:'2027-02-01',discipline:'シングルス'});assert.deepEqual(found.members.map(x=>x.memberId),['alice']);
 await assert.rejects(search({targetStatus:'approved'}),e=>e.code==='invalid_input');await assert.rejects(search({targetTournamentId:'missing',targetStatus:'not_applied'}),e=>e.code==='not_found');
 const past=await history('admin',{mode:'detail',memberId:'alice'});assert.equal(past.records.length,mine.records.length);assert(!JSON.stringify(past).includes(subjects.alice));
@@ -273,6 +273,23 @@ console.log('PASS: free LINE adapter actual committed-receipt flow, provider pay
 console.log('PASS: recruitment state at date boundary, opt-in recipients, owner-only decision, no-op edits, unknown follower/quota, lost provider reply, disabled/no retroactive, commit receipt replay');
 console.log('PASS: entry notification global and recipient defaults, admin-only update, replay/lookup, stale version, demotion and withdrawal reset');
 console.log('PASS: dynamic fields validation, fee guidance/no new charges/legacy snapshot preservation, no private answer leak, rank elapsed-day/explicit category, manual authority and replay, stale basis, old correction versus manual and later tournament');
+// Unified profile/rank operation: one public receipt, both ranks, old values retained, rollback.
+{
+ const at=new Date('2028-02-01T00:00:00Z'),read=async()=>(await call('readEntryProfiles','admin',{},at)).members.find(m=>m.memberId==='other');
+ const before=await read(),payload={operationId:op(),memberId:'other',expectedVersion:before.version,gender:before.gender,birthDate:before.birthDate,rankChanges:[{rankKind:'singles',rank:'2部',basis:before.ranks.singles.basis},{rankKind:'doubles',rank:'4部',basis:before.ranks.doubles.basis}]};
+ await assert.rejects(call('saveEntryProfile','alice',payload,at),e=>e.code==='forbidden');
+ await assert.rejects(call('saveEntryProfile','admin',{...payload,rankChanges:[{...payload.rankChanges[0],rank:'6部'}]},at),e=>e.code==='invalid_input');
+ await assert.rejects(call('saveEntryProfile','admin',{...payload,rankChanges:[payload.rankChanges[0],payload.rankChanges[0]]},at),e=>e.code==='invalid_input');
+ await assert.rejects(call('saveEntryProfile','admin',{...payload,rankChanges:[payload.rankChanges[0],{...payload.rankChanges[1],basis:{manualVersion:99,event:null}}]},at),e=>e.code==='conflict');
+ assert.deepEqual(await read(),before);
+ const result=await call('saveEntryProfile','admin',payload,at);assert.deepEqual(result.rankVersions,{singles:before.ranks.singles.basis.manualVersion+1,doubles:before.ranks.doubles.basis.manualVersion+1});assert.deepEqual(await call('saveEntryProfile','admin',payload,at),result);
+ const after=await read();assert.equal(after.ranks.singles.rank,'2部');assert.equal(after.ranks.doubles.rank,'4部');assert.deepEqual(after.associationYears,before.associationYears);
+ const lookup=await call('lookupEntryOperation','admin',{kind:'profile',operationId:payload.operationId},at);assert.equal(lookup.found,true);assert.deepEqual(lookup.result,result);
+ const clear={operationId:op(),memberId:'other',expectedVersion:after.version,gender:after.gender,birthDate:after.birthDate,rankChanges:[{rankKind:'singles',rank:null,basis:after.ranks.singles.basis}]};
+ db0.exec("CREATE TEMP TRIGGER reject_unified_profile BEFORE INSERT ON app_entry_profile_operations BEGIN SELECT RAISE(ABORT,'fixture'); END");
+ await assert.rejects(call('saveEntryProfile','admin',clear,at),e=>e.code==='result_unknown');db0.exec('DROP TRIGGER reject_unified_profile');assert.deepEqual(await read(),after);
+ await call('saveEntryProfile','admin',{...clear,operationId:op()},at);const cleared=await read();assert.equal(cleared.ranks.singles.rank,null);assert.deepEqual(cleared.ranks.doubles,after.ranks.doubles);
+}
 console.log('PASS: profile authorization/version/age, draft visibility, deadline, ownership, pending privacy, cross-category claims, approval/rank history, lost receipt, closed roster, proxy, external consent/duplicate, audit rollback, terminal/reapplication, past privacy, inactive member');
 // 11/30: date-only association deadline guard, preserving legacy close and receipts.
 const genderCats=[{id:'men',name:'男子ダブルス',playerCount:2,genderRule:'male',ranks:[]},{id:'women',name:'女子ダブルス',playerCount:2,genderRule:'female',ranks:[]},{id:'mix',name:'混合ダブルス',playerCount:2,genderRule:'mixed_pair',ranks:[]},{id:'any',name:'指定なし',playerCount:1,genderRule:'any',ranks:[]}];

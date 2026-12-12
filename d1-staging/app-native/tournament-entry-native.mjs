@@ -61,16 +61,31 @@ export async function readEntryProfiles({db,verifiedLineSubject:sub,body:b,now=n
  return {actorMemberId:a.member_id,...projectEntryProfiles(rows,now,true)};
 }
 export async function saveEntryProfile({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}){
- optional(b,['operationId','memberId','expectedVersion','gender','birthDate'],['associationYears']);
+ optional(b,['operationId','memberId','expectedVersion','gender','birthDate'],['associationYears','rankChanges']);
  if(!op(b.operationId)||!id(b.memberId)||!version(b.expectedVersion)||b.birthDate!==null&&(!day(b.birthDate)||ageOn(b.birthDate,dateJst(now))===null)||b.associationYears!==undefined&&(!Array.isArray(b.associationYears)||b.associationYears.length>100))deny('invalid_input');
  const g=gender(b.gender),years=b.associationYears?.map(y=>{exact(y,['year','status']);if(!Number.isSafeInteger(y.year)||y.year<1900||y.year>9999||!['registered','not_registered','unset'].includes(y.status))deny('invalid_input');return {year:y.year,status:y.status};}).sort((x,y)=>x.year-y.year)??null;
  if(years!==null&&new Set(years.map(y=>y.year)).size!==years.length)deny('invalid_input');
- const a=await actor(db,sub,true),t='app_entry_profile_operations',m=b.memberId,h=await hash(auditHmacKey,['entry.profile.v1',a.member_id,m,b.expectedVersion,g,b.birthDate,years]);
+ // Only explicitly changed ranks participate in this profile transaction.
+ const changes=b.rankChanges===undefined?null:normalizePersonalRankChanges(b.rankChanges);
+ const a=await actor(db,sub,true),t='app_entry_profile_operations',m=b.memberId,h=await hash(auditHmacKey,['entry.profile.v1',a.member_id,m,b.expectedVersion,g,b.birthDate,years,...(changes===null?[]:[['rankChanges',changes]])]);
+ const today=dateJst(now),at=now.toISOString();
  const [,ops,profiles,oldYears,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_member_profiles WHERE member_id=?',m),q(db,'SELECT association_year,registration_status FROM app_entry_association_years WHERE member_id=? ORDER BY association_year',m),q(db,'SELECT member_id FROM members WHERE member_id=? AND active=1',m)]);
  const prior=replay(ops,a,h);if(prior)return prior;if(!live.length)deny('forbidden');
  if((profiles[0]?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
- const response={operationId:b.operationId,memberId:m,version:b.expectedVersion+1};
- const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT version FROM app_entry_member_profiles WHERE member_id=?),0)=?',m,b.expectedVersion),q(db,'INSERT INTO app_entry_member_profiles(member_id,gender,birth_date,version) VALUES(?,?,?,1) ON CONFLICT(member_id) DO UPDATE SET gender=excluded.gender,birth_date=excluded.birth_date,version=version+1',m,g,b.birthDate),...(years===null?[]:[q(db,'DELETE FROM app_entry_association_years WHERE member_id=?',m),q(db,"INSERT INTO app_entry_association_years(member_id,association_year,registration_status) SELECT ?,json_extract(value,'$.year'),json_extract(value,'$.status') FROM json_each(?)",m,JSON.stringify(years))]),q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,m,a.member_id,h,now.toISOString(),JSON.stringify({profile:profiles[0]??null,years:oldYears}),JSON.stringify({gender:g,birthDate:b.birthDate,...(years===null?{}:{years})}),encodeEntryReceipt(response))];
+ const rankWrites=[],rankVersions={};
+ if(changes?.length){
+  const [, ...rankRows]=await batch(db,[auth(db,sub,a,true),...changes.flatMap(c=>[q(db,rankEventSql('m.member_id=? AND c.rank_kind=? AND m.active=1')+' LIMIT 1',today,m,c.rankKind),q(db,rankManualSql('m.member_id=? AND r.rank_kind=? AND m.active=1'),m,c.rankKind)])]);
+  for(const [i,c] of changes.entries()){
+   const before=rankView(rankRows[i*2][0],rankRows[i*2+1][0]),k=c.rankKind;
+   if(before.basis.manualVersion!==c.basis.manualVersion||JSON.stringify(before.basis.event)!==JSON.stringify(c.basis.event))deny('conflict','ENTRY_STALE');
+   if(before.rank===c.rank)deny('conflict','ENTRY_STALE');
+   const next=c.basis.manualVersion+1,child='profile-rank-'+h+'-'+k;
+   rankVersions[k]=next;
+   rankWrites.push(...personalRankWriteStatements(db,m,k,c.basis,today,child,a.member_id,c.rank,'個人情報更新',at,h,before,{operationId:child,memberId:m,rankKind:k,version:next}));
+  }
+ }
+ const response={operationId:b.operationId,memberId:m,version:b.expectedVersion+1,...(changes===null?{}:{rankVersions})};
+ const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT version FROM app_entry_member_profiles WHERE member_id=?),0)=?',m,b.expectedVersion),q(db,'INSERT INTO app_entry_member_profiles(member_id,gender,birth_date,version) VALUES(?,?,?,1) ON CONFLICT(member_id) DO UPDATE SET gender=excluded.gender,birth_date=excluded.birth_date,version=version+1',m,g,b.birthDate),...(years===null?[]:[q(db,'DELETE FROM app_entry_association_years WHERE member_id=?',m),q(db,"INSERT INTO app_entry_association_years(member_id,association_year,registration_status) SELECT ?,json_extract(value,'$.year'),json_extract(value,'$.status') FROM json_each(?)",m,JSON.stringify(years))]),...rankWrites,q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,m,a.member_id,h,at,JSON.stringify({profile:profiles[0]??null,years:oldYears}),JSON.stringify({gender:g,birthDate:b.birthDate,...(years===null?{}:{years}),...(changes===null?{}:{rankChanges:changes.map(({rankKind,rank})=>({rankKind,rank}))})}),encodeEntryReceipt(response))];
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
 }
 // Identify only unambiguous individual disciplines. A team, mixed or trio
@@ -555,16 +570,30 @@ const rankView=(ev,manual)=>{
  return {rank:null,source:'unset',basis};
 };
 function rankMap(events,manuals){const e=new Map(),m=new Map();for(const r of events){const k=r.member_id+'|'+r.rank_kind;if(!e.has(k))e.set(k,r);}for(const r of manuals)m.set(r.member_id+'|'+r.rank_kind,r);return new Map([...new Set([...e.keys(),...m.keys()])].map(k=>[k,rankView(e.get(k),m.get(k))]));}
+const validPersonalRank=rank=>rank===null||typeof rank==='string'&&/^[1-5]部$/.test(rank);
+function normalizePersonalRankChanges(value){
+ if(!Array.isArray(value)||value.length<1||value.length>2)deny('invalid_input');
+ const changes=value.map(c=>{
+  exact(c,['rankKind','rank','basis']);exact(c.basis,['manualVersion','event']);
+  if(!rankKinds.includes(c.rankKind)||!validPersonalRank(c.rank)||!version(c.basis.manualVersion)||c.basis.event!==null&&(!Array.isArray(c.basis.event)||c.basis.event.length!==3||!id(c.basis.event[0])||!version(c.basis.event[1])||!version(c.basis.event[2])))deny('invalid_input');
+  return {rankKind:c.rankKind,rank:c.rank,basis:{manualVersion:c.basis.manualVersion,event:c.basis.event}};
+ }).sort((a,b)=>a.rankKind.localeCompare(b.rankKind));
+ if(new Set(changes.map(c=>c.rankKind)).size!==changes.length)deny('invalid_input');
+ return changes;
+}
+function personalRankWriteStatements(db,m,k,basis,today,operationId,actorId,rank,reason,at,h,before,response){
+ return [guard(db,'COALESCE((SELECT MAX(version) FROM app_entry_rank_operations WHERE member_id=? AND rank_kind=?),0)=?',m,k,basis.manualVersion),guard(db,`COALESCE((SELECT json_array(a.application_id,a.version,t.version)${rankJoin} WHERE ${rankWhere} AND m.member_id=? AND c.rank_kind=? AND m.active=1 ORDER BY ${rankOrder} LIMIT 1),'null')=?`,today,m,k,JSON.stringify(basis.event)),q(db,'INSERT INTO app_entry_rank_operations(operation_id,member_id,rank_kind,version,rank,reason,manual_day,at_raw,actor_member_id,request_hash,before_json,response_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',operationId,m,k,response.version,rank,reason,today,at,actorId,h,JSON.stringify(before),encodeEntryReceipt(response))];
+}
 export async function saveEntryRank({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}={}){
  exact(b,['operationId','memberId','rankKind','rank','reason','basis']);exact(b.basis,['manualVersion','event']);
  if(!op(b.operationId)||!id(b.memberId)||!rankKinds.includes(b.rankKind)||!version(b.basis.manualVersion)||b.basis.event!==null&&(!Array.isArray(b.basis.event)||b.basis.event.length!==3||!id(b.basis.event[0])||!version(b.basis.event[1])||!version(b.basis.event[2])))deny('invalid_input');
  const rank=b.rank===null?null:txt(b.rank,50,true),reason=txt(b.reason,300,true),today=dateJst(now),a=await actor(db,sub,true),m=b.memberId,k=b.rankKind,t='app_entry_rank_operations';
  const h=await hash(auditHmacKey,['entry.rank.v1',a.member_id,m,k,rank,reason,b.basis.manualVersion,b.basis.event]);
  const [,ops,events,manuals,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,rankEventSql('m.member_id=? AND c.rank_kind=? AND m.active=1')+' LIMIT 1',today,m,k),q(db,rankManualSql('m.member_id=? AND r.rank_kind=? AND m.active=1'),m,k),q(db,'SELECT member_id FROM members WHERE member_id=? AND active=1',m)]);
- const prior=replay(ops,a,h);if(prior)return prior;if(!live.length)deny('forbidden');const before=rankView(events[0],manuals[0]);
+ const prior=replay(ops,a,h);if(prior)return prior;if(!live.length)deny('forbidden');if(!validPersonalRank(rank))deny('invalid_input');const before=rankView(events[0],manuals[0]);
  if(before.basis.manualVersion!==b.basis.manualVersion||JSON.stringify(before.basis.event)!==JSON.stringify(b.basis.event))deny('conflict','ENTRY_STALE');
  const next=b.basis.manualVersion+1,response={operationId:b.operationId,memberId:m,rankKind:k,version:next};
- const ss=[auth(db,sub,a,true),guard(db,active,m),guard(db,'COALESCE((SELECT MAX(version) FROM app_entry_rank_operations WHERE member_id=? AND rank_kind=?),0)=?',m,k,b.basis.manualVersion),guard(db,`COALESCE((SELECT json_array(a.application_id,a.version,t.version)${rankJoin} WHERE ${rankWhere} AND m.member_id=? AND c.rank_kind=? AND m.active=1 ORDER BY ${rankOrder} LIMIT 1),'null')=?`,today,m,k,JSON.stringify(b.basis.event)),q(db,`INSERT INTO ${t}(operation_id,member_id,rank_kind,version,rank,reason,manual_day,at_raw,actor_member_id,request_hash,before_json,response_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,b.operationId,m,k,next,rank,reason,today,now.toISOString(),a.member_id,h,JSON.stringify(before),encodeEntryReceipt(response))];
+ const ss=[auth(db,sub,a,true),guard(db,active,m),...personalRankWriteStatements(db,m,k,b.basis,today,b.operationId,a.member_id,rank,reason,now.toISOString(),h,before,response)];
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response});
 }
 
