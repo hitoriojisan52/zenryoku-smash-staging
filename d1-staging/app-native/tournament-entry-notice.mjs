@@ -72,9 +72,9 @@ export async function deliverEntryNotice({db,event,enabled=false,liffId,verifyFo
   const fresh=await current(db,event);if(!fresh||fresh.kind!==plan.kind)return await finish('skipped','申請状態変更');
   const recipients=confirmed.filter(p=>fresh.people.some(x=>x.member_id===p.member_id&&x.line_user_id===p.line_user_id&&x.preference_version===p.preference_version));
   if(!recipients.length)return await finish('skipped','対象者変更');
-  const action=JSON.parse(fresh.row.after_json).action;const statusLabel=action==='approve'?'承認されました':action==='reject'?'却下されました':'更新されました';
-  const text=(fresh.kind==='schedule'?'大会の開催日・会場が変更されました。':fresh.kind==='application'?'大会エントリー申請が届きました。':'大会エントリーが'+statusLabel+'。')+'\n大会：'+fresh.row.name+'\n'+(fresh.kind==='application'?'申請一覧・審査で確認してください。':'詳細は大会画面で確認してください。')+'\n'+entryNoticeLink(liffId,fresh.row.tournament_id,fresh.kind);
-  // No other player details, dates of birth, LINE IDs or rejection reason in messages/logs.
+  const after=JSON.parse(fresh.row.after_json),action=after.action;const statusLabel=action==='approve'?'承認されました':action==='reject'?'却下されました':'更新されました';
+  const text=(fresh.kind==='schedule'?'大会の開催日・会場が変更されました。':fresh.kind==='application'?'大会エントリー申請が届きました。':'大会エントリーが'+statusLabel+'。')+'\n大会：'+fresh.row.name+'\n'+(fresh.kind==='application'?'申請一覧・審査で確認してください。':'詳細は大会画面で確認してください。')+'\n'+entryNoticeLink(liffId,fresh.row.tournament_id,fresh.kind)+(fresh.kind!=='schedule'&&['submit','approve','reject'].includes(action)&&typeof after.message==='string'&&after.message.length<=500&&after.message.trim()?'\n\nメッセージ：\n'+after.message.trim():'');
+  // Keep existing recipient scope. Only the explicit separate message is appended; never copy memo, player details or audit reason.
   let status;try{status=await send({to:recipients.map(p=>p.line_user_id),messages:[{type:'text',text}],retryKey:claimId})}catch{status='unknown'}
   if(!['accepted','failed','unknown'].includes(status))status='unknown';
   return await finish(status,status==='accepted'?'API受付成功':status==='failed'?'API受付失敗':'送信結果不明・自動再送なし',recipients.length);
