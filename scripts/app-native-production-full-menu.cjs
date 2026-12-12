@@ -5,9 +5,9 @@ function prepareFullMenu(target,tabsSource,messagingSource,version=10){
  const replace=(s,a,b,n=1)=>{if(typeof s!=='string'||s.split(a).length!==n+1)fail();return s.split(a).join(b)};
  if(![10,12].includes(version))fail();
  const literal=JSON.stringify,full=target.fullLiffId;
- let tabs=replace(tabsSource,"if(![7,8,9,10,11,12,13].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!=="+version+"||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
- // V13 is staging-only. Remove its exact source block from fixed closed production builds.
- tabs=replace(tabs,"  // V13 is the new open catalog candidate. Do not change already provisioned V11/V12 IDs.\n  if(version===13){body=[u(0,150,1200,120,'大会エントリー','tournamentEntry'),...body.map(t=>({...t,bounds:{...t.bounds,y:t.bounds.y===150?270:540,height:270}}))];}\n",'');
+ let tabs=replace(tabsSource,"if(![7,8,9,10,11,12,13,14,15].includes(version))throw Error('RICH_MENU_NO_GO');","if(version!=="+version+"||tall!==null||full!=="+literal(full)+")throw Error('RICH_MENU_NO_GO');");
+ // V13/V14/V15 are staging-only. Remove the exact candidate blocks from fixed closed production builds.
+ tabs=replace(tabs,"  // V13 is the new open catalog candidate. Do not change already provisioned V11/V12 IDs.\n  // REV4 uses new immutable catalogs: V14 closed, V15 open. Never modify V12/V13.\n  if(version>=14&&tab==='admin')body=[body[0],body[1],u(0,480,400,330,'利用者情報','access'),u(400,480,400,330,'大会管理','tournamentEntry&view=manage'),u(800,480,400,330,'その他管理機能','adminManagement')];\n  if(version===13||version===15){body=[u(0,150,1200,120,'大会エントリー','tournamentEntry'),...body.map(t=>({...t,bounds:{...t.bounds,y:t.bounds.y===150?270:540,height:270}}))];}\n",'');
  const oldGuard=tabs.split('\n').find(l=>l.includes("full===tall||full.split"));
  if(!oldGuard||!oldGuard.includes("RICH_MENU_NO_GO"))fail();
  tabs=replace(tabs,oldGuard," // Exact Full-only target checked above; historical Tall generation is unavailable.");
