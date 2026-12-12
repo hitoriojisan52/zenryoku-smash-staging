@@ -340,8 +340,9 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const pub=require('../scripts/app-native-production-normal-deployment.cjs');
  const publicInput={...input,revision:newRevision,databaseId:input.databaseId};
  const publicPins={...apacPins,targetHash:releaseTargetHash,priorTagPrefix:'zs-initial-release-'};
- const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database+'-apac'},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:friendshipSchema,activeVersion:apacBefore.version};
+ const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database+'-apac'},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:schemaEnvelope(require('../scripts/app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan().objects),activeVersion:apacBefore.version};
  const publicArgs={input:publicInput,workerId:releaseWorker,before:publicBefore,pack:apacPack,pins:publicPins};
+ assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,schema:friendshipSchema}}));
  const publicCandidate=pub.preparePublicOrdinaryUpdate(publicArgs),publicMeta=JSON.parse(await publicCandidate.form.get('metadata').text());
  const publicBindings=newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:newRevision}:b);
  assert.equal(publicMeta.keep_assets,true);assert.equal(publicCandidate.remoteAuthorized,false);assert.equal(publicCandidate.deploymentAllowed,false);

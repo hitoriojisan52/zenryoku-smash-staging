@@ -6,6 +6,8 @@ on:
       - '.github/workflows/app-native-production-last-access-schema.yml'
       - 'scripts/app-native-production-last-access-schema.cjs'
       - 'tests/check-app-native-production-last-access-schema.cjs'
+      - 'scripts/app-native-production-receipt-schema*.cjs'
+      - 'tests/check-app-native-production-receipt-schema*.cjs'
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -16,6 +18,11 @@ on:
         type: string
       initial_friendship:
         description: 'Separately approved initial friendship schema only; never replay last-access DDL.'
+        required: false
+        type: boolean
+        default: false
+      receipt_schema_recovery:
+        description: 'Separately approved #1094 V13 APAC trigger repair only; no old DDL or deployment.'
         required: false
         type: boolean
         default: false
@@ -41,6 +48,8 @@ jobs:
       - name: Exact additive schema and existing protection regressions
         run: |
           node tests/check-app-native-production-last-access-schema.cjs
+          node tests/check-app-native-production-receipt-schema.cjs
+          node tests/check-app-native-production-receipt-schema-execution.cjs
           node tests/check-app-native-production-registration-evidence.cjs
           node tests/check-app-native-production-closure-diagnostic.cjs
           node tests/check-app-native-production-version-reset.cjs
@@ -49,6 +58,7 @@ jobs:
     needs: offline
     if: >-
       github.event_name == 'workflow_dispatch' &&
+      !inputs.receipt_schema_recovery &&
       github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
       github.event.repository.id == 1459765623 &&
       github.actor_id == '357278270' &&
@@ -84,3 +94,39 @@ jobs:
           ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
           ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
         run: node scripts/app-native-production-last-access-schema.cjs
+  repair_receipt_schema:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.receipt_schema_recovery && !inputs.initial_friendship &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    environment: app-native-business-production
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed V13 APAC receipt schema recovery (single approved atomic batch)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/app-native-production-receipt-schema-execution.cjs

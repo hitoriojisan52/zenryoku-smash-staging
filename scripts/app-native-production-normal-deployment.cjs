@@ -609,7 +609,7 @@ function publicSnapshot({input,workerId,x,expected,alternate}){
  const live=normalizeBindings(x.settings?.bindings);
  if(!eq(live,expected)&&(!alternate||!eq(live,alternate)))fail('PUBLIC_SETTINGS');
  if(!Array.isArray(x.secrets)||x.secrets.some(b=>b?.type!=='secret_text')||!eq(x.secrets.map(b=>b.name).sort(),expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('PUBLIC_SECRETS');
- return require('./app-native-production-last-access-schema.cjs').verifyInitialFriendshipSchema(x.schema).catalogDigest;
+ return require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema(x.schema).catalogDigest;
 }
 function publicVersion(v,expected,code,tag){
  const cfg=v?.assets?.config;
