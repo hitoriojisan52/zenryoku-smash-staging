@@ -203,7 +203,7 @@ await assert.rejects(publicSave(moved),e=>e.detail==='ENTRY_REASON_REQUIRED');
 await assert.rejects(publicSave({...moved,scheduleChangeReason:'架空変更',multipleCategoriesAllowed:true}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
 const movedResult=(await publicSave({...moved,scheduleChangeReason:'架空変更'})).data;assert.equal(movedResult.version,5);assert.deepEqual((await publicSave({...moved,scheduleChangeReason:'架空変更'})).data,movedResult);
 const beforeDocs=db0.prepare('SELECT content_hash FROM app_entry_originals WHERE tournament_id=?').all(simple.tournamentId);assert.equal(beforeDocs.length,1);
-const fresh={...simple,tournamentId:'edit-fresh',operationId:op()};await publicSave(fresh);const {registration:discardRegistration,originals:discardOriginals,...freshEdit}=fresh;
+const fresh={...simple,tournamentId:'edit-fresh',operationId:op()};await assert.rejects(publicSave(fresh),e=>e.detail==='ENTRY_DOCUMENT_LIMIT');await legacyFixture(fresh);const {registration:discardRegistration,originals:discardOriginals,...freshEdit}=fresh;
 const fewer={...freshEdit,expectedVersion:1,operationId:op(),categories:[simpleCats[0]],scheduleOverrides:[simpleSchedules[0]]};
 await assert.rejects(publicSave({...fewer,categories:[{...fewer.categories[0],name:'任意の種目'}]}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
 await assert.rejects(publicSave({...fewer,scheduleOverrides:[]}),e=>e.detail==='ENTRY_REGISTRATION_REVIEW');
