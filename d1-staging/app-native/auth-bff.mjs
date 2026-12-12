@@ -492,9 +492,10 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
    const s=await session(req,c,clock,true),body=await readBody(req,2048),writing=path.endsWith('/settings');
    if(!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');
-   const plan=path.endsWith('/follow-plan');if(plan&&!c.participationEnabled)deny(404,'not_found');
-   const v=await (writing?changeNotificationSetting:plan?readNotificationFollowPlan:readNotificationHistory)({db:sessionBoundDb(c,s,clock),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),env});
-   try{const after=await session(req,c,clock,true);if(after.memberBinding!==s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
+   const history=path.endsWith('/history'),plan=path.endsWith('/follow-plan');if(plan&&!c.participationEnabled)deny(404,'not_found');
+   if(history&&(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding)))deny(403,'forbidden');
+   const v=await (writing?changeNotificationSetting:plan?readNotificationFollowPlan:readNotificationHistory)({db:sessionBoundDb(c,s,clock,undefined,history),verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),env});
+   try{const after=await session(req,c,clock,true);if(after.memberBinding!==s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub)||history&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,v);
   }
   if([P+'developer/attendance-candidates',P+'developer/attendance-add',P+'developer/attendance-lookup'].includes(path)){
@@ -671,7 +672,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(entryRoute?.developer){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   const entryActorRole=entryRoute?await entryRole(c.db,s,entryRoute):null;
   const body=await readBody(req,entryRoute?entryRoute.bodyLimit:[P+'receipt/upload',P+'receipt/optional-stage'].includes(path)?2050000:path===P+'tournament/change'?15000:[P+'my-smash/profile',P+'my-smash/admin/change',P+'my-smash/managed/save'].includes(path)&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?225000:4096);
-  if(entryRoute?.name==='lookup'&&body.kind==='profile'){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
+  if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind)){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'visitor/modify'&&body.action==='adminDelete'){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'schedule/list'&&Object.keys(body).some(k=>k!=='month'))deny(400,'invalid_input');
   let store;

@@ -82,7 +82,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  }
  {
   for(const page of ['live.html','visitor-admin.html'])assert.match(assets[page],/id="visitorAdminSearch"[^>]*type="search"/);
-  assert.match(assets['live.html'],/id="d1AllVisitorSearch"/);
+  assert.doesNotMatch(assets['live.html'],/id="d1AllVisitorSearch"/);
   for(const js of ['visitor-approval.js','d1-visitor-admin-review.js'])assert.match(assets[js],/SMD1LocalUI\?\.visitorSearch\(target,rows\)/);
   const w={},search={value:'',dataset:{},disabled:true},count={textContent:''},practice={value:'PR1'};
   const doc={readyState:'loading',addEventListener(){},getElementById(id){return {visitorAdminSearch:search,visitorAdminSearchCount:count,visitorAdminPractice:practice}[id]}};
@@ -246,7 +246,11 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  qfail=false;let finishQuota;qgate=new Promise(r=>finishQuota=r);q('Refresh').handlers.click();assert.equal(q('Refresh').disabled,true);q('Close').handlers.click();finishQuota();await flush();assert.equal(q('Data').hidden,true);assert.equal(q('Refresh').disabled,false);
  console.log('Developer LINE quota generated UI: authorized tile, actual limits, 80% warning, refresh/error, close while loading PASS');
  assert.match(assets['live.html'],/id="d1NoticeOpen"/);assert.match(assets['live.html'],/id="memberAccessMembers"[\s\S]*id="d1GroupNoticeSettings"/);assert.match(assets['live.html'],/id="d1NoticeHistory"/);
- assert.match(assets['live.html'],/id="d1NoticeOpen"[^>]*>[\s\S]*?<\/button><button id="d1FollowPlanOpen"[^>]*hidden disabled/);
+ const noticeMenu=assets['live.html'].match(/<dialog id="manageDialog"[\s\S]*?<\/dialog>/)[0],developerStart=noticeMenu.indexOf('id="d1DeveloperHeading"'),adminStart=noticeMenu.indexOf('id="manageAdminSection"');
+ assert.ok(adminStart>=0&&developerStart>adminStart);
+ const adminMenu=noticeMenu.slice(adminStart,developerStart),developerMenu=noticeMenu.slice(developerStart);
+ assert.match(adminMenu,/<button id="d1FollowPlanOpen"[^>]*hidden disabled/);assert.doesNotMatch(adminMenu,/id="d1NoticeOpen"/);
+ assert.match(developerMenu,/<button id="d1NoticeOpen"[^>]*hidden disabled/);assert.doesNotMatch(developerMenu,/id="d1FollowPlanOpen"/);
  const configMarkup=assets['live.html'].match(/<dialog id="d1GroupConfigDialog"[\s\S]*?<\/dialog>/)[0];
  assert.match(assets['live.html'],/id="d1GroupConfigOpen"[^>]*hidden disabled/);
  assert.match(configMarkup,/id="d1GroupConfigName"[^>]*maxlength="100"[^>]*disabled/);
@@ -280,11 +284,12 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   let calls=0;const hw={SMDate:{dateTimeJst:x=>x.slice(0,16)},SMD1Transport:{call:async(p,b)=>{assert.equal(p,'/api/notification/history');assert.match(b.month,/^\d{4}-\d{2}$/);calls++;return {entries:source};}}};
   vm.runInNewContext(assets['d1-notification-ui.js'],{window:hw,document:{getElementById:id=>hn[id],createElement:element}});
   hw.SMD1NotificationUI.setup({role:'member',notificationAvailable:true});h('Open').handlers.click();assert.equal(calls,0);
-  hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true});h('Open').handlers.click();await flush();assert.equal(calls,1);assert.equal(h('Records').children.length,7);
+  hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true});assert.equal(h('Open').hidden,true);assert.equal(h('Open').disabled,true);h('Open').handlers.click();await flush();assert.equal(calls,0);assert.equal(dlg.open,false);
+  hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true,developerAvailable:true});assert.equal(h('Open').hidden,false);assert.equal(h('Open').disabled,false);h('Open').handlers.click();await flush();assert.equal(calls,1);assert.equal(h('Records').children.length,7);
   const first=h('Records').children[0];assert.ok(first.children.some(x=>x.textContent==='配信対象：2人　消費目安：2通'));assert.deepEqual(first.children.at(-1).children.map(x=>x.textContent),['配信対象者を確認','架空B','架空A']);
   const totals=()=>h('Summary').children.map(x=>x.children[0].textContent);assert.deepEqual(totals(),['0件','5通','7通']);
   filters[1].handlers.click();assert.equal(h('Records').children.length,6);assert.deepEqual(totals(),['0件','5通','7通']);filters[2].handlers.click();assert.equal(h('Records').children.length,1);
-  filters[0].handlers.click();h('Refresh').handlers.click();await flush();assert.equal(calls,2);assert.equal(h('Records').children.length,7);assert.equal(JSON.stringify(source),saved);h('Close').handlers.click();assert.equal(dlg.open,false);
+  filters[0].handlers.click();h('Refresh').handlers.click();await flush();assert.equal(calls,2);assert.equal(h('Records').children.length,7);assert.equal(JSON.stringify(source),saved);hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true,developerAvailable:false});assert.equal(dlg.open,false);assert.equal(h('Open').hidden,true);assert.equal(h('Open').disabled,true);h('Refresh').handlers.click();h('Open').handlers.click();await flush();assert.equal(calls,2);assert.equal(h('Records').children.length,1);assert.equal(h('Records').children[0].textContent,'該当する通知履歴はありません。');
  }
  // Shared CSS supplies exactly one warning/error/success icon. No literal prefix.
  for(const name of ['d1-notification-ui.js','d1-audit-ui.js','d1-participant-view.js','d1-schedule-master.js']){

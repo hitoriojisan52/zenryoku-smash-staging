@@ -385,7 +385,7 @@ const usabilityUiEdits=[
  ['PM.people=target?answer.participants:[];','PM.people=target?answer.participants.map(p=>({...p,attendanceStatus:p.attendanceStatus||(p.attending?"attend":"absent")})):[];'],
  ['function openParticipantManager_(){','function openParticipantManager_(){\n window.SMD1LocalUI.resetParticipantFilter($("participantTabs"));'],
  ['window.SMD1DeveloperMaster?.setup(S.actor);','window.SMD1DeveloperMaster?.setup(S.actor);window.SMD1LocalUI?.setup(S.actor);'],
- ["visitorAdminDialog:'visitorAdminRefresh',attendanceDialog:","visitorAdminDialog:'visitorAdminRefresh',d1AllVisitorDialog:'d1AllVisitorRefresh',attendanceDialog:"],
+ ["visitorAdminDialog:'visitorAdminRefresh',attendanceDialog:","visitorAdminDialog:'visitorAdminRefresh',attendanceDialog:"],
  ["$('participantAttendance').value=p.attending?'attend':'absent';","const undecidedOption=$('participantAttendance').querySelector('[value=undecided]');const allowUndecided=!isVisitor&&PM.practices.find(r=>r.practiceId===p.practiceId)?.date>today();undecidedOption.disabled=!allowUndecided;undecidedOption.hidden=isVisitor;$('participantAttendance').value=p.attendanceStatus||(p.attending?'attend':'absent');"],
  ["category,attending:$('participantAttendance').value==='attend',memo};","category,attending:$('participantAttendance').value==='attend',attendanceStatus:$('participantAttendance').value,memo};"],
  ['window.SMD1LocalUI?.setup(S.actor);','window.SMD1LocalUI?.setup(S.actor);window.SMD1AuditUI?.setup(S.actor);window.SMD1LineQuotaUI?.setup(S.actor);window.SMD1SystemStatusUI?.setup(S.actor);window.SMD1NotificationUI?.setup(S.actor);window.SMD1TournamentUI?.setup(S.actor);window.SMD1ManualMember?.setup(S.actor);window.SMD1ProxyAttendance?.setup(S.actor);'],
@@ -799,9 +799,6 @@ function legacyAssets(root){
  for(const line of [
   "  $('visitorMinePractice').addEventListener('change',renderMine);",
   "  $('visitorAdminClose').addEventListener('click',()=>$('visitorAdminDialog').close());",
-  "  $('visitorMineDeleteCancel').addEventListener('click',()=>{deleteTarget=null;$('visitorMineDeleteDialog').close()});",
-  "  $('visitorMineDeleteSave').addEventListener('click',deleteMine);",
-  "  $('visitorMineDeleteDialog').addEventListener('cancel',()=>{deleteTarget=null});",
   "   $('visitorAdminMenu').hidden=actor?.role!=='admin';"
  ]){if(adminReview.split(line).length!==2)throw Error('visitor admin shared listener contract');adminReview=adminReview.replace(line,'');}
  assets['d1-visitor-admin-review.js']=adminReview;
@@ -810,7 +807,7 @@ function legacyAssets(root){
  const adminClose=/<div class="modal-actions">\s*<button\b[^>]*\bid="visitorAdminClose"[^>]*>[^<]*<\/button>\s*<\/div>/;
  if(!adminClose.test(adminContent))throw Error('visitor admin close contract');
  adminContent=adminContent.replace(adminClose,'');
- const adminDialogs=['visitorDecisionDialog','visitorMineEditDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
+ const adminDialogs=['visitorDecisionDialog','visitorMineEditDialog','visitorMineDeleteDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
  const adminScripts=['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'];
  const adminTags=scriptTagsFor(adminScripts);
  assets['visitor-admin.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター管理</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorAdminDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター管理</h1><button id="visitorAdminPageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorAdminPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">審査情報を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorAdminContent">'+adminContent+'</section><p id="visitorAdminClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+adminDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+adminTags+'</body></html>';
@@ -857,7 +854,7 @@ function legacyAssets(root){
  replaceAsset('live.html','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>'+dutyTiles+'<div hidden style="display:none">'+legacyVisitor+'</div>');
  const pinTiles=['d1DeveloperPinOpen','d1DeveloperMasterOpen'].map(takeButton).join('').replaceAll('>パスフレーズ設定<','>🔑 パスフレーズ設定<');
  const perfTile=takeButton('d1PerfOpen').replace('>通信時間の計測<','>⏱️ 通信時間の計測<'),receiptTile=takeButton('d1ReceiptReviewOpen').replace(/>[^<]*<\/button>/,'>📁 領収書管理</button>'),archiveTiles=['d1ArchiveOpen','d1MatchArchiveOpen'].map(takeButton).join('');
- const devButtons='<button id="d1AuditOpen" class="btn-blue" type="button" hidden disabled>📋 操作ログの確認</button><button id="d1AllVisitorOpen" class="btn-blue" type="button" hidden disabled>👥 全ビジター申請</button>'+pinTiles+perfTile+receiptTile+'<button id="d1PersonalInfoOpen" class="btn-blue" type="button" hidden disabled>個人情報設定</button><button id="d1ProxyAttendanceOpen" class="btn-blue" type="button" hidden disabled>👥 参加者追加</button><button id="d1LineQuotaOpen" class="btn-blue" type="button" hidden disabled>📊 LINE利用状況</button><button id="d1SystemStatusOpen" class="btn-blue" type="button" hidden disabled>🖥️ システム稼働状況</button><button id="d1GroupConfigOpen" class="btn-blue" type="button" hidden disabled>📨 配信グループ名</button><button id="d1ManualMemberOpen" class="btn-blue" type="button" hidden disabled>📝 手動利用者登録</button>';
+ const devButtons='<button id="d1AuditOpen" class="btn-blue" type="button" hidden disabled>📋 操作ログの確認</button><button id="d1NoticeOpen" class="btn-blue" type="button" hidden disabled>📨 LINE通知履歴</button>'+pinTiles+perfTile+receiptTile+'<button id="d1PersonalInfoOpen" class="btn-blue" type="button" hidden disabled>個人情報設定</button><button id="d1ProxyAttendanceOpen" class="btn-blue" type="button" hidden disabled>👥 参加者追加</button><button id="d1LineQuotaOpen" class="btn-blue" type="button" hidden disabled>📊 LINE利用状況</button><button id="d1SystemStatusOpen" class="btn-blue" type="button" hidden disabled>🖥️ システム稼働状況</button><button id="d1GroupConfigOpen" class="btn-blue" type="button" hidden disabled>📨 配信グループ名</button><button id="d1ManualMemberOpen" class="btn-blue" type="button" hidden disabled>📝 手動利用者登録</button>';
  replaceAsset('live.html','>開発者メニュー</span>','>🛠️ 開発者メニュー</span>'+devButtons);
  const toolbar=(title,id)=>'<div class="stage-dialog-toolbar"><h2>'+title+'</h2><div class="stage-dialog-toolbar-actions"><button id="'+id+'" class="btn-outline stage-dialog-top-close" type="button">✕ 閉じる</button></div></div>';
  const hub='<dialog id="d1ArchiveHub" class="stage-has-toolbar" data-popup-kind="screen">'+toolbar('🗑️ 削除履歴','d1ArchiveHubClose')+'<div class="manage-grid">'+archiveTiles+'</div></dialog>';
@@ -917,44 +914,28 @@ function legacyAssets(root){
  replaceAsset('live.html','<select id="participantAttendance" class="dialog-select"><option value="attend">参加</option><option value="absent">欠席</option></select>','<select id="participantAttendance" class="dialog-select"><option value="attend">参加</option><option value="undecided">未定</option><option value="absent">欠席</option></select>');
  // The all-visitor screen uses the proven visitor cards, forms, and operation
  // journal. The server authorizes developer withdrawal separately.
- const allVisitor='<dialog id="d1AllVisitorDialog" class="stage-has-toolbar" data-popup-kind="screen">'+toolbar('👥 全ビジター申請','d1AllVisitorClose')+'<p id="d1AllVisitorStatus" class="stage-system-message stage-system-message--neutral" role="status"></p><div class="stage-date-refresh-row"><select id="d1AllVisitorPractice" class="dialog-select" aria-label="開催日を選択"></select><button id="d1AllVisitorRefresh" class="btn-blue" type="button">🔄 更新</button></div><div id="d1AllVisitorTabs" class="native-filter-tabs" aria-label="審査状態"></div><div id="d1AllVisitorCards" class="visitor-review-list" aria-live="polite"></div></dialog>';
- replaceAsset('live.html','<dialog id="d1ArchiveHub"',allVisitor+'<dialog id="d1ArchiveHub"');
- const vr='visitor-approval.js';
- replaceAsset(vr,'function card(data,admin){','function card(data,admin,all=false){');
- replaceAsset(vr,"if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data,admin));","if(!edit.disabled)edit.addEventListener('click',()=>openEdit(data,admin,all));");
- replaceAsset(vr,"  if(admin){\n   for(const [action,label]","  if(admin&&!all){\n   for(const [action,label]");
- replaceAsset(vr,"remove.disabled=isHistory||data.status!=='pending';","remove.disabled=isHistory||data.status!=='pending'||all&&adminConfirmed.has(data.practiceId);");
- replaceAsset(vr,"()=>openDelete(data));","()=>openDelete(data,all));");
- replaceAsset(vr,'function render(container,rows,admin){','function render(container,rows,admin,all=false){');
- replaceAsset(vr,"if(admin&&$('visitorAdminTabs')&&window.SMD1LocalUI)rows=window.SMD1LocalUI.filter($('visitorAdminTabs'),rows,'status',[['all','全件'],['pending','承認待ち'],['approved','承認済み'],['rejected','却下済み']],()=>renderAdmin());","if(admin&&window.SMD1LocalUI)rows=window.SMD1LocalUI.filter($(all?'d1AllVisitorTabs':'visitorAdminTabs'),rows,'status',[['all','全件'],['pending','承認待ち'],['approved','承認済み'],['rejected','却下済み']],all?renderAll:renderAdmin);");
- replaceAsset(vr,'rows.forEach(r=>target.append(card(r,admin)));','rows.forEach(r=>target.append(card(r,admin,all)));');
- replaceAsset(vr,' async function loadMine(isCurrent=()=>true){'," function renderAll(){render('d1AllVisitorCards',optionsFor(adminRows,'d1AllVisitorPractice',adminDates,adminConfirmed),true,true);}\n async function loadMine(isCurrent=()=>true){");
- replaceAsset(vr,'async function loadAdmin(isCurrent=()=>true){','async function loadAdmin(isCurrent=()=>true,all=false){');
- replaceAsset(vr,"if(actor?.role!=='admin')throw Error('管理者のみ閲覧できます');","if(actor?.role!=='admin'||all&&actor?.developerAvailable!==true)throw Error('利用権限を確認できません');");
- replaceAsset(vr,'adminRows=result.requests;renderAdmin();return adminRows;','adminRows=result.requests;if(all)renderAll();else renderAdmin();return adminRows;');
- replaceAsset(vr,'function openEdit(data,admin=false){','function openEdit(data,admin=false,all=false){');
- replaceAsset(vr,'editTarget={requestId:data.requestId,expectedVersion:data.version,status:data.status,admin};','editTarget={requestId:data.requestId,expectedVersion:data.version,status:data.status,admin,all};');
- replaceAsset(vr,'if(current.admin)await loadAdmin();else await loadMine();','if(current.admin)await loadAdmin(()=>true,current.all);else await loadMine();');
- replaceAsset(vr,'function openDelete(data){','function openDelete(data,all=false){');
- replaceAsset(vr,"if(data.status!=='pending'||(data.date&&data.date<w.SMDate.todayJst()))return;","if(data.status!=='pending'||(data.date&&data.date<w.SMDate.todayJst())||all&&(actor?.developerAvailable!==true||adminConfirmed.has(data.practiceId)))return;");
- replaceAsset(vr,'deleteTarget={requestId:data.requestId,expectedVersion:data.version};','deleteTarget={requestId:data.requestId,expectedVersion:data.version,all};');
- replaceAsset(vr,"...current,action:'delete',operationId:crypto.randomUUID()","requestId:current.requestId,expectedVersion:current.expectedVersion,action:current.all?'adminDelete':'delete',operationId:crypto.randomUUID()");
- replaceAsset(vr,"   await loadMine();\n  });\n }\n function bind(){","   if(current.all)await loadAdmin(()=>true,true);else await loadMine();\n  });\n }\n function bind(){");
- replaceAsset(vr," function bind(){"," function bind(){\n  $('d1AllVisitorOpen')?.addEventListener('click',()=>{if(actor?.developerAvailable!==true)return;$('d1AllVisitorPractice').replaceChildren(node('option','',''));$('d1AllVisitorTabs').dataset.filter='all';$('d1AllVisitorCards').replaceChildren();$('d1AllVisitorPractice').disabled=true;w.SMStageRead.open('d1AllVisitorDialog','ビジター申請を読み込んでいます…',current=>loadAdmin(current,true));});\n  $('d1AllVisitorClose')?.addEventListener('click',()=>$('d1AllVisitorDialog').close());\n  $('d1AllVisitorRefresh')?.addEventListener('click',()=>w.SMStageRead.open('d1AllVisitorDialog','ビジター申請を更新しています…',current=>loadAdmin(current,true)));\n  $('d1AllVisitorPractice')?.addEventListener('change',renderAll);");
- replaceAsset(vr,"$('visitorAdminMenu').hidden=actor?.role!=='admin';","$('visitorAdminMenu').hidden=actor?.role!=='admin';if($('d1AllVisitorOpen')){$('d1AllVisitorOpen').hidden=actor?.developerAvailable!==true;$('d1AllVisitorOpen').disabled=$('d1AllVisitorOpen').hidden;}");
+ // Consolidate the old developer-only pending deletion into the existing admin cards.
+ // The actual API still checks developer authority and practice confirmation.
+ for(const vr of ['visitor-approval.js','d1-visitor-admin-review.js']){
+  replaceAsset(vr,"  content.append(info,actions);","  if(admin&&actor?.developerAvailable===true){const remove=node('button','participant-btn-delete btn-danger','削除');remove.type='button';remove.disabled=isHistory||data.status!=='pending'||adminConfirmed.has(data.practiceId);if(!remove.disabled)remove.addEventListener('click',()=>openDelete(data,true));actions.append(remove);}\n  content.append(info,actions);");
+  replaceAsset(vr,"function openDelete(data){\n  if(data.status!=='pending'||(data.date&&data.date<w.SMDate.todayJst()))return;","function openDelete(data,adminDelete=false){\n  if(data.status!=='pending'||(data.date&&data.date<w.SMDate.todayJst())||adminDelete&&(actor?.role!=='admin'||actor?.developerAvailable!==true||adminConfirmed.has(data.practiceId)))return;");
+  replaceAsset(vr,"deleteTarget={requestId:data.requestId,expectedVersion:data.version};","deleteTarget={requestId:data.requestId,expectedVersion:data.version,adminDelete,practiceId:data.practiceId};");
+  replaceAsset(vr,"  if(!current)return;\n  await busy('承認待ちの申請を削除しています…'","  if(!current||current.adminDelete&&(actor?.role!=='admin'||actor?.developerAvailable!==true||adminConfirmed.has(current.practiceId)))return;\n  await busy('承認待ちの申請を削除しています…'");
+  replaceAsset(vr,"...current,action:'delete',operationId:crypto.randomUUID()","requestId:current.requestId,expectedVersion:current.expectedVersion,action:current.adminDelete?'adminDelete':'delete',operationId:crypto.randomUUID()");
+  replaceAsset(vr,"   await loadMine();\n  });\n }\n function bind(){","   if(current.adminDelete)await loadAdmin();else await loadMine();\n  });\n }\n function bind(){");
+ }
  // Search already rendered, authorized selected-day visitor cards on all admin routes.
  const visitorSearchMarkup=id=>'<input id="'+id+'Search" type="search" class="native-roster-search" placeholder="ビジター・申請者の氏名・フリガナで検索" aria-label="ビジター・申請者の氏名・フリガナで検索" autocomplete="off" disabled><p id="'+id+'SearchCount" role="status" class="schedule-note"></p>';
  for(const page of ['live.html','visitor-admin.html'])replaceAsset(page,'<div id="visitorAdminTabs"',visitorSearchMarkup('visitorAdmin')+'<div id="visitorAdminTabs"');
- replaceAsset('live.html','<div id="d1AllVisitorTabs"',visitorSearchMarkup('d1AllVisitor')+'<div id="d1AllVisitorTabs"');
  for(const name of ['visitor-approval.js','d1-visitor-admin-review.js']){
   replaceAsset(name,"  if(!rows.length){\n   target.append(empty","  if(!rows.length){\n   if(admin)w.SMD1LocalUI?.visitorSearch(target,rows);\n   target.append(empty");
-  const append=name==='visitor-approval.js'?'rows.forEach(r=>target.append(card(r,admin,all)));':'rows.forEach(r=>target.append(card(r,admin)));';
+  const append='rows.forEach(r=>target.append(card(r,admin)));';
   replaceAsset(name,append,append+'\n  if(admin)w.SMD1LocalUI?.visitorSearch(target,rows);');
-  const start=name==='visitor-approval.js'?'async function loadAdmin(isCurrent=()=>true,all=false){':'async function loadAdmin(isCurrent=()=>true){';
-  replaceAsset(name,start,start+'\n  w.SMD1LocalUI?.suspendVisitorSearch('+(name==='visitor-approval.js'?"all?'d1AllVisitor':'visitorAdmin'":"'visitorAdmin'")+');');
+  const start='async function loadAdmin(isCurrent=()=>true){';
+  replaceAsset(name,start,start+'\n  w.SMD1LocalUI?.suspendVisitorSearch('+"'visitorAdmin'"+');');
  }
- replaceAsset('visitor-approval.js',' function bind(){',' function bind(){\n  for(const prefix of ["visitorAdmin","d1AllVisitor"])$(prefix+"Dialog")?.addEventListener("close",()=>w.SMD1LocalUI?.suspendVisitorSearch(prefix,true));');
- assets['stage-ui.css']+='\n.stage-ui .visitor-review-card[hidden]{display:none!important}.stage-ui :is(#visitorAdminSearchCount,#d1AllVisitorSearchCount):empty{display:none}';
+ replaceAsset('visitor-approval.js',' function bind(){',' function bind(){\n  for(const prefix of ["visitorAdmin"])$(prefix+"Dialog")?.addEventListener("close",()=>w.SMD1LocalUI?.suspendVisitorSearch(prefix,true));');
+ assets['stage-ui.css']+='\n.stage-ui .visitor-review-card[hidden]{display:none!important}.stage-ui #visitorAdminSearchCount:empty{display:none}';
 
  // Dedicated read-only LINE participant view and audit UI.
  assets['d1-participant-view.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-participant-view.js'),'utf8');
@@ -967,7 +948,7 @@ function legacyAssets(root){
  assets['participants-tall.html']=assets['participants.html'].replace('sdk.js" async','sdk.js"').replace('src="d1-live-transport.js"','src="d1-participant-tall.js"');
  assets['d1-manual-member.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-manual-member.js'),'utf8');
  assets['d1-proxy-attendance.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-proxy-attendance.js'),'utf8');
- replaceAsset('live.html','<button id="manageAccess"','<button id="d1NoticeOpen" class="btn-blue" type="button" hidden disabled>📨 LINE通知履歴</button><button id="d1FollowPlanOpen" class="btn-blue" type="button" hidden disabled>📨 フォロー通知予定</button><button id="manageAccess"');
+ replaceAsset('live.html','<button id="manageAccess"','<button id="d1FollowPlanOpen" class="btn-blue" type="button" hidden disabled>📨 フォロー通知予定</button><button id="manageAccess"');
  replaceAsset('live.html','<div id="memberAccessMembers"></div>','<div id="memberAccessMembers"></div><section id="d1AdminNoticeSettings" hidden><h3>管理者通知設定</h3><div id="d1AdminNoticeControl"></div><p class="native-entry-description">通知種類と利用者一覧の個別設定が両方ONの場合に通知します。</p></section><section id="d1GroupNoticeSettings" hidden><h3>グループ通知設定</h3><div id="d1GroupNoticeControl"></div><p id="d1GroupNoticeState" class="native-entry-description"></p></section>');
  replaceAsset('live-access-v2.js','   frame.actions.append(edit,change,withdraw);','   if(snapshot.notification)window.SMD1NotificationUI?.member(frame.details,m,snapshot,mutate);\n   frame.actions.append(edit,change,withdraw);');
  replaceAsset('live-access-v2.js','  renderHistory(snapshot.withdrawn);','  window.SMD1NotificationUI?.group(snapshot,mutate);\n  renderHistory(snapshot.withdrawn);');

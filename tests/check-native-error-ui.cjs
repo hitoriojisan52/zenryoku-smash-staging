@@ -176,7 +176,10 @@ for(const name of ['live.html','registration.html','guest.html','match.html','at
  assert.equal(sky.decorate('live.html','<h2>確認</h2>'),'<h2>確認</h2>');
  assert.equal(sky.decorate('other.html','<h2>領収書管理</h2>'),'<h2>領収書管理</h2>');
  const live=assets['live.html'];
- for(const [id,key] of Object.entries({d1ReceiptReviewDialog:'ledger',d1SystemStatusDialog:'settings',d1FollowPlanDialog:'attendance',d1GroupConfigDialog:'settings',d1ManualMemberDialog:'visitorAdmin',d1AllVisitorDialog:'visitorAdmin',d1MatchArchiveDialog:'match',d1ArchiveDialog:'settings',manageDialog:'settings'})){
+ // #731: the approved consolidated visitor administration replaces the former
+ // developer-only duplicate; retain actual theme assertions on all live screens.
+ assert.doesNotMatch(live,/id="d1AllVisitor(?:Dialog|Open|Search)"/);
+ for(const [id,key] of Object.entries({d1ReceiptReviewDialog:'ledger',d1SystemStatusDialog:'settings',d1NoticeHistory:'attendance',d1FollowPlanDialog:'attendance',d1GroupConfigDialog:'settings',d1ManualMemberDialog:'visitorAdmin',visitorAdminDialog:'visitorAdmin',d1PersonalInfoDialog:'access',d1MatchArchiveDialog:'match',d1ArchiveDialog:'settings',manageDialog:'settings'})){
   const dialog=live.match(new RegExp('<dialog\\b[^>]*id="'+id+'"[\\s\\S]*?<\\/dialog>'))?.[0];
   assert.ok(dialog&&new RegExp('<h2\\b[^>]*data-sky-icon="'+key+'"').test(dialog),id);
  }

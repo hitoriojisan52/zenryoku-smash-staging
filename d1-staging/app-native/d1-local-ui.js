@@ -25,7 +25,7 @@
  function suspendParticipantFilter(el){const search=participantSearch(el);if(search){search.disabled=true;search.oninput=null;}}
  function resetParticipantFilter(el){if(el){suspendParticipantFilter(el);const search=participantSearch(el);if(search)search.value='';el.dataset.filter='attend';el.replaceChildren();}}
  function visitorSearch(target,rows){
-  const prefix=target.id==='d1AllVisitorCards'?'d1AllVisitor':'visitorAdmin',search=$(prefix+'Search'),count=$(prefix+'SearchCount'),practice=$(prefix+'Practice');
+  const prefix='visitorAdmin',search=$(prefix+'Search'),count=$(prefix+'SearchCount'),practice=$(prefix+'Practice');
   if(!search||!count)return;
   if(search.dataset.practice!==practice?.value){search.dataset.practice=practice?.value||'';search.value='';}
   const cards=Array.from(target.children);search.disabled=!rows.length;
