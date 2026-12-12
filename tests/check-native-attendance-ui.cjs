@@ -82,7 +82,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  }
  {
   for(const page of ['live.html','visitor-admin.html'])assert.match(assets[page],/id="visitorAdminSearch"[^>]*type="search"/);
-  assert.match(assets['live.html'],/id="d1AllVisitorSearch"/);
+  assert.doesNotMatch(assets['live.html'],/id="d1AllVisitorSearch"/);
   for(const js of ['visitor-approval.js','d1-visitor-admin-review.js'])assert.match(assets[js],/SMD1LocalUI\?\.visitorSearch\(target,rows\)/);
   const w={},search={value:'',dataset:{},disabled:true},count={textContent:''},practice={value:'PR1'};
   const doc={readyState:'loading',addEventListener(){},getElementById(id){return {visitorAdminSearch:search,visitorAdminSearchCount:count,visitorAdminPractice:practice}[id]}};
