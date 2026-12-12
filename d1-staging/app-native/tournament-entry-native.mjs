@@ -79,7 +79,7 @@ export async function saveEntryProfile({db,verifiedLineSubject:sub,body:b,auditH
    const before=rankView(rankRows[i*2][0],rankRows[i*2+1][0]),k=c.rankKind;
    if(before.basis.manualVersion!==c.basis.manualVersion||JSON.stringify(before.basis.event)!==JSON.stringify(c.basis.event))deny('conflict','ENTRY_STALE');
    if(before.rank===c.rank)deny('conflict','ENTRY_STALE');
-   const next=c.basis.manualVersion+1,child='profile-rank-'+h+'-'+k;
+   const next=c.basis.manualVersion+1,child='profile-rank-'+await hash(auditHmacKey,['entry.profile.rank.child.v1',b.operationId,h,k]);
    rankVersions[k]=next;
    rankWrites.push(...personalRankWriteStatements(db,m,k,c.basis,today,child,a.member_id,c.rank,'個人情報更新',at,h,before,{operationId:child,memberId:m,rankKind:k,version:next}));
   }
