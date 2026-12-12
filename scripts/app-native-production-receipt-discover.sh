@@ -5,6 +5,7 @@ umask 077
 export HOME="$RUNNER_TEMP/production-receipt-home"
 WORK="$RUNNER_TEMP/production-receipt-work"
 GENERATED="$RUNNER_TEMP/production-receipt-generated"
+CANDIDATE="$RUNNER_TEMP/production-receipt-v2-candidate"
 TITLE='全力☆スマッシュ 領収書専用補助GAS（本番・団体）'
 test "$GITHUB_REF" = refs/heads/main
 test "$GITHUB_RUN_ATTEMPT" = 1
@@ -22,8 +23,9 @@ test -n "$ZS_APP_PROD_GAS_CLASPRC_JSON"
 [[ "$RECEIPT_BOOTSTRAP_COMMITMENT" =~ ^[a-f0-9]{64}$ ]]
 test ! -e "$HOME" && test ! -e "$WORK"
 mkdir -m 700 "$HOME" "$WORK"
-trap 'rm -rf "$HOME" "$WORK" "$GENERATED"' EXIT
+trap 'rm -rf "$HOME" "$WORK" "$GENERATED" "$CANDIDATE"' EXIT
 node "$GITHUB_WORKSPACE/scripts/app-native-production-receipt.cjs" generate "$GENERATED"
+node "$GITHUB_WORKSPACE/scripts/app-native-production-receipt.cjs" generate-v2-candidate "$CANDIDATE"
 printf '%s' "$ZS_APP_PROD_GAS_CLASPRC_JSON" > "$HOME/.clasprc.json"
 unset ZS_APP_PROD_GAS_CLASPRC_JSON
 node -e 'try{JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))}catch{process.exit(1)}' "$HOME/.clasprc.json" 2>/dev/null
@@ -37,10 +39,18 @@ node -e 'const fs=require("fs"),v=JSON.parse(fs.readFileSync(process.argv[1]));i
 if ! clasp --json list-deployments > "$HOME/deployments.json" 2>"$HOME/err"; then echo 'PRODUCTION_RECEIPT_DEPLOYMENTS_FAILED'; exit 1; fi
 node -e 'const fs=require("fs"),v=JSON.parse(fs.readFileSync(process.argv[1]));if(!Array.isArray(v))process.exit(1);const a=v.filter(x=>Number.isInteger(x.versionNumber)&&x.versionNumber>0);if(a.length!==1||a[0].description!=="native-production-receipt-v2"||!/^[A-Za-z0-9_-]{30,180}$/.test(a[0].deploymentId))process.exit(1);fs.writeFileSync(process.env.HOME+"/version",String(a[0].versionNumber));fs.writeFileSync(process.env.HOME+"/deployment",a[0].deploymentId);' "$HOME/deployments.json" 2>/dev/null
 verify_files(){
- node -e 'const fs=require("fs"),assert=require("assert/strict");assert.deepEqual(fs.readdirSync(".").filter(x=>!x.startsWith(".")).sort(),["Code.js","appsscript.json"]);assert.equal(fs.readFileSync("Code.js","utf8").trim(),fs.readFileSync(process.argv[1]+"/Code.js","utf8").trim());assert.deepEqual(JSON.parse(fs.readFileSync("appsscript.json")),JSON.parse(fs.readFileSync(process.argv[1]+"/appsscript.json")));' "$GENERATED" 2>/dev/null
+ node -e 'const fs=require("fs"),assert=require("assert/strict");assert.deepEqual(fs.readdirSync(".").filter(x=>!x.startsWith(".")).sort(),["Code.js","appsscript.json"]);assert.equal(fs.readFileSync("Code.js","utf8").trim(),fs.readFileSync(process.argv[1]+"/Code.js","utf8").trim());assert.deepEqual(JSON.parse(fs.readFileSync("appsscript.json")),JSON.parse(fs.readFileSync(process.argv[1]+"/appsscript.json")));' "$1" 2>/dev/null
 }
-if ! clasp pull > "$HOME/pull.log" 2>"$HOME/err" || ! verify_files; then echo 'PRODUCTION_RECEIPT_HEAD_DRIFT'; exit 1; fi
-if ! clasp pull --versionNumber "$(cat "$HOME/version")" > "$HOME/pull.log" 2>"$HOME/err" || ! verify_files; then echo 'PRODUCTION_RECEIPT_VERSION_DRIFT'; exit 1; fi
+if ! clasp pull > "$HOME/pull.log" 2>"$HOME/err"; then echo 'PRODUCTION_RECEIPT_HEAD_DRIFT'; exit 1; fi
+EXPECTED="$GENERATED"
+PROBE_MODE="$RECEIPT_HELPER_ACTION"
+if ! verify_files "$EXPECTED"; then
+ test "$RECEIPT_HELPER_ACTION" = inspect
+ EXPECTED="$CANDIDATE"
+ PROBE_MODE=inspect-v2
+ if ! verify_files "$EXPECTED"; then echo 'PRODUCTION_RECEIPT_HEAD_DRIFT'; exit 1; fi
+fi
+if ! clasp pull --versionNumber "$(cat "$HOME/version")" > "$HOME/pull.log" 2>"$HOME/err" || ! verify_files "$EXPECTED"; then echo 'PRODUCTION_RECEIPT_VERSION_DRIFT'; exit 1; fi
 test "$(git -C "$GITHUB_WORKSPACE" ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
 echo 'PRODUCTION_RECEIPT_DEPLOYMENT_VERIFIED'
-node "$GITHUB_WORKSPACE/scripts/app-native-production-receipt-connect.cjs" "$HOME/deployment" "$RECEIPT_HELPER_ACTION"
+node "$GITHUB_WORKSPACE/scripts/app-native-production-receipt-connect.cjs" "$HOME/deployment" "$PROBE_MODE"
