@@ -213,6 +213,7 @@ const runner=String.raw`(async()=>{
  window.runGroupChecks=async()=>{
  $('d1ReceiptReviewClose').click();
  const actor={role:'admin',developerAvailable:true,notificationAvailable:true};
+ SMD1NotificationUI.setup({...actor,developerAvailable:false});check($('d1NoticeOpen').hidden&&$('d1NoticeOpen').disabled,'ordinary administrator cannot access history');SMD1NotificationUI.setup(actor);check(!$('d1NoticeOpen').hidden&&!$('d1NoticeOpen').disabled,'developer history available');
  const confirmation=()=>$('d1SharedConfirm');
  const name=$('d1GroupConfigName'),save=$('d1GroupConfigSave');
  const openSettings=async()=>{

@@ -38,12 +38,12 @@ with sync_playwright() as p:
  page.locator('[data-entry-member="alice"] > summary').click();expect(page.get_by_role('button',name='既存権限変更').first).to_be_visible()
  assert page.get_by_label('協会登録年度').count()==0 and page.get_by_label('協会登録状況').count()==0;assert page.get_by_label('性別',exact=True).count()==0 and page.get_by_label('生年月日',exact=True).count()==0;assert page.get_by_role('button',name='大会用情報を保存').count()==0
  expect(page.get_by_role('searchbox')).to_have_value('ﾊﾅｺ');expect(page.locator('[data-entry-member="alice"]')).to_have_attribute('open','');assert page.evaluate('writes.length')==0
- page.locator('[data-entry-ranks="alice"] > summary').click();page.get_by_label('個人ランク（空欄で未設定）').first.fill('3部');page.get_by_label('変更理由（必須）').first.fill('架空の理由');page.get_by_role('button',name='シングルスランク保存').first.click();expect(page.locator('[data-entry-ranks="alice"]')).to_have_attribute('open','');assert page.evaluate('writes.length')==1
- page.locator('#d1AdminNoticeControl button').click();expect(page.locator('#d1AdminNoticeControl [data-entry-notice=global] button')).to_have_attribute('aria-pressed','false');assert page.evaluate('writes.length')==2
- page.get_by_role('searchbox').fill('ﾀﾛｳ');page.locator('[data-entry-member="admin"] > summary').click();page.locator('[data-entry-section="admin:adminNotice"] > summary').click();page.locator('[data-entry-member=admin] [data-entry-notice=member] button').click();expect(page.locator('[data-entry-member=admin] [data-entry-notice=member] button')).to_have_attribute('aria-pressed','true');assert page.evaluate('writes.length')==3
+ expect(page.locator('[data-entry-ranks]')).to_have_count(0);expect(page.get_by_role('button',name='シングルスランク保存')).to_have_count(0)
+ page.locator('#d1AdminNoticeControl button').click();expect(page.locator('#d1AdminNoticeControl [data-entry-notice=global] button')).to_have_attribute('aria-pressed','false');assert page.evaluate('writes.length')==1
+ page.get_by_role('searchbox').fill('ﾀﾛｳ');page.locator('[data-entry-member="admin"] > summary').click();page.locator('[data-entry-section="admin:adminNotice"] > summary').click();page.locator('[data-entry-member=admin] [data-entry-notice=member] button').click();expect(page.locator('[data-entry-member=admin] [data-entry-notice=member] button')).to_have_attribute('aria-pressed','true');assert page.evaluate('writes.length')==2
  page.get_by_role('searchbox').fill('ﾊﾅｺ');page.locator('[data-entry-member="alice"] > summary').click() if not page.locator('[data-entry-member="alice"]').get_attribute('open')=='' else None
  page.evaluate("sessionStorage.setItem('entry-candidate-admin',JSON.stringify({kind:'rank',operationId:'entry-123'}));render()")
- expect(page.get_by_role('button',name='シングルスランク保存').first).to_be_disabled();page.get_by_role('button',name='大会機能の結果照会').click();assert page.evaluate('lookups')==1;assert page.evaluate('writes.length')==3
+ expect(page.get_by_text('個人情報設定で未確認の保存結果を照会してください。再送しないでください。')).to_be_visible();expect(page.get_by_role('button',name='大会機能の結果照会')).to_have_count(0);assert page.evaluate('lookups')==0;page.evaluate("sessionStorage.setItem('entry-candidate-admin',JSON.stringify({kind:'notice',operationId:'entry-123'}));render()");page.get_by_role('button',name='大会機能の結果照会').click();assert page.evaluate('lookups')==1;assert page.evaluate('writes.length')==2
  page.evaluate("delete snapshot.entryNotice;render()")
  expect(page.locator('details[data-entry-member]')).to_have_count(2);expect(page.locator('[data-entry-notice], [data-entry-section], [data-entry-ranks]')).to_have_count(0);expect(page.get_by_text('既存権限変更',exact=True)).to_have_count(2)
  page.get_by_role('button',name='クリア',exact=True).click()
@@ -74,6 +74,6 @@ with sync_playwright() as p:
  page.evaluate("snapshot.actorMemberId='other-admin';render()")
  expect(page.get_by_role('searchbox')).to_have_value('')
  expect(page.locator('details[data-entry-member][open]')).to_have_count(0)
- assert page.evaluate('writes.length')==3 and page.evaluate('lookups')==1
+ assert page.evaluate('writes.length')==2 and page.evaluate('lookups')==1
  assert not errors,errors;b.close()
-print('PASS member card fixture: initial collapse, kana search, personal fields absent, rank mutation, retained expansion, pending lookup, feature off roster, 50 users, kana/kanji/group, retained state, zero extra requests')
+print('PASS member card fixture: initial collapse, kana search, personal fields absent, rank controls moved, retained expansion, pending lookup, feature off roster, 50 users, kana/kanji/group, retained state, zero extra requests')
