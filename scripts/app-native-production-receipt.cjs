@@ -119,9 +119,9 @@ if(require.main===module){try{
   console.log('PRODUCTION_GOOGLE_ACCOUNT_VERIFIED');
  }else if(mode==='commitment'){
   fs.appendFileSync(process.env.GITHUB_OUTPUT,'public_commitment='+commitment(process.env.ZS_APP_PROD_KEY_SEED)+'\n');
- }else if(mode==='generate'){
+ }else if(mode==='generate'||mode==='generate-v2-candidate'){
   const out=process.argv[3],c=process.env.RECEIPT_BOOTSTRAP_COMMITMENT;if(!out||fs.existsSync(out)||!/^[a-f0-9]{64}$/.test(c||''))fail('DESTINATION');
-  const p=prepareProductionReceipt(fs.readFileSync(path.join(root,'gas-native-receipt-stage/Code.gs'),'utf8'),fs.readFileSync(path.join(root,'gas-native-receipt-stage/appsscript.json'),'utf8'));
+  const p=(mode==='generate'?prepareProductionReceipt:prepareProductionReceiptProtocolV2Candidate)(fs.readFileSync(path.join(root,'gas-native-receipt-stage/Code.gs'),'utf8'),fs.readFileSync(path.join(root,'gas-native-receipt-stage/appsscript.json'),'utf8'));
   fs.mkdirSync(out,{mode:0o700});fs.writeFileSync(path.join(out,'Code.js'),p.code.replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',c),{flag:'wx',mode:0o600});fs.writeFileSync(path.join(out,'appsscript.json'),p.manifest,{flag:'wx',mode:0o600});
  }else fail('MODE');
 }catch(e){console.error(/^PRODUCTION_RECEIPT_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_NO_GO_UNKNOWN');process.exitCode=1}}

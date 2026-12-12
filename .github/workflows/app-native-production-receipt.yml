@@ -7,7 +7,7 @@ on:
         type: string
         required: true
       approval:
-        description: 20261203-prd-receipt-connect or 20261203-prd-receipt-inspect
+        description: 20261203-prd-receipt-connect / 20261203-prd-receipt-inspect / 20261212-prd-receipt-v2-1094 (one time)
         type: string
         required: true
 permissions:
@@ -57,3 +57,28 @@ jobs:
           RECEIPT_HELPER_APPROVAL: ${{ inputs.approval }}
           RECEIPT_EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: bash scripts/app-native-production-receipt-discover.sh
+  # Separate owner-approved #1094 mutation; never reachable from inspect/connect.
+  recover-v2:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.run_number == 5 && github.actor == 'hitoriojisan52' && inputs.expected_sha == github.sha && inputs.approval == '20261212-prd-receipt-v2-1094'
+    environment: app-native-business-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tests/check-native-receipt-helper-bootstrap.cjs
+          node tests/check-app-native-production-receipt.cjs
+          node tests/check-app-native-production-receipt-connect.cjs
+          node --check scripts/app-native-production-receipt-recover.cjs
+          bash -n scripts/app-native-production-receipt-discover.sh
+      - run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
+      - name: Update only the pinned existing production receipt deployment
+        env:
+          ZS_APP_PROD_GAS_CLASPRC_JSON: ${{ secrets.ZS_APP_PROD_GAS_CLASPRC_JSON }}
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+          RECEIPT_HELPER_APPROVAL: ${{ inputs.approval }}
+          RECEIPT_EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: node scripts/app-native-production-receipt-recover.cjs
