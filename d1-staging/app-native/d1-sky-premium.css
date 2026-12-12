@@ -215,7 +215,7 @@ body.stage-ui[data-sky-theme] :is(#list,#participantCards,#participantViewCards,
 body[data-sky-theme] #manageDialog .manage-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
 /* One consistent content width for ordinary pages; financial table and court board are wider. */
 body.stage-ui[data-sky-theme] > main.container:not(.match-container),body.stage-ui[data-sky-theme].visitor-page > main:is(#visitorAdminDialog,#visitorDialog,#scheduleDialog,#participantViewShell).visitor-shell,body[data-sky-theme] .attendance-shell,body[data-sky-theme] .smash-shell{width:100%;max-width:920px;box-sizing:border-box;margin-inline:auto;}
-body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#visitorAdminDialog,#d1AllVisitorDialog,#memberAccessDialog,#d1TournamentDialog,#manageDialog,#d1AuditDialog,#d1AuditHistoryDialog,#d1PersonalInfoDialog){width:calc(100% - 16px);max-width:920px;box-sizing:border-box;}
+body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#visitorAdminDialog,#d1AllVisitorDialog,#memberAccessDialog,#d1TournamentDialog,#manageDialog,#d1AuditDialog,#d1AuditHistoryDialog,#d1PersonalInfoDialog,#d1ReceiptReviewDialog){width:calc(100% - 16px);max-width:920px;box-sizing:border-box;}
 body[data-sky-theme] .sky-home-title{display:flex;flex-direction:column;align-items:flex-start;gap:0;line-height:1.2;font-size:clamp(13px,3.5vw,19px);white-space:nowrap;}
 body[data-sky-theme] .sky-home-title::before{display:none;}
 body[data-sky-theme] :is(.stage-dialog-toolbar>h2,.app-header>h1,.visitor-page-header>h1,.attendance-header>h1,h1[data-sky-icon]){color:#174d7a;}
@@ -227,8 +227,8 @@ body[data-sky-theme] #participantViewCards .participant-card-name-group{grid-col
 body[data-sky-theme] #participantViewCards .participant-card-memo{padding-inline-start:calc(3ch + 5px);}
 body[data-sky-theme] #list .type.long-press-type{background:#e8edf2;color:#435361;border:1px solid #d8e2e9;border-radius:4px;font-size:11px;line-height:1.35;}
 body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog{max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;}
-body[data-sky-theme] #memberAccessDialog .sky-access-section,body[data-sky-theme] #memberAccessDialog .access-history-v2{border:1px solid var(--sky-border);border-radius:8px;padding:6px 8px;margin:6px 0;}
-body[data-sky-theme] #memberAccessDialog :is(.sky-access-section,.access-history-v2)>summary{font-weight:700;color:#174d7a;cursor:pointer;padding:5px 0;}
+body[data-sky-theme] :is(#memberAccessDialog,#d1PersonalInfoDialog) .sky-access-section,body[data-sky-theme] #memberAccessDialog .access-history-v2{border:1px solid var(--sky-border);border-radius:8px;padding:6px 8px;margin:6px 0;}
+body[data-sky-theme] :is(#memberAccessDialog,#d1PersonalInfoDialog) :is(.sky-access-section,.access-history-v2)>summary{font-weight:700;color:#174d7a;cursor:pointer;padding:5px 0;}
 body[data-sky-theme] #memberAccessDialog :is(#memberAccessPending,#memberAccessMembers){max-height:none;overflow:visible;}
 body[data-sky-theme] #memberAccessDialog .native-notice-toggle{display:flex;justify-content:space-between;align-items:center;gap:8px;}
 body[data-sky-theme] #memberAccessDialog .native-notice-toggle button[aria-pressed]{position:relative;flex:none;margin-inline-start:auto;width:64px;min-width:64px;height:30px;padding:2px 3px 2px 22px;border-radius:18px!important;background:#d6dfe7;background-image:none!important;color:#34495c;font-size:11px;box-shadow:none;}
@@ -389,7 +389,7 @@ body[data-sky-theme] #memberAccessDialog .member-roster-kana{display:grid;grid-t
 body[data-sky-theme] #memberAccessDialog .member-roster-kana button{min-width:0;min-height:40px;padding:3px 0;font-size:14px;line-height:1.2;}
 body[data-sky-theme] #memberAccessDialog .member-roster-kana button[aria-pressed=true]{background:#1765a0;background-image:none;color:#fff;border-color:#1765a0;font-weight:700;}
 body[data-sky-theme] #memberAccessDialog .member-roster-count{font-size:12px;color:#526779;text-align:right;}
-body[data-sky-theme] #memberAccessDialog details[data-entry-member]{margin:0;padding:3px 7px;}
+body[data-sky-theme] :is(#memberAccessDialog details[data-entry-member],#d1PersonalInfoDialog details[data-personal-member]){margin:0;padding:3px 7px;}
 body[data-sky-theme] #memberAccessDialog .entry-member-summary{display:flex;align-items:center;gap:6px;min-height:42px;list-style:none;}
 body[data-sky-theme] #memberAccessDialog .entry-member-summary::-webkit-details-marker{display:none;}
 body[data-sky-theme] #memberAccessDialog .entry-member-summary::after{content:'▾';flex:none;margin-inline-start:auto;color:#174d7a;}
