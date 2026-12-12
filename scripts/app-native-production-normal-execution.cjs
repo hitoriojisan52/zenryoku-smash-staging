@@ -13,6 +13,7 @@ const {validateClosure,rateSample,requireFresh}=require('./app-native-production
 const {makePlan,verifyBatch,ordinarySchemaPlan,verifyOrdinarySchema,makeInitialFriendshipPlan,verifyInitialFriendshipBatch,verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
 const {complete}=require('./app-native-production-upload-diagnostic.cjs');
 const {supplyVersionInputs}=require('./app-native-production-metadata.cjs');
+const {verifyNormalReceiptCompatibility}=require('./app-native-production-receipt-connect.cjs');
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle,materializeInitialReleaseBundle}=require('./app-native-production-normal-package.cjs');
@@ -1437,6 +1438,13 @@ async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fet
  const preparedInput={...prepared.privateTarget,databaseId:apac.database},target=validateProductionTarget(preparedInput);
  if(prepared.expectedTarget?.workerId!==workerId||targetCommitment(prepared.expectedTarget)!==targetHash||prepared.privateTarget.databaseId!==apac.sourceDb||target.accountId!==account||target.revision!==pin.revision||prepared.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.lineConsoleEvidenceVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineAuthenticationVerified!==false)fail('PUBLIC_METADATA');
  const input=pin.nrRecovery?{...preparedInput,revision:pin.nrRecovery.revision}:preparedInput;
+ // #1094: read-only signed probes before normal version/activation mutations.
+ // No CF/D1 calls or retries, no bootstrap, no receipt/claim/file writes.
+ // Existing preparation, metadata, authorization and quota gates remain.
+ await authorize();
+ if(await verifyNormalReceiptCompatibility({input,seed:env.ZS_APP_PROD_KEY_SEED,report:name=>report(name,{})})!==true)fail('RECEIPT_COMPATIBILITY');
+ await authorize();
+ report('NORMAL_RECEIPT_COMPATIBILITY_VERIFIED',{protocol:2,probes:3});
  const pins={targetHash:targetCommitment({accountId:account,workerId,databaseId:target.databaseId}),sourceRevision:pin.priorRevision,activeVersionHash:pin.priorVersionHash,activeDeploymentHash:pin.priorDeploymentHash,packageDigest:pin.priorPackageDigest,assetDigest:pin.assetDigest,activeNumber:pin.activeNumber,versionCount:pin.versionCount,deploymentCount:pin.deploymentCount,priorTagPrefix:pin.priorTagPrefix,nrRefreshTransition:pin.nrRefreshTransition};
  // Approved HEAD/tree only. Build tool receives no production credentials.
  let pack;
@@ -1530,6 +1538,13 @@ async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,g
  const auth=ordinaryAuthorizations.get(authorize);
  if(!auth||typeof fetcher!=='function'||typeof proveMain!=='function'||await authorize()!==true)fail('ORDINARY_RUNNER_NOT_ACTIVE');
  const pin=auth.claim(),{input,workerId,proof,token,zoneToken,analytics,window}=await prepareOrdinaryMetadata({env,authorize,proveMain,fetcher,githubFetcher,clock,report,root,pin});
+ // #1094: read-only signed probes before normal version/activation mutations.
+ // No CF/D1 calls or retries, no bootstrap, no receipt/claim/file writes.
+ // Existing preparation, metadata, authorization and quota gates remain.
+ await authorize();
+ if(await verifyNormalReceiptCompatibility({input,seed:env.ZS_APP_PROD_KEY_SEED,report:name=>report(name,{})})!==true)fail('RECEIPT_COMPATIBILITY');
+ await authorize();
+ report('NORMAL_RECEIPT_COMPATIBILITY_VERIFIED',{protocol:2,probes:3});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prod-ordinary-'));
  try{
   const pack=materializeBundle({input,root,dir,runtimeDir,builtAt:new Date(window()).toISOString(),pdfDist}),assets=loadPdfAssets(pdfDist);

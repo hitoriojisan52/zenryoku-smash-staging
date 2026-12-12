@@ -72,6 +72,11 @@ mod.require=p=>{
  if(p==='./app-native-production-closure-diagnostic.cjs')return {...r,inventoryState:(v,d,c)=>inventoryState(v,d,c,versionHash(id(2)),versionHash(id(3)),deploymentCommitment(old[1].id)),inspectOnly:async({fetcher,onTarget})=>{
   for(let i=0;i<17;i++)await fetcher(root+'workers/workers?page=1&per_page=100',o);
   await fetcher(root+wp+'/versions?page=1&per_page=100',o);await fetcher(root+sp+'/deployments?page=1&per_page=100',o);onTarget({...target,activeVersionId:id(4)});return closed}};
+ if(p==='./app-native-production-receipt-connect.cjs')return {...r,verifyNormalReceiptCompatibility:async({input,seed,report})=>{
+  assert.equal(input.receiptDeploymentId,'fixture-production-gas-deployment');
+  if(seed==='x'.repeat(64))throw Error('FIXTURE_RECEIPT_PROTOCOL_UNAVAILABLE');
+  assert.equal(seed,env.ZS_APP_PROD_KEY_SEED);report('FIXTURE_RECEIPT_SIGNED_PROBE');return true;
+ }};
  if(p==='./app-native-production-metadata.cjs')return {...r,supplyVersionInputs:async({env:metaEnv,fetcher,state})=>{
   for(const p of ['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100',wp])await fetcher(root+p,o);
   return {privateTarget:state==='public-apac-pair'?{...input,databaseId:apacFixturePins.sourceDb}:metaEnv.GITHUB_SHA===revision?input:{...input,revision:metaEnv.GITHUB_SHA},expectedTarget:state==='public-apac-pair'?publicSourceTarget:target,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false}}};
@@ -666,11 +671,12 @@ async function publicRunnerFixture(fault,recovering=false){
   }
   throw Error('unexpected mutation '+p);
  };
- const run=()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env:authEnv,authorize:auth,proveMain,fetcher,githubFetcher,clock:()=>now});
- if(fault)await assert.rejects(run);else{
+ const run=()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env:fault==='receipt-protocol'?{...authEnv,ZS_APP_PROD_KEY_SEED:'x'.repeat(64)}:authEnv,authorize:auth,proveMain,fetcher,githubFetcher,clock:()=>now});
+ if(fault==='receipt-protocol')await assert.rejects(run,/FIXTURE_RECEIPT_PROTOCOL_UNAVAILABLE/);else if(fault)await assert.rejects(run);else{
   const r=await run();assert.equal(r.state,'public-code-update-verified');assert.equal(r.activeVersion,10);assert.equal(r.healthVerified,true);assert.equal(r.rowsWritten,0);assert.equal(r.configurationWrites,0);assert.equal(r.rowsRead,recovering?528:792);assert.equal(r.versionUploads,recovering?0:1);if(recovering){assert.equal(r.nrRefreshEnabled,true);assert.equal(r.revision,recoveryRevision);assert.equal(r.executionRevision,revision);}assert.equal(r.apiCalls,calls.length-probes.length);assert.equal(probes.length,4);assert.equal(sqls.length,recovering?2:3);
  }
- assert.deepEqual(writes,recovering?(['quota','drift'].includes(fault)?[]:['deploy']):fault==='quota'?[]:fault==='drift'||fault==='unknown-upload'?['upload']:['upload','deploy']);
+ assert.deepEqual(writes,recovering?(['quota','drift','receipt-protocol'].includes(fault)?[]:['deploy']):['quota','receipt-protocol'].includes(fault)?[]:fault==='drift'||fault==='unknown-upload'?['upload']:['upload','deploy']);
+ if(fault==='receipt-protocol')assert.equal(sqls.length,0);
  const count=calls.length;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls.length,count);
 }
 
@@ -1490,6 +1496,7 @@ async function observeOrdinary(mode,initialRelease=false){
  assert.throws(()=>mod.exports.publicOrdinaryMode({inputs:{ordinary_public_update:'true',ordinary_closed_update:'true'}}),/PUBLIC_MODE/);
  await assert.rejects(()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain:async()=>true,fetcher:async()=>{throw Error('unexpected transport')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
  for(const fault of [null,'quota','drift','unknown-upload','unknown-deploy','health'])await publicRunnerFixture(fault);
+ await publicRunnerFixture('receipt-protocol');
  for(const fault of [null,'quota','drift','unknown-deploy','health'])await publicRunnerFixture(fault,true);
  console.log('Public ordinary scoped provider runner: success and five stop/no-retry cases; exact SQL/HTTP/immutable mutations PASS');
  console.log('Public ordinary owner authorization: exact public permit, separate mode/ref, replay and legacy exception rejection PASS');

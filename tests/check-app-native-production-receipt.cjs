@@ -103,4 +103,40 @@ eq(noSave.ok,true);eq(noSave.data.status,'not_saved');eq(noSave.data.reason,'REC
 eq(props.get('ZS_RECEIPT_ACL_SHA256'),snapshot.get('ZS_RECEIPT_ACL_SHA256'));
 eq(props.get('ZS_RECEIPT_KEY'),snapshot.get('ZS_RECEIPT_KEY'));
 
-console.log('Production receipt: shared ACL, exact folder pin, no repeated discovery, isolated key and locked bootstrap: '+n+' checks PASS');
+// Actual normal binding profile + actual generated legacy/repaired GAS +
+ // real HMAC Worker client. No network or real data.
+(async()=>{
+ const {requiredReceiptProbeMode,verifyReceiptCompatibility,verifyNormalReceiptCompatibility}=require('../scripts/app-native-production-receipt-connect.cjs');
+ const {publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
+ const {spec}=require('../scripts/app-native-production-target.cjs');
+ const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
+ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
+ const {bindings}=publicBindingPlan(input,{lastAccessSchemaVerified:true});
+ eq(requiredReceiptProbeMode(bindings),'inspect-v2');
+ for(const name of ['ZS_APP_STAGE_RECEIPT_ENABLED','APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED','APP_NATIVE_RECEIPT_RECOVERY_V2','APP_NATIVE_RECEIPT_LEGACY_CLOSE_ENABLED','APP_NATIVE_RECEIPT_OPTIONAL_ENABLED']){
+  reject(()=>requiredReceiptProbeMode(bindings.filter(b=>b.name!==name)));
+  reject(()=>requiredReceiptProbeMode(bindings.map(b=>b.name===name?{...b,text:'false'}:b)));
+ }
+ reject(()=>requiredReceiptProbeMode([...bindings,bindings.find(b=>b.name==='APP_NATIVE_RECEIPT_RECOVERY_V2')]));
+ await assert.rejects(()=>verifyNormalReceiptCompatibility({input,seed}),/COMPATIBILITY_TARGET/);n++;
+ const actions=[],events=[],initialProps=new Map(props),initialCreated=created;
+ const store=createReceiptGasStore({url:'https://script.google.com/macros/s/'+input.receiptDeploymentId+'/exec',key,fetcher:async(url,o)=>{
+  assert.equal(url,'https://script.google.com/macros/s/'+input.receiptDeploymentId+'/exec');
+  assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
+  const envelope=JSON.parse(o.body),request=JSON.parse(envelope.body);
+  assert.ok(['probe','probe-v2','probe-close'].includes(request.action));
+  actions.push(request.action);
+  return new Response(JSON.stringify(post(envelope)),{status:200});
+ }});
+ const load=x=>vm.runInContext(x.code.replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',commit).replace(target.folderHash,hash).split(target.accountHash).join(ownerHash),context);
+ load(g);context.receiptJson_=fakeMeta;context.receiptParallel_=paths=>paths.map(fakeMeta);
+ await assert.rejects(()=>verifyReceiptCompatibility({bindings,store,report:x=>events.push(x)}),/PROBE_V2_FAILED/);n++;
+ eq(actions,['probe','probe-v2']);eq(events,['PRODUCTION_RECEIPT_SIGNED_PROBE_VERIFIED']);
+ actions.length=0;events.length=0;
+ load(candidate);context.receiptJson_=fakeMeta;context.receiptParallel_=paths=>paths.map(fakeMeta);
+ eq(await verifyReceiptCompatibility({bindings,store,report:x=>events.push(x)}),true);
+ eq(actions,['probe','probe-v2','probe-close']);
+ eq(events,['PRODUCTION_RECEIPT_SIGNED_PROBE_VERIFIED','PRODUCTION_RECEIPT_SIGNED_V2_VERIFIED','PRODUCTION_RECEIPT_SIGNED_CLOSE_VERIFIED']);
+ eq(created,initialCreated);eq(props,initialProps);
+ console.log('Production receipt: shared ACL, exact folder pin, no repeated discovery, isolated key and locked bootstrap: '+n+' checks PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});

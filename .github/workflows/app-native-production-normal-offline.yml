@@ -29,6 +29,11 @@ on:
       - 'tests/check-app-native-production-developer.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-normal-package.cjs'
+      - 'scripts/app-native-production-receipt.cjs'
+      - 'scripts/app-native-production-receipt-connect.cjs'
+      - 'gas-native-receipt-stage/**'
+      - 'd1-staging/app-native/receipt-gas-store.mjs'
+      - 'tests/check-app-native-production-receipt.cjs'
       - 'scripts/app-native-build-assets.cjs'
       - 'tests/check-app-native-build-assets.cjs'
       - 'tests/check-app-native-production-normal-workerd.cjs'
@@ -67,6 +72,7 @@ jobs:
           node --check scripts/app-native-production-normal.cjs
           node tests/check-app-native-build-assets.cjs
           node tests/check-app-native-production-normal.cjs
+          node tests/check-app-native-production-receipt.cjs
           node tests/check-app-native-production-apac-migration.cjs
           node tests/check-app-native-production-apac-version.cjs
           node tests/check-app-native-production-developer.cjs
