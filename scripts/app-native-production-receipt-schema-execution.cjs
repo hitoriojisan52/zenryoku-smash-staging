@@ -50,7 +50,7 @@ async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const parse=c=>{try{return JSON.parse(c.body)}catch{need(false,'RECORD')}};
  let original=null,at=null,until=null,failed=false,busy=false,checks=0,claimed=false;
  const check=async()=>{
-  at=null;need(!failed&&!busy&&++checks<=3,'AUTH_REPEAT');busy=true;
+  at=null;need(!failed&&!busy&&++checks<=5,'AUTH_REPEAT');busy=true;
   try{
    need(await proveMain(rev)===true,'MAIN');
    const p=await get('/issues/comments/'+id);need(record(p,id),'PERMIT');const v=parse(p);
@@ -96,39 +96,64 @@ function verifyLiveBindings(active,settings){
  need(m&&digest('receiptDeploymentIds',m[1])==='ae007da9b6e5fa1f25b384b851f4d330e47707e657866f6361e6b0e4f7da7433'&&b.some(x=>x.name==='APP_NATIVE_RECEIPT_GAS_KEY'&&x.type==='secret_text'),'RECEIPT_TARGET');
  return {bindings:b,receiptUrl:u.text};
 }
+// Snapshot uses capped ordered queries (catalog <=512, 3 tables <=2001).
+// Reserve the larger of a conservative scan allowance and observed cost plus
+// catalog growth. Guard allowance assumes the existing indexed terminal lookup;
+// it is a planning estimate, not a provider-enforced SQL consumption cap.
+function readBudget(before){
+ const audit=before.counts[snapshotPlan().tables.findIndex(t=>t.name==='operation_audit')];
+ need(nonneg(audit)&&audit<=2000&&nonneg(before.rowsRead),'READ_BUDGET');
+ const post=Math.max(7000,before.rowsRead+512),guard=2*(2048+8*audit);
+ const ddl=limits.maxRead-before.rowsRead-post;
+ need(ddl>=guard&&ddl<50000,'READ_BUDGET');
+ return {post,ddl,guard};
+}
+// Shared final send boundary: reject stale or exhausted evidence BEFORE the
+// transport is invoked; only a real dispatch attempt is marked as uncertain.
+function dispatchSql({sample,clock,assertLocal,reserve,room,dispatch,fetcher}){
+ requireFresh(sample,clock());assertLocal();room();
+ need(sample.remaining>70,'REST_RESERVE');reserve();
+ requireFresh(sample,clock());assertLocal();room();
+ dispatch();return fetcher();
+}
 // Pure order/one-shot contract; injected callbacks carry no authority. The
 // real executor below additionally fences target, permission, URL and body.
 function createSequence({observe,probe,measure,read,bookmark,authorize,fresh,write,bracket,clock=Date.now,report=()=>{}}={}){
  need([observe,probe,measure,read,bookmark,authorize,fresh,write,bracket,clock,report].every(f=>typeof f==='function'),'SEQUENCE_CONFIG');
  let attempted=false;
  return async()=>{
-  need(!attempted,'REPEAT');attempted=true;let sent=false,reads=0;
+  need(!attempted,'REPEAT');attempted=true;let sent=false,acked=false,reads=0;
   const p=productionReceiptSchemaPlan();
   try{
    const initial=await observe();need(initial?.verified===true,'TARGET');need(await probe(initial)===true,'PROBE');
    const quota=await measure();const room=()=>verifyQuota(quota,clock());room();
    const first=await bookmark();need(/^[a-f0-9-]{20,128}$/.test(first||''),'BOOKMARK');
-   const at=new Date(clock()).toISOString(),before=verifySnapshot(await read(),false);reads+=before.rowsRead;
+   const before=verifySnapshot(await read(),false);reads+=before.rowsRead;
    need(reads<limits.maxRead&&before.catalogDigest===p.beforeDigest,'BEFORE');
+   const budget=readBudget(before);
+   // Timestamp must resolve to the same bookmark; never expose the bookmark or
+   // individual rows. A later authorized read can recover the point by time.
+   const at=new Date(clock()).toISOString();
    need(same(await observe(),initial),'TARGET_CHANGED');
+   need(await bookmark(at)===first,'RECOVERY_POINT_MISMATCH');
    need(await bookmark()===first,'CONCURRENT_WRITE');
+   report('RECOVERY_POINT_VERIFIED',{capturedAt:at,bookmarkDigest:hash(first),catalogDigest:before.catalogDigest,dataDigest:before.dataDigest,counts:before.counts,tableOrder:snapshotPlan().tables.map(t=>t.name),activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,planDigest:p.digest,rowsRead:before.rowsRead,postReadReserve:budget.post,guardReadEstimate:budget.guard,ddlReadLimit:budget.ddl});
    need(await authorize()===true,'AUTH');room();
    const pre=await fresh();requireFresh(pre,clock());room();
-   report('RECOVERY_POINT_VERIFIED',{capturedAt:at,bookmarkDigest:hash(first)});
-   // The 18-statement atomic DDL has its own exact catalog and pending guards.
-   // Set the consumed flag BEFORE invoking transport; failure is not replayable.
-   sent=true;report('DDL_INTENT',{statements:18,planDigest:p.digest});
-   const body=await write(p.batch,pre);
-   const ack=verifyProductionReceiptSchemaBatch(body,{rowsReadLimit:limits.maxRead-reads,rowsWrittenLimit:limits.maxWrite});reads+=ack.rowsRead;
+   need(pre.remaining>70,'REST_RESERVE');
+   const body=await write(p.batch,pre,()=>{need(!sent,'REPEAT');report('DDL_INTENT',{statements:18,planDigest:p.digest});sent=true});
+   need(sent,'DDL_NOT_DISPATCHED');
+   const ack=verifyProductionReceiptSchemaBatch(body,{rowsReadLimit:budget.ddl,rowsWrittenLimit:limits.maxWrite});reads+=ack.rowsRead;acked=true;
    report('DDL_ACK_NOT_FINAL',{rowsRead:ack.rowsRead,rowsWritten:ack.rowsWritten});
    need(await bracket(pre)===true,'REST_BRACKET');
    const second=await bookmark();need(/^[a-f0-9-]{20,128}$/.test(second||''),'BOOKMARK');
+   need(limits.maxRead-reads>=budget.post,'POST_READ_BUDGET');room();
    const after=verifySnapshot(await read(),true);reads+=after.rowsRead;
    need(reads<=limits.maxRead&&after.catalogDigest===p.afterDigest&&before.dataDigest===after.dataDigest&&same(before.counts,after.counts),'DATA_OR_CATALOG_DRIFT');
    need(await bookmark()===second,'CONCURRENT_WRITE');
    need(same(await observe(),initial)&&await authorize()===true,'FINAL_TARGET');room();
    return Object.freeze({state:'receipt-schema-verified',version:13,tables:61,objectsBefore:166,objectsAfter:178,ddlBatches:1,rowsRead:reads,rowsWritten:ack.rowsWritten,accountingAuditPreserved:true,bookmarkVerified:true,workerInvocations:0,deploymentPosts:0,retryAllowed:false});
-  }catch(e){if(sent)need(false,'RESULT_UNKNOWN_NO_RETRY');throw e}
+  }catch(e){report('STOP',{state:sent?(acked?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',retryAllowed:false});if(sent)need(false,'RESULT_UNKNOWN_NO_RETRY');throw e}
  };
 }
 async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
@@ -138,7 +163,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,queryUrl=prefix+'d1/database/'+apac.database+'/query',bookmarkUrl=prefix+'d1/database/'+apac.database+'/time_travel/bookmark',zoneUrl=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const start=clock(),day=new Date(start).toISOString().slice(0,10),tick=()=>{const n=clock();need(n>=start&&n-start<300000&&new Date(n).toISOString().slice(0,10)===day,'WINDOW');return n};
  const fixedBody=JSON.stringify({batch:productionReceiptSchemaPlan().batch}),readBody=JSON.stringify({batch:snapshotPlan().batch}),headers={authorization:'Bearer '+token,'content-type':'application/json'};
- let calls=0,workerId=null,workerVersion=null,receipt=null,measuring=false,reading=false,armed=false,sent=false,bookmarkCalls=0,readCalls=0,mutationHeaders=null;
+ let calls=0,workerId=null,workerVersion=null,receipt=null,measuring=false,reading=false,armed=false,sent=false,bookmarkCalls=0,readCalls=0,mutationHeaders=null,sqlSample=null,quota=null,onDispatch=null;
  const rate=createBoundedReadRate({report});
  const send=async(url,o)=>{
   tick();need(++calls<=limits.maxCfCalls&&o?.redirect==='manual','HTTP_SCOPE');
@@ -146,7 +171,10 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
   else if(o.method==='POST'&&url===root+'graphql')need(measuring&&o.headers?.authorization==='Bearer '+analytics,'QUOTA_SCOPE');
   else if(o.method==='POST'&&url===queryUrl){
    need(o.headers?.authorization==='Bearer '+token,'SQL_SCOPE');
-   if(reading&&o.body===readBody){}else{need(armed&&!sent&&o.body===fixedBody,'DDL_SCOPE');auth.local();sent=true;armed=false}
+   const read=reading&&o.body===readBody;
+   if(!read)need(armed&&!sent&&o.body===fixedBody&&typeof onDispatch==='function','DDL_SCOPE');
+   const r=await dispatchSql({sample:sqlSample,clock:tick,assertLocal:auth.local,reserve:rate.before,room:()=>verifyQuota(quota,tick()),dispatch:()=>{if(!read){onDispatch();sent=true;armed=false}},fetcher:()=>fetcher(url,o)});
+   need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
   }else need(false,'HTTP_SCOPE');
   const r=await fetcher(url,o);need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
  };
@@ -168,19 +196,21 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
  const bounded=async(url,o,credential)=>{rate.before();const r=await send(url,o);rate.after({headers:r.headers,credential,status:r.status});return r};
  const fresh=async()=>{const r=await bounded(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap');const at=tick(),b=await r.json();checkWorker(complete(b,1)[0]);const s=rateSample(r.headers,at);requireFresh(s,tick());return s};
  const read=async()=>{
-  need(++readCalls===(sent?2:1)&&!reading,'READ_SCOPE');reading=true;
-  try{const r=await bounded(queryUrl,{method:'POST',redirect:'manual',headers,body:readBody,signal:AbortSignal.timeout(30000)},'bootstrap');const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'READ_SIZE');return JSON.parse(raw)}finally{reading=false}
+  need(++readCalls===(sent?2:1)&&!reading,'READ_SCOPE');
+  await auth.check();verifyQuota(quota,tick());sqlSample=await fresh();reading=true;
+  try{const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:readBody,signal:AbortSignal.timeout(30000)});rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'READ_SIZE');return JSON.parse(raw)}finally{reading=false;sqlSample=null}
  };
- const bookmark=async()=>{
-  need(++bookmarkCalls<=4,'BOOKMARK_SCOPE');
-  const r=await bounded(bookmarkUrl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap'),b=await r.json();
+ const bookmark=async(at)=>{
+  need(++bookmarkCalls<=5&&(at===undefined||!sent&&bookmarkCalls===2&&typeof at==='string'&&Number.isFinite(Date.parse(at))&&new Date(Date.parse(at)).toISOString()===at&&Date.parse(at)<=tick()),'BOOKMARK_SCOPE');
+  const url=at===undefined?bookmarkUrl:bookmarkUrl+'?timestamp='+encodeURIComponent(at);
+  const r=await bounded(url,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap'),b=await r.json();
   need(b?.success===true&&(b.errors==null||empty(b.errors))&&/^[a-f0-9-]{20,128}$/.test(b.result?.bookmark||''),'BOOKMARK');return b.result.bookmark;
  };
  const measure=async()=>{
   need(!measuring&&!sent,'QUOTA_SCOPE');measuring=true;
   try{
    const fence=createReadOnlyFetch(account,(url,o)=>bounded(url,o,'analytics'),buildPlan());
-   const q=await checkQuota({account,token:analytics,fetcher:fence.read,now:tick()});verifyQuota(q,tick());report('D1_QUOTA_VERIFIED',{rowsRead:q.rowsRead,rowsWritten:q.rowsWritten,workerInvocationsPlanned:0});return q;
+   quota=await checkQuota({account,token:analytics,fetcher:fence.read,now:tick()});verifyQuota(quota,tick());report('D1_QUOTA_VERIFIED',{rowsRead:quota.rowsRead,rowsWritten:quota.rowsWritten,workerInvocationsPlanned:0});return quota;
   }finally{measuring=false}
  };
  const probe=async()=>{
@@ -188,18 +218,18 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
   const store=createReceiptGasStore({url:receipt.receiptUrl,key:receiptKey(seed)});
   return verifyReceiptCompatibility({bindings:receipt.bindings,store,report:n=>report(n,{})});
  };
- const write=async(batch,pre)=>{
-  need(!sent&&!armed&&JSON.stringify({batch})===fixedBody,'DDL_SCOPE');requireFresh(pre,tick());auth.local();
-  rate.before();armed=true;
+ const write=async(batch,pre,mark)=>{
+  need(!sent&&!armed&&JSON.stringify({batch})===fixedBody&&typeof mark==='function','DDL_SCOPE');requireFresh(pre,tick());auth.local();
+  sqlSample=pre;onDispatch=mark;armed=true;
   try{
    const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:fixedBody,signal:AbortSignal.timeout(30000)});
    mutationRate(r.headers,pre,report,0);rate.afterMutation({headers:r.headers,status:r.status,globalName:pre.name});mutationHeaders=r.headers;
    const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'DDL_SIZE');return JSON.parse(raw);
-  }finally{armed=false}
+  }finally{armed=false;sqlSample=null;onDispatch=null}
  };
  const bracket=async pre=>{need(sent&&mutationHeaders!==null,'DDL_SCOPE');confirmBracket(pre,await fresh(),report);return true};
  const result=await createSequence({observe,probe,measure,read,bookmark,authorize:auth.check,fresh,write,bracket,clock:tick,report})();
- need(sent&&readCalls===2&&bookmarkCalls===4,'FINAL');return {...result,apiCalls:calls};
+ need(sent&&readCalls===2&&bookmarkCalls===5,'FINAL');return {...result,apiCalls:calls};
 }
 async function main(){
  const env=process.env;need(env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
@@ -209,4 +239,4 @@ async function main(){
  console.log('PRODUCTION_RECEIPT_SCHEMA_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_STOP');process.exitCode=1});
-module.exports={scopeFor,snapshotPlan,verifySnapshot,verifyLiveBindings,createSequence,authorize,execute};
+module.exports={scopeFor,snapshotPlan,verifySnapshot,verifyLiveBindings,readBudget,dispatchSql,createSequence,authorize,execute};
