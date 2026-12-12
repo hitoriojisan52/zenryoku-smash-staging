@@ -8,6 +8,7 @@ assert.equal(launch('?liff.state='+encodeURIComponent('/'+q),true),target+'?tour
 assert.equal(launch('?liff.state='+encodeURIComponent(q),true),target+'?tournamentId='+id);
 assert.equal(launch(q+'&liffClientId=example',true),target+'?tournamentId='+id);
 assert.equal(launch('?entry=tournamentEntry&view=profiles',true),target+'?view=profiles');
+assert.equal(launch('?entry=tournamentEntry&view=manage',true),target+'?view=manage');assert.equal(page('?view=manage').management,true);assert.equal(page('?view=manage&returnTo=management').path,target+'?view=manage&returnTo=management');assert.deepEqual(registration(page('?view=manage&returnTo=management').registration.split('?')[1]),page('?view=manage&returnTo=management'));for(const bad of ['?returnTo=management','?view=history&returnTo=management','?view=manage&tournamentId=abc&returnTo=management','?view=manage&returnTo=management&returnTo=smash'])assert.equal(page(bad),null,bad);
 for(const bad of ['?entry=visitorAdmin','?entry=tournamentEntry&entry=visitorAdmin',q+'&tournamentId=second',q+'&view=profiles','?entry=tournamentEntry&tournamentId=','?entry=tournamentEntry&tournamentId=%2F%2Fevil.example','?entry=tournamentEntry&view=admin','?entry=tournamentEntry&view=profiles&view=profiles',q+'&liff.state='+encodeURIComponent(q),'?liff.state='+encodeURIComponent(q+'&redirect=https://evil.example'),' ?liff.state=https://evil.example/?entry=tournamentEntry'])assert.equal(launch(bad,true),null,bad);
 const sel=page('?tournamentId='+id);assert.equal(sel.path,target+'?tournamentId='+id);assert.equal(sel.launch,'/d1-app/liff/'+q);assert.deepEqual(registration(sel.registration.split('?')[1]),sel);assert.equal(page('').path,target);
 assert.equal(page('?view=profiles').profiles,true);assert.equal(page('?view=history').path,target+'?view=history');assert.equal(launch('?entry=tournamentEntry&view=history',true),target+'?view=history');assert.equal(page('?view=profiles&redirect=evil'),null);assert.equal(registration(q+'&redirect=evil'),null);assert.equal(registration('?entry=registration'),null);
@@ -22,6 +23,7 @@ const smash=entrySmashHtml('<div id="smashContent" hidden><p>既存履歴</p></d
 console.log('PASS fixed entry launch, duplicate/invalid IDs, LIFF state, registration roundtrip, no arbitrary redirects, nonce, management and history link assets');
 
 assert.equal(launch('?entry=tournamentEntry&returnTo=smash',true),target+'?returnTo=smash');assert.equal(page('?view=history&returnTo=smash').path,target+'?view=history&returnTo=smash');for(const v of ['evil','https://evil.example','smash&returnTo=smash'])assert.equal(page('?returnTo='+v),null);assert(smash.includes('?returnTo=smash'));
+assert(actual.includes("location.replace('/d1-app/liff/live.html?screen=adminManagement')"));
 
 assert.match(html,/<button type="button" class="btn-outline" id="entryClose">/);assert.ok(html.includes('https://static.line-scdn.net/liff/edge/2/sdk.js'));assert(!actual.includes("querySelector('#entryClose').href="));
 

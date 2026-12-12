@@ -971,7 +971,7 @@ function legacyAssets(root){
  replaceAsset('live-access-v2.js','   frame.actions.append(edit,change,withdraw);','   if(snapshot.notification)window.SMD1NotificationUI?.member(frame.details,m,snapshot,mutate);\n   frame.actions.append(edit,change,withdraw);');
  replaceAsset('live-access-v2.js','  renderHistory(snapshot.withdrawn);','  window.SMD1NotificationUI?.group(snapshot,mutate);\n  renderHistory(snapshot.withdrawn);');
  replaceAsset('live-access-v2.js',"   $('memberAccessMembers').textContent='利用者情報を読み込んでいます…';","   $('memberAccessMembers').textContent='利用者情報を読み込んでいます…';if($('d1GroupNoticeSettings'))$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;");
- replaceAsset('live.html','<button id="manageAccess"','<button id="d1TournamentOpen" class="btn-blue" type="button" hidden disabled>🏆 大会当番実績</button><button id="manageAccess"');
+ replaceAsset('live.html','<button id="manageAccess"','<button id="d1TournamentOpen" class="btn-blue" type="button" hidden disabled>🏆 大会当番実績</button><button id="d1EntryManageOpen" class="btn-blue" type="button" hidden disabled>大会管理</button><button id="manageAccess"');
  assets['d1-tournament-ui.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-ui.js'),'utf8');
  assets['tournament-entry.html']=fs.readFileSync(path.join(root,'d1-staging/app-native/tournament-entry-candidate.html'),'utf8');
  assets['d1-tournament-entry-export.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-tournament-entry-export.js'),'utf8');
@@ -1114,6 +1114,7 @@ body[data-match-mode="management"] .native-match-lookahead-row #deleteMatch{marg
  // Apply the approved theme only to generated D1 screens using the existing static CSS asset route.
  const {createEntryMemberUI}=require('./tournament-entry-member-ui.cjs');
  const {setupEntryPersonalInfo}=require('./tournament-entry-personal-info-ui.cjs');
+ replaceAsset('live.js'," if(!participation&&!admin)throw Error('利用権限を確認できません');"," {const open=$('d1EntryManageOpen'),allowed=S.actor?.role==='admin'&&S.actor?.tournamentEntryAvailable===true;open.hidden=!allowed;open.disabled=!allowed;open.onclick=()=>{if(open.hidden||open.disabled||S.actor?.role!=='admin'||S.actor?.tournamentEntryAvailable!==true||window.SMStageUX?.isBusy())return;location.href='/d1-app/liff/tournament-entry.html?view=manage&returnTo=management';};}\n if(!participation&&!admin)throw Error('利用権限を確認できません');");
  replaceAsset('live.js','if(S.actor.developerFeaturesEnabled===true){','if(S.actor.developerFeaturesEnabled===true){('+setupEntryPersonalInfo.toString()+')(S.actor,(path,body)=>window.SMD1Transport.call(path,body));');
  const {entryMemberTransportSource}=require('./tournament-entry-member-transport.cjs');
  replaceAsset('d1-live-transport.js','/* ENTRY_MEMBER_TRANSPORT */',entryMemberTransportSource());

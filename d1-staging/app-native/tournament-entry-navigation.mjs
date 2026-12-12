@@ -10,9 +10,9 @@ export function entryLaunchTarget(search,enabled){
  if(q.getAll('entry').length!==1||q.get('entry')!=='tournamentEntry')return null;
  if(nested&&[...q.keys()].some(k=>!['entry','tournamentId','view','returnTo'].includes(k)))return null;
  const ids=q.getAll('tournamentId'),views=q.getAll('view'),returns=q.getAll('returnTo');
- if(returns.length>1||returns.length&&returns[0]!=='smash')return null;
- if(ids.length>1||views.length>1||ids.length&&!/^[A-Za-z0-9_-]{1,100}$/.test(ids[0])||views.length&&!(ids.length?['manage','events']:['profiles','history']).includes(views[0]))return null;
- const args=new URLSearchParams();if(ids.length)args.set('tournamentId',ids[0]);if(views.length)args.set('view',views[0]);if(returns.length)args.set('returnTo','smash');return '/d1-app/liff/tournament-entry.html'+(args.size?'?'+args.toString():'');
+ if(returns.length>1||returns.length&&!['smash','management'].includes(returns[0])||returns[0]==='management'&&(ids.length!==0||views.length!==1||views[0]!=='manage'))return null;
+ if(ids.length>1||views.length>1||ids.length&&!/^[A-Za-z0-9_-]{1,100}$/.test(ids[0])||views.length&&!(ids.length?['manage','events']:['profiles','history','manage']).includes(views[0]))return null;
+ const args=new URLSearchParams();if(ids.length)args.set('tournamentId',ids[0]);if(views.length)args.set('view',views[0]);if(returns.length)args.set('returnTo',returns[0]);return '/d1-app/liff/tournament-entry.html'+(args.size?'?'+args.toString():'');
 }
 export function entryPageSelection(search){
  const q=new URLSearchParams(search);
@@ -21,7 +21,7 @@ export function entryPageSelection(search){
  const path=entryLaunchTarget(q.toString(),true);
  if(!path)return null;
  const suffix=path.slice('/d1-app/liff/tournament-entry.html'.length);
- return {path,suffix,profiles:q.get('view')==='profiles',tournamentId:q.get('tournamentId')??null,launch:'/d1-app/liff/?entry=tournamentEntry'+(suffix?'&'+suffix.slice(1):''),registration:'/d1-app/liff/registration.html?entry=tournamentEntry'+(suffix?'&'+suffix.slice(1):'')};
+ return {path,suffix,profiles:q.get('view')==='profiles',management:q.get('view')==='manage'&&!q.has('tournamentId'),tournamentId:q.get('tournamentId')??null,launch:'/d1-app/liff/?entry=tournamentEntry'+(suffix?'&'+suffix.slice(1):''),registration:'/d1-app/liff/registration.html?entry=tournamentEntry'+(suffix?'&'+suffix.slice(1):'')};
 }
 export function entryRegistrationSelection(search){
  const q=new URLSearchParams(search);

@@ -908,6 +908,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const m=await one(c,'SELECT active,is_admin,member_id FROM members WHERE line_user_id=?',s.sub);
    if(m?.active!==1)return redirect(selection.registration);
    if(m.member_id!==s.memberBinding)deny(401,'unauthorized');
+   if(selection.management&&m.is_admin!==1)deny(403,'forbidden');
    if(selection.profiles){if(m.is_admin!==1)deny(403,'forbidden');return redirect('/d1-app/liff/access.html');}
    const nonce=random();
    return new Response(entryPageHtml(options.legacyAssets['tournament-entry.html'],nonce,c.liffId),{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'self' 'nonce-"+nonce+"' https://static.line-scdn.net; style-src 'self' 'nonce-"+nonce+"'; connect-src 'self' https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net; worker-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
