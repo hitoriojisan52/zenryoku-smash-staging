@@ -70,6 +70,38 @@ function prepareProductionReceipt(source,manifest){
  if(m.runtimeVersion!=='V8'||m.exceptionLogging!=='NONE'||m.webapp?.executeAs!=='USER_DEPLOYING'||m.webapp?.access!=='ANYONE_ANONYMOUS'||JSON.stringify(m.oauthScopes)!==JSON.stringify(['https://www.googleapis.com/auth/drive','https://www.googleapis.com/auth/script.external_request'])||JSON.stringify(m.dependencies?.enabledAdvancedServices)!==JSON.stringify([{userSymbol:'Drive',version:'v3',serviceId:'drive'}]))fail('MANIFEST');
  return Object.freeze({code,manifest,target});
 }
+// #1094: Offline candidate only. Preserve the exact deployed helper generator
+// and its inspect path until a separately approved, verified GAS release.
+// Reuse the stage V2 protocol, keeping production folder/owner/ACL pins,
+// existing key/commitment and legacy claims. No live deployment entrypoint.
+function prepareProductionReceiptProtocolV2Candidate(source,manifest){
+ const legacy=prepareProductionReceipt(source,manifest);
+ const replace=(s,a,b)=>{if(typeof s!=='string'||s.split(a).length!==2)fail('PROTOCOL_V2_SOURCE_DRIFT');return s.replace(a,()=>b)};
+ const section=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b);if(i<0||j<i||s.indexOf(a,i+1)>=0||s.indexOf(b,j+1)>=0)fail('PROTOCOL_V2_SOURCE_DRIFT');return s.slice(i+a.length,j)};
+ const production=s=>s.replaceAll('ZS_STAGE_RECEIPT_FOLDER_','ZS_PROD_RECEIPT_FOLDER_').replaceAll('ZS_STAGE_RECEIPT_PARENT_','ZS_PROD_RECEIPT_PARENT_');
+ let code=legacy.code;
+ // Retain the old production ACL implementation; classify only its explicit,
+ // authenticated rejection reasons. Ambiguous failures remain unknown.
+ let reasons=section(source,'function receiptFailureData_(e){','// END STAGE ACL');
+ reasons=replace(reasons,"var reasons={","var reasons={'ACL_COUNT':'RECEIPT_SHARING','ACL_ID':'RECEIPT_SHARING','ACL_ROLE':'RECEIPT_SHARING','ACL_PRINCIPALS':'RECEIPT_SHARING','ACL_CHANGED':'RECEIPT_SHARING','FILE_ACL_PRINCIPALS':'RECEIPT_SHARING',");
+ const inventory=section(source,'// BEGIN STAGE RECOVERY DIAGNOSTIC\n','// END STAGE RECOVERY DIAGNOSTIC\n');
+ const recovery=section(source,'// BEGIN STAGE RECOVERY V2\n','// END STAGE RECOVERY V2\n');
+ const write='function receiptWriteStage_(p,v,m){'+section(recovery,'function receiptWriteStage_(p,v,m){','function receiptCreate_(p,v,at){');
+ // Keep the complete stage V2 implementation, not the stage legacy create.
+ const v2Start=recovery.indexOf('// V2 only;');
+ if(v2Start<0||recovery.indexOf('// V2 only;',v2Start+1)>=0)fail('PROTOCOL_V2_SOURCE_DRIFT');
+ code=replace(code,'function receiptFind_(marker){\n if(!receiptHexOk_(marker))',production('function receiptFailureData_(e){'+reasons+inventory)+'function receiptFind_(marker){\n if(!receiptMarkerOk_(marker))');
+ code=replace(code,'function receiptRead_(p,marker,id,trashed){\n trashed=trashed===true;\n if(!receiptHexOk_(marker)', 'function receiptRead_(p,marker,id,trashed,expected){\n trashed=trashed===true;\n if(!receiptMarkerOk_(marker)');
+ const tail="var v=receiptMeta_(result);if(v.size!==Number(m.size)||receiptAcl_(id)!==fileAcl||receiptFolder_(p,false).fingerprint!==a.fingerprint)receiptFail_('FILE_OR_FOLDER_CHANGED');";
+ code=replace(code,tail,tail+"\n if(expected&&(v.sha256!==expected.sha256||v.size!==expected.size||result.fileName!==expected.fileName||result.mimeType!==expected.mimeType))receiptFail_();");
+ code=replace(code,'// The new actions are intentionally separate',production(write+recovery.slice(v2Start))+'// The new actions are intentionally separate');
+ code=replace(code,'if(!receiptHexOk_(v.marker)||!receiptId_(v.fileId)', 'if(!receiptMarkerOk_(v.marker)||!receiptId_(v.fileId)');
+ const oldPost=code.indexOf('function doPost(e){'),newPost=source.indexOf('function doPost(e){');
+ if(oldPost<0||newPost<0||code.indexOf('function doPost(e){',oldPost+1)>=0||source.indexOf('function doPost(e){',newPost+1)>=0)fail('PROTOCOL_V2_SOURCE_DRIFT');
+ code=code.slice(0,oldPost)+production(source.slice(newPost));
+ if(/ZS_STAGE_RECEIPT_|native-stage-receipt-v1|SpreadsheetApp\s*\.|\.setSharing\s*\(|\.addEditor\s*\(/.test(code)||code.split('__RECEIPT_BOOTSTRAP_COMMITMENT__').length!==2)fail('PROTOCOL_V2_RESIDUE');
+ return Object.freeze({...legacy,code,activationAllowed:false});
+}
 // The account check uses the authenticated provider response, never a claimed input.
 function assertProductionGoogleAccount(info){
  if(info?.loggedIn!==true||typeof info.email!=='string'||require('node:crypto').createHash('sha256').update(info.email.trim().toLowerCase()).digest('hex')!==target.accountHash)fail('GOOGLE_ACCOUNT');
@@ -93,4 +125,4 @@ if(require.main===module){try{
   fs.mkdirSync(out,{mode:0o700});fs.writeFileSync(path.join(out,'Code.js'),p.code.replace('__RECEIPT_BOOTSTRAP_COMMITMENT__',c),{flag:'wx',mode:0o600});fs.writeFileSync(path.join(out,'appsscript.json'),p.manifest,{flag:'wx',mode:0o600});
  }else fail('MODE');
 }catch(e){console.error(/^PRODUCTION_RECEIPT_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_NO_GO_UNKNOWN');process.exitCode=1}}
-module.exports={target,prepareProductionReceipt,receiptKey,commitment,assertProductionGoogleAccount};
+module.exports={target,prepareProductionReceipt,prepareProductionReceiptProtocolV2Candidate,receiptKey,commitment,assertProductionGoogleAccount};
