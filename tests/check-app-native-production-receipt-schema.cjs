@@ -85,6 +85,21 @@ const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sq
   assert.equal(recovery.data.status,'no_matching_record');
   assert.throws(()=>s.exec("DELETE FROM operation_audit WHERE operation='receipt.optional.stage'"),/OPTIONAL_RECEIPT_IMMUTABLE/);
   assert.deepEqual(s.prepare('PRAGMA foreign_key_check').all(),[]);assert.equal(s.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+  // Publish the immutable plan fingerprints only after the actual regression
+  // succeeds. These are required to prepare a fixed, separately approved
+  // single-use scope; they are neither authorization nor remote evidence.
+  const {createHash}=require('node:crypto');
+  const fingerprint=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+  const canonical=xs=>xs.map(x=>[x.type,x.name,x.tbl_name,x.sql]);
+  assert.equal(plan.digest,fingerprint(plan.batch));
+  assert.equal(plan.beforeDigest,fingerprint(canonical(plan.before)));
+  assert.equal(plan.afterDigest,fingerprint(canonical(plan.objects)));
+  assert.notEqual(plan.beforeDigest,plan.afterDigest);
+  assert.equal(plan.remoteAuthorized,false);assert.equal(plan.deploymentAllowed,false);
+  assert.equal(plan.before.filter(x=>x.type==='table').length,61);
+  assert.equal(plan.objects.filter(x=>x.type==='table').length,61);
+  assert.equal(plan.batch.length,18);
+  console.log('PRODUCTION_RECEIPT_SCHEMA_OFFLINE_EVIDENCE '+JSON.stringify({planDigest:plan.digest,beforeDigest:plan.beforeDigest,afterDigest:plan.afterDigest,tablesBefore:61,tablesAfter:61,objectsBefore:plan.before.length,objectsAfter:plan.objects.length,statements:plan.batch.length,remoteAuthorized:false,deploymentAllowed:false}));
   console.log('Production receipt schema #1094: exact 166->178, atomic 16 DDL, all-table data preserved, rollback/replay/pending/drift, actual optional stage/attach + finance recovery PASS');
  }finally{s.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
