@@ -157,8 +157,8 @@ throw Error('unexpected path '+path);}};`;
  const {entryPageHtml}=await import('../d1-staging/app-native/tournament-entry-navigation.mjs');
  const entryNonce='fixture-entry-731-rev4';
  const entryHtml=entryPageHtml(generated['tournament-entry.html'],entryNonce,'1234567890-FullTest').replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'');
- const entryPdf=Buffer.from('%PDF-1.4\nfictional entry\n%%EOF\n');
- const entryDocs=[{kind:'guidance',version:1,name:'旧要項.pdf',sizeBytes:entryPdf.length}];
+ const entryPdf=fixture(),entryPdfHash=crypto.createHash('sha256').update(entryPdf).digest('hex');
+ const entryDocs=[{kind:'guidance',version:1,name:'旧要項.pdf',sizeBytes:entryPdf.length,contentHash:entryPdfHash}];
  const entryCat=(id,name,playerCount,accepting)=>({id,name,playerCount,genderRule:'male',ranks:[],fields:id==='MD'?[{id:'entry-note',label:'備考',scope:'team',type:'text',required:false,maxLength:200,choices:[]}]:[],fee:null,rankKind:'none',options:[{rankKey:'',eventDate:'2099-01-10',venue:'架空体育館',accepting,recruitmentDeadline:'2099-01-01T00:00:00.000Z',associationDeadlineAt:'2099-01-02T00:00:00.000Z'}]});
  const entryCats=[entryCat('MD','男子ダブルス',2,true),entryCat('MS','男子シングルス',1,false)];
  const entryApps=[{applicationId:'own-pending',ownerMemberId:'fixture-entry',categoryId:'MD',status:'pending',version:1,accepting:true,players:[{memberId:'fixture-entry',name:'架空本人'},{memberId:'other',name:'架空選手'}],answers:{team:{},players:[{},{}]},eventDate:'2099-01-10',venue:'架空体育館'},{applicationId:'other-approved',categoryId:'MD',status:'approved',version:2,accepting:false,players:[{name:'架空ペア本人'},{name:'架空代表者'}],eventDate:'2099-01-10',venue:'架空体育館'}];
@@ -169,7 +169,7 @@ throw Error('unexpected path '+path);}};`;
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
   if(req.url.split('?')[0]==='/entry-rev4-test'){
-   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+entryNonce+"'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self';");
+   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+entryNonce+"'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; font-src 'self' blob: data:;");
    res.setHeader('content-type','text/html');return res.end(entryHtml);
   }
   if(req.url==='/d1-app/v1/auth/session')return entryReply(res,{authenticated:true,active:true,admin:entryRole==='admin',memberId:'fixture-entry',csrfToken:'fictional-token',tournamentEntryAvailable:true});
@@ -181,6 +181,10 @@ throw Error('unexpected path '+path);}};`;
     if(route==='list'&&entryRole==='admin'&&body.mode==='delete-preview'&&body.tournamentId==='fixture-cup'&&!entryDeleted)return entryReply(res,{actorMemberId:'fixture-entry',tournamentId:'fixture-cup',version:entryVersion,relatedBasis:'fictional-delete-basis',canDelete:true,applicationCount:entryAdminApps.length,copyCount:2});
     if(route==='tournament'&&entryRole==='admin'&&body.action==='delete'&&body.expectedVersion===entryVersion&&body.relatedBasis==='fictional-delete-basis'&&!entryDeleted){entryDeleteWrites.push(body);entryDeleted=true;return entryReply(res,{version:++entryVersion,deleted:true});}
     if(route==='list'&&body.mode==='public-roster'&&body.tournamentId==='fixture-cup')return entryReply(res,{actorMemberId:'fixture-entry',tournamentId:'fixture-cup',name:'架空大会',past:false,eligibilityNotice:'架空共通案内',recruitmentDeadline:entryTournament().recruitmentDeadline,categories:entryCats,documents:entryDocs,approved:[{categoryId:'MD',rank:'10部',players:[{name:'架空10部',kana:'非表示カナ'}]},{categoryId:'MD',rank:'2部',players:[{name:'架空2部'},{name:'架空相手'}]}]});
+    if((route==='list'&&body.mode==='public-document'||route==='document-read'&&entryRole==='admin'&&body.mode==='guidance-original')&&body.tournamentId==='fixture-cup'&&body.version===1&&!entryDeleted)return entryReply(res,{actorMemberId:'fixture-entry',fileBase64:entryPdf.toString('base64'),contentHash:entryPdfHash,sizeBytes:entryPdf.length});
+    if(route==='export'&&entryRole==='admin'&&body.tournamentId==='fixture-cup')return entryReply(res,{tournamentId:'fixture-cup',version:entryVersion,applications:[]});
+    if(route==='association-list'&&entryRole==='admin')return entryReply(res,{events:[{title:'架空候補大会',dates:['2099-01-10'],venue:'架空体育館',token:'fictional-association-token',requiresReview:false}]});
+    if(route==='association-detail'&&entryRole==='admin'&&body.token==='fictional-association-token')return entryReply(res,{event:{title:'架空候補大会',dates:['2099-01-10'],venue:'架空体育館',requiresReview:false},files:[{kind:'guidance',url:'https://ichikawabad.cloudfree.jp/fictional.pdf',sha256:entryPdfHash,base64:entryPdf.toString('base64')}],warnings:['協会締切年は発行日と開催日から特定しました。原本と照合してください。']});
     if(route==='application'&&entryRole==='member'&&body.action==='withdraw'&&body.applicationId==='own-pending'&&body.expectedVersion===1&&body.selfService===true){entryWrites.push(body);entryApps[0].status='withdrawn';return entryReply(res,{version:2});}
     if(route==='application'&&entryRole==='member'&&body.action==='submit'&&body.selfService===true){entryActionWrites.push(body);return entryReply(res,{version:1});}
     if(route==='application'&&entryRole==='admin'&&['approve','reject'].includes(body.action)){const a=entryAdminApps.find(x=>x.applicationId===body.applicationId&&x.version===body.expectedVersion&&x.status==='pending');if(!a)return entryReply(res,null,400);entryActionWrites.push(body);a.status=body.action==='approve'?'approved':'rejected';a.version++;return entryReply(res,{version:a.version});}
@@ -1136,6 +1140,17 @@ throw Error('unexpected path '+path);}};`;
     const result=await evalInPage('(()=>{const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],title=q(".app-header h1"),summary=q(".entry-member-roster");return {width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth+1,tabs:all("#tabs button").map(b=>b.textContent),ranks:all(".entry-rank-card h3").map(h=>h.textContent),apply:all(".member-entry-card button").filter(b=>b.textContent==="参加申請").length,kana:summary.textContent.includes("非表示カナ"),icon:getComputedStyle(title,"::before").backgroundImage,doc:q(".member-entry-panel details button")?.textContent};})()');
     assert.equal(result.width,width);assert.equal(result.overflow,false,JSON.stringify(result));assert.deepEqual(result.tabs,['大会エントリー']);assert.deepEqual(result.ranks,['2部','10部']);assert.equal(result.apply,1);assert.equal(result.kana,false);assert.match(result.icon,/sky-premium-icons\.webp/);assert.equal(result.doc,'旧要項.pdf');
    }
+   await evalInPage('window.liff={isInClient:()=>true,openWindow:v=>{window.entryExternal=v;}};document.querySelector(".entry-file-list button").click();true');
+   await until(()=>evalInPage('!!document.querySelector("#entryDocumentViewer canvas")'));
+   assert.equal(await evalInPage('(()=>{const d=document.querySelector("#entryDocumentViewer"),b=[...d.querySelectorAll("button")];return d.open&&b.some(x=>x.textContent==="外部ブラウザで開く")&&!b.some(x=>x.textContent==="ダウンロード")})()'),true);
+   await evalInPage('[...document.querySelectorAll("#entryDocumentViewer button")].find(x=>x.textContent==="外部ブラウザで開く").click();true');
+   const opened=await evalInPage('window.entryExternal');assert.equal(opened.external,true);assert.equal(new URL(opened.url).pathname,'/d1-app/liff/tournament-entry.html');assert.equal(new URL(opened.url).searchParams.get('tournamentId'),'fixture-cup');assert.equal(new URL(opened.url).searchParams.get('view'),'events');
+   await evalInPage('[...document.querySelectorAll("#entryDocumentViewer button")].find(x=>x.textContent==="次のページ").click();true');await until(()=>evalInPage('document.querySelector("#entryDocumentViewer").textContent.includes("2 / 2")'));
+   await evalInPage('document.querySelector("#entryDocumentViewer .entry-heading button").click();true');await until(()=>evalInPage('!document.querySelector("#entryDocumentViewer")'));
+   await evalInPage('window.liff={isInClient:()=>false};document.querySelector(".entry-file-list button").click();true');await until(()=>evalInPage('!!document.querySelector("#entryDocumentViewer canvas")'));
+   assert.equal(await evalInPage('[...document.querySelectorAll("#entryDocumentViewer button")].some(x=>x.textContent==="ダウンロード")'),true);
+   await evalInPage('document.querySelector("#entryDocumentViewer .entry-heading button").click();true');await until(()=>evalInPage('!document.querySelector("#entryDocumentViewer")'));
+   console.log('PASS actual PDF document canvas, simulated LIFF external navigation and ordinary-browser download control');
    await evalInPage('document.querySelector(".entry-own-status summary").click()');
    assert.equal(await evalInPage('document.querySelector(".entry-own-status").textContent.includes("架空ペア本人・架空代表者")'),true);
    const ownDelete='[...document.querySelectorAll(".entry-own-status button")].find(b=>b.textContent==="削除")';
@@ -1163,12 +1178,29 @@ throw Error('unexpected path '+path);}};`;
    await until(async()=>{try{return await evalInPage('!!document.querySelector(".entry-admin-panel")');}catch{return false;}});
    assert.equal(await evalInPage('document.querySelector(".entry-tournament-heading").contains(document.querySelector("#entryRegister"))'),true);
    const clickText=(label,root='document')=>evalInPage('([...'+root+'.querySelectorAll("button")].find(b=>b.textContent==='+JSON.stringify(label)+')).click();true');
+   assert.equal(await evalInPage('(()=>{const rows=[...document.querySelectorAll(".entry-admin-panel .admin-grid")];return rows.length===2&&rows.every(r=>{const b=[...r.querySelectorAll(":scope > button")],w=b.map(x=>x.getBoundingClientRect().width);return w.every(x=>x>0&&Math.abs(x-w[0])<2)&&Math.abs(b.at(-1).getBoundingClientRect().right-r.getBoundingClientRect().right)<2})})()'),true);
+   await clickText('申請出力');await until(()=>evalInPage('!!document.querySelector("#entryOperationDialog[open] .entry-actions [aria-pressed]")'));
+   assert.deepEqual(await evalInPage('[...document.querySelectorAll("#entryOperationDialog .entry-actions [aria-pressed]")].map(x=>x.textContent)'),['男子ダブルス','男子シングルス']);
+   await clickText('✕ 閉じる','document.querySelector("#entryOperationDialog")');await until(()=>evalInPage('!document.querySelector("#entryOperationDialog")'));
+   await clickText('＋ 大会登録');await until(()=>evalInPage('!!document.querySelector("#entryOperationDialog[open] .simple-entry-wizard")'));
+   await clickText('協会HPから候補を取得','document.querySelector("#entryOperationDialog")');await until(()=>evalInPage('[...document.querySelectorAll("#entryOperationDialog button")].some(x=>x.textContent==="要項・種目を取得")'));
+   await clickText('要項・種目を取得','document.querySelector("#entryOperationDialog")');await until(()=>evalInPage('[...document.querySelectorAll("#entryOperationDialog .entry-file-list button")].some(x=>x.textContent==="大会要項.pdf")'));
+   assert.equal(await evalInPage('!document.querySelector("#entryOperationDialog").textContent.includes("協会締切年は発行日と開催日")'),true);
+   await clickText('選択','document.querySelector("#entryOperationDialog")');await until(()=>evalInPage('document.querySelector("#entryOperationDialog [data-category=MD]")!==null'));
+   await clickText('男子ダブルス','document.querySelector("#entryOperationDialog .simple-species-grid")');await clickText('男子シングルス','document.querySelector("#entryOperationDialog .simple-species-grid")');await clickText('次へ','document.querySelector("#entryOperationDialog")');
+   assert.equal(await evalInPage('[...document.querySelectorAll("#entryOperationDialog label")].find(x=>x.textContent==="会場").querySelector("input").value'), '架空体育館');
+   await clickText('男子シングルス','document.querySelector("#entryOperationDialog .equal-species")');
+   assert.equal(await evalInPage('[...document.querySelectorAll("#entryOperationDialog label")].find(x=>x.textContent==="会場").querySelector("input").value'), '架空体育館');
+   await clickText('✕ 閉じる','document.querySelector("#entryOperationDialog")');await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));await clickText('キャンセル','document.querySelector("#d1SharedConfirm")');await until(()=>evalInPage('!document.querySelector("#d1SharedConfirm")'));assert.equal(await evalInPage('!!document.querySelector("#entryOperationDialog[open]")'),true);
+   await clickText('✕ 閉じる','document.querySelector("#entryOperationDialog")');await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));await evalInPage('document.querySelector("#d1SharedConfirm .btn-danger").click();true');await until(()=>evalInPage('!document.querySelector("#entryOperationDialog")'));assert.equal(entryWrites.length,1);
+   console.log('PASS candidate attachment button, year warning suppression, common venue across species, dirty modal cancel/close, equal management buttons and formal export names');
    await clickText('大会修正');await until(()=>evalInPage('!!document.querySelector(".simple-entry-wizard")'));
    const wiz='document.querySelector(".simple-entry-wizard")';
    assert.equal(await evalInPage('!!document.querySelector("#entryOperationDialog[open] .simple-entry-wizard")'),true);
    await clickText('次へ',wiz);await clickText('次へ',wiz);
    await until(()=>evalInPage('!!document.querySelector(".simple-entry-wizard [aria-label=協会申込締切]")'));
    assert.equal(await evalInPage('document.querySelector(".simple-entry-wizard [aria-label=協会申込締切]").parentElement.textContent.includes("2099/01/02")'),true);
+   await clickText('旧要項.pdf',wiz);await until(()=>evalInPage('!!document.querySelector("#entryDocumentViewer canvas")'));assert.equal(await evalInPage('!!document.querySelector("#entryOperationDialog[open]")'),true);await clickText('✕ 閉じる','document.querySelector("#entryDocumentViewer")');await until(()=>evalInPage('!document.querySelector("#entryDocumentViewer")'));
    await clickText('名称変更',wiz);await until(()=>evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'));
    const changeName=n=>evalInPage('(()=>{const i=document.querySelector("#d1SharedConfirm input");i.value='+JSON.stringify(n)+';i.dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("#d1SharedConfirm .btn-green").click();return true;})()');
    await changeName('誤.xlsx');assert.equal(await evalInPage('!!document.querySelector("#d1SharedConfirm[open]")'),true);assert.equal(entryWrites.length,1);
