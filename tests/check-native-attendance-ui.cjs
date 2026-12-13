@@ -60,7 +60,8 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   x.overview.participants[10].collectionCompleted=true;l.receiptFileId='attached';assert.equal(f(x).summary,'3/4 完了');l.status='confirmed';assert.equal(f(x).summary,'4/4 完了');
   l.status='open';l.expense=0;l.expenseRecorded=false;assert.equal(states()[1],'pending');l.expenseRecorded=true;assert.equal(f(x).cards[1].text,'0円');
   l.receiptFileId='';l.receiptCheckPending=true;l.status='confirmed';assert.equal(states()[2],'unknown');assert.equal(f(x).value,null);
-  l.receiptCheckPending=false;x.paymentNeedsRefresh=true;assert.ok(states().every(s=>s==='unknown'));x.paymentNeedsRefresh=false;x.homeReadFailed=true;assert.equal(f(x).summary,'要確認');x.homeReadFailed=false;
+  l.receiptCheckPending=false;l.receiptFileId='attached';l.todoEvidenceUnavailable=true;assert.equal(states()[2],'unknown');assert.equal(states()[3],'done');assert.equal(f(x).value,null);l.todoEvidenceUnavailable=false;l.receiptFileId='';
+  x.paymentNeedsRefresh=true;assert.ok(states().every(s=>s==='unknown'));x.paymentNeedsRefresh=false;x.homeReadFailed=true;assert.equal(f(x).summary,'要確認');x.homeReadFailed=false;
   x.pending.add('payment');assert.ok(states().every(s=>s==='processing'));x.pending.clear();
   x.overview.participants=[];assert.equal(states()[0],'na');
   x.actor.role='member';assert.equal(f(x),null);x.actor.role='admin';assert.ok(f(x));x.homeAccessDenied=true;assert.equal(f(x),null);

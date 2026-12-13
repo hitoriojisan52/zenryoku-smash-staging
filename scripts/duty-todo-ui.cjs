@@ -12,7 +12,7 @@ function dutyTodoSnapshot(s){
  const cards=[
   n===0?mark('na','対象外'):finish(paid===n,count,count+'・対象外'),
   l.expense>0||l.expenseRecorded===true?mark('done',l.expense.toLocaleString('ja-JP')+'円'):l.expenseRecorded===false?finish(false,'未入力'):unknown(),
-  l.receiptCheckPending===true||s.todoReceiptUncertain===v.practice.practiceId?unknown():l.receiptFileId?mark('done','登録済み'):l.receiptCheckPending===false?finish(false,'未登録'):unknown(),
+  l.todoEvidenceUnavailable===true||l.receiptCheckPending===true||s.todoReceiptUncertain===v.practice.practiceId?unknown():l.receiptFileId?mark('done','登録済み'):l.receiptCheckPending===false?finish(false,'未登録'):unknown(),
   closed?mark('done','確定済み'):mark('pending','未確定')
  ];
  if(cards.some(c=>c.state==='unknown'))return {cards,summary:'要確認',max:4,value:null};

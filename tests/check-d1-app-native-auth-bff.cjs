@@ -1118,6 +1118,31 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(ov.collectionAccess.canCollect,true);assert.equal(ov.participants.length,1);
  assert.equal(ov.ledger.expenseRecorded,false);assert.equal(ov.ledger.receiptCheckPending,false);
  assert.match(ov.ledger.receiptCursor,/^[1-9][0-9]*:[a-f0-9]{64}$/);
+ {
+ // Fault injection: a failed TODO-only SQL/guard must not fail a verified
+ // core read, change balances, or authorize a caller who lacks core access.
+ let evidenceReads=0;
+ const brokenTodoDb={...db,prepare(q){if(q.includes(' AS receipt_check_pending')){evidenceReads++;throw Error('synthetic optional audit SQL failure');}return db.prepare(q);}};
+ const partial=(await readCollection({...day,db:brokenTodoDb,body:{practiceId,selectEligible:true}})).data;
+ assert.equal(partial.ledger.todoEvidenceUnavailable,true);assert.equal(partial.ledger.expenseRecorded,null);assert.equal(partial.ledger.receiptCheckPending,null);assert.equal(partial.ledger.receiptCursor,null);
+ assert.deepEqual(partial.participants,ov.participants);assert.deepEqual(partial.collectionAccess,ov.collectionAccess);assert.equal(partial.ledger.balance,ov.ledger.balance);assert.equal(partial.ledger.version,ov.ledger.version);assert.equal(partial.ledger.income,ov.ledger.income);
+ assert.equal(evidenceReads,1);
+ const deferred=(await readCollection({...day,db:brokenTodoDb,body:{practiceId,todoDeferEvidence:true}})).data;
+ assert.equal(deferred.ledger.todoEvidenceUnavailable,true);assert.deepEqual(deferred.participants,ov.participants);assert.equal(evidenceReads,1);
+ await assert.rejects(()=>readCollection({...bctx,db:brokenTodoDb,body:{practiceId}}),e=>e.code==='forbidden');assert.equal(evidenceReads,1);
+ assert.equal((await readCollection({...day,body:{practiceId}})).data.ledger.todoEvidenceUnavailable,false);
+ // A formerly selected day can become ineligible, and selection may fall back.
+ // Deferral must never transfer from the old practice to the new one.
+ const missingId='PR-missing-fixture';
+ const fallback=(await readCollection({...day,body:{practiceId:missingId,selectEligible:true,todoDeferEvidence:true}})).data;
+ assert.ok(fallback.practice);assert.notEqual(fallback.practice.practiceId,missingId);
+ assert.equal(fallback.ledger.todoEvidenceUnavailable,false);
+ assert.equal(typeof fallback.ledger.receiptCheckPending,'boolean');
+ const past=sql.prepare("SELECT p.practice_id FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.kind='practice' WHERE p.enabled=1 AND p.practice_date<'2026-12-01' AND l.status='confirmed' LIMIT 1").get();
+ if(past){const switched=(await readCollection({...day,body:{practiceId:past.practice_id,selectEligible:true,todoDeferEvidence:true}})).data;assert.ok(switched.practice);assert.notEqual(switched.practice.practiceId,past.practice_id);assert.equal(switched.ledger.todoEvidenceUnavailable,false);}
+
+ console.log('Duty TODO isolation: optional SQL failure, core snapshot intact, defer, role denial and recovery PASS');
+ }
  const cachedTodo=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version,todoReceiptCursor:ov.ledger.receiptCursor}})).data;
  assert.equal(cachedTodo.ledger.expenseRecorded,null);assert.equal(cachedTodo.ledger.receiptCheckPending,null);
  assert.equal(cachedTodo.ledger.receiptCursor,ov.ledger.receiptCursor);
