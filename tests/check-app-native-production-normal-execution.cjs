@@ -49,6 +49,7 @@ const publicPriorRevision='c'.repeat(40),publicPriorCode='export default {fetch:
 const {initialReleaseModuleName,publicBindingPlan,initialReleaseConnectionPlan}=require('../scripts/app-native-production-normal-package.cjs');
 const publicTargetInput={...input,databaseId:apacFixturePins.database};
 const publicPack={...pack,main:initialReleaseModuleName,modules:{[initialReleaseModuleName]:source}};
+const {entryReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs'),entryFixturePack={...pack,main:entryReleaseModuleName,modules:{[entryReleaseModuleName]:source}};
 const publicPriorInput={...publicTargetInput,revision:publicPriorRevision};
 const publicOldBindings=publicBindingPlan(publicPriorInput,{lastAccessSchemaVerified:true}).bindings.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b).concat(Object.entries(initialReleaseConnectionPlan(publicPriorInput,{messagingBotId:subject,linkedBotId:subject}).desiredPlain).map(([name,text])=>({name,type:'plain_text',text})),[...priorSecrets,'APP_NATIVE_RECEIPT_GAS_KEY','APP_NATIVE_MESSAGING_SECRET'].map(name=>({name,type:'secret_text'}))).sort((a,b)=>a.name.localeCompare(b.name));
 const publicNewBindings=publicOldBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:revision}:b);
@@ -67,7 +68,7 @@ mod.require=p=>{
   assert.equal(cmd,process.execPath);assert.equal(args[0],'-e');
   assert.ok(!Object.keys(o.env).some(k=>k.startsWith('ZS_APP_PROD_')||k==='GITHUB_TOKEN'));
   assert.deepEqual(JSON.parse(o.input).options.input,publicTargetInput);
-  return JSON.stringify(publicPack);
+  return JSON.stringify(args[1].includes('materializeOfflineEntryReleaseBundle')?entryFixturePack:publicPack);
  }};
  if(p==='./app-native-production-closure-diagnostic.cjs')return {...r,inventoryState:(v,d,c)=>inventoryState(v,d,c,versionHash(id(2)),versionHash(id(3)),deploymentCommitment(old[1].id)),inspectOnly:async({fetcher,onTarget})=>{
   for(let i=0;i<17;i++)await fetcher(root+'workers/workers?page=1&per_page=100',o);
@@ -83,7 +84,7 @@ mod.require=p=>{
  if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187}),materializeInitialReleaseBundle:()=>({...pack,main:r.initialReleaseModuleName,modules:{[r.initialReleaseModuleName]:source},assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
-};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixturePublicProductionPushAuthorization=createPublicProductionPushAuthorization;module.exports.fixtureVerifyPublicPrechangeStopLog=verifyPublicPrechangeStopLog;module.exports.fixtureVerifyPublicRecovery53Log=verifyPublicRecovery53Log;module.exports.fixtureVerifyPublicPrechangeResume=verifyPublicPrechangeResume;module.exports.fixturePublicProductionPushClaim=a=>publicOrdinaryAuthorizations.get(a).claim();module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
+};mod._compile(fs.readFileSync(filename,'utf8')+'\nmodule.exports.fixtureInitialReleaseRunner=options=>runOrdinaryUpdateCandidate(options,true);module.exports.fixtureInitialReleasePushAuthorization=createInitialReleasePushAuthorization;module.exports.fixturePublicProductionPushAuthorization=createPublicProductionPushAuthorization;module.exports.fixtureVerifyPublicPrechangeStopLog=verifyPublicPrechangeStopLog;module.exports.fixtureVerifyPublicRecovery53Log=verifyPublicRecovery53Log;module.exports.fixtureVerifyPublicPrechangeResume=verifyPublicPrechangeResume;module.exports.fixturePublicProductionPushClaim=a=>publicOrdinaryAuthorizations.get(a).claim();module.exports.fixtureInitialReleasePushClaim=a=>initialReleasePushAuthorizations.get(a).claim();module.exports.fixtureAuthorizedInitialReleasePushCandidate=runAuthorizedInitialReleasePushCandidate;module.exports.fixtureInitialReleaseRecoveryReader=createInitialReleaseRecoveryReader;module.exports.fixtureInitialReleaseReadbackAuthorization=initialReleaseReadbackAuthorization;module.exports.fixtureAuthorizedInitialReleaseReadback=runAuthorizedInitialReleaseReadback;module.exports.fixtureActivationSources=activationSources;module.exports.fixturePublicRecoveryAuthority=(a,p)=>{let used=false;publicOrdinaryAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p}})};module.exports.fixtureEntryPublicAuthority=(a,p,mutation)=>{let used=false;entryPublicAuthorizations.set(a,{claim:()=>{if(used)fail("ORDINARY_RUN_CONSUMED");used=true;return p},mutation})};module.exports.fixtureFriendshipAuthority=(a,p)=>{let used=false;initialFriendshipAuthorizations.set(a,{claim:()=>{if(used)fail("FRIENDSHIP_CONSUMED");used=true;return p}})};',filename);
 assert.equal(require(filename).fixtureInitialReleaseRunner,undefined);
 assert.equal(require(filename).fixtureInitialReleasePushAuthorization,undefined);
 assert.equal(require(filename).fixtureAuthorizedInitialReleasePushCandidate,undefined);
@@ -667,14 +668,18 @@ async function entryPublicAuthRegression(){
  }
  console.log('PRODUCTION_ENTRY_PUBLIC_AUTH_FIXTURE: distinct immutable upload/publication permits, exact successful D1/V14/V15 run and log, old/mixed/replay/expiry/drift denial PASS');
 }
-async function publicRunnerFixture(fault,recovering=false){
+async function publicRunnerFixture(fault,recovering=false,entryMode=false){
  const {auth,authEnv,githubFetcher,proveMain,scope}=await ordinaryAuthFixture('public-runner');
- const recoveryRevision='e'.repeat(40),newBindings=recovering?publicOldBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:recoveryRevision}:b).concat({name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'}).sort((a,b)=>a.name.localeCompare(b.name)):publicNewBindings;
+ const recoveryRevision='e'.repeat(40),oldBindings=entryMode?[...publicOldBindings,{name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'}].sort((a,b)=>a.name.localeCompare(b.name)):publicOldBindings;
+ const flags=require('../scripts/app-native-production-normal-package.cjs').offlineEntryReleaseConnectionPlan(publicTargetInput,{messagingBotId:subject,linkedBotId:subject}).entryFlags;
+ const newBindings=entryMode?[...oldBindings.filter(b=>!Object.hasOwn(flags,b.name)).map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:revision}:b),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name)):recovering?publicOldBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:recoveryRevision}:b).concat({name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'}).sort((a,b)=>a.name.localeCompare(b.name)):publicNewBindings;
  if(recovering)mod.exports.fixturePublicRecoveryAuthority(auth,{...scope,nrRefreshTransition:'enable',nrRecovery:{revision:recoveryRevision,versionHash:versionHash(publicNextId),packageDigest:hash(source),assetDigest:pack.pdf.digest,bytes:Buffer.byteLength(source),from:now-1000,until:now}});
+ const phases=[];if(entryMode)mod.exports.fixtureEntryPublicAuthority(auth,{...scope,nrRefreshTransition:'retain'},async(phase,w)=>{phases.push(phase);assert.equal(w.packageDigest,entryFixturePack.digest);return !(fault==='deny-publication'&&phase==='DEPLOY')});
  let uploaded=recovering,deployed=false,nextTag=recovering?'zs-public-update-'+hash(hash(source)+'\n'+pack.pdf.digest+'\n'+bindingDigest(newBindings)).slice(0,40):null;const writes=[],sqls=[],probes=[],calls=[];
  const w={id:workerId,name:spec.worker,deployed_on:date,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false};
- const schemaPlan=require('../scripts/app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan();
- const ver=(isNext)=>({id:isNext?publicNextId:publicPriorId,number:isNext?10:9,urls:[],created_on:isNext?date:new Date(now-2000).toISOString(),main_module:initialReleaseModuleName,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':isNext?nextTag:publicPriorTag},modules:[{name:initialReleaseModuleName,content_type:'application/javascript+module',content_base64:Buffer.from(isNext?source:publicPriorCode).toString('base64')}],assets:{config:pdfConfig},resources:{bindings:isNext?newBindings:publicOldBindings}});
+ const schemaPlan=entryMode?require('../scripts/app-native-production-entry-schema.cjs').productionEntrySchemaPlan():require('../scripts/app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan();
+ const nextModule=entryMode?entryReleaseModuleName:initialReleaseModuleName,priorTag=entryMode?'zs-apac-title-'+hash(publicPriorDigest+'\n'+pack.pdf.digest+'\n'+bindingDigest(oldBindings)).slice(0,40):publicPriorTag;
+ const ver=(isNext)=>({id:isNext?publicNextId:publicPriorId,number:isNext?10:9,urls:[],created_on:isNext?date:new Date(now-2000).toISOString(),main_module:isNext?nextModule:initialReleaseModuleName,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':isNext?nextTag:priorTag},modules:[{name:isNext?nextModule:initialReleaseModuleName,content_type:'application/javascript+module',content_base64:Buffer.from(isNext?source:publicPriorCode).toString('base64')}],assets:{config:pdfConfig},resources:{bindings:isNext?newBindings:oldBindings}});
  const vs=()=>page([...(uploaded?[{id:publicNextId,number:10,urls:[]}]:[]),...Array.from({length:8},(_,i)=>({id:id(9-i),number:9-i,urls:[]}))]);
  const ds=()=>envelope({deployments:[...(deployed?[{id:publicNewDeployment,strategy:'percentage',versions:[{version_id:publicNextId,percentage:100}],created_on:date}]:[]),...publicHistory]});
  const fetcher=async(url,o)=>{
@@ -705,8 +710,8 @@ async function publicRunnerFixture(fault,recovering=false){
    if(p===sp+'/schedules')return response(envelope({schedules:fault==='drift'&&uploaded?[]:[{cron:'0 15 * * *'},{cron:'0-9 3 * * *'}]}));
    if(p==='workers/scripts')return response(envelope([{id:spec.worker}]));
    if(p==='pages/projects?page=1&per_page=10')return response(page([]));
-   if(p===sp+'/settings')return response(envelope({bindings:uploaded?newBindings:publicOldBindings}));
-   if(p===sp+'/secrets')return response(envelope(publicOldBindings.filter(b=>b.type==='secret_text')));
+   if(p===sp+'/settings')return response(envelope({bindings:uploaded?newBindings:oldBindings}));
+   if(p===sp+'/secrets')return response(envelope(oldBindings.filter(b=>b.type==='secret_text')));
    throw Error('unexpected GET '+p);
   }
   assert.equal(o.method,'POST');
@@ -719,7 +724,7 @@ async function publicRunnerFixture(fault,recovering=false){
    const metadata=JSON.parse(await o.body.get('metadata').text());
    assert.equal(metadata.keep_assets,true);assert.equal(metadata.bindings.find(b=>b.name==='APP_NATIVE_BFF_DB').id,apacFixturePins.database);
    assert.equal(metadata.bindings.filter(b=>b.type==='inherit').length,7);
-   assert.equal(await o.body.get(initialReleaseModuleName).text(),source);
+   assert.equal(metadata.main_module,nextModule);assert.equal(await o.body.get(nextModule).text(),source);
    nextTag=metadata.annotations['workers/tag'];uploaded=true;
    if(fault==='unknown-upload')throw Error('fixture unknown');
    return response(envelope({id:publicNextId,number:10}),201);
@@ -731,11 +736,11 @@ async function publicRunnerFixture(fault,recovering=false){
   }
   throw Error('unexpected mutation '+p);
  };
- const run=()=>mod.exports.runAuthorizedPublicOrdinaryCandidate({env:fault==='receipt-protocol'?{...authEnv,ZS_APP_PROD_KEY_SEED:'x'.repeat(64)}:authEnv,authorize:auth,proveMain,fetcher,githubFetcher,clock:()=>now});
+ const run=()=>(entryMode?mod.exports.runAuthorizedEntryPublicCandidate:mod.exports.runAuthorizedPublicOrdinaryCandidate)({env:fault==='receipt-protocol'?{...authEnv,ZS_APP_PROD_KEY_SEED:'x'.repeat(64)}:authEnv,authorize:auth,proveMain,fetcher,githubFetcher,clock:()=>now});
  if(fault==='receipt-protocol')await assert.rejects(run,/FIXTURE_RECEIPT_PROTOCOL_UNAVAILABLE/);else if(fault)await assert.rejects(run);else{
-  const r=await run();assert.equal(r.state,'public-code-update-verified');assert.equal(r.activeVersion,10);assert.equal(r.healthVerified,true);assert.equal(r.rowsWritten,0);assert.equal(r.configurationWrites,0);assert.equal(r.rowsRead,recovering?528:792);assert.equal(r.versionUploads,recovering?0:1);if(recovering){assert.equal(r.nrRefreshEnabled,true);assert.equal(r.revision,recoveryRevision);assert.equal(r.executionRevision,revision);}assert.equal(r.apiCalls,calls.length-probes.length);assert.equal(probes.length,4);assert.equal(sqls.length,recovering?2:3);
+  const r=await run();assert.equal(r.state,entryMode?'entry-code-update-verified':'public-code-update-verified');if(entryMode){assert.equal(r.cronConfigured,false);assert.equal(r.activationEvidence,undefined);assert.deepEqual(phases,['UPLOAD','DEPLOY']);}assert.equal(r.activeVersion,10);assert.equal(r.healthVerified,true);assert.equal(r.rowsWritten,0);assert.equal(r.configurationWrites,0);assert.equal(r.rowsRead,recovering?528:792);assert.equal(r.versionUploads,recovering?0:1);if(recovering){assert.equal(r.nrRefreshEnabled,true);assert.equal(r.revision,recoveryRevision);assert.equal(r.executionRevision,revision);}assert.equal(r.apiCalls,calls.length-probes.length);assert.equal(probes.length,4);assert.equal(sqls.length,recovering?2:3);
  }
- assert.deepEqual(writes,recovering?(['quota','drift','receipt-protocol','receipt-schema'].includes(fault)?[]:['deploy']):['quota','receipt-protocol','receipt-schema'].includes(fault)?[]:fault==='drift'||fault==='unknown-upload'?['upload']:['upload','deploy']);
+ assert.deepEqual(writes,recovering?(['quota','drift','receipt-protocol','receipt-schema'].includes(fault)?[]:['deploy']):['quota','receipt-protocol','receipt-schema'].includes(fault)?[]:fault==='drift'||fault==='unknown-upload'||fault==='deny-publication'?['upload']:['upload','deploy']);
  if(fault==='receipt-protocol')assert.equal(sqls.length,0);
  if(fault==='receipt-schema')assert.equal(sqls.length,1);
  const count=calls.length;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls.length,count);
@@ -1561,6 +1566,8 @@ async function observeOrdinary(mode,initialRelease=false){
  await publicRunnerFixture('receipt-schema');
  for(const fault of [null,'quota','drift','unknown-deploy','health'])await publicRunnerFixture(fault,true);
  await entryPublicAuthRegression();
+ for(const fault of [null,'quota','receipt-schema','drift','unknown-upload','unknown-deploy','deny-publication','health'])await publicRunnerFixture(fault,false,true);
+ console.log('PRODUCTION_ENTRY_PUBLIC_RUNNER_FIXTURE: actual shared transport and fixed entry bundle/SQL, separate publication denial and unknown-stop PASS');
  console.log('Public ordinary scoped provider runner: success and five stop/no-retry cases; exact SQL/HTTP/immutable mutations PASS');
  console.log('Public ordinary owner authorization: exact public permit, separate mode/ref, replay and legacy exception rejection PASS');
  console.log('GEN129 normal executor simulated HTTP lifecycle: success, no-data, schema drift, unknown asset/PUT, post-drift, owner permit PASS');
