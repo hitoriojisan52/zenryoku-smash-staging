@@ -738,6 +738,33 @@ const {DatabaseSync}=require('node:sqlite');
    for(const route of entryRoutes(P).values())assert.equal((await validationRequest(P+'tournament-entry/'+route.name,'POST',anonymous,{})).status,401,route.name);
    for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const result=await validationRequest('/d1-app/liff/'+name);assert.equal(result.status,200);assert.equal(await result.text(),'fixture');}
    for(const flag of ['APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'])assert.equal((await validationRequest(P+'tournament-entry/list','POST',anonymous,{}, {...validationEnv,[flag]:'true'})).status,404,flag);
+   const menuPair={...validationEnv,APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'};
+   assert.equal((await validationRequest(P+'tournament-entry/list','POST',anonymous,{},menuPair)).status,404,'no separate build menu opt-in');
+   // Actual outer Worker, exact menu-only exception and signed Webhook; synthetic LINE.
+   const tallFixture='2012771887-TallTest',menuStage={...menuPair,ZS_APP_STAGE_MESSAGING_ENABLED:'true',ZS_APP_STAGE_CRON_ENABLED:'true',APP_NATIVE_MESSAGING_BOT_ID:menuEnv.APP_NATIVE_MESSAGING_BOT_ID,APP_NATIVE_MESSAGING_SECRET:menuEnv.APP_NATIVE_MESSAGING_SECRET,APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:tallFixture};
+   const optMenu={clock:()=>now,entryStageValidation:true,entryStageMenuValidation:true};
+   const menuHttp=e=>handleBusinessStage(new Request(stageOrigin+P+'tournament-entry/list',{method:'POST',headers:{...anonymous,origin:stageOrigin},body:'{}'}),e,{...optMenu,fetchImpl:noUpstream});
+   assert.equal((await menuHttp(menuStage)).status,401);
+   for(const flag of ['APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED'])assert.equal((await menuHttp({...menuStage,[flag]:'true'})).status,404);
+   const rec=menuRecords.map(x=>({...x})),alias=[],byVersion={},linked=new Map(),tasks=[],png=new Uint8Array(128);png.set([137,80,78,71,13,10,26,10]);const pngView=new DataView(png.buffer);pngView.setUint32(16,1200);pngView.setUint32(20,810);
+   let serial=100,menuWrites=0,providerCalls=0,messageCalls=0;
+   for(const v of [10,11,12,14,15]){byVersion[v]={};for(const [k,d] of Object.entries(rm.tabbedDefinitions(rm.STAGE_LIFF,tallFixture,v))){const id='richmenu-'+(++serial).toString(16).padStart(32,'0');rec.push({...d,richMenuId:id});byVersion[v][k]=id;alias.push({richMenuAliasId:rm.tabAlias(k,v),richMenuId:id});}}
+   linked.set(newSub,byVersion[12]['member-n-member-0']);
+   const menuProvider=async(url,o)=>{providerCalls++;if(url.endsWith('/oauth2/v3/token'))return Response.json({access_token:menuToken,token_type:'Bearer',expires_in:900});const u=new URL(url);assert.equal(o.headers.authorization,'Bearer '+menuToken);if(u.pathname.includes('/message/')){messageCalls++;throw Error('message prohibited');}if(u.pathname.endsWith('/richmenu/list'))return Response.json({richmenus:rec});if(u.pathname.endsWith('/richmenu/alias/list'))return Response.json({aliases:alias});if(u.pathname.endsWith('/content'))return new Response(png);const a=/^\/v2\/bot\/user\/(U[0-9a-f]{32})\/richmenu(?:\/(richmenu-[0-9a-f]{32}))?$/.exec(u.pathname);assert.ok(a);if(o.method==='GET')return linked.has(a[1])?Response.json({richMenuId:linked.get(a[1])}):new Response(null,{status:404});assert.equal(o.method,'POST');menuWrites++;linked.set(a[1],a[2]);return Response.json({});};
+   const {handleBusinessStageScheduled}=await import('../d1-staging/app-native/business-stage-worker.mjs');
+   const tick={cron:'*/5 * * * *',scheduledTime:now.getTime()};
+   await assert.rejects(handleBusinessStageScheduled(tick,menuStage,{clock:()=>now,fetchImpl:menuProvider}),/ZS_APP_STAGE_CRON_NO_GO/);assert.equal(providerCalls,0);
+   await assert.rejects(handleBusinessStageScheduled(tick,{...menuStage,APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'},{...optMenu,fetchImpl:menuProvider}),/ZS_APP_STAGE_CRON_NO_GO/);assert.equal(providerCalls,0);
+   for(let i=0;i<3;i++)await handleBusinessStageScheduled(tick,menuStage,{...optMenu,fetchImpl:menuProvider});
+   assert.equal(linked.get(newSub),byVersion[14]['member-n-member-0']);assert.equal(menuWrites,1);
+   linked.set(newSub,byVersion[12]['member-n-member-0']);
+   const webBody=JSON.stringify({destination:menuStage.APP_NATIVE_MESSAGING_BOT_ID,events:[{type:'postback',mode:'active',source:{type:'user',userId:newSub},timestamp:now.getTime(),postback:{data:'zs-v14:idle'}}]});
+   const signed=reqSig=>new Request(stageOrigin+'/d1-app/v1/line/webhook',{method:'POST',headers:{'x-line-signature':reqSig},body:webBody});
+   const signature=require('node:crypto').createHmac('sha256',menuStage.APP_NATIVE_MESSAGING_SECRET).update(webBody).digest('base64');
+   const webOptions={...optMenu,fetchImpl:menuProvider,waitUntil:t=>tasks.push(t)};
+   assert.equal((await handleBusinessStage(signed('invalid'),menuStage,webOptions)).status,401);assert.equal(tasks.length,0);
+   assert.equal((await handleBusinessStage(signed(signature),menuStage,webOptions)).status,200);await Promise.all(tasks);assert.equal(linked.get(newSub),byVersion[14]['member-n-member-0']);assert.equal(menuWrites,2);assert.equal(messageCalls,0);
+   console.log('PASS stage-only menu HTTP/cron/signed webhook: strict build pair, no reward/send, existing linked subject, no default/bulk or message');
    const associationHttp=(head,fetcher)=>stageEntry('association-list',head,{},fetcher);
    const refusal=async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');assert.equal(opt.credentials,'omit');return new Response(null,{status:429});};
    assert.equal((await associationHttp(bh,refusal)).status,403);assert.equal(associationCalls.length,0);

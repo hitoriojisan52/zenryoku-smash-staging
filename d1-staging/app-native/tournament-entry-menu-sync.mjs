@@ -10,6 +10,25 @@ const batch=async(db,ss)=>valid(await db.batch(ss),ss.length);
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2)";
 const leaseSql="SELECT generation,desired,lease_id,lease_until_ms,blocked_until_ms FROM app_entry_menu_sync WHERE singleton_key='entry'";
 const limit=3;
+// Share the existing provider stop record across scheduled and event-driven
+// REV4 sync. Authorization refusal is not a transient retry opportunity.
+export function entryMenuProviderStopUntil(response,now){
+ if(!response||!Number.isSafeInteger(now)||now<0)return Number.MAX_SAFE_INTEGER;
+ if(response.status===401||response.status===403)return Number.MAX_SAFE_INTEGER;
+ const h=response.headers?.get('retry-after');
+ if(response.status!==429&&h==null)return 0;
+ const until=h&&/^\d+$/.test(h)?now+Number(h)*1000:h?Date.parse(h):NaN;
+ return Number.isSafeInteger(until)&&until>now?until:Number.MAX_SAFE_INTEGER;
+}
+export async function entryMenuProviderAllowed(db,now){
+ if(!Number.isSafeInteger(now)||now<0)return false;
+ const row=await q(db,"SELECT blocked_until_ms FROM app_entry_menu_sync WHERE singleton_key='entry'").first();
+ return Number.isSafeInteger(row?.blocked_until_ms)&&row.blocked_until_ms>=0&&row.blocked_until_ms<=now;
+}
+export async function recordEntryMenuProviderStop(db,until){
+ if(!Number.isSafeInteger(until)||until<=0)throw Error('ENTRY_MENU_SYNC_TIME');
+ await batch(db,[q(db,"UPDATE app_entry_menu_sync SET blocked_until_ms=MAX(blocked_until_ms,?) WHERE singleton_key='entry'",until)]);
+}
 // Scheduler and post-commit callback share this lease. Always read actual link
 // through syncMenu before a write, including after an uncertain earlier call.
 export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fetch,menuReady,issueToken,syncUser}={}){
@@ -31,7 +50,7 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
  const bounded=async(url,options={})=>{
   if(halt||deadline.aborted)throw Error('ENTRY_MENU_SYNC_STOP');
   const r=await fetchImpl(url,{...options,signal:options.signal?AbortSignal.any([options.signal,deadline]):deadline});
-  if(r.status===429){halt=true;const h=r.headers.get('retry-after');const t=h&&/^\d+$/.test(h)?clock().getTime()+Number(h)*1000:h?Date.parse(h):NaN;blockedUntil=Number.isSafeInteger(t)&&t>clock().getTime()?t:Number.MAX_SAFE_INTEGER;}
+  const stopUntil=entryMenuProviderStopUntil(r,clock().getTime());if(stopUntil){halt=true;blockedUntil=Math.max(blockedUntil,stopUntil);}
   return r;
  };
  try{

@@ -9,7 +9,7 @@ import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
 import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
-import {reconcileEntryMenus,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
+import {reconcileEntryMenus,entryMenuSyncEnabled,entryMenuProviderStopUntil,entryMenuProviderAllowed,recordEntryMenuProviderStop} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
 import {mayDiscoverMySmash,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
@@ -86,18 +86,22 @@ export async function readMessageQuota(env,{fetchImpl=fetch,clock=()=>new Date()
  return {month:period,limit:q.type==='limited'?q.value:null,used:c.totalUsage,checkedAt:checked.toISOString(),approximate:true};
 }
 // Menu failure never changes B/C or a committed membership operation.
-export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=false}={}){
+export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=false,entryMenuValidation=false,clock=()=>new Date()}={}){
  if(!menuReady(env)||!SUBJECT.test(sub||'')||typeof waitUntil!=='function')return;
  const task=(async()=>{try{
-  const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);
-  await syncMenu(token,env.APP_NATIVE_BFF_DB,sub,fetchImpl,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,new Date()):null});
+  const rev4=env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED==='true'&&(env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'||entryMenuValidation===true);
+  const db=env.APP_NATIVE_BFF_DB;
+  if(rev4&&!await entryMenuProviderAllowed(db,clock().getTime()))return;
+  let halted=false;const provider=rev4?async(u,o)=>{if(halted)throw Error('ENTRY_MENU_SYNC_STOP');const r=await fetchImpl(u,o),until=entryMenuProviderStopUntil(r,clock().getTime());if(until){halted=true;await recordEntryMenuProviderStop(db,until);throw Error('ENTRY_MENU_SYNC_STOP');}return r;}:fetchImpl;
+  const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,provider);
+  await syncMenu(token,db,sub,provider,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:rev4||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,clock()):null,requireRev4Ready:rev4});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
 
 // Bounded reconciliation uses the same validated bot, role and menu definitions.
 export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
- return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,syncUser:(token,db,sub,fetcher,state)=>syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true})});
+ return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,syncUser:(token,db,sub,fetcher,state)=>syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true})});
 }
 export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
  if(!entryMenuSyncEnabled(env)||typeof waitUntil!=='function')return;
@@ -161,7 +165,7 @@ async function readBody(req){
  finally{reader.releaseLock();}
  const out=new Uint8Array(size);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.byteLength;}return out;
 }
-export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
+export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil,entryMenuValidation=false}={}){
  if(!messagingReady(env))return response(404);
  const u=new URL(req.url);
  if(u.pathname!==LINE_WEBHOOK_PATH||u.search||req.method!=='POST'||req.headers.has('cookie')||req.headers.has('origin'))return response(404);
@@ -193,7 +197,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   if(!normal&&!dev&&!smash&&!entry)continue;
   if(dev?.changed)menuUsers.add(e.source.userId);
   used.add(e.replyToken);
-  if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil});return response(503);}}
+  if(!token){try{token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl);}catch{for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil,entryMenuValidation,clock});return response(503);}}
   let text;
   try{
    const sub=e.source.userId;
@@ -212,7 +216,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
   // fall back to push. Unknown/expired deliveries can be requested again by user.
   try{await fetchImpl('https://api.line.me/v2/bot/message/reply',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({replyToken:e.replyToken,messages:[{type:'text',text}]}),signal:AbortSignal.timeout(8000)});}catch{}
  }
- for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil});
- for(const sub of tabUsers)if(!menuUsers.has(sub))queueRichMenu(env,sub,{fetchImpl,waitUntil,preserveTab:true});
+ for(const sub of menuUsers)queueRichMenu(env,sub,{fetchImpl,waitUntil,entryMenuValidation,clock});
+ for(const sub of tabUsers)if(!menuUsers.has(sub))queueRichMenu(env,sub,{fetchImpl,waitUntil,preserveTab:true,entryMenuValidation,clock});
  return response(200);
 }

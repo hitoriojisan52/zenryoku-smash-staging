@@ -3,13 +3,14 @@ import {handleAppNativeWorker,receiptLegacyCloseStage,financeRecoveryStage,recei
 import {lineLastAccessEnabled} from './member-last-access.mjs';
 import releasePolicy from './tournament-entry-release-policy.cjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection} from './tournament-entry-navigation.mjs';
-const {entryStageValidationAllowed,entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
+const {entryStageValidationAllowed,entryStageMenuValidationAllowed,entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
 import {settleEntryRewards} from './tournament-entry-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
 import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH,runEntryMenuSync} from './line-messaging.mjs';
 import {ENTRY_MENU_CRON,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
+import {menuReady,participantTallId} from './rich-menu.mjs';
 import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
@@ -77,7 +78,8 @@ export async function handleBusinessStage(req,env,options={}){
   // An existing, authenticated operation receipt remains read-only and available.
   // The stage build alone can opt in; no request parameter/header or scheduled
   // event can select this exception. The outer identity and ready guards remain.
-  if(liffOnly&&entryStageValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME,u.pathname===LINE_WEBHOOK_PATH))options={...options,entryReleasePaused:false};
+  const stageMenu=liffOnly&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);
+  if(liffOnly&&(entryStageValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME,u.pathname===LINE_WEBHOOK_PATH)||stageMenu&&u.pathname!==LINE_WEBHOOK_PATH))options={...options,entryReleasePaused:false};
   if(entryReleasePaused(env,options)){
    if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&req.method==='GET'&&(
       u.pathname==='/d1-app/liff/'&&entryLaunchTarget(u.search,true)||
@@ -89,6 +91,7 @@ export async function handleBusinessStage(req,env,options={}){
   }
   if(u.pathname===LINE_WEBHOOK_PATH){
    if(!liffOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))return reply(404,{ok:false,error:'not_found'});
+   options={...options,entryMenuValidation:stageMenu};
    return await handleLineWebhook(req,env,options);
   }
   const guestEnabled=liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_GUEST_ENABLED==='true';
@@ -137,6 +140,10 @@ export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
 export const BUSINESS_STAGE_NOTIFICATION_CRON=NOTIFICATION_CRON;
 export async function handleBusinessStageScheduled(controller,env,options={}){
  const {clock=()=>new Date(),fetchImpl=fetch}=options;
+ // Only the exact menu tick may retain the core flags. All other scheduled
+ // events continue through the original publication fence.
+ const stageMenu=controller?.cron===ENTRY_MENU_CRON&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);
+ if(stageMenu)options={...options,entryReleasePaused:false};
  if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
@@ -151,7 +158,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  if(marker?.marker!==MARK)noGo();
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
- if(controller.cron===ENTRY_MENU_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl});}
+ if(controller.cron===ENTRY_MENU_CRON){if(!stageMenu&&entryReleasePaused(env,options)||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl});}
  if(controller.cron===BUSINESS_STAGE_NOTIFICATION_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))noGo();return runNotifications(controller,env,{clock,fetchImpl});}
  // Use actual JST execution day; a delayed event must not publish past dates.
  const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;

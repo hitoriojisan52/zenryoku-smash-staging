@@ -403,6 +403,59 @@ function entryRev4MenuRequest(env,mode,commitText='',now=new Date()){
  if(header.split('\n').filter(l=>l.startsWith('parent ')).join('\n')!=='parent '+ENTRY_REV4_MENU_PARENT||subject!==ENTRY_REV4_MENU_SUBJECT||now.toISOString().slice(0,10)!=='2026-12-13')noGo();
  return true;
 }
+// The next separately approved activation is bound to the successfully
+// completed preparation revision and run. No reusable dispatch or retry.
+const ENTRY_REV4_SYNC_MARKER='approved-entry-rev4-sync-20261213';
+const ENTRY_REV4_SYNC_PARENT='b38b46b865c49ac55e6150aa1bc5e27ed9fcbb1d';
+const ENTRY_REV4_PREP_SHA='1f0f85694f4ccee23a0cfab34cea86ddb6b9d9f1';
+const ENTRY_REV4_SYNC_SUBJECT=ENTRY_REV4_SYNC_MARKER+': #731 stage menu synchronization only';
+const ENTRY_REV4_PREP_RUN=49069106516;
+const ENTRY_REV4_PREP_JOB=150938744042;
+function entryRev4SyncRequest(env,mode,commitText='',now=new Date()){
+ if(!menuRenameGuard(env,mode,'ZS_APP_STAGE_ENTRY_REV4_SYNC',ENTRY_REV4_SYNC_MARKER))return false;
+ if(env.GITHUB_WORKFLOW_REF!=='hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main'||env.GITHUB_SHA===ENTRY_REV4_SYNC_PARENT||env.GITHUB_RUN_ID===String(ENTRY_REV4_PREP_RUN)||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)noGo();
+ const split=commitText.indexOf('\n\n'),header=split>=0?commitText.slice(0,split):'',subject=split>=0?commitText.slice(split+2).split('\n')[0]:'';
+ if(header.split('\n').filter(l=>l.startsWith('parent ')).join('\n')!=='parent '+ENTRY_REV4_SYNC_PARENT||subject!==ENTRY_REV4_SYNC_SUBJECT||now.toISOString().slice(0,10)!=='2026-12-13')noGo();
+ return true;
+}
+function verifyRev4PreparationOutcome(run,jobs){
+ if(run?.id!==ENTRY_REV4_PREP_RUN||run.head_sha!==ENTRY_REV4_PREP_SHA||run.repository?.full_name!=='hitoriojisan52/zenryoku-smash-staging'||run.path!=='.github/workflows/app-native-business-stage.yml'||run.event!=='push'||run.head_branch!=='main'||run.run_attempt!==1||run.status!=='completed'||run.conclusion!=='success')noGo();
+ const expected={'offline-safety':'success','shared-role-current-inspection':'skipped','quota-preflight':'skipped','receipt-discovery':'skipped','receipt-discovery-key':'skipped','manual-new-business-stage-only':'success'};
+ if(!Array.isArray(jobs?.jobs)||jobs.total_count!==6||jobs.jobs.length!==6||new Set(jobs.jobs.map(j=>j.name)).size!==6||jobs.jobs.some(j=>j.run_id!==ENTRY_REV4_PREP_RUN||j.status!=='completed'||!Object.hasOwn(expected,j.name)||j.conclusion!==expected[j.name]))noGo();
+ const job=jobs.jobs.find(j=>j.id===ENTRY_REV4_PREP_JOB&&j.name==='manual-new-business-stage-only');
+ for(const name of ['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action'])if(job?.steps?.filter(x=>x.name===name&&x.status==='completed'&&x.conclusion==='success').length!==1)noGo();
+ return true;
+}
+async function verifyRev4PreparationRun(token,fetcher=fetch){
+ if(typeof token!=='string'||!/^\S{20,500}$/.test(token))noGo();
+ const root='https://api.github.com/repos/hitoriojisan52/zenryoku-smash-staging/actions/runs/'+ENTRY_REV4_PREP_RUN;
+ async function get(suffix){let r;try{r=await fetcher(root+suffix,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','x-github-api-version':'2022-11-28'},signal:AbortSignal.timeout(15000)});if(!r?.ok||r.redirected||r.headers?.get('link')||r.headers?.get('retry-after'))noGo();return await r.json();}catch{noGo();}}
+ return verifyRev4PreparationOutcome(await get(''),await get('/jobs?filter=latest&per_page=100'));
+}
+// Read-only confirmation of the complete, unchanged prepared pair; no
+// provider mutation and no assignment. Exact image bytes are checked again
+// before activation, using the same 12 generated images as preparation.
+async function verifyEntryRev4Prepared(c,proof,full,tallId,{fetcher=fetch,renderMenu=renderSky,assertMain}={}){
+ const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(typeof assertMain!=='function'||c.messaging?.channel!==m.STAGE_CHANNEL||full!==m.STAGE_LIFF||!m.tallIdOk(tallId)||!/^https:\/\/zenryoku-smash-app-native-business-stage\.[a-z0-9.-]+\.workers\.dev$/.test(c.origin||'')||proof?.prior?.active!==true||proof.prior.endpoint!==c.origin+'/d1-app/v1/line/webhook')noGo();
+ await assertMain();
+ const token=proof.token,opts={fetcher},catalog=await m.discoverCatalog(token,fetcher,{exclusive:true,tallId}),aliases=(await m.menuApi(token,'/richmenu/alias/list',opts))?.aliases;
+ const versions=[10,11,12,...(Object.keys(catalog.tabbedV13).length?[13]:[]),14,15];
+ if(!Array.isArray(aliases)||new Set(aliases.map(a=>a.richMenuAliasId)).size!==aliases.length||!versions.every(v=>Object.keys(catalog['tabbedV'+v]).length===24&&m.tabbedAliasMatches(catalog['tabbedV'+v],aliases,v))||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
+ const hashes=new Map();let images=0;
+ for(const v of [14,15]){
+  const tiles=m.tabbedTiles(full,tallId,v);
+  for(const [key,id] of Object.entries(catalog['tabbedV'+v])){
+   const k=v+':'+m.tabbedImageKey(key);
+   if(!hashes.has(k)){const bytes=renderMenu(tiles[key]);checkPng(bytes);hashes.set(k,sha(bytes));}
+   if(sha(await m.menuApi(token,'/richmenu/'+id+'/content',opts))!==hashes.get(k))noGo();
+   images++;
+  }
+ }
+ if(images!==48||hashes.size!==12)noGo();
+ await assertMain();
+ return {definitions:48,images:48,imageKinds:12,aliases:48,defaultSet:false,linked:0};
+}
 // One-shot read-only inspection after an uncertain menu registration. No user
 // lookups, D1, provider menu writes, or retries. Report fixed keys/counts only.
 async function readRenameCatalog(token,fetcher=fetch){
@@ -541,4 +594,4 @@ async function prepareAttendanceMenus(c,proof,full,tallId,{approved=false,fetche
  if(!m.same(ordered(actual,'richMenuAliasId'),ordered([...aliases,...added],'richMenuAliasId'))||!m.tabbedAliasMatches(created,actual,12)||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
  return {created:24,images:6,aliases:24,linked:0,defaultSet:false};
 }
-module.exports={ATTENDANCE_MENU_MARKER,attendanceRenameRequest,verifiedAttendanceStop,verifyAttendanceResume,prepareAttendanceMenus,recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,prepareEntryRev4Menus,ENTRY_REV4_MENU_MARKER,entryRev4MenuRequest,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+module.exports={ATTENDANCE_MENU_MARKER,attendanceRenameRequest,verifiedAttendanceStop,verifyAttendanceResume,prepareAttendanceMenus,recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,prepareEntryRev4Menus,ENTRY_REV4_MENU_MARKER,entryRev4MenuRequest,ENTRY_REV4_SYNC_MARKER,entryRev4SyncRequest,verifyRev4PreparationOutcome,verifyRev4PreparationRun,verifyEntryRev4Prepared,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};

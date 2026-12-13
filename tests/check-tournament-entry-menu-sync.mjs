@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {reconcileEntryMenus,entryMenuSyncEnabled} from '../d1-staging/app-native/tournament-entry-menu-sync.mjs';
+import {reconcileEntryMenus,entryMenuSyncEnabled,entryMenuProviderStopUntil,entryMenuProviderAllowed,recordEntryMenuProviderStop} from '../d1-staging/app-native/tournament-entry-menu-sync.mjs';
 const raw=new DatabaseSync(':memory:');raw.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT UNIQUE,active INTEGER,is_admin INTEGER);CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INTEGER);INSERT INTO app_setup_state VALUES('app','ready',2)");raw.exec(readFileSync(new URL('../d1-staging/app-native/tournament-entry-schema-candidate.sql',import.meta.url),'utf8'));
 raw.exec('BEGIN');for(const step of ['category-claims','schedules','document','guidance-notice'])raw.exec(readFileSync(new URL('../d1-staging/app-native/tournament-entry-'+step+'-migration-candidate.sql',import.meta.url),'utf8'));raw.exec('COMMIT');
 const db={prepare(s){return{bind(...v){return{first:async()=>raw.prepare(s).get(...v),run:()=>raw.prepare(s).all(...v)}}}},async batch(ss){raw.exec('BEGIN IMMEDIATE');try{const r=ss.map(s=>({success:true,results:s.run()}));raw.exec('COMMIT');return r}catch(e){raw.exec('ROLLBACK');throw e}}};
@@ -25,6 +25,20 @@ for(let i=0;i<4;i++)await reconcileEntryMenus(errArgs);assert.equal(attempts,2);
 // A rate limit stops the entire run and honors Retry-After before new traffic.
 raw.exec("UPDATE app_entry_tournaments SET recruitment_open=0");let http=0;const rate={...args,fetchImpl:async()=>{http++;return new Response('',{status:429,headers:{'retry-after':'60'}})},issueToken:async(a,b,f)=>{await f('https://example.invalid');throw Error('quota')}};
 await assert.rejects(reconcileEntryMenus(rate));assert.equal(http,1);assert.equal((await reconcileEntryMenus(rate)).skipped,true);assert.equal(http,1);ms+=60000;await reconcileEntryMenus(args);
+// Both direct event sync and scheduled reconciliation use the same stop record.
+assert.equal(entryMenuProviderStopUntil(new Response(null,{status:403}),ms),Number.MAX_SAFE_INTEGER);
+assert.equal(entryMenuProviderStopUntil(new Response(null,{status:401}),ms),Number.MAX_SAFE_INTEGER);
+assert.equal(entryMenuProviderStopUntil(new Response(null,{status:503,headers:{'retry-after':'60'}}),ms),ms+60000);
+assert.equal(entryMenuProviderStopUntil(new Response(null,{status:200}),ms),0);
+assert.equal(await entryMenuProviderAllowed(db,ms),true);
+await recordEntryMenuProviderStop(db,ms+60000);assert.equal(await entryMenuProviderAllowed(db,ms),false);
+ms+=60000;assert.equal(await entryMenuProviderAllowed(db,ms),true);
+raw.exec("UPDATE app_entry_tournaments SET recruitment_open=1");let deniedCalls=0;
+const denied={...args,fetchImpl:async()=>{deniedCalls++;return new Response(null,{status:403});},issueToken:async(a,b,f)=>{await f('https://example.invalid');throw Error('denied')}};
+await assert.rejects(reconcileEntryMenus(denied));assert.equal(deniedCalls,1);
+assert.equal(await entryMenuProviderAllowed(db,ms),false);
+assert.equal((await reconcileEntryMenus(denied)).skipped,true);assert.equal(deniedCalls,1);
+console.log('PASS provider refusal and Retry-After: shared stop record, direct/scheduled no continued requests');
 // Current profile and personal audit values are removed in the same withdrawal.
 raw.exec("INSERT INTO app_entry_member_profiles VALUES('m0','female','1995-04-10',1);INSERT INTO app_entry_association_years VALUES('m0',2026,'registered');INSERT INTO app_entry_profile_operations VALUES('o','m0','m4','h','t','{\"profile\":{\"birth_date\":\"1995-04-10\",\"version\":0}}','{\"birthDate\":\"1995-04-10\"}','{\"version\":1,\"_entryWriteVersion\":2}');DELETE FROM members WHERE member_id='m0';");
 for(const t of ['app_entry_member_profiles','app_entry_association_years','app_entry_menu_progress'])assert.equal(raw.prepare(`SELECT COUNT(*) n FROM ${t} WHERE member_id='m0'`).get().n,0);

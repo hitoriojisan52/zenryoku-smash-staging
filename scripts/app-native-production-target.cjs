@@ -65,6 +65,11 @@ function prepareProductionSources(input,sources){
  const tail="export default {fetch:(req,env)=>handleBusinessStage(req,env),\n scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env);}};";
  worker=replaceExact(worker,tail,"export default {fetch:()=>reply(503,{ok:false,error:'production_not_approved'}),scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED');}};");
  // Production candidate must keep entry disabled even if a wrong flag is supplied.
+ // Stage-only menu exceptions must be compiled out, not merely disabled by
+ // a caller option. Retain the original closed production publication fence.
+ worker=replaceExact(worker,"import {menuReady,participantTallId} from './rich-menu.mjs';","");
+ worker=replaceExact(worker,"const stageMenu=liffOnly&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);","const stageMenu=false;");
+ worker=replaceExact(worker,"const stageMenu=controller?.cron===ENTRY_MENU_CRON&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);","const stageMenu=false;");
  worker=replaceExact(worker,"if(entryReleasePaused(env,options)){","{");
  worker=replaceExact(worker,"if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env,true);","env=entryReleaseEnvironment(env);");
  worker=replaceExact(worker,"export async function handleBusinessStage(","async function handleBusinessStage(");

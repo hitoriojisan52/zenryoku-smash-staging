@@ -418,6 +418,24 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  },{preserve:true});
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.setupBindings(approval));assert.ok(!JSON.stringify(m).includes(c.lineSecret));return Response.json({success:true,result:{}});},{preserve:true,approval});
  await d.provisionTest(c,async(url,o)=>{assert.equal(url,c.origin+'/d1-app/v1/internal/provision-test');assert.equal(o.method,'POST');assert.match(o.headers['x-zs-provision-proof'],/^[a-f0-9]{64}$/);assert.ok(!JSON.stringify(o).includes(c.seed));return Response.json({ok:true,state:'ready'},{status:201});});
+ // Fixed activation: cron before flags, exact pair, no unknown resend.
+ const menuC={...c,channel:'2012771887',messaging:{channel:'2012782629'},entryRev4Sync:true,assertEntryRev4SyncMain:async()=>{}};
+ const oldCron=[d.CRON,d.NOTIFICATION_VALIDATION_CRON].map(cron=>({cron})),newCron=[...oldCron,{cron:d.ENTRY_STAGE_MENU_CRON}];let schedule=oldCron,cronWrites=0;
+ const cronProvider=async(u,o)=>{assert.match(u,/\/schedules$/);if(o.method==='GET')return Response.json({success:true,result:{schedules:schedule}});assert.equal(o.method,'PUT');assert.deepEqual(JSON.parse(o.body),newCron);cronWrites++;schedule=newCron;return Response.json({success:true});};
+ await assert.rejects(d.registerEntryMenuCron({...menuC,entryRev4Sync:false},cronProvider),/ENTRY_REV4_CRON_SCOPE/);
+ assert.equal(cronWrites,0);assert.equal(await d.registerEntryMenuCron(menuC,cronProvider),true);assert.equal(cronWrites,1);assert.equal(menuC.entryRev4CronConfirmed,true);
+ await assert.rejects(d.registerEntryMenuCron(menuC,cronProvider),/ENTRY_REV4_CRON_SCOPE/);assert.equal(cronWrites,1);
+ const unknownCron={...menuC,entryRev4CronAttempted:false,entryRev4CronConfirmed:false};let unknownWrites=0;
+ await assert.rejects(d.registerEntryMenuCron(unknownCron,async(u,o)=>{if(o.method==='GET')return Response.json({success:true,result:{schedules:oldCron}});unknownWrites++;throw Error('unknown')}),/ENTRY_REV4_CRON_RESULT_UNKNOWN/);
+ await assert.rejects(d.registerEntryMenuCron(unknownCron,cronProvider),/ENTRY_REV4_CRON_SCOPE/);assert.equal(unknownWrites,1);
+ const fakePdf={jwt:'synthetic-jwt',config:{}};let menuUploads=0;
+ const menuUpload=async(u,o)=>{menuUploads++;const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,require('../scripts/tournament-entry-deployment-witness.cjs').entryStageMenuBindings());assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true,result:{}});};
+ await assert.rejects(d.upload({...menuC,entryRev4CronConfirmed:false},'export default {}',menuUpload,{preserve:true,pdfAssets:fakePdf,enableEntryMenuSync:true}),/ENTRY_REV4_SYNC_UPLOAD_SCOPE/);
+ await assert.rejects(d.upload(menuC,'export default {}',menuUpload,{preserve:true,pdfAssets:fakePdf,enableEntryMenuSync:true,enableLastAccess:true}),/ENTRY_REV4_SYNC_UPLOAD_SCOPE/);
+ assert.equal(menuUploads,0);
+ await d.upload(menuC,'export default {}',menuUpload,{preserve:true,pdfAssets:fakePdf,enableEntryMenuSync:true});assert.equal(menuUploads,1);
+ await assert.rejects(d.upload(menuC,'export default {}',menuUpload,{preserve:true,pdfAssets:fakePdf,enableEntryMenuSync:true}),/ENTRY_REV4_SYNC_UPLOAD_SCOPE/);assert.equal(menuUploads,1);
+ console.log('PASS stage entry menu activation: cron before flag upload, exact pair, existing bindings retained, unknown/non-replay');
  let fail=0;await assert.rejects(d.upload(c,'export default {}',async()=>{fail++;throw Error('timeout');}),/UPLOAD_RESULT_UNKNOWN/);
  assert.equal(fail,1);
 
