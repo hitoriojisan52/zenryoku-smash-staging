@@ -413,6 +413,42 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.equal(rolled.state,'entry-code-rollback-observed');assert.equal(rolled.activeVersion,20);assert.equal(rolled.schemaPreserved,true);assert.equal(rolled.menuReconciliationRequired,true);assert.equal(rolled.rollbackPlan,undefined);
  console.log('PRODUCTION_ENTRY_VERSION_OFFLINE: exact prepared schema, inherited secrets, distinct module upload/readback, activation and code-only rollback, old Cron and menu reconciliation required PASS');
  {
+  const witness={revision:entryArgs.input.revision,packageDigest:entryPack.digest,assetDigest:entryPack.pdf.digest,priorVersionHash:entryPins.activeVersionHash,priorDeploymentHash:entryPins.activeDeploymentHash,uploadIntentAt:deployedAt,uploadAckHash:null,deployIntentAt:null,deployAckHash:null,cronIntentAt:null};
+  const observe=(observation,w={})=>pub.observeOfflineEntryRecovery({...entryArgs,observation,witness:{...witness,...w}});
+  const withPrior=x=>({...x,priorVersion:entryPrepared.version,priorBindings:entryPrepared.bindings,candidateVersion:entryNew,candidateBindings:nextEntryBindings});
+  const uploaded={uploadAckHash:versionHash(entryNew.id)},deployed={...uploaded,deployIntentAt:entryCreated.now,deployAckHash:deploymentCommitment(entryHistory[0].id)},scheduled={...deployed,cronIntentAt:entryAt};
+  for(const [x,w,state,cronCount] of [
+   [entryPrepared,{},'no-candidate-observed',2],
+   [entryCreated,{},'candidate-observed-not-active',2],
+   [entryCreated,uploaded,'candidate-observed-not-active',2],
+   [entryCreated,{...uploaded,deployIntentAt:entryCreated.now},'candidate-observed-not-active',2],
+   [withPrior(entryAfter),{...deployed,deployAckHash:null},'entry-code-observed-old-cron',2],
+   [withPrior(entryAfter),scheduled,'entry-code-observed-old-cron',2],
+   [withPrior(cronAfter),scheduled,'entry-code-and-cron-observed',3]
+  ]){
+   const v=observe(x,w);assert.equal(v.state,state);assert.equal(v.cronCount,cronCount);assert.equal(v.schemaPreserved,true);assert.equal(v.newApprovalRequired,true);assert.equal(v.sourceIntentVerified,false);assert.equal(v.providerQuiescenceVerified,false);assert.equal(v.healthVerified,false);assert.equal(v.retryAllowed,false);assert.equal(v.remoteAuthorized,false);assert.ok(!['method','path','form','body','rollbackPlan'].some(k=>Object.hasOwn(v,k)));
+  }
+  for(const [x,w] of [
+   [entryPrepared,uploaded],
+   [entryCreated,{...uploaded,uploadAckHash:'0'.repeat(64)}],
+   [entryCreated,{uploadIntentAt:entryCreated.now}],
+   [{...entryCreated,createdBindings:entryPrepared.bindings},uploaded],
+   [{...entryCreated,created:{...entryNew,modules:[]}},uploaded],
+   [entryAfter,deployed],
+   [withPrior(entryAfter),uploaded],
+   [withPrior(entryAfter),{...deployed,deployAckHash:'0'.repeat(64)}],
+   [withPrior(cronAfter),deployed],
+   [withPrior({...cronAfter,schedules:[...cronAfter.schedules,{cron:'* * * * *'}]}),scheduled],
+   [withPrior({...entryAfter,schema:publicBefore.schema}),deployed],
+   [withPrior({...entryAfter,deployments:deps([entryHistory[0],...existingHistory.slice(1)])}),deployed],
+   [withPrior(entryRolled),scheduled],
+   [entryCreated,{packageDigest:'0'.repeat(64)}],
+   [entryCreated,{revision:'0'.repeat(40)}]
+  ])assert.throws(()=>observe(x,w));
+  console.log('PRODUCTION_ENTRY_PARTIAL_RECOVERY_OFFLINE: independent observation across runs, old/created/deployed/cron state, exact code/history/DB, no retry or authority PASS');
+ }
+
+ {
   const {createOfflineEntryPublicUpdateSequence,createPublicOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
   assert.throws(()=>createOfflineEntryPublicUpdateSequence({}),/ENTRY_SEQUENCE_SCOPE/);
   for(const scenario of ['success','deny-upload','deny-deploy','missing-quota','stale-rest','unknown-upload','unknown-deploy','readback-drift','schema-drift','health-fail']){
