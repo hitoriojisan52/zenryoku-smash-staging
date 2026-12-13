@@ -1738,7 +1738,7 @@ async function observeOrdinary(mode,initialRelease=false){
  await assert.rejects(()=>mod.exports.runAuthorizedInitialReleaseVersionUpload({env:{},authorize:async()=>true,proveMain:async()=>true,fetcher:async()=>{throw Error('must not reach provider')}}),/RELEASE_UPLOAD_AUTHORITY/);
  assert.match(y,/initial_release_version_upload:[\s\S]*?type: boolean\s+default: false/);
  assert.ok(y.includes('!(inputs.ordinary_closed_update && inputs.initial_release_version_upload)'));
- assert.ok(y.includes('inputs.initial_release_version_upload && secrets.ZS_APP_PROD_MESSAGING_SECRET'));
+ assert.ok(y.includes("(inputs.initial_release_version_upload || inputs.entry_menu_recovery == 'inspect' || inputs.entry_menu_recovery == 'restore') && secrets.ZS_APP_PROD_MESSAGING_SECRET || ''"));
  console.log('GEN52 exclusive upload mode and existing owner environment fences PASS');
  console.log('GEN20 explicit mode and unchanged shared production workflow fences PASS');
  for(const mode of ['recovery-unknown','recovery-expired','recovery-prior','recovery-wrong-witness','recovery-wrong-source'])await observeOrdinary(mode);
