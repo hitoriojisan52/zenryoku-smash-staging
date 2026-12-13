@@ -1,4 +1,5 @@
 import {effectiveDutySql} from './effective-role.mjs';
+import {receiptRecoveryTerminalSql} from './receipt-recovery-policy.mjs';
 /** Native collection and cash reconciliation. Candidate: routes not yet mounted.
  * Existing D1 schema, server-verified identity and session-fenced batch. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
@@ -45,13 +46,28 @@ export async function lookupCollection({db,verifiedLineSubject:sub,body:b}={}){
  const m=await actor(db,sub),a=receipt(await appNativeLookupOperation(db,b.operationId),b.mode,m.member_id,b.targetId,b.operationId);
  return done(a?{status:'committed',result:a.response}:{status:'unknown'});
 }
-export async function readCollection({db,verifiedLineSubject:sub,body:b,now,ledgerEnabled=false}={}){
- if(!b||Object.keys(b).some(k=>!['practiceId','selectEligible'].includes(k))||b.practiceId!==undefined&&b.practiceId!==''&&!idOk(b.practiceId)||b.selectEligible!==undefined&&typeof b.selectEligible!=='boolean')fail('invalid_input');
+// Receipt audit rows are append-only on normal business paths. The signed cursor
+// binds the high-water row to the authorized member and selected practice, without
+// exposing another operation's ID. A lost/reused anchor forces a fresh snapshot.
+const todoCursorPattern=/^([1-9][0-9]{0,15}):([a-f0-9]{64})$/;
+const todoReceiptSeal=(key,member,practice,rowid,anchor)=>appNativeHashRequest(key,['collection.receipt.cursor.v1',member,practice,rowid,anchor]);
+export async function readCollection({db,verifiedLineSubject:sub,body:b,now,ledgerEnabled=false,auditHmacKey}={}){
+ if(!b||Object.keys(b).some(k=>!['practiceId','selectEligible','todoKnownVersion','todoReceiptCursor'].includes(k))||b.practiceId!==undefined&&b.practiceId!==''&&!idOk(b.practiceId)||b.selectEligible!==undefined&&typeof b.selectEligible!=='boolean'||b.todoKnownVersion!==undefined&&(!ver(b.todoKnownVersion)||!idOk(b.practiceId)))fail('invalid_input');
+ const parsedCursor=typeof b.todoReceiptCursor==='string'?b.todoReceiptCursor.match(todoCursorPattern):null;
+ if(b.todoReceiptCursor!==undefined&&(!parsedCursor||!ver(Number(parsedCursor[1]))||!idOk(b.practiceId)))fail('invalid_input');
+ const canSeal=typeof auditHmacKey==='string'&&auditHmacKey.length>=32;
+ const cursor=parsedCursor&&canSeal?Number(parsedCursor[1]):-1;
  const m=await actor(db,sub),today=appNativeNowJst(now),selected=b.practiceId||'';
  // Only the selected row needs the correlated previous-practice gate.
  const pick=b.selectEligible===true?"COALESCE((SELECT practice_id FROM ("+practiceListSql+") WHERE practice_id=? AND (ledger_status<>'confirmed' OR practice_date=?)),(SELECT practice_id FROM ("+practiceListSql+") WHERE practice_date>=? AND (ledger_status<>'confirmed' OR practice_date=?) ORDER BY practice_date,start_time,practice_id LIMIT 1),'')":"COALESCE(NULLIF(?,''),(SELECT practice_id FROM ("+practiceListSql+") ORDER BY practice_date DESC,start_time DESC,practice_id DESC LIMIT 1),'')";
  const args=b.selectEligible===true?[selected,today,today,today]:[selected];
- const [_,checked,ps,rs,ls]=await batch(db,[authority(db,sub,m.member_id),guard(db,'(SELECT COUNT(*) FROM practices WHERE enabled=1)=(SELECT COUNT(*) FROM ('+practiceListSql+'))'),q(db,practiceListSql+' ORDER BY p.practice_date,p.start_time,p.practice_id'),q(db,rosterSql.replace('a.practice_id=?','a.practice_id='+pick),...args),q(db,"SELECT l.row_id,l.ledger_date,l.label,l.kind,l.practice_id,l.status,l.version,l.income_yen,l.expense_yen,l.adjustment_yen,l.balance_yen,l.confirmed_by,l.receipt_file_id,CASE WHEN NOT EXISTS(SELECT 1 FROM ledger_rows r WHERE r.kind<>'opening' AND r.status<>'confirmed' AND (r.ledger_date<l.ledger_date OR (r.ledger_date=l.ledger_date AND r.kind='practice' AND r.row_id<l.row_id))) THEN 1 ELSE 0 END AS prefix_confirmed,"+priorId+" AS previous_id,CASE WHEN "+priorOk+" THEN 1 ELSE 0 END AS prior_ok FROM ledger_rows l JOIN practices p ON "+validLedger+" WHERE p.enabled=1 AND l.row_id='P-'||("+pick+")",...args)]);
+ // Expense writes advance the ledger version. Receipt claim/abort/close do not.
+ // Check the independently advancing audit tail by indexed rowid each refresh;
+ // only a receipt event for this row (or missing/invalid anchor) requires a full scan.
+ const expenseEvidence="CASE WHEN l.expense_yen>0 THEN 1 WHEN l.practice_id=? AND l.version=? THEN NULL ELSE EXISTS(SELECT 1 FROM operation_audit e WHERE e.operation='expense' AND e.target_id=p.practice_id) END";
+ const receiptEvidence="CASE WHEN l.practice_id=? AND EXISTS(SELECT 1 FROM operation_audit WHERE rowid=?) AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE t.rowid>? AND t.target_id=l.row_id AND t.operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close')) THEN NULL ELSE EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=l.row_id AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=CASE WHEN json_valid(c.result_json) THEN json_extract(c.result_json,'$.terminalId') ELSE NULL END AND CASE WHEN json_valid(c.result_json) AND json_valid(a.result_json) THEN "+receiptRecoveryTerminalSql+" ELSE 0 END)) END";
+ const todoKnown=b.todoKnownVersion??-1;
+ const [_,checked,ps,rs,ls]=await batch(db,[authority(db,sub,m.member_id),guard(db,'(SELECT COUNT(*) FROM practices WHERE enabled=1)=(SELECT COUNT(*) FROM ('+practiceListSql+'))'),q(db,practiceListSql+' ORDER BY p.practice_date,p.start_time,p.practice_id'),q(db,rosterSql.replace('a.practice_id=?','a.practice_id='+pick),...args),q(db,"SELECT l.row_id,l.ledger_date,l.label,l.kind,l.practice_id,l.status,l.version,l.income_yen,l.expense_yen,l.adjustment_yen,l.balance_yen,l.confirmed_by,l.receipt_file_id,"+expenseEvidence+" AS expense_recorded,"+receiptEvidence+" AS receipt_check_pending,COALESCE((SELECT rowid FROM operation_audit ORDER BY rowid DESC LIMIT 1),0) AS receipt_cursor_rowid,(SELECT operation_id FROM operation_audit ORDER BY rowid DESC LIMIT 1) AS receipt_cursor_anchor,(SELECT operation_id FROM operation_audit WHERE rowid=?) AS receipt_hint_anchor,CASE WHEN NOT EXISTS(SELECT 1 FROM ledger_rows r WHERE r.kind<>'opening' AND r.status<>'confirmed' AND (r.ledger_date<l.ledger_date OR (r.ledger_date=l.ledger_date AND r.kind='practice' AND r.row_id<l.row_id))) THEN 1 ELSE 0 END AS prefix_confirmed,"+priorId+" AS previous_id,CASE WHEN "+priorOk+" THEN 1 ELSE 0 END AS prior_ok FROM ledger_rows l JOIN practices p ON "+validLedger+" WHERE p.enabled=1 AND l.row_id='P-'||("+pick+")",selected,todoKnown,selected,cursor,cursor,cursor,...args)]);
  const eligible=ps.filter(p=>p.ledger_status!=='confirmed'||p.practice_date===today);
  const p=b.selectEligible===true?(eligible.find(p=>p.practice_id===selected)||eligible.find(p=>p.practice_date>=today)):(selected?ps.find(p=>p.practice_id===selected):ps.at(-1));
  if(selected&&!p&&!b.selectEligible)fail('not_found');
@@ -61,10 +77,17 @@ export async function readCollection({db,verifiedLineSubject:sub,body:b,now,ledg
  if(ls.length!==1||ls[0].row_id!==p.row_id||![0,1].includes(ls[0].prefix_confirmed)||![0,1].includes(ls[0].prior_ok))fail('unavailable');
  const l=ls[0],future=p.practice_date>today,previousUnconfirmed=l.prior_ok!==1,confirmed=p.ledger_status==='confirmed',reasons=[];
  if(future)reasons.push('開催日前');if(previousUnconfirmed)reasons.push('前日程の収支未確定');if(confirmed)reasons.push('この日程の収支確定済み');
+ // Validate any skipped receipt computation against the signed anchor; invalid
+ // hints (including a restored/reused rowid) get exactly one full read, not a stale value.
+ if(l.receipt_check_pending===null&&(!canSeal||!parsedCursor||typeof l.receipt_hint_anchor!=='string'||parsedCursor[2]!==await todoReceiptSeal(auditHmacKey,m.member_id,p.practice_id,cursor,l.receipt_hint_anchor))){
+  const {todoReceiptCursor:ignored,...body}=b;
+  return readCollection({db,verifiedLineSubject:sub,body,now,ledgerEnabled,auditHmacKey});
+ }
+ const receiptCursor=canSeal&&ver(l.receipt_cursor_rowid)&&l.receipt_cursor_rowid>0&&typeof l.receipt_cursor_anchor==='string'?(l.receipt_check_pending===null&&l.receipt_cursor_rowid===cursor?b.todoReceiptCursor:l.receipt_cursor_rowid+':'+await todoReceiptSeal(auditHmacKey,m.member_id,p.practice_id,l.receipt_cursor_rowid,l.receipt_cursor_anchor)):null;
  const participants=roster.filter(a=>a.attending===1).map(a=>({participantId:a.participant_id,name:a.current_name,nameKana:a.current_kana,category:a.category,fee:a.fee,attending:true,memo:a.remark,collectionCompleted:a.completed===1,paymentVersion:a.payment_version??0,categoryVersion:a.version}));
  participants.sort(compareNativeParticipant);
  participants.forEach((a,i)=>a.number=i+1);
- return done({...result,practice:publicPractice(p),participants,ledger:{rowId:l.row_id,date:l.ledger_date,label:l.label,kind:l.kind,practiceId:l.practice_id,status:l.status,version:l.version,income:l.income_yen,expense:l.expense_yen,adjustment:l.adjustment_yen,balance:l.balance_yen,confirmedBy:l.confirmed_by,receiptFileId:l.receipt_file_id?'attached':'',canConfirm:ledgerEnabled&&!future&&!confirmed&&l.prefix_confirmed===1,confirmationAvailable:ledgerEnabled},collectionAccess:{canCollect:!future&&!previousUnconfirmed&&!confirmed,canStart:!future&&!previousUnconfirmed&&!confirmed,future,previousUnconfirmed,confirmed,previousPracticeId:l.previous_id||'',reason:reasons.join('／')+(reasons.length?'のため集金できません':'')},expected:participants.reduce((n,a)=>n+a.fee,0),completedFee:collected(roster),completedCount:participants.filter(a=>a.collectionCompleted).length,attendingCount:participants.length});
+ return done({...result,practice:publicPractice(p),participants,ledger:{rowId:l.row_id,date:l.ledger_date,label:l.label,kind:l.kind,practiceId:l.practice_id,status:l.status,version:l.version,income:l.income_yen,expense:l.expense_yen,adjustment:l.adjustment_yen,balance:l.balance_yen,confirmedBy:l.confirmed_by,receiptFileId:l.receipt_file_id?'attached':'',expenseRecorded:l.expense_recorded===null?null:l.expense_recorded===1,receiptCheckPending:l.receipt_check_pending===null?null:l.receipt_check_pending===1,receiptCursor,canConfirm:ledgerEnabled&&!future&&!confirmed&&l.prefix_confirmed===1,confirmationAvailable:ledgerEnabled},collectionAccess:{canCollect:!future&&!previousUnconfirmed&&!confirmed,canStart:!future&&!previousUnconfirmed&&!confirmed,future,previousUnconfirmed,confirmed,previousPracticeId:l.previous_id||'',reason:reasons.join('／')+(reasons.length?'のため集金できません':'')},expected:participants.reduce((n,a)=>n+a.fee,0),completedFee:collected(roster),completedCount:participants.filter(a=>a.collectionCompleted).length,attendingCount:participants.length});
 }
 export async function changeCollection({db,verifiedLineSubject:sub,body:b,now,auditHmacKey}={},mode){
  const payment=mode==='payment';if(!payment&&!['adjustment','expense'].includes(mode))fail('invalid_input');

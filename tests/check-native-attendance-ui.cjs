@@ -47,7 +47,25 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   for(const p of rows){const c=ui.participantCard(p,'メンバー'),h=c.children[0];assert.equal(h.children[0].children[0].textContent,p.number?'1.':'');assert.equal(h.children[0].children[1].children[0].textContent,p.name);assert.equal(h.children[0].children[1].children[2].textContent,p.nameKana||'カナ未登録');assert.equal(h.children[1].textContent,({attend:'参加',undecided:'未定',absent:'欠席'})[p.attendanceStatus]);}
  }
  assert.match(assets['live.html'],/id="participantTabsSearch"[^>]*type="search"/);assert.match(assets['live.js'],/SMD1LocalUI\.participantManagementDetails\(card,content\)/);
- assert.match(assets['live.html'],/id="d1CollectionProgress"[^>]*max="1"/);assert.match(assets['live.js'],/progress\.max=Math\.max\(1,rows\.length\)/);assert.match(assets['live.html'],/id="d1CollectionFilter"/);assert.match(assets['live.js'],/function collectionFilter_/);assert.doesNotMatch(assets['match.html'],/id="(?:matchPeopleSearch|matchPeopleCount|matchFixedSearch)"/);assert.match(assets['match.html'],/id="matchPeopleState"/);assert.match(assets['match.css'],/text-decoration:line-through/);assert.match(assets['match.js'],/function filterMatchPeople_/);
+ assert.match(assets['live.html'],/id="d1DutyTodo"/);assert.doesNotMatch(assets['live.html'],/id="d1CollectionProgress"/);assert.match(assets['d1-sky-premium.css'],/native-duty-todo-tile\[data-state=na\]/);assert.match(assets['live.html'],/id="d1CollectionFilter"/);assert.match(assets['live.js'],/function collectionFilter_/);assert.doesNotMatch(assets['match.html'],/id="(?:matchPeopleSearch|matchPeopleCount|matchFixedSearch)"/);assert.match(assets['match.html'],/id="matchPeopleState"/);assert.match(assets['match.css'],/text-decoration:line-through/);assert.match(assets['match.js'],/function filterMatchPeople_/);
+
+ {
+  const {dutyTodoSnapshot:f,renderDutyTodo}=require('../scripts/duty-todo-ui.cjs');
+  const x={actor:{role:'duty',collectionAvailable:true},pending:new Set(),overview:{practice:{practiceId:'PR-test-001'},participants:Array.from({length:11},(_,i)=>({attending:true,collectionCompleted:i<10})),ledger:{status:'open',expense:3570,expenseRecorded:true,receiptFileId:'',receiptCheckPending:false}}};
+  const l=x.overview.ledger;
+  const states=()=>f(x).cards.map(c=>c.state);
+  assert.deepEqual(states(),['pending','done','pending','pending']);assert.equal(f(x).cards[0].text,'11名中10名');assert.equal(f(x).summary,'1/4 完了');
+  l.status='confirmed';assert.deepEqual(states(),['na','done','na','done']);assert.equal(f(x).summary,'2/2 完了');assert.equal(f(x).cards[0].text,'11名中10名・対象外');
+  l.status='open';assert.deepEqual(states(),['pending','done','pending','pending']);
+  x.overview.participants[10].collectionCompleted=true;l.receiptFileId='attached';assert.equal(f(x).summary,'3/4 完了');l.status='confirmed';assert.equal(f(x).summary,'4/4 完了');
+  l.status='open';l.expense=0;l.expenseRecorded=false;assert.equal(states()[1],'pending');l.expenseRecorded=true;assert.equal(f(x).cards[1].text,'0円');
+  l.receiptFileId='';l.receiptCheckPending=true;l.status='confirmed';assert.equal(states()[2],'unknown');assert.equal(f(x).value,null);
+  l.receiptCheckPending=false;x.paymentNeedsRefresh=true;assert.ok(states().every(s=>s==='unknown'));x.paymentNeedsRefresh=false;x.homeReadFailed=true;assert.equal(f(x).summary,'要確認');x.homeReadFailed=false;
+  x.pending.add('payment');assert.ok(states().every(s=>s==='processing'));x.pending.clear();
+  x.overview.participants=[];assert.equal(states()[0],'na');
+  x.actor.role='member';assert.equal(f(x),null);x.actor.role='admin';assert.ok(f(x));x.homeAccessDenied=true;assert.equal(f(x),null);
+  console.log('Duty TODO: collection count, confirmed exclusions, reopening, zero evidence, pending/unknown and role gate PASS');
+ }
  // Exercise the exact generated local visibility functions without any API requests.
  {
   const home=assets['live.js'],match=assets['match.js'],access=assets['live-access-v2.js'];
@@ -58,9 +76,9 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   cash.collectionFilter_('uncollected',true);assert.equal(cashRows.filter(r=>!r.hidden).length,25);assert.equal(list.scrollTop,0);assert.equal(buttons[1]['aria-pressed'],'true');
   cashRows[1].checked=true;assert.equal(cashRows[1].hidden,false);cash.collectionFilter_('complete');assert.equal(cashRows.filter(r=>!r.hidden).length,26);cash.collectionFilter_('all');assert.ok(cashRows.every(r=>!r.hidden));
   assert.doesNotMatch(home.slice(home.indexOf('async function setPayment('),home.indexOf('function setupLongPress(')),/collectionFilter_\(/);
-  const footerNodes=Object.fromEntries(['adjustment','adjustmentDirection','expense','income','adjustmentDisplay','expenseDisplay','balance','completedCount','d1CollectionProgress','d1CollectionRemaining'].map(id=>[id,{value:0,removeAttribute(k){delete this[k]}}]));
+  const footerNodes=Object.fromEntries(['adjustment','adjustmentDirection','expense','income','adjustmentDisplay','expenseDisplay','balance','completedCount'].map(id=>[id,{value:0,removeAttribute(k){delete this[k]}}]));
   const state={overview:{participants:Array.from({length:50},(_,i)=>({attending:true,collectionCompleted:i<25,fee:500})),ledger:{balance:0,income:0,expense:0}},paymentNeedsRefresh:false};
-  const footer={$:id=>footerNodes[id],S:state,yen:x=>String(x)};vm.createContext(footer);const adjust=home.split('\n').find(line=>line.startsWith('function adjustmentValue_(){'));assert.ok(adjust);vm.runInContext(adjust+'\n'+home.slice(home.indexOf('function updateFooter('),home.indexOf('async function setPayment(')),footer);footer.updateFooter();assert.equal(footerNodes.d1CollectionProgress.max,50);assert.equal(footerNodes.d1CollectionProgress.value,25);assert.equal(footerNodes.d1CollectionRemaining.textContent,'残り25名');state.paymentNeedsRefresh=true;footer.updateFooter();assert.equal(footerNodes.d1CollectionRemaining.textContent,'残人数未確認（更新）');assert.equal(footerNodes.d1CollectionProgress.value,undefined);
+  const footer={$:id=>footerNodes[id],S:state,yen:x=>String(x)};vm.createContext(footer);const adjust=home.split('\n').find(line=>line.startsWith('function adjustmentValue_(){'));assert.ok(adjust);vm.runInContext(adjust+'\n'+home.slice(home.indexOf('function updateFooter('),home.indexOf('async function setPayment(')),footer);footer.updateFooter();assert.equal(footerNodes.completedCount.textContent,'集金完了：25名');
   const matchRows=Array.from({length:30},(_,i)=>({dataset:{status:i%2?'include':'exclude'}}));const mn={matchPeopleState:{value:'all'},matchPeople:{querySelectorAll:()=>matchRows}};
   const mc={$:id=>mn[id]};vm.createContext(mc);vm.runInContext(extract(match,'filterMatchPeople_','selectOptions'),mc);mc.filterMatchPeople_();assert.equal(matchRows.filter(x=>!x.hidden).length,30);mn.matchPeopleState.value='exclude';mc.filterMatchPeople_();assert.equal(matchRows.filter(x=>!x.hidden).length,15);assert.equal(matchRows[0].hidden,false);
   const selection={value:'',disabled:false,options:[],replaceChildren(...a){this.options=a;this.value='';},add(o){this.options.push(o);}};
@@ -82,7 +100,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  }
  {
   for(const page of ['live.html','visitor-admin.html'])assert.match(assets[page],/id="visitorAdminSearch"[^>]*type="search"/);
-  assert.match(assets['live.html'],/id="d1AllVisitorSearch"/);
+  assert.doesNotMatch(assets['live.html'],/id="d1AllVisitorSearch"/);
   for(const js of ['visitor-approval.js','d1-visitor-admin-review.js'])assert.match(assets[js],/SMD1LocalUI\?\.visitorSearch\(target,rows\)/);
   const w={},search={value:'',dataset:{},disabled:true},count={textContent:''},practice={value:'PR1'};
   const doc={readyState:'loading',addEventListener(){},getElementById(id){return {visitorAdminSearch:search,visitorAdminSearchCount:count,visitorAdminPractice:practice}[id]}};
@@ -234,7 +252,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.ok(browser.SMD1Transport);await assert.rejects(()=>browser.SMD1Transport.call('/api/overview'),/この画面では利用できない/);
  // Exercise actual generated quota UI, including hidden ordinary entry, refresh
  // failure and stale response after closing, with no extra API or local storage.
- assert.ok(assets['stage-ui.css'].includes('\n.stage-ui #manageDialog #d1LineQuotaOpen{grid-column:1;min-width:0}'));const qnodes={};for(const m of assets['live.html'].matchAll(/id="(d1LineQuota[^"]+)"/g))qnodes[m[1]]=element();const q=id=>qnodes['d1LineQuota'+id];
+ assert.ok(assets['stage-ui.css'].includes('\n.stage-ui #manageDialog #d1LineQuotaOpen{min-width:0}'));const qnodes={};for(const m of assets['live.html'].matchAll(/id="(d1LineQuota[^"]+)"/g))qnodes[m[1]]=element();const q=id=>qnodes['d1LineQuota'+id];
  const qdlg=q('Dialog');qdlg.open=false;qdlg.showModal=()=>{qdlg.open=true;};qdlg.close=()=>{qdlg.open=false;qdlg.handlers.close();};
  let qcalls=0,qfail=false,qgate=null,qvalue={month:'2026-11',limit:200,used:160,checkedAt:'2026-11-26T00:00:00Z',approximate:true};
  const qw={SMDate:{dateTimeJst:x=>x},SMD1Transport:{call:async(p,b)=>{assert.equal(p,'/api/developer/line-quota');assert.equal(Object.keys(b).length,0);qcalls++;if(qgate)await qgate;if(qfail)throw Error();return qvalue;}}};
@@ -246,7 +264,11 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  qfail=false;let finishQuota;qgate=new Promise(r=>finishQuota=r);q('Refresh').handlers.click();assert.equal(q('Refresh').disabled,true);q('Close').handlers.click();finishQuota();await flush();assert.equal(q('Data').hidden,true);assert.equal(q('Refresh').disabled,false);
  console.log('Developer LINE quota generated UI: authorized tile, actual limits, 80% warning, refresh/error, close while loading PASS');
  assert.match(assets['live.html'],/id="d1NoticeOpen"/);assert.match(assets['live.html'],/id="memberAccessMembers"[\s\S]*id="d1GroupNoticeSettings"/);assert.match(assets['live.html'],/id="d1NoticeHistory"/);
- assert.match(assets['live.html'],/id="d1NoticeOpen"[^>]*>[\s\S]*?<\/button><button id="d1FollowPlanOpen"[^>]*hidden disabled/);
+ const noticeMenu=assets['live.html'].match(/<dialog id="manageDialog"[\s\S]*?<\/dialog>/)[0],developerStart=noticeMenu.indexOf('id="d1DeveloperHeading"'),adminStart=noticeMenu.indexOf('id="manageAdminSection"');
+ assert.ok(adminStart>=0&&developerStart>adminStart);
+ const adminMenu=noticeMenu.slice(adminStart,developerStart),developerMenu=noticeMenu.slice(developerStart);
+ assert.match(adminMenu,/<button id="d1FollowPlanOpen"[^>]*hidden disabled/);assert.doesNotMatch(adminMenu,/id="d1NoticeOpen"/);
+ assert.match(developerMenu,/<button id="d1NoticeOpen"[^>]*hidden disabled/);assert.doesNotMatch(developerMenu,/id="d1FollowPlanOpen"/);
  const configMarkup=assets['live.html'].match(/<dialog id="d1GroupConfigDialog"[\s\S]*?<\/dialog>/)[0];
  assert.match(assets['live.html'],/id="d1GroupConfigOpen"[^>]*hidden disabled/);
  assert.match(configMarkup,/id="d1GroupConfigName"[^>]*maxlength="100"[^>]*disabled/);
@@ -280,11 +302,12 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   let calls=0;const hw={SMDate:{dateTimeJst:x=>x.slice(0,16)},SMD1Transport:{call:async(p,b)=>{assert.equal(p,'/api/notification/history');assert.match(b.month,/^\d{4}-\d{2}$/);calls++;return {entries:source};}}};
   vm.runInNewContext(assets['d1-notification-ui.js'],{window:hw,document:{getElementById:id=>hn[id],createElement:element}});
   hw.SMD1NotificationUI.setup({role:'member',notificationAvailable:true});h('Open').handlers.click();assert.equal(calls,0);
-  hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true});h('Open').handlers.click();await flush();assert.equal(calls,1);assert.equal(h('Records').children.length,7);
+  hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true});assert.equal(h('Open').hidden,true);assert.equal(h('Open').disabled,true);h('Open').handlers.click();await flush();assert.equal(calls,0);assert.equal(dlg.open,false);
+  hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true,developerAvailable:true});assert.equal(h('Open').hidden,false);assert.equal(h('Open').disabled,false);h('Open').handlers.click();await flush();assert.equal(calls,1);assert.equal(h('Records').children.length,7);
   const first=h('Records').children[0];assert.ok(first.children.some(x=>x.textContent==='配信対象：2人　消費目安：2通'));assert.deepEqual(first.children.at(-1).children.map(x=>x.textContent),['配信対象者を確認','架空B','架空A']);
   const totals=()=>h('Summary').children.map(x=>x.children[0].textContent);assert.deepEqual(totals(),['0件','5通','7通']);
   filters[1].handlers.click();assert.equal(h('Records').children.length,6);assert.deepEqual(totals(),['0件','5通','7通']);filters[2].handlers.click();assert.equal(h('Records').children.length,1);
-  filters[0].handlers.click();h('Refresh').handlers.click();await flush();assert.equal(calls,2);assert.equal(h('Records').children.length,7);assert.equal(JSON.stringify(source),saved);h('Close').handlers.click();assert.equal(dlg.open,false);
+  filters[0].handlers.click();h('Refresh').handlers.click();await flush();assert.equal(calls,2);assert.equal(h('Records').children.length,7);assert.equal(JSON.stringify(source),saved);hw.SMD1NotificationUI.setup({role:'admin',notificationAvailable:true,developerAvailable:false});assert.equal(dlg.open,false);assert.equal(h('Open').hidden,true);assert.equal(h('Open').disabled,true);h('Refresh').handlers.click();h('Open').handlers.click();await flush();assert.equal(calls,2);assert.equal(h('Records').children.length,1);assert.equal(h('Records').children[0].textContent,'該当する通知履歴はありません。');
  }
  // Shared CSS supplies exactly one warning/error/success icon. No literal prefix.
  for(const name of ['d1-notification-ui.js','d1-audit-ui.js','d1-participant-view.js','d1-schedule-master.js']){
@@ -319,11 +342,17 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(homeHtml,/<div id="stageHomeMessageRegion"[\s\S]*?id="d1AmountNotice"/);
  assert.doesNotMatch(homeHtml,/id="(?:adjustmentStatus|expenseStatus)"/);
  const controls=Object.fromEntries(['adjustment','expense','adjustmentDirection','d1AmountNotice'].map(k=>[k,{value:'0',dataset:{},hidden:true,disabled:false}]));
- controls.adjustmentDirection.value='income';const account={version:1,income:500,adjustment:0,expense:0,balance:1000,status:'open'};
+ controls.adjustmentDirection.value='income';const account={version:1,income:500,adjustment:0,expense:0,expenseRecorded:false,balance:1000,status:'open'};
  const state={practiceId:'PR-fictional-amount',actor:{role:'duty'},overview:{ledger:account,collectionAccess:{canCollect:true}},pending:new Set(),paymentNeedsRefresh:false};
  const sent=[],footer=[],ctx={S:state,$:id=>controls[id],uuid:()=> 'OP-fictional-amount',syncPaymentControls:()=>{},updateFooter:()=>footer.push(1),call:async(path,b)=>{sent.push([path,b]);if(b.value===77)throw Error('lost');const adjustment=path.endsWith('/adjustment')?b.value:account.adjustment,expense=path.endsWith('/expense')?b.value:account.expense;return {practiceId:b.practiceId,ledgerVersion:account.version+1,adjustment,expense,income:500+adjustment,balance:1000+adjustment-expense};},toast:()=>{throw Error('amount toast forbidden');},window:{SMStageUX:{showError:()=>{throw Error('amount popup forbidden');}}}};
  const start=home.indexOf('function adjustmentValue_(){'),end=home.indexOf('function ledgerLoadingRow_',start);assert.ok(start>=0&&end>start);
  vm.createContext(ctx);vm.runInContext(home.slice(start,end),ctx);
+ assert.match(homeHtml,/<input id="expense"[^>]*placeholder="0"/);
+ assert.ok(home.includes("ledger?.status==='open'&&ledger.expense===0&&ledger.expenseRecorded===false?'':ledger?.expense??0"));
+ ctx.restoreAmount_('expense',0);assert.equal(controls.expense.value,'');
+ controls.expense.value='0';await ctx.saveAmount('expense');assert.equal(sent.length,1);assert.equal(sent[0][0],'/api/expense');assert.equal(sent[0][1].value,0);assert.equal(account.expenseRecorded,true);assert.equal(account.balance,1000);
+ // HTMLInputElement.value is always a string; the synthetic control is a plain object.
+ controls.expense.value=String(controls.expense.value);await ctx.saveAmount('expense');assert.equal(sent.length,1,'already recorded zero must not resave');
  controls.adjustment.value='120';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,120);assert.equal(account.adjustment,120);assert.equal(controls.d1AmountNotice.hidden,true);
  controls.adjustment.value='80';controls.adjustmentDirection.value='expense';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-80);assert.equal(account.adjustment,-80);assert.equal(controls.adjustment.value,80);assert.equal(controls.adjustmentDirection.value,'expense');
  controls.expense.value='20';await ctx.saveAmount('expense');assert.equal(account.expense,20);assert.equal(controls.d1AmountNotice.hidden,true);
@@ -351,7 +380,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
    const x=scenario(role,e);await x.result;assert.equal(x.get('manageBtn').disabled,false);assert.equal(x.get('refresh').disabled,false);
    for(const id of ['date','receiptBtn','homeReceipt','confirm','adjustment','expense','cashCounter','reimbursementBtn'])assert.equal(x.get(id).disabled,true,id);
    assert.equal(x.get('d1HomeUnavailableNotice').hidden,false);assert.equal(x.state.homeReadFailed,true);
-   assert.equal(x.get('balance').textContent,'残金：--');assert.equal(x.get('adjustment').value,'');assert.equal(x.get('d1CollectionRemaining').textContent,'残人数未確認（更新）');
+   assert.equal(x.get('balance').textContent,'残金：--');assert.equal(x.get('adjustment').value,'');
    assert.equal(x.get('d1ReceiptReviewOpen').disabled,false);
    if(e.code==='D1_OPERATION_UNKNOWN')assert.match(x.get('stageInlineError').textContent,/再送せず/);
   }

@@ -1,7 +1,7 @@
 (function(w){
  'use strict';
  const $=id=>document.getElementById(id),open=$('d1NoticeOpen'),dlg=$('d1NoticeHistory');if(!open||!dlg)return;
- let allowed=false,epoch=0,loading=false,entries=[],kind='all';
+ let allowed=false,historyAllowed=false,epoch=0,loading=false,entries=[],kind='all';
  const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
  const status=(k,m)=>{const n=$('d1NoticeStatus');n.className='stage-system-message stage-system-message--'+k;n.textContent=m;};
  const month=() => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
@@ -62,12 +62,12 @@
   if(!list.childNodes.length)list.append(el('p','該当する通知履歴はありません。'));
  }
  async function load(){
-  if(!allowed||!dlg.open||loading)return;loading=true;const n=++epoch,selected=$('d1NoticeMonth').value;entries=[];render();$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=true;status('processing','LINE通知履歴を読み込んでいます…');
-  try{const v=await w.SMD1Transport.call('/api/notification/history',{month:selected});if(n!==epoch||!dlg.open||!allowed)return;if(!Array.isArray(v?.entries))throw Error();entries=v.entries;render();status('neutral','');}
+  if(!historyAllowed||!dlg.open||loading)return;loading=true;const n=++epoch,selected=$('d1NoticeMonth').value;entries=[];render();$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=true;status('processing','LINE通知履歴を読み込んでいます…');
+  try{const v=await w.SMD1Transport.call('/api/notification/history',{month:selected});if(n!==epoch||!dlg.open||!historyAllowed)return;if(!Array.isArray(v?.entries))throw Error();entries=v.entries;render();status('neutral','');}
   catch{if(n===epoch&&dlg.open)status('error','LINE通知履歴を取得できませんでした。');}
   finally{if(n===epoch){loading=false;$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=false;}}
  }
- open.addEventListener('click',()=>{if(!allowed||dlg.open)return;$('d1NoticeMonth').value=month();kind='all';for(const b of $('d1NoticeFilters').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.kind===kind));dlg.showModal();void load();});
+ open.addEventListener('click',()=>{if(!historyAllowed||dlg.open)return;$('d1NoticeMonth').value=month();kind='all';for(const b of $('d1NoticeFilters').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.kind===kind));dlg.showModal();void load();});
  $('d1NoticeClose').addEventListener('click',()=>dlg.close());$('d1NoticeRefresh').addEventListener('click',()=>void load());$('d1NoticeMonth').addEventListener('change',()=>void load());
  for(const b of $('d1NoticeFilters').querySelectorAll('button'))b.addEventListener('click',()=>{kind=b.dataset.kind;for(const x of $('d1NoticeFilters').querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===b));render();});
  dlg.addEventListener('close',()=>{epoch++;loading=false;entries=[];$('d1NoticeRefresh').disabled=$('d1NoticeMonth').disabled=false;render();status('neutral','');});
@@ -136,5 +136,5 @@
  configOpen.addEventListener('click',()=>{if(configAllowed&&!configDialog.open){configDialog.showModal();void loadConfig();}});
  configName.addEventListener('input',configControls);configSave.addEventListener('click',()=>void saveConfig());configRefresh.addEventListener('click',()=>void loadConfig());$('d1GroupConfigClose').addEventListener('click',()=>configDialog.close());configDialog.addEventListener('close',()=>{configEpoch++;configBusy=false;configSnapshot=null;configName.value='';configState.textContent='';configMsg('neutral','');});
  }
- w.SMD1NotificationUI=Object.freeze({setup(actor){configAllowed=actor?.developerAvailable===true&&actor?.notificationAvailable===true;if(configOpen){configOpen.hidden=configOpen.disabled=!configAllowed;if(!configAllowed&&configDialog.open)configDialog.close();}allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;open.hidden=open.disabled=!allowed;if(planOpen){planOpen.hidden=planOpen.disabled=!allowed;if(!allowed&&planDlg.open)planDlg.close();}if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;}},member,group});
+ w.SMD1NotificationUI=Object.freeze({setup(actor){configAllowed=actor?.developerAvailable===true&&actor?.notificationAvailable===true;if(configOpen){configOpen.hidden=configOpen.disabled=!configAllowed;if(!configAllowed&&configDialog.open)configDialog.close();}allowed=actor?.role==='admin'&&actor?.notificationAvailable===true;historyAllowed=allowed&&actor?.developerAvailable===true;open.hidden=open.disabled=!historyAllowed;if(!historyAllowed&&dlg.open)dlg.close();if(planOpen){planOpen.hidden=planOpen.disabled=!allowed;if(!allowed&&planDlg.open)planDlg.close();}if(!allowed){if(dlg.open)dlg.close();$('d1GroupNoticeSettings').hidden=true;if($('d1AdminNoticeSettings'))$('d1AdminNoticeSettings').hidden=true;}},member,group});
 })(window);
