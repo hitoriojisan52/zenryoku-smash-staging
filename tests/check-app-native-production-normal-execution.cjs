@@ -694,6 +694,14 @@ async function entryRecoveryEvidenceRegression(){
  assert.throws(()=>entryRecoveryScope(newRev,currentNumber,{...successScope,cronCount:2}));
  const baseEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:newRev,GITHUB_SHA:newRev,ZS_APP_PROD_EXPECTED_SHA:newRev,GITHUB_RUN_ID:String(currentId),GITHUB_RUN_NUMBER:String(currentNumber)};
  const modes=['entry_public_update','ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
+ const {entryMenuRecoveryMode,entryMenuRecoveryScope,runAuthorizedEntryMenuRecovery}=require('../scripts/app-native-production-normal-execution.cjs');
+ const menuEvent={inputs:{entry_menu_recovery:'restore',entry_recovery:'false',entry_line_catalog:'none',...Object.fromEntries(modes.map(k=>[k,'false']))}};
+ assert.equal(entryMenuRecoveryMode(menuEvent),'restore');assert.equal(entryMenuRecoveryMode({inputs:{...menuEvent.inputs,entry_menu_recovery:'inspect'}}),'inspect');assert.equal(entryMenuRecoveryMode({} ),null);
+ for(const k of [...modes,'entry_recovery'])assert.throws(()=>entryMenuRecoveryMode({inputs:{...menuEvent.inputs,[k]:'true'}}),/ENTRY_MENU_RECOVERY_MODE/);
+ const mp={activeDeploymentHash:'7'.repeat(64),catalogDigest:'8'.repeat(64),rosterDigest:'9'.repeat(64),rosterCount:50,chunkStart:0,chunkCount:18};
+ assert.equal(entryMenuRecoveryScope(newRev,currentNumber,mp,'restore').chunkCount,18);assert.equal(Object.hasOwn(entryMenuRecoveryScope(newRev,currentNumber,mp,'inspect'),'rosterDigest'),false);
+ assert.throws(()=>entryMenuRecoveryScope(newRev,currentNumber,{...mp,chunkCount:19},'restore'));
+ await assert.rejects(()=>runAuthorizedEntryMenuRecovery({env:baseEnv,authorize:async()=>true,proveMain:async()=>true,fetcher:async()=>{throw Error('MUST_NOT_CALL_PROVIDER')}}),/ENTRY_MENU_RECOVERY_RUNNER/);
  const recoveryEvent={inputs:{entry_recovery:'true',entry_line_catalog:'none',...Object.fromEntries(modes.map(k=>[k,'false']))}};
  assert.equal(entryRecoveryMode(recoveryEvent),true);
  assert.equal(entryRecoveryMode({inputs:{entry_recovery:'false'}}),false);assert.equal(entryRecoveryMode({}),false);

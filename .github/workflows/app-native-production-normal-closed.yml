@@ -72,6 +72,12 @@ on:
         required: false
         type: boolean
         default: false
+      entry_menu_recovery:
+        description: 'Separately approved #731 V13 LINE recovery inspection or bounded registered-member restore; no code or configuration writes.'
+        required: false
+        type: choice
+        default: 'none'
+        options: ['none', 'inspect', 'restore']
       entry_line_catalog:
         description: 'Separately approved #731 LINE catalog only (one fixed 24-menu version).'
         required: false
@@ -147,6 +153,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      (inputs.entry_menu_recovery == 'none' || ((inputs.entry_menu_recovery == 'inspect' || inputs.entry_menu_recovery == 'restore') && !inputs.entry_recovery && !inputs.entry_public_update && !inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy)) &&
       (!inputs.entry_recovery || (!inputs.entry_public_update && !inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy)) &&
       (!inputs.entry_public_update || (!inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy)) &&
       inputs.entry_line_catalog == 'none' &&
@@ -186,7 +193,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
           ZS_APP_PROD_EXPECTED_SHA: ${{ inputs.expected_sha }}
-          ZS_APP_PROD_MESSAGING_SECRET: ${{ inputs.initial_release_version_upload && secrets.ZS_APP_PROD_MESSAGING_SECRET || '' }}
+          ZS_APP_PROD_MESSAGING_SECRET: ${{ (inputs.initial_release_version_upload || inputs.entry_menu_recovery == 'inspect' || inputs.entry_menu_recovery == 'restore') && secrets.ZS_APP_PROD_MESSAGING_SECRET || '' }}
           ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
           ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
           ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
@@ -211,6 +218,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      inputs.entry_menu_recovery == 'none' &&
       !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       !inputs.initial_release_surface &&
@@ -353,6 +361,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      inputs.entry_menu_recovery == 'none' &&
       !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       inputs.entry_line_catalog == 'none' &&
@@ -415,6 +424,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      inputs.entry_menu_recovery == 'none' &&
       !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       inputs.entry_line_catalog == 'none' &&
@@ -462,6 +472,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      inputs.entry_menu_recovery == 'none' &&
       !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       inputs.entry_line_catalog == 'none' &&

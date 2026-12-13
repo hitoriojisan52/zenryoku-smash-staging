@@ -90,6 +90,8 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
  if(!scope||scope.revision!==target.revision||!digestOk(scope.rosterDigest)||!digestOk(scope.catalogDigest)||!digestOk(scope.activeVersionHash)||!digestOk(scope.activeDeploymentHash)||!subjectOk(scope.botId)||!Number.isSafeInteger(scope.quiescentSince)||scope.quiescentSince<0||!Number.isSafeInteger(scope.rosterCount)||scope.rosterCount<0||scope.rosterCount>100||typeof scope.smashEnabled!=='boolean'||typeof scope.smashMemberPublic!=='boolean'||typeof scope.pinAuthorityEnabled!=='boolean'||typeof assertScope!=='function'||typeof fetcher!=='function'||typeof report!=='function'||typeof clock!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!db||!menus||!tabs)fail('ROSTER_SCOPE');
  const chunk=scope.chunkStart!==undefined||scope.chunkCount!==undefined;
  if(chunk&&(!compactReaders.has(db)||!Number.isSafeInteger(scope.chunkStart)||!Number.isSafeInteger(scope.chunkCount)||scope.chunkStart<0||scope.chunkCount<1||scope.chunkCount>19||scope.chunkStart+scope.chunkCount>scope.rosterCount))fail('ROSTER_CHUNK');
+ const excluded=new Set(scope.excludedMemberIds??[]);
+ if(scope.excludedMemberIds!==undefined&&(!chunk||!Array.isArray(scope.excludedMemberIds)||excluded.size!==scope.excludedMemberIds.length||excluded.size>100||[...excluded].some(v=>typeof v!=='string'||!v||v.length>100)))fail('ROSTER_SCOPE');
  const pin=Object.freeze({...scope}),api='https://api.line.me/v2/bot',globalPaths=['/info','/channel/webhook/endpoint','/richmenu/list','/richmenu/alias/list','/user/all/richmenu'].map(p=>api+p);
  let claimed=false,terminal=false,calls=0,posts=0,processed=0,started=null;
  const counts={restored:0,prior_link_preserved:0,unlinked:0,preserved_unknown:0};
@@ -133,7 +135,7 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
    };
    const c=await snapshot(true),rev4=new Set([...Object.values(c.catalogs[14]),...Object.values(c.catalogs[15])]);
    for(const id of [c.registration,...Object.values(c.catalogs[12])])destinations.add(id);
-   const selected=chunk?people.slice(pin.chunkStart,pin.chunkStart+pin.chunkCount):people;
+   const selected=(chunk?people.slice(pin.chunkStart,pin.chunkStart+pin.chunkCount):people).filter(row=>!excluded.has(row.member_id));
    for(const row of selected)selectedSubjects.add(row.line_user_id);
    for(const row of selected){
     await check();
@@ -152,7 +154,8 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
     if(rev4.has(link)){if(!chunk||selectedSubjects.has(row.line_user_id))fail('ROSTER_REMAINS');remaining++}
    }
    await snapshot(false);await roster();await check();
-   return Object.freeze({state:remaining?'known-roster-partially-reconciled':'known-roster-reconciled',rosterVerified:remaining===0,rosterCount:people.length,...(chunk?{chunkStart:pin.chunkStart,chunkCount:pin.chunkCount,remainingKnownLinks:remaining,newApprovalRequired:remaining!==0}:{}),counts:Object.freeze({...counts}),lineCalls:calls,postAttempts:posts,unknownLinksPreserved:counts.preserved_unknown,unregisteredSubjectsVerified:false,providerQuiescenceVerified:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+   const unresolved=people.filter(row=>excluded.has(row.member_id)).length,complete=remaining===0&&unresolved===0;
+   return Object.freeze({state:complete?'known-roster-reconciled':'known-roster-partially-reconciled',rosterVerified:complete,rosterCount:people.length,...(chunk?{chunkStart:pin.chunkStart,chunkCount:pin.chunkCount,remainingKnownLinks:remaining,newApprovalRequired:!complete,...(excluded.size?{unknownSyncSubjects:unresolved}:{})}:{}),counts:Object.freeze({...counts}),lineCalls:calls,postAttempts:posts,unknownLinksPreserved:counts.preserved_unknown,unregisteredSubjectsVerified:false,providerQuiescenceVerified:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
   }catch(e){terminal=true;report({stage:posts?'partial-result-requires-reconciliation':'pre-mutation-stop',processed,counts:{...counts},lineCalls:calls,postAttempts:posts,retryAllowed:false});throw e;}
  };
 }
