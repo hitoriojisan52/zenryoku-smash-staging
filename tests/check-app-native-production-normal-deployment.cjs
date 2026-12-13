@@ -416,7 +416,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   const witness={revision:entryArgs.input.revision,packageDigest:entryPack.digest,assetDigest:entryPack.pdf.digest,priorVersionHash:entryPins.activeVersionHash,priorDeploymentHash:entryPins.activeDeploymentHash,uploadIntentAt:deployedAt,uploadAckHash:null,deployIntentAt:null,deployAckHash:null,cronIntentAt:null};
   const observe=(observation,w={})=>pub.observeOfflineEntryRecovery({...entryArgs,observation,witness:{...witness,...w}});
   const withPrior=x=>({...x,priorVersion:entryPrepared.version,priorBindings:entryPrepared.bindings,candidateVersion:entryNew,candidateBindings:nextEntryBindings});
-  const uploaded={uploadAckHash:versionHash(entryNew.id)},deployed={...uploaded,deployIntentAt:entryCreated.now,deployAckHash:deploymentCommitment(entryHistory[0].id)},scheduled={...deployed,cronIntentAt:entryAt};
+  const uploaded={uploadAckHash:require('../scripts/app-native-production-version-reset.cjs').versionHash(entryNew.id)},deployed={...uploaded,deployIntentAt:entryCreated.now,deployAckHash:require('../scripts/app-native-production-initialization-package.cjs').deploymentCommitment(entryHistory[0].id)},scheduled={...deployed,cronIntentAt:entryAt};
   for(const [x,w,state,cronCount] of [
    [entryPrepared,{},'no-candidate-observed',2],
    [entryCreated,{},'candidate-observed-not-active',2],
