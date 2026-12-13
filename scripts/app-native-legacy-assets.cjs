@@ -917,32 +917,30 @@ function legacyAssets(root){
  replaceAsset("match.js","select.value=cfg.excludedIds.includes(p.participationId)?'exclude':'include';select.disabled=finished;","select.value=cfg.excludedIds.includes(p.participationId)?'exclude':'include';row.dataset.status=select.value;select.disabled=finished;");
  replaceAsset("match.js","row.append(select);people.append(row);});","row.append(select);people.append(row);});\n const state=$('matchPeopleState');if(state){if(state.dataset.practiceId!==S.practiceId){state.dataset.practiceId=S.practiceId;state.value='all';}state.disabled=!s;state.onchange=filterMatchPeople_;filterMatchPeople_();}");
  assets['match.css']+="\n.native-match-person-tools{display:flex;justify-content:flex-end;align-items:center;gap:5px}.match-person[hidden]{display:none!important}.match-person[data-status=\"exclude\"] .match-person-name{text-decoration:line-through;color:#64748b}";
- // #1091: display confirmed appearances from the full, already loaded session.
- replaceAsset('match.js',"function filterMatchPeople_(){",`function completedMatchAppearances_(rounds){
- const counts=new Map(),unresolved=new Set();
+ // #1091: count started rounds from the full session, once per participant per round.
+ replaceAsset('match.js',"function filterMatchPeople_(){",`function matchAppearances_(rounds){
+ const counts=new Map();
+ let total=0;
  for(const round of rounds||[]){
-  if(round.state!=='completed')continue;
-  const confirmed=new Set();
+  if(round.state!=='completed'&&round.state!=='running')continue;
+  total++;
+  const players=new Set();
   for(const court of round.courts){
-   for(const team of [court.teamA,court.teamB]){
-    // A saved three-person side records the group, with no individual rotation.
-    for(const id of team)(team.length===3?unresolved:confirmed).add(id);
-   }
+   for(const id of [...court.teamA,...court.teamB])players.add(id);
   }
-  for(const id of confirmed)counts.set(id,(counts.get(id)||0)+1);
+  for(const id of players)counts.set(id,(counts.get(id)||0)+1);
  }
- return {counts,unresolved};
+ return {counts,total};
 }
 function filterMatchPeople_(){`);
- replaceAsset('match.html','<div id="matchPeople" class="match-people">','<p id="matchAppearanceNote" class="muted match-appearance-note" hidden>3人側の出場者は記録されていないため、確認できた出場数を表示しています。</p><div id="matchPeople" class="match-people">');
- replaceAsset('match.js',"people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');row.append(el('span','match-person-name',`${p.number} ${p.displayName}`));",`const {counts,unresolved}=completedMatchAppearances_(s?.rounds);
- $('matchAppearanceNote').hidden=!roster.some(p=>unresolved.has(p.participationId));
+ replaceAsset('match.js',"people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');row.append(el('span','match-person-name',`${p.number} ${p.displayName}`));",`const {counts,total}=matchAppearances_(s?.rounds);
  people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');
- const name=el('div','match-person-identity');name.append(el('span','match-person-name',\`\${p.number} \${p.displayName}\`));
- const count=counts.get(p.participationId)||0,uncertain=unresolved.has(p.participationId);
- name.append(el('span','muted match-person-appearances',uncertain?(count?\`出場 \${count}試合以上\`:'出場数未確定'):\`出場 \${count}試合\`));
- row.append(name);`);
- assets['match.css']+='\n.match-person-identity .match-person-name,.match-person-appearances{display:block}.match-person-appearances{font-size:12px}.match-appearance-note{font-size:12px;margin:4px 0}';
+ const identity=el('div','match-person-identity');
+ const count=counts.get(p.participationId)||0;
+ const appearance=el('span','muted match-person-appearances',\`\${count}/\${total}試合\`);
+ identity.append(el('span','match-person-name',\`\${p.number} \${p.displayName}\`),appearance);
+ row.append(identity);`);
+ assets['match.css']+='\n.match-person-identity{display:flex;align-items:baseline;gap:4px;min-width:0}.match-person-appearances{flex:none;white-space:nowrap;font-size:12px}';
 
  // Local read-only filter requires no API or storage; later status changes
  // reuse the same helper.
