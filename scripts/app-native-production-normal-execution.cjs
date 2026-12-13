@@ -69,7 +69,7 @@ async function authorization({env,event,proveMain,fetcher=fetch,clock=Date.now}=
 // No owner permit is issued by this module. The candidate is not selected
 // by the historical CLI until independent review and separate approval.
 const ordinaryAuthorizations=new WeakMap(),ordinaryReadbackAuthorizations=new WeakMap(),publicOrdinaryAuthorizations=new WeakMap(),entryPublicAuthorizations=new WeakMap();
-const ordinaryMetadataProofs=new WeakMap();
+const ordinaryMetadataProofs=new WeakMap(),entryRecoveryAuthorizations=new WeakMap();
 // Distinct candidate authority; never accepted by the historical ordinary runner.
 const initialReleasePushAuthorizations=new WeakMap(),initialReleaseReadbackAuthorizations=new WeakMap(),initialFriendshipAuthorizations=new WeakMap(),initialReleaseUploadAuthorizations=new WeakMap(),initialReleaseActivationAuthorizations=new WeakMap();
 const ordinaryWorkflowId=442113753;
@@ -378,7 +378,61 @@ async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetche
  // Require the explicit full historical proof for any new recovery authority.
  if(typeof verifyHistoricalOwner!=='boolean')fail('ENTRY_RECOVERY_OWNER_EVIDENCE');
  const ownerProof=verifyHistoricalOwner?await verifyEntryHistoricalOwnerRecords({log:log.content,scope,run:r,job:j,witness:w,get}):{};
- return Object.freeze({...w,...ownerProof,sourceRunId,sourceJobId,sourceLogDigest:require('node:crypto').createHash('sha256').update(log.content).digest('hex'),sourceJobVerified:true});
+ return Object.freeze({...w,...ownerProof,sourceRunId,sourceJobId,sourceLogDigest:require('node:crypto').createHash('sha256').update(log.content).digest('hex'),sourceJobVerified:true,sourceRunNumber:r.run_number,sourceRunEndedAt:Date.parse(r.updated_at)});
+}
+// #731: separate, exact recovery authority for a failed initial publication.
+// A source permit is never accepted by this factory. This is not yet a CLI
+// route; the future credentialed runner must use its own map/claim and prove
+// provider state, quiescence, measured quota, and complete roster before writes.
+function entryRecoveryScope(revision,runNumber,p){
+ const ids=['sourceRunId','sourceJobId','sourceRunNumber','schemaRunId','schemaJobId','menu14RunId','menu14JobId','menu15RunId','menu15JobId'];
+ if(!sha40(revision)||!sha40(p?.sourceRevision)||!pos(runNumber)||!ids.every(k=>pos(p[k]))||p.sourceRunNumber>=runNumber||
+  !['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','menu14Digest','menu15Digest','activeVersionHash','activeDeploymentHash','catalogDigest','rosterDigest'].every(k=>hex64(p[k]))||
+  p.sourcePackageDigest===entryPublicPrior.priorPackageDigest||p.activeVersionHash===entryPublicPrior.priorVersionHash||p.activeDeploymentHash===entryPublicPrior.priorDeploymentHash||
+  ![2,3].includes(p.cronCount)||!Number.isSafeInteger(p.rosterCount)||p.rosterCount<0||p.rosterCount>100)fail('ENTRY_RECOVERY_SCOPE');
+ // Validate the exact old preparation scope (fixed V13 source); retain
+ // only scalar pins so existing exactKeys remains strict.
+ entryPublicScope(p.sourceRevision,p.sourceRunNumber,p);
+ return Object.freeze({revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,operation:'restore-v13-code-cron-known-roster',sourceRevision:p.sourceRevision,...Object.fromEntries(ids.map(k=>[k,p[k]])),
+  ...Object.fromEntries(['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','menu14Digest','menu15Digest','activeVersionHash','activeDeploymentHash','catalogDigest','rosterDigest','cronCount','rosterCount'].map(k=>[k,p[k]])),
+  priorVersionHash:entryPublicPrior.priorVersionHash,priorDeploymentHash:entryPublicPrior.priorDeploymentHash,assetDigest:entryPublicPrior.assetDigest,previousProductionRevision:entryPublicPrior.previousProductionRevision});
+}
+async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
+ const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record),i=event?.inputs;
+ if(i?.entry_recovery!=='true'||i.entry_line_catalog!=='none'||['entry_public_update','ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>i[k]!=='false')||
+  env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_closed'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!sha40(rev)||env.ZS_APP_PROD_EXPECTED_SHA!==rev||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||i.expected_sha!==rev||!['main','refs/heads/main'].includes(event.ref)||![id,runId,runNumber].every(pos)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||!/^S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof proveMain!=='function')fail('ENTRY_RECOVERY_AUTH');
+ const get=(p,stage)=>ordinaryGithubEvidenceRead({fetcher,token:env.GITHUB_TOKEN,p,stage,report,stopOnLimit:true});
+ const parse=c=>{try{return JSON.parse(c.body)}catch{fail('ENTRY_RECOVERY_RECORD')}};
+ let original=null,pin=null,at=null,until=null,failed=false,busy=false,claimed=false;
+ const authorize=async()=>{
+  at=null;if(failed||busy){failed=true;fail('ENTRY_RECOVERY_AUTH_TERMINAL')}busy=true;
+  try{
+   if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
+   const c=await get('/issues/comments/'+id,'ENTRY_RECOVERY_PERMIT');if(!entryOwnerRecord(c,id))fail('ENTRY_RECOVERY_RECORD');
+   const p=parse(c),scope=entryRecoveryScope(rev,runNumber,p);
+   if(!pos(p.approvalRecord)||p.approvalRecord===id||scope.sourceRunId===runId||!exactKeys(p,{kind:'zs-prod-entry-recovery-permit-v1',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('ENTRY_RECOVERY_PERMIT');
+   const a=await get('/issues/comments/'+p.approvalRecord,'ENTRY_RECOVERY_APPROVAL'),r=await get('/actions/runs/'+runId,'ENTRY_RECOVERY_RUN'),prod=await get('/branches/production','ENTRY_RECOVERY_REF');
+   if(!entryOwnerRecord(a,p.approvalRecord)||!exactKeys(parse(a),{kind:'zs-prod-entry-recovery-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('ENTRY_RECOVERY_APPROVAL');
+   const now=clock(),expiry=Date.parse(p.validUntil),approved=Date.parse(a.created_at),created=Date.parse(c.created_at),started=Date.parse(r.created_at),immutable=JSON.stringify([c.body,c.created_at,a.body,a.created_at]);
+   if(![now,expiry,approved,created,started].every(Number.isSafeInteger)||new Date(expiry).toISOString()!==p.validUntil||approved>created||created>started||started>now||now>=expiry||expiry-created>3600000||original!==null&&immutable!==original)fail('ENTRY_RECOVERY_WINDOW');
+   if(!pin){
+    const oldScope=entryPublicScope(scope.sourceRevision,scope.sourceRunNumber,scope);
+    const w=await readEntryRecoverySource({scope:oldScope,sourceRunId:scope.sourceRunId,sourceJobId:scope.sourceJobId,get,fetcher,token:env.GITHUB_TOKEN,verifyHistoricalOwner:true});
+    const oldIds=[w.sourcePermitId,w.sourceApprovalId,w.sourcePublicationId,w.sourceCronId];
+    if(w.sourceIntentVerified!==true||w.historicalOwnerRecordsVerified!==true||w.sourceRunNumber!==scope.sourceRunNumber||!Number.isSafeInteger(w.sourceRunEndedAt)||w.sourceRunEndedAt>approved||oldIds.some(n=>n===id||n===p.approvalRecord)||
+     w.sourceLogDigest!==scope.sourceLogDigest||w.sourceOwnerRecordsDigest!==scope.sourceOwnerRecordsDigest||w.packageDigest!==scope.sourcePackageDigest||
+     w.deployIntentAt===null||w.uploadAckHash!==scope.activeVersionHash||w.deployAckHash!==null&&w.deployAckHash!==scope.activeDeploymentHash||scope.cronCount===3&&w.cronIntentAt===null)fail('ENTRY_RECOVERY_SOURCE_PIN');
+    pin=Object.freeze({...scope,runId,permitId:id,approvalId:p.approvalRecord,witness:w});
+   }
+   if(await proveMain(rev)!==true||clock()<now||clock()>=expiry||failed)fail('MAIN_CHANGED');
+   original=immutable;until=expiry;at=clock();return true;
+  }catch(e){failed=true;throw e}finally{busy=false}
+ };
+ authorize.assertLocal=()=>{const n=clock();if(failed||busy||!Number.isSafeInteger(at)||n<at||n-at>15000||n>=until)fail('LOCAL_PROOF');return true};
+ const claim=()=>{authorize.assertLocal();if(claimed||!pin)fail('ENTRY_RECOVERY_CONSUMED');claimed=true;return pin};
+ // No mutation capability/transport exported. Provider proof must bind
+ // actual active hashes, cron count, original code, roster and catalog.
+ entryRecoveryAuthorizations.set(authorize,{claim});return authorize;
 }
 function verifyPublicPrechangeStopLog(log,revision){
  const bad=()=>fail('PUBLIC_RESUME_LOG');
@@ -2218,6 +2272,7 @@ async function main(){
  }
  if(['initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>event?.inputs?.[k]!==undefined&&event.inputs[k]!=='false'))fail('LINE_MENU_SEPARATE_MODE');
  const proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
+ if(event?.inputs?.entry_recovery!==undefined&&event.inputs.entry_recovery!=='false')fail('ENTRY_RECOVERY_RUNNER_NOT_CONNECTED');
  if(entryPublicMode(event)){
   const authorize=await entryPublicAuthorization({env,event,proveMain,report});
   const result=await runAuthorizedEntryPublicCandidate({env,authorize,proveMain,report});
@@ -2244,4 +2299,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryScope,entryRecoveryAuthorization,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
