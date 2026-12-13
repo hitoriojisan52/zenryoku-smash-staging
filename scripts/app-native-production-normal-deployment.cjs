@@ -589,9 +589,9 @@ function ordinarySettingsEvidence(settings,worker,runtimeVersions=[]){
 // contracts. Pure/offline only. No authorization, credential or network here.
 // First implementation requires the complete linear history, latest=active.
 // Non-linear history after rollback needs independently verified reconciliation.
-const publicUpdates=new WeakMap(),publicActivations=new WeakMap(),entryUpdates=new WeakMap(),entryActivations=new WeakMap();
+const publicUpdates=new WeakMap(),publicActivations=new WeakMap(),entryUpdates=new WeakMap(),entryActivations=new WeakMap(),entryObservedActivations=new WeakMap(),entryCronPlans=new WeakMap();
 const publicCron=['0 15 * * *','0-9 3 * * *'];
-function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared=false}){
+function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared=false,entryCronPrepared=false}){
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input),w=x?.worker,s=x?.subdomain;
  const empty=a=>Array.isArray(a)&&a.length===0;
  const schedules=x?.schedules;
@@ -599,7 +599,7 @@ function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared
    w?.id!==workerId||w.name!==spec.worker||!Number.isFinite(Date.parse(w.deployed_on))||w.observability?.enabled!==false||w.logpush!==false||
    w.subdomain?.enabled!==true||w.subdomain?.previews_enabled!==false||s?.enabled!==true||s.previews_enabled!==false||
    !empty(x.domains)||!empty(x.zones)||!empty(x.pages)||!Array.isArray(x.scripts)||x.scripts.length!==1||x.scripts[0]?.id!==spec.worker||x.scripts[0].routes!=null&&!empty(x.scripts[0].routes)||
-   !Array.isArray(schedules)||!eq(schedules.map(v=>v?.cron).sort(),publicCron))fail('PUBLIC_SURFACE');
+   !Array.isArray(schedules)||!eq(schedules.map(v=>v?.cron).sort(),entryCronPrepared&&entrySchemaPrepared?[...publicCron,'*/5 * * * *'].sort():publicCron))fail('PUBLIC_SURFACE');
  // Check all supplied runtime views as well as the immutable code and
  // active binding views. An explicitly contradictory setting is never
  // excused by another matching observation.
@@ -720,7 +720,34 @@ function verifyOfflineEntryReleaseActivation({plan,observation:x,notBefore}={}){
  const {rollbackPlan,...safe}=transition;
  if(rollback)return Object.freeze({...safe,state:'entry-code-rollback-observed',schemaPreserved:true,oldCronVerified:true,menuReconciliationRequired:true,healthVerified:false});
  entryActivations.set(rollbackPlan,{...a,rollback:true});
- return Object.freeze({...safe,rollbackPlan,state:'entry-code-deployment-observed',schemaPreserved:true,oldCronVerified:true,menuReconciliationRequired:true,healthVerified:false});
+ const observed=Object.freeze({...safe,rollbackPlan,state:'entry-code-deployment-observed',schemaPreserved:true,oldCronVerified:true,menuReconciliationRequired:true,healthVerified:false});
+ entryObservedActivations.set(observed,{p,id:a.id,versions:JSON.parse(JSON.stringify(x.versions)),deployments:JSON.parse(JSON.stringify(x.deployments)),at:x.now});
+ return observed;
+}
+// #731: a distinct Cron configuration/readback contract, only after the
+// exact new code is observed. No live auth, network or automatic rollback.
+// Recheck the active immutable version, DB, bindings and full inventory.
+// Remove the added schedule before verifying code rollback; old two stay.
+function prepareOfflineEntryCronTransition({activation,observation:x,operation}={}){
+ const a=entryObservedActivations.get(activation);
+ if(!a||!['enable','restore'].includes(operation))fail('ENTRY_CRON_SCOPE');
+ const restore=operation==='restore',p=a.p;
+ verifyOfflineEntryCronObservation(a,x,restore);
+ const cron=Object.freeze(restore?publicCron.slice():[...publicCron,'*/5 * * * *']);
+ const plan=Object.freeze({method:'PUT',path:'workers/scripts/'+spec.worker+'/schedules',body:JSON.stringify(cron.map(cron=>({cron}))),cron,operation,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+ entryCronPlans.set(plan,{a,restore,at:x.now});
+ return plan;
+}
+function verifyOfflineEntryCronObservation(a,x,entryCronPrepared){
+ const p=a.p;
+ if(!Number.isSafeInteger(x?.now)||x.now<a.at||publicSnapshot({...p,x,expected:p.expected,entrySchemaPrepared:true,entryCronPrepared})!==p.schemaDigest||x.version?.id!==a.id||x.version.number!==p.priorNumber+1||!eq(x.versions,a.versions)||!eq(x.deployments,a.deployments))fail('ENTRY_CRON_OBSERVATION');
+ publicActive(x,x.version,p.expected);publicVersion(x.version,p.expected,p.code,p.tag,p.main);
+}
+function verifyOfflineEntryCronTransition({plan,observation:x}={}){
+ const v=entryCronPlans.get(plan);
+ if(!v||!Number.isSafeInteger(x?.now)||x.now<v.at)fail('ENTRY_CRON_READBACK');
+ verifyOfflineEntryCronObservation(v.a,x,!v.restore);
+ return Object.freeze({state:v.restore?'entry-cron-restored':'entry-cron-observed',cronCount:v.restore?2:3,oldCronPreserved:true,activeVersion:v.a.p.priorNumber+1,schemaPreserved:true,scheduledExecutionVerified:false,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
 }
 function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  verifyPack(pack,initialReleaseModuleName);
@@ -800,4 +827,4 @@ function verifyPublicOrdinaryActivation({plan,observation:x,notBefore}={}){
  return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={ordinarySettingsEvidence,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={ordinarySettingsEvidence,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
