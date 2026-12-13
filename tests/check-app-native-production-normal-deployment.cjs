@@ -391,6 +391,22 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const entryAt=deployedAt+3000,entryHistory=[di(21,entryAt,778),...existingHistory],entryAfter={...entryCreated,version:entryNew,activeVersion:entryNew,bindings:nextEntryBindings,settings:{bindings:nextEntryBindings},deployments:deps(entryHistory),now:entryAt};
  const entryObserved=pub.verifyOfflineEntryReleaseActivation({plan:entryActivation,observation:entryAfter,notBefore:entryCreated.now});
  assert.equal(entryObserved.state,'entry-code-deployment-observed');assert.equal(entryObserved.activeVersion,21);assert.equal(entryObserved.healthVerified,false);assert.equal(entryObserved.schemaPreserved,true);assert.equal(entryObserved.menuReconciliationRequired,true);
+ const cronEnable=pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:entryAfter,operation:'enable'});
+ assert.equal(cronEnable.method,'PUT');assert.deepEqual(JSON.parse(cronEnable.body),[{cron:'0 15 * * *'},{cron:'0-9 3 * * *'},{cron:'*/5 * * * *'}]);
+ assert.equal(cronEnable.remoteAuthorized,false);assert.equal(cronEnable.retryAllowed,false);
+ const cronAfter={...entryAfter,schedules:[...entryAfter.schedules,{cron:'*/5 * * * *'}],now:entryAt+100};
+ const cronObserved=pub.verifyOfflineEntryCronTransition({plan:cronEnable,observation:cronAfter});
+ assert.equal(cronObserved.cronCount,3);assert.equal(cronObserved.scheduledExecutionVerified,false);
+ for(const patch of [{schedules:entryAfter.schedules},{schedules:[...cronAfter.schedules,{cron:'* * * * *'}]},{schema:publicBefore.schema},{version:publicBefore.version},{deployments:entryBefore.deployments}])assert.throws(()=>pub.verifyOfflineEntryCronTransition({plan:cronEnable,observation:{...cronAfter,...patch}}));
+ assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:cronAfter,operation:'enable'}));
+ assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:entryAfter,operation:'restore'}));
+ assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:{...entryObserved},observation:entryAfter,operation:'enable'}));
+ const cronRestore=pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:cronAfter,operation:'restore'});
+ assert.deepEqual(JSON.parse(cronRestore.body),[{cron:'0 15 * * *'},{cron:'0-9 3 * * *'}]);
+ const cronRestored=pub.verifyOfflineEntryCronTransition({plan:cronRestore,observation:{...entryAfter,now:entryAt+200}});
+ assert.equal(cronRestored.state,'entry-cron-restored');assert.equal(cronRestored.cronCount,2);
+ console.log('PRODUCTION_ENTRY_CRON_OFFLINE: pinned active version, exact 2-to-3-to-2 schedules, no other setting/DB change, readback and drift rejection PASS');
+
  const rolledAt=entryAt+1000,entryRolled={...entryPrepared,versions:entryCreated.versions,deployments:deps([di(20,rolledAt,779),...entryHistory]),now:rolledAt};
  for(const patch of [{schema:publicBefore.schema},{schedules:[...publicBefore.schedules,{cron:'*/5 * * * *'}]},{version:entryNew}])assert.throws(()=>pub.verifyOfflineEntryReleaseActivation({plan:entryObserved.rollbackPlan,observation:{...entryRolled,...patch},notBefore:entryAt}));
  const rolled=pub.verifyOfflineEntryReleaseActivation({plan:entryObserved.rollbackPlan,observation:entryRolled,notBefore:entryAt});
