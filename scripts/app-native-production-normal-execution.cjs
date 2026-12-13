@@ -1771,7 +1771,7 @@ async function runAuthorizedEntryMenuRecovery({env,authorize,proveMain,fetcher=f
   return b;
  };
  const leaseSql="SELECT lease_id,lease_until_ms,blocked_until_ms,(SELECT json_group_array(member_id) FROM (SELECT member_id FROM app_entry_menu_progress WHERE status='unknown' ORDER BY member_id LIMIT 101)) AS unknown_members FROM app_entry_menu_sync WHERE singleton_key='entry'";
- const lease=async()=>{const v=(await query({sql:leaseSql,params:[]})).result[0].results;if(v.length!==1||v[0].lease_id!==null||v[0].lease_until_ms!==0||!Number.isSafeInteger(v[0].blocked_until_ms)||v[0].blocked_until_ms<0||v[0].blocked_until_ms>window())fail('ENTRY_MENU_RECOVERY_LEASE');const a=JSON.parse(v[0].unknown_members);if(!Array.isArray(a)||a.length>100||new Set(a).size!==a.length||a.some(x=>typeof x!=='string'||!x||x.length>100))fail('ENTRY_MENU_RECOVERY_LEASE');return a};
+ const lease=async()=>{const v=(await query({sql:leaseSql,params:[]})).result[0].results;if(v.length!==1||!(v[0].lease_id===null||typeof v[0].lease_id==='string'&&validUuid(v[0].lease_id))||!Number.isSafeInteger(v[0].lease_until_ms)||v[0].lease_until_ms<0||v[0].lease_until_ms>window()||!Number.isSafeInteger(v[0].blocked_until_ms)||v[0].blocked_until_ms<0||v[0].blocked_until_ms>window())fail('ENTRY_MENU_RECOVERY_LEASE');const a=JSON.parse(v[0].unknown_members);if(!Array.isArray(a)||a.length>100||new Set(a).size!==a.length||a.some(x=>typeof x!=='string'||!x||x.length>100))fail('ENTRY_MENU_RECOVERY_LEASE');return a};
  const excluded=await lease(),people=(await query({sql:rosterSql,params:[]})).result[0].results,rosterDigest=entryRollbackRosterDigest(people);
  if(pin.mode==='restore'&&(rosterDigest!==pin.rosterDigest||people.length!==pin.rosterCount))fail('ENTRY_MENU_RECOVERY_ROSTER');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-entry-menu-recovery-'));
@@ -1785,7 +1785,9 @@ async function runAuthorizedEntryMenuRecovery({env,authorize,proveMain,fetcher=f
     if(pin.mode!=='restore'||!/^https:\/\/api\.line\.me\/v2\/bot\/user\/U[a-f0-9]{32}\/richmenu\/richmenu-[a-f0-9]{32}$/i.test(url)||++posts>pin.chunkCount||await authorize()!==true)fail('ENTRY_MENU_RECOVERY_LINE_WRITE');
     authorize.assertLocal();
    }else if(o.method!=='GET'||!/^https:\/\/api(?:-data)?\.line\.me\/v2\/bot\//.test(url))fail('ENTRY_MENU_RECOVERY_LINE');
-   return fetcher(url,o);
+   const response=await fetcher(url,o);
+   if(response?.redirected!==false||response.headers?.get('retry-after')!==null||!(response.status===200&&response.ok===true||o.method==='GET'&&/^https:\/\/api\.line\.me\/v2\/bot\/user\/U[a-f0-9]{32}\/richmenu$/i.test(url)&&response.status===404))fail('ENTRY_MENU_RECOVERY_LINE_RESPONSE');
+   return response;
   };
   const messagingToken=await issueMessagingToken(target.messagingChannelId,secret,lineFetch);
   if(!/^\S{30,500}$/.test(messagingToken||''))fail('ENTRY_MENU_RECOVERY_TOKEN');
