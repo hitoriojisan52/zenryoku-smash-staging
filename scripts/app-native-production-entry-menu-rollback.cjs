@@ -84,11 +84,11 @@ function entryRollbackRosterDigest(rows){
 }
 function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,assertScope,fetcher,clock=Date.now,report=()=>{}}={}){
  const target=validateProductionTarget(input);
- if(!scope||scope.revision!==target.revision||!digestOk(scope.rosterDigest)||!digestOk(scope.catalogDigest)||!digestOk(scope.activeVersionHash)||!digestOk(scope.activeDeploymentHash)||!subjectOk(scope.botId)||!Number.isSafeInteger(scope.quiescentSince)||scope.quiescentSince<0||!Number.isSafeInteger(scope.rosterCount)||scope.rosterCount<0||scope.rosterCount>100||typeof assertScope!=='function'||typeof fetcher!=='function'||typeof report!=='function'||typeof clock!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!db||!menus||!tabs)fail('ROSTER_SCOPE');
+ if(!scope||scope.revision!==target.revision||!digestOk(scope.rosterDigest)||!digestOk(scope.catalogDigest)||!digestOk(scope.activeVersionHash)||!digestOk(scope.activeDeploymentHash)||!subjectOk(scope.botId)||!Number.isSafeInteger(scope.quiescentSince)||scope.quiescentSince<0||!Number.isSafeInteger(scope.rosterCount)||scope.rosterCount<0||scope.rosterCount>100||typeof scope.smashEnabled!=='boolean'||typeof scope.smashMemberPublic!=='boolean'||typeof scope.pinAuthorityEnabled!=='boolean'||typeof assertScope!=='function'||typeof fetcher!=='function'||typeof report!=='function'||typeof clock!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!db||!menus||!tabs)fail('ROSTER_SCOPE');
  const pin=Object.freeze({...scope}),api='https://api.line.me/v2/bot',globalPaths=['/info','/channel/webhook/endpoint','/richmenu/list','/richmenu/alias/list','/user/all/richmenu'].map(p=>api+p);
  let claimed=false,terminal=false,calls=0,posts=0,processed=0,started=null;
  const counts={restored:0,prior_link_preserved:0,unlinked:0,preserved_unknown:0};
- const cache=new Map();
+ const cache=new Map(),subjects=new Set(),destinations=new Set();
  const check=async()=>{
   const n=clock();
   // Old runtime and both original schedules observed; no old REV4 request
@@ -105,6 +105,8 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
  const network=async(u,o,{cached=false}={})=>{
   await check();
   if(o?.redirect!=='manual'||o.headers?.authorization!=='Bearer '+token||o.body!==undefined)fail('ROSTER_HTTP');
+  const user=/^https:\/\/api\.line\.me\/v2\/bot\/user\/(U[a-f0-9]{32})\/richmenu(?:\/(richmenu-[a-f0-9]{32}))?$/i.exec(u),image=/^https:\/\/api-data\.line\.me\/v2\/bot\/richmenu\/(richmenu-[a-f0-9]{32})\/content$/.exec(u);
+  if(!(o.method==='GET'&&(globalPaths.includes(u)||user&&!user[2]&&subjects.has(user[1])||image&&destinations.has(image[1]))||o.method==='POST'&&user&&subjects.has(user[1])&&destinations.has(user[2])))fail('ROSTER_HTTP');
   if(cached&&o.method==='GET'&&globalPaths.includes(u)&&cache.has(u))return cache.get(u).clone();
   if(++calls>10+6*pin.rosterCount||o.method==='POST'&&++posts>pin.rosterCount)fail('ROSTER_BUDGET');
   const r=await fetcher(u,o);
@@ -116,7 +118,7 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
   if(claimed)fail('ROSTER_REPLAY');claimed=true;started=clock();
   try{
    const {menuApi,linkedMenu}=await import('../d1-staging/app-native/rich-menu.mjs');
-   const people=await roster();
+   const people=await roster();for(const row of people)subjects.add(row.line_user_id);
    const snapshot=async(cached)=>{
     const transport=(u,o)=>network(u,o,{cached}),get=p=>menuApi(token,p,{fetcher:transport});
     const bot=await get('/info'),hook=await get('/channel/webhook/endpoint'),c=await menus.discoverProductionCatalog(token,transport,{rev4:true}),d=await get('/user/all/richmenu');
@@ -124,6 +126,7 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
     return c;
    };
    const c=await snapshot(true),rev4=new Set([...Object.values(c.catalogs[14]),...Object.values(c.catalogs[15])]);
+   for(const id of [c.registration,...Object.values(c.catalogs[12])])destinations.add(id);
    for(const row of people){
     await check();
     const run=createOfflineEntryMenuRollback({input,menus,tabs,db,token,scope:{...pin,memberId:row.member_id,subject:row.line_user_id},assertScope:check,fetcher:(u,o)=>network(u,o,{cached:true})});
