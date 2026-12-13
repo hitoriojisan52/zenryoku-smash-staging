@@ -309,6 +309,45 @@ function publicNrPurpose(p,scope){
 // #789: narrowly resume a known pre-mutation quota stop via the existing
 // owner dispatch + Environment. Historical permits are evidence, not authority.
 // Prior runtime inventory and all current quota/rate checks remain mandatory.
+// #731: extract only the fixed previous-run intent commitments. A parsed
+// log, even a successful readback, is NOT a new permit or a retry decision.
+function verifyEntryRecoveryStopLog(log,scope,{startedAt,endedAt}={}){
+ const bad=()=>fail('ENTRY_RECOVERY_LOG');
+ if(typeof log!=='string'||!log.length||Buffer.byteLength(log)>2*1024*1024||!sha40(scope?.revision)||![scope.priorVersionHash,scope.priorDeploymentHash,scope.assetDigest].every(hex64)||![startedAt,endedAt].every(Number.isSafeInteger)||startedAt<0||endedAt<startedAt)bad();
+ const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
+ const phase=(name,required=false)=>{
+  const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' ',matches=lines.map((l,i)=>({l,i})).filter(x=>x.l.startsWith(prefix));
+  if(matches.length>1||required&&matches.length!==1)bad();
+  if(!matches.length)return null;
+  const x=matches[0];try{return {i:x.i,v:JSON.parse(x.l.slice(prefix.length))}}catch{bad()}
+ };
+ const pkg=phase('PUBLIC_PACKAGE_VERIFIED',true),up=phase('PUBLIC_UPLOAD_INTENT',true),ua=phase('PUBLIC_UPLOAD_ACK_NOT_FINAL'),dep=phase('PUBLIC_DEPLOY_INTENT'),da=phase('PUBLIC_DEPLOY_ACK_NOT_FINAL'),active=phase('ENTRY_CODE_ACTIVATION_VERIFIED'),cron=phase('ENTRY_CRON_INTENT'),ca=phase('ENTRY_CRON_ACK_NOT_FINAL'),stop=phase('PUBLIC_STOP_NO_RETRY'),cs=phase('ENTRY_CRON_STOP_NO_RETRY');
+ const terminal=stop||cs;
+ if(!terminal||stop&&cs||lines.some(l=>/^PRODUCTION_(?:ENTRY_PUBLIC|PUBLIC_ORDINARY)_RESULT |^PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_(?:RECOVERY_PIN|EXISTING_VERSION_VERIFIED) /.test(l)))bad();
+ const sequence=[pkg,up,ua,dep,da,active,cron,ca,terminal].filter(Boolean);
+ if(sequence.some((x,i)=>i>0&&x.i<=sequence[i-1].i))bad();
+ const p=pkg.v;
+ if(!hex64(p?.packageDigest)||!pos(p?.bytes)||p.bytes>64*1024*1024||!exactKeys(p,{revision:scope.revision,packageDigest:p.packageDigest,assetDigest:scope.assetDigest,bytes:p.bytes}))bad();
+ const intent=v=>Number.isSafeInteger(v?.intentAt)&&v.intentAt>=startedAt&&v.intentAt<=endedAt&&exactKeys(v,{sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:p.packageDigest,assetDigest:scope.assetDigest,intentAt:v.intentAt});
+ const ack=v=>hex64(v?.digest)&&exactKeys(v,{digest:v.digest});
+ if(!intent(up.v)||ua&&!ack(ua.v)||dep&&(!ua||!intent(dep.v)||dep.v.intentAt<up.v.intentAt)||da&&(!dep||!ack(da.v))||active&&(!da||!exactKeys(active.v,{versionHash:ua.v.digest,deploymentHash:da.v.digest,packageDigest:p.packageDigest,assetDigest:scope.assetDigest,cronConfigured:false})))bad();
+ if(cron&&(!active||!Number.isSafeInteger(cron.v?.intentAt)||cron.v.intentAt<dep.v.intentAt||cron.v.intentAt>endedAt||!exactKeys(cron.v,{versionHash:ua.v.digest,deploymentHash:da.v.digest,cronCount:3,intentAt:cron.v.intentAt}))||ca&&(!cron||!exactKeys(ca.v,{cronCount:3})))bad();
+ if(stop){
+  if(active||cron||ca||!['UPLOAD','CREATED_READBACK','DEPLOY','FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v?.phase)||!exactKeys(stop.v,{phase:stop.v.phase,mutationAttempts:dep?2:1,retryAllowed:false})||dep&&['UPLOAD','CREATED_READBACK'].includes(stop.v.phase)||!dep&&['FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v.phase)||!da&&['FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v.phase))bad();
+ }else if(!active||!exactKeys(cs.v,{state:cron?(ca?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',codeActivationVerified:true,retryAllowed:false}))bad();
+ return Object.freeze({revision:scope.revision,packageDigest:p.packageDigest,assetDigest:scope.assetDigest,priorVersionHash:scope.priorVersionHash,priorDeploymentHash:scope.priorDeploymentHash,uploadIntentAt:up.v.intentAt,uploadAckHash:ua?.v.digest??null,deployIntentAt:dep?.v.intentAt??null,deployAckHash:da?.v.digest??null,cronIntentAt:cron?.v.intentAt??null,packageBytes:p.bytes,sourceIntentVerified:false,remoteAuthorized:false,retryAllowed:false,newApprovalRequired:true});
+}
+async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetcher,token}={}){
+ if(!pos(sourceRunId)||!pos(sourceJobId)||sourceRunId===sourceJobId||typeof get!=='function'||typeof fetcher!=='function')fail('ENTRY_RECOVERY_SOURCE');
+ const r=await get('/actions/runs/'+sourceRunId,'ENTRY_RECOVERY_SOURCE_RUN'),j=await get('/actions/jobs/'+sourceJobId,'ENTRY_RECOVERY_SOURCE_JOB');
+ const start=Date.parse(j?.started_at),end=Date.parse(j?.completed_at);
+ if(r?.id!==sourceRunId||r.workflow_id!==ordinaryWorkflowId||r.head_sha!==scope?.revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||r.run_attempt!==1||r.status!=='completed'||r.conclusion!=='failure'||r.actor?.id!==ownerId||r.triggering_actor?.id!==ownerId||r.repository?.id!==repositoryId||r.repository?.full_name!==repo||r.head_repository?.id!==repositoryId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||j?.id!==sourceJobId||j.run_id!==sourceRunId||j.head_sha!==scope.revision||j.name!=='deploy_closed'||j.status!=='completed'||j.conclusion!=='failure'||j.run_attempt!==undefined&&j.run_attempt!==1||![start,end,Date.parse(r.created_at),Date.parse(r.updated_at)].every(Number.isFinite)||start<Date.parse(r.created_at)||end<start||end>Date.parse(r.updated_at))fail('ENTRY_RECOVERY_SOURCE');
+ const log=await readPublicPushStageLog({fetcher,token,jobId:sourceJobId});
+ if(log.requestedJobId!==sourceJobId)fail('ENTRY_RECOVERY_SOURCE');
+ const w=verifyEntryRecoveryStopLog(log.content,scope,{startedAt:start,endedAt:end});
+ // The caller still has to verify historical owner records against scope.
+ return Object.freeze({...w,sourceRunId,sourceJobId,sourceLogDigest:require('node:crypto').createHash('sha256').update(log.content).digest('hex'),sourceJobVerified:true});
+}
 function verifyPublicPrechangeStopLog(log,revision){
  const bad=()=>fail('PUBLIC_RESUME_LOG');
  if(typeof log!=='string'||!sha40(revision)||!log.length||log.length>2*1024*1024)bad();
@@ -723,7 +762,7 @@ function createPublicUpdateSequence({input,workerId,pack,pins,recovery,readPolic
    if(reserve(remaining+1,upload?36:18)!==true)fail('PUBLIC_BUDGET');
    const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window(),readPolicy);authorize.assertLocal();
    const at=window();
-   report('PUBLIC_'+phase+'_INTENT',{sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest});
+   report('PUBLIC_'+phase+'_INTENT',{sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,...(entryMode?{intentAt:at}:{})});
    sent++;
    let response,body;
    try{
@@ -1629,7 +1668,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    if(await authorize()!==true||await auth.mutation('CRON',Object.freeze({revision:target.revision,sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest}))!==true)fail('ENTRY_CRON_AUTH');
    if(calls+23>100)fail('ENTRY_CRON_BUDGET');
    const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window(),pin.readPolicy);authorize.assertLocal();rate.before();
-   report('ENTRY_CRON_INTENT',{versionHash:result.versionHash,deploymentHash:result.deploymentHash,cronCount:3});
+   report('ENTRY_CRON_INTENT',{versionHash:result.versionHash,deploymentHash:result.deploymentHash,cronCount:3,intentAt:window()});
    phase='CRON_WRITTEN';sent=true;
    const response=await transport(prefix+plan.path,{method:'PUT',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:plan.body,signal:AbortSignal.timeout(30000)});
    const body=await response.json();
@@ -2170,4 +2209,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={verifyPublicProductionPushEvidence,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
