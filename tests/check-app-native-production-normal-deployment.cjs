@@ -510,6 +510,22 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
    [entryCreated,{revision:'0'.repeat(40)}]
   ])assert.throws(()=>observe(x,w));
   console.log('PRODUCTION_ENTRY_PARTIAL_RECOVERY_OFFLINE: independent observation across runs, old/created/deployed/cron state, exact code/history/DB, no retry or authority PASS');
+  // #57 ACK-only resume: no form/upload and no mutation authority.
+  const resumeWitness={...witness,...uploaded,historicalOwnerRecordsVerified:true,sourceIntentVerified:true,sourceJobVerified:true,sourceConclusion:'failure',sourceRunEndedAt:entryCreated.now,packageBytes:entryPack.bytes,sourceRunId:201,sourceJobId:202,sourceLogDigest:'1'.repeat(64),sourceOwnerRecordsDigest:'2'.repeat(64)};
+  const resumeScope={operation:'activate-acknowledged-entry-version-only',sourceRevision:resumeWitness.revision,sourceRunId:201,sourceJobId:202,sourceLogDigest:resumeWitness.sourceLogDigest,sourceOwnerRecordsDigest:resumeWitness.sourceOwnerRecordsDigest,sourcePackageDigest:entryPack.digest,assetDigest:entryPack.pdf.digest,createdVersionHash:uploaded.uploadAckHash,priorVersionHash:entryPins.activeVersionHash,priorDeploymentHash:entryPins.activeDeploymentHash};
+  const resumeArgs={...entryArgs,observation:entryCreated,witness:resumeWitness,scope:resumeScope};
+  const resume=patch=>pub.prepareOfflineEntryResumeActivation({...resumeArgs,...patch});
+  const resumePlan=resume({});
+  assert.equal(resumePlan.method,'POST');assert.ok(resumePlan.path.endsWith('/deployments'));
+  assert.deepEqual(JSON.parse(resumePlan.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+  assert.equal(resumePlan.form,undefined);assert.equal(resumePlan.remoteAuthorized,false);
+  const resumed=pub.verifyOfflineEntryReleaseActivation({plan:resumePlan,observation:entryAfter,notBefore:entryCreated.now});
+  assert.equal(resumed.activeVersion,21);assert.equal(resumed.schemaPreserved,true);
+  assert.equal(pub.verifyOfflineEntryCronTransition({plan:pub.prepareOfflineEntryCronTransition({activation:resumed,observation:entryAfter,operation:'enable'}),observation:cronAfter}).cronCount,3);
+  for(const k of ['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','createdVersionHash','priorVersionHash','priorDeploymentHash','assetDigest'])assert.throws(()=>resume({scope:{...resumeScope,[k]:'0'.repeat(64)}}));
+  for(const w of [{uploadAckHash:null},{deployIntentAt:entryCreated.now},{deployAckHash:deployed.deployAckHash},{cronIntentAt:entryAt},{sourceIntentVerified:false},{historicalOwnerRecordsVerified:false},{sourceJobVerified:false},{sourceConclusion:'success'},{sourceRunEndedAt:deployedAt},{packageBytes:entryPack.bytes+1}])assert.throws(()=>resume({witness:{...resumeWitness,...w}}));
+  for(const x of [entryPrepared,withPrior(entryAfter),withPrior(cronAfter),{...entryCreated,createdBindings:entryPrepared.bindings},{...entryCreated,created:{...entryNew,modules:[]}},{...entryCreated,schema:publicBefore.schema}])assert.throws(()=>resume({observation:x}));
+  console.log('PRODUCTION_ENTRY_ACK_RESUME_OFFLINE: exact historical ACK + current unactivated inventory -> deployment only -> existing activation/Cron checks PASS');
   // Across-run recovery uses a separately pinned historical source, not
   // the same-process release activation handle. Never expose a deployment
   // request until the old two schedules are actually observed.

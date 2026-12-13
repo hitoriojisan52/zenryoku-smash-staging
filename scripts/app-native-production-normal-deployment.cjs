@@ -790,7 +790,7 @@ function observeOfflineEntryRecovery({input,workerId,observation:x,pack,pins,wit
  if(pre.schemaDigest!==schemaDigest||bindingHash(old)!==pre.oldBindingDigest||bindingHash(newBindings)!==pre.entryBindingDigest)fail('ENTRY_RECOVERY_SCHEMA');
  // Current observation must prove actual active state independently.
  const active=deployed?newBindings:old,v=x.version;
- let recoverable=null;
+ let recoverable=null,resumePlan=null;
  publicActive(x,v,active);
  if(!created){
   if(v.id!==prior.id||witness.deployIntentAt!==null||witness.cronIntentAt!==null)fail('ENTRY_RECOVERY_STATE');
@@ -804,25 +804,52 @@ function observeOfflineEntryRecovery({input,workerId,observation:x,pack,pins,wit
   // deployment only for its predecessor. No plan is exposed to callers.
   const projectedDeployments={...x.deployments,result:{deployments:oldDs},result_info:{page:1,count:oldDs.length,total_count:oldDs.length,total_pages:1}};
   const plan=prepareExistingVersionDeployment({versions:x.versions,deployments:projectedDeployments,now:deployed?witness.deployIntentAt:x.now,activeNumber:pins.activeNumber,createdNumber:pins.activeNumber+1,activeVersionHash:pins.activeVersionHash,createdVersionHash:versionPin(nv.id),activeDeploymentHash:pins.activeDeploymentHash,versionCount:vs.length,deploymentCount:oldDs.length});
+  // Both paths share the same verified predecessor, immutable candidate and
+  // exact inventory. The non-deployed path is private until the separate
+  // historical ACK and current resume authority are checked below.
+  const p={input:JSON.parse(JSON.stringify(input)),workerId,old,expected:newBindings,priorId:prior.id,priorNumber:pins.activeNumber,priorCode:Buffer.from(priorVersion.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64'),priorTag:priorVersion.annotations['workers/tag'],code:candidateCode,tag,main:entryReleaseModuleName,schemaDigest};
   if(deployed){
    if(v.id!==nv.id||witness.deployIntentAt<createdAt||witness.deployAckHash!==null&&deploymentPin(ds[0].id)!==witness.deployAckHash||witness.cronIntentAt!==null&&witness.cronIntentAt<Date.parse(ds[0].created_on))fail('ENTRY_RECOVERY_DEPLOYED');
    publicVersion(v,newBindings,candidateCode,tag,entryReleaseModuleName);
    const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore:witness.deployIntentAt,now:x.now});
    // Reconstruct the already-verified rollback handle across runs. It is
    // not exposed by observation and has no transport or live authority.
-   const p={input:JSON.parse(JSON.stringify(input)),workerId,old,expected:newBindings,priorId:prior.id,priorNumber:pins.activeNumber,priorCode:Buffer.from(priorVersion.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64'),priorTag:priorVersion.annotations['workers/tag'],code:candidateCode,tag,main:entryReleaseModuleName,schemaDigest};
    const a={p,id:nv.id,versions:JSON.parse(JSON.stringify(x.versions)),deployments:JSON.parse(JSON.stringify(x.deployments)),at:x.now};
    entryActivations.set(transition.rollbackPlan,{p,id:nv.id,rollback:true});
    recoverable={a,rollbackPlan:transition.rollbackPlan};
   }else{
    if(v.id!==prior.id||witness.cronIntentAt!==null)fail('ENTRY_RECOVERY_STATE');
    publicVersion(v,old,Buffer.from(priorVersion.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64'),priorVersion.annotations['workers/tag']);
+   entryActivations.set(plan,{p,id:nv.id,rollback:false});
+   resumePlan=plan;
   }
  }
  const state=!created?'no-candidate-observed':!deployed?'candidate-observed-not-active':cron?'entry-code-and-cron-observed':'entry-code-observed-old-cron';
  const observed=Object.freeze({state,revision:target.revision,schemaPreserved:true,versionHash:versionPin(v.id),deploymentHash:deploymentPin(ds[0].id),candidateVersionHash:created?versionPin(next.id):null,packageDigest:pack.digest,assetDigest:pack.pdf.digest,cronCount:cron?3:2,sourceIntentVerified:false,providerQuiescenceVerified:false,healthVerified:false,menuReconciliationRequired:deployed,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false,newApprovalRequired:true});
  if(recoverable)entryRecoveryObserved.set(observed,recoverable);
+ if(resumePlan)entryResumeObserved.set(observed,resumePlan);
  return observed;
+}
+// #731 #57: a historical ACK is evidence, never authority. Return ONLY a
+// deployment plan for an exact already-created, never-activated candidate.
+// Reuse the same activation/Cron readback and rollback handles. No upload
+// plan, transport, configuration mutation or permission is supplied here.
+const entryResumeObserved=new WeakMap();
+function prepareOfflineEntryResumeActivation({input,workerId,observation,pack,pins,witness,scope}={}){
+ if(witness?.historicalOwnerRecordsVerified!==true||witness.sourceIntentVerified!==true||witness.sourceJobVerified!==true||
+  witness.sourceConclusion!=='failure'||!hex(witness.uploadAckHash)||witness.deployIntentAt!==null||witness.deployAckHash!==null||witness.cronIntentAt!==null||
+  !Number.isSafeInteger(witness.sourceRunEndedAt)||witness.sourceRunEndedAt<witness.uploadIntentAt||witness.sourceRunEndedAt>observation?.now||
+  !Number.isSafeInteger(witness.packageBytes)||witness.packageBytes!==pack?.bytes||
+  scope?.operation!=='activate-acknowledged-entry-version-only'||scope.sourceRevision!==witness.revision||scope.sourceRunId!==witness.sourceRunId||scope.sourceJobId!==witness.sourceJobId||
+  !hex(scope.sourceLogDigest)||scope.sourceLogDigest!==witness.sourceLogDigest||!hex(scope.sourceOwnerRecordsDigest)||scope.sourceOwnerRecordsDigest!==witness.sourceOwnerRecordsDigest||
+  scope.sourcePackageDigest!==witness.packageDigest||scope.assetDigest!==witness.assetDigest||scope.createdVersionHash!==witness.uploadAckHash||
+  scope.priorVersionHash!==witness.priorVersionHash||scope.priorDeploymentHash!==witness.priorDeploymentHash)fail('ENTRY_RESUME_SCOPE');
+ const observed=observeOfflineEntryRecovery({input,workerId,observation,pack,pins,witness}),plan=entryResumeObserved.get(observed);
+ const created=observation.candidateVersion??observation.created;
+ if(!plan||observed.state!=='candidate-observed-not-active'||observed.cronCount!==2||observed.candidateVersionHash!==scope.createdVersionHash||
+  observed.versionHash!==scope.priorVersionHash||observed.deploymentHash!==scope.priorDeploymentHash||
+  !Number.isFinite(Date.parse(created?.created_on))||Date.parse(created.created_on)>witness.sourceRunEndedAt)fail('ENTRY_RESUME_OBSERVATION');
+ return plan;
 }
 // Cross-run transition planning reuses the verified source inventory and
 // existing Cron/rollback verifiers. A scope is not itself authorization;
@@ -994,4 +1021,4 @@ function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},ret
  return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
