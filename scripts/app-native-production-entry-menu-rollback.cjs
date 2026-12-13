@@ -10,7 +10,7 @@ const fail=c=>{throw Error('PRODUCTION_ENTRY_ROLLBACK_NO_GO_'+c)};
 const menuId=s=>typeof s==='string'&&/^richmenu-[a-f0-9]{32}$/.test(s);
 const digestOk=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const subjectOk=s=>typeof s==='string'&&/^U[a-f0-9]{32}$/i.test(s);
-const compactReaders=new WeakMap();
+const compactReaders=new WeakMap(),linkWitnesses=new WeakMap();
 const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 function entryRollbackCatalogDigest(c){
  if(!c||!menuId(c.registration)||!c.catalogs||Object.keys(c.catalogs).sort().join(',')!=='12,14,15')fail('CATALOG');
@@ -60,7 +60,8 @@ function createOfflineEntryMenuRollback({input,menus,tabs,db,token,scope,assertS
    const d=await get('/user/all/richmenu');if(d?.richMenuId!==c.registration)fail('DEFAULT');
    const current=await linkedMenu(token,sub,bounded);
    const newKey=[14,15].flatMap(v=>Object.entries(c.catalogs[v])).find(([,id])=>id===current)?.[0];
-   const result=status=>Object.freeze({status,lineCalls:calls,postAttempts:posts,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false,rosterVerified:false});
+   const result=status=>{const v=Object.freeze({status,lineCalls:calls,postAttempts:posts,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false,rosterVerified:false});
+    if(status!=='changed_during_sync')linkWitnesses.set(v,status==='restored'?wanted:current);return v;};
    if(!newKey)return result(current===null?'unlinked':c.ids.includes(current)?'prior_link_preserved':'preserved_unknown');
    const role=readState?initial.role:await desiredMenu(db,sub,pin.pinAuthorityEnabled),hidden=readState?initial.hidden===1:role!=='registration'&&pin.smashEnabled&&await mayDiscoverMySmash(db,sub,pin.smashMemberPublic);
    wanted=role==='registration'?c.registration:c.catalogs[12][tabs.tabbedAllowed(newKey,role,!!hidden)?newKey:tabs.tabKey(role,!!hidden)];
@@ -92,7 +93,7 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
  const pin=Object.freeze({...scope}),api='https://api.line.me/v2/bot',globalPaths=['/info','/channel/webhook/endpoint','/richmenu/list','/richmenu/alias/list','/user/all/richmenu'].map(p=>api+p);
  let claimed=false,terminal=false,calls=0,posts=0,processed=0,started=null;
  const counts={restored:0,prior_link_preserved:0,unlinked:0,preserved_unknown:0};
- const cache=new Map(),subjects=new Set(),destinations=new Set();
+ const cache=new Map(),subjects=new Set(),destinations=new Set(),selectedSubjects=new Set(),expectedLinks=new Map(),attemptedSubjects=new Set();
  const check=async()=>{
   const n=clock();
   // Old runtime and both original schedules observed; no old REV4 request
@@ -110,9 +111,10 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
   await check();
   if(o?.redirect!=='manual'||o.headers?.authorization!=='Bearer '+token||o.body!==undefined)fail('ROSTER_HTTP');
   const user=/^https:\/\/api\.line\.me\/v2\/bot\/user\/(U[a-f0-9]{32})\/richmenu(?:\/(richmenu-[a-f0-9]{32}))?$/i.exec(u),image=/^https:\/\/api-data\.line\.me\/v2\/bot\/richmenu\/(richmenu-[a-f0-9]{32})\/content$/.exec(u);
-  if(!(o.method==='GET'&&(globalPaths.includes(u)||user&&!user[2]&&subjects.has(user[1])||image&&destinations.has(image[1]))||o.method==='POST'&&user&&subjects.has(user[1])&&destinations.has(user[2])))fail('ROSTER_HTTP');
+  if(!(o.method==='GET'&&(globalPaths.includes(u)||user&&!user[2]&&subjects.has(user[1])||image&&destinations.has(image[1]))||o.method==='POST'&&user&&selectedSubjects.has(user[1])&&!attemptedSubjects.has(user[1])&&destinations.has(user[2])))fail('ROSTER_HTTP');
   if(cached&&o.method==='GET'&&globalPaths.includes(u)&&cache.has(u))return cache.get(u).clone();
   if(++calls>(chunk?10+pin.rosterCount+5*pin.chunkCount:10+6*pin.rosterCount)||o.method==='POST'&&++posts>(chunk?pin.chunkCount:pin.rosterCount))fail('ROSTER_BUDGET');
+  if(o.method==='POST')attemptedSubjects.add(user[1]); // consume before dispatch even if ACK is lost
   const r=await fetcher(u,o);
   if(r?.redirected!==false||r.headers?.get('retry-after')!==null||!(r.status===200&&r.ok===true||o.method==='GET'&&/^https:\/\/api\.line\.me\/v2\/bot\/user\/U[a-f0-9]{32}\/richmenu$/i.test(u)&&r.status===404))fail('ROSTER_HTTP');
   if(cached&&o.method==='GET'&&globalPaths.includes(u))cache.set(u,r.clone());
@@ -131,12 +133,14 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
    };
    const c=await snapshot(true),rev4=new Set([...Object.values(c.catalogs[14]),...Object.values(c.catalogs[15])]);
    for(const id of [c.registration,...Object.values(c.catalogs[12])])destinations.add(id);
-   const selected=chunk?people.slice(pin.chunkStart,pin.chunkStart+pin.chunkCount):people,selectedSubjects=new Set(selected.map(r=>r.line_user_id));
+   const selected=chunk?people.slice(pin.chunkStart,pin.chunkStart+pin.chunkCount):people;
+   for(const row of selected)selectedSubjects.add(row.line_user_id);
    for(const row of selected){
     await check();
     const run=createOfflineEntryMenuRollback({input,menus,tabs,db,token,scope:{...pin,memberId:row.member_id,subject:row.line_user_id},assertScope:check,fetcher:(u,o)=>network(u,o,{cached:true})});
     const v=await run();
-    if(!Object.hasOwn(counts,v.status))fail('ROSTER_RACE');
+    if(!Object.hasOwn(counts,v.status)||!linkWitnesses.has(v))fail('ROSTER_RACE');
+    expectedLinks.set(row.line_user_id,linkWitnesses.get(v));
     counts[v.status]++;processed++;
    }
    // Full final read of known subjects, not just successfully changed ones.
@@ -144,6 +148,7 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
    let remaining=0;
    for(const row of people){
     const link=await linkedMenu(token,row.line_user_id,(u,o)=>network(u,o));
+    if(expectedLinks.has(row.line_user_id)&&expectedLinks.get(row.line_user_id)!==link)fail('ROSTER_LINK_CHANGED');
     if(rev4.has(link)){if(!chunk||selectedSubjects.has(row.line_user_id))fail('ROSTER_REMAINS');remaining++}
    }
    await snapshot(false);await roster();await check();

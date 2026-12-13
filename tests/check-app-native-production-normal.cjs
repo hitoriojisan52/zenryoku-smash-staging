@@ -721,7 +721,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
     const t=1700000000000,rosterPin={...pin,activeDeploymentHash:'b'.repeat(64),rosterCount:people.length,rosterDigest:entryRollbackRosterDigest(people),quiescentSince:t-60001};
     assert.throws(()=>entryRollbackRosterDigest([...people,people[0]]),/ROSTER/);
     assert.throws(()=>entryRollbackRosterDigest(Array.from({length:101},(_,i)=>({member_id:'X'+i,line_user_id:'U'+i.toString(16).padStart(32,'0')}))),/ROSTER/);
-    for(const scenario of ['success','empty','roster-before','roster-after','not-quiescent','authority-denied','unknown-write','late-rev4','provider-stop','catalog-drift','role-race']){
+    for(const scenario of ['success','empty','roster-before','roster-after','not-quiescent','authority-denied','unknown-write','late-rev4','late-other','provider-stop','catalog-drift','role-race']){
      const rows=scenario==='empty'?[]:people;
      const current=new Map(people.map((r,i)=>[r.line_user_id,[ids4['14-'+menuKey],ids4['15-'+menuKey],ids4['12-'+menuKey],unknownId,null,regId][i]]));
      let posts=0,calls=0,rosters=0,listReads=0,subjectReads=new Map(),roleReads=0;
@@ -742,6 +742,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
        const m=/^\/v2\/bot\/user\/(U[a-f0-9]{32})\/richmenu$/.exec(p);
        if(m){const sub=m[1],n=(subjectReads.get(sub)||0)+1;subjectReads.set(sub,n);if(scenario==='provider-stop'&&sub===people[1].line_user_id)return new Response(null,{status:429,headers:{'retry-after':'60'}});
         if(scenario==='late-rev4'&&sub===people[2].line_user_id&&n>1)return Response.json({richMenuId:ids4['14-'+menuKey]});
+        if(scenario==='late-other'&&sub===people[2].line_user_id&&n>1)return Response.json({richMenuId:unknownId});
         const value=current.get(sub);return value?Response.json({richMenuId:value}):new Response(null,{status:404});}
       }
       if(o.method==='POST'){
@@ -754,7 +755,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
       const result=await run();assert.equal(result.rosterVerified,true);assert.equal(result.unregisteredSubjectsVerified,false);assert.equal(result.providerQuiescenceVerified,false);assert.equal(result.rosterCount,rows.length);assert.equal(result.lineCalls,calls);assert.ok(calls<=10+6*rows.length);assert.equal(listReads,2);assert.equal(rosters,2);
       if(scenario==='success'){assert.deepEqual(result.counts,{restored:2,prior_link_preserved:2,unlinked:1,preserved_unknown:1});assert.equal(current.get(people[0].line_user_id),ids4['12-'+menuKey]);assert.equal(current.get(people[1].line_user_id),regId);assert.equal(current.get(people[3].line_user_id),unknownId);assert.equal(current.get(people[4].line_user_id),null);assert.equal(posts,2);}
       else assert.equal(posts,0);
-     }else{await assert.rejects(run);assert.equal(reports.length,1);assert.equal(reports[0].retryAllowed,false);assert.equal(posts,['unknown-write','roster-after','late-rev4','catalog-drift'].includes(scenario)?2:scenario==='provider-stop'?1:0,scenario);}
+     }else{await assert.rejects(run);assert.equal(reports.length,1);assert.equal(reports[0].retryAllowed,false);assert.equal(posts,['unknown-write','roster-after','late-rev4','late-other','catalog-drift'].includes(scenario)?2:scenario==='provider-stop'?1:0,scenario);}
      assert.ok(!JSON.stringify(reports).includes(people[0].line_user_id));const n=calls;await assert.rejects(run,/ROSTER_REPLAY/);assert.equal(calls,n);
     }
     console.log('PRODUCTION_ENTRY_ROSTER_ROLLBACK_OFFLINE: complete fixed roster including withdrawn, shared catalog, full final link scan, no blind retry, drift/partial/429/authority refusal PASS');
@@ -815,6 +816,30 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
        assert.equal(v.rosterVerified,remaining===0);assert.equal(v.remainingKnownLinks,remaining);assert.equal(v.newApprovalRequired,remaining!==0);assert.equal(v.queryCalls,2+3*count);assert.equal(dbCalls,v.queryCalls);assert.ok(v.queryCalls<=60);assert.equal(v.rowsWritten,0);assert.equal(posts,count);assert.equal(v.providerQuiescenceVerified,false);totalPosts+=posts;await assert.rejects(run,/ROSTER_REPLAY/);
       }
       assert.equal(totalPosts,50);assert.ok([...links.values()].every(v=>v===ids4['12-'+menuKey]));
+      // An ACK lost after application must not cause a second POST.
+      // A new fixture scope is supplied only after the external proof;
+      // the prior invocation itself is terminal. A remaining REV4 link
+      // after unknown completion is NOT evidence of no pending request.
+      const pair=full.slice(0,2),liveLinks=new Map(pair.map(r=>[r.line_user_id,ids4['14-'+menuKey]])),postSubjects=[];
+      let failAck=true,proof=false,requestCount=0;
+      const query=async({sql,params})=>{const results=sql===rosterSql?pair:[{role:'admin',hidden:0}];return {success:true,errors:[],result:[{success:true,results,meta:{rows_read:results.length,rows_written:0}}]}};
+      const provider=async(u,o)=>{requestCount++;const p=new URL(u).pathname;if(o.method==='GET'){
+       if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:'@983lkprz'});
+       if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:input.origin+'/d1-app/v1/line/webhook',active:true});
+       if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:records4});
+       if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:aliases4});
+       if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:regId});
+       if(p.endsWith('/content'))return new Response(png4);
+       const sub=p.split('/')[4];assert.ok(liveLinks.has(sub));return Response.json({richMenuId:liveLinks.get(sub)});
+      }
+      const sub=p.split('/')[4];assert.ok(liveLinks.has(sub));postSubjects.push(sub);liveLinks.set(sub,p.split('/').at(-1));if(failAck){failAck=false;throw Error('fixture lost ACK')}return Response.json({})};
+      const opts={input:menuInput,menus:rev4Menus,tabs:rev4Tabs,token:'t'.repeat(60),scope:{...rosterPin,rosterCount:2,rosterDigest:entryRollbackRosterDigest(pair),chunkStart:0,chunkCount:2},clock:()=>t,query,fetcher:provider};
+      const old=await createEntryRosterRecoveryWithReadDb({...opts,assertScope:async()=>true});await assert.rejects(old);assert.deepEqual(postSubjects,[pair[0].line_user_id]);
+      const before=requestCount;await assert.rejects(old,/ROSTER_REPLAY/);assert.equal(requestCount,before);
+      const denied=await createEntryRosterRecoveryWithReadDb({...opts,assertScope:async()=>proof});await assert.rejects(denied);assert.equal(requestCount,before);
+      proof=true;const next=await createEntryRosterRecoveryWithReadDb({...opts,assertScope:async()=>proof}),v=await next();
+      assert.equal(v.rosterVerified,true);assert.equal(v.postAttempts,1);assert.equal(v.counts.prior_link_preserved,1);assert.equal(v.providerQuiescenceVerified,false);assert.deepEqual(postSubjects,pair.map(r=>r.line_user_id));
+
       console.log('PRODUCTION_ENTRY_ROSTER_CHUNKS_OFFLINE: 50 all-REV4, three bounded slices, full final known-roster scan, no false completion PASS');
      }
 
