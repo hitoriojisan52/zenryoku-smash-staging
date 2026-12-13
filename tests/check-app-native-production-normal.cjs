@@ -841,6 +841,80 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
       assert.equal(v.rosterVerified,true);assert.equal(v.postAttempts,1);assert.equal(v.counts.prior_link_preserved,1);assert.equal(v.providerQuiescenceVerified,false);assert.deepEqual(postSubjects,pair.map(r=>r.line_user_id));
 
       console.log('PRODUCTION_ENTRY_ROSTER_CHUNKS_OFFLINE: 50 all-REV4, three bounded slices, full final known-roster scan, no false completion PASS');
+      // Use the exact production table definitions in an isolated SQLite
+      // fixture. Compare the compact SELECT actually emitted by the
+      // recovery adapter against the existing runtime role/discovery APIs.
+      // No live D1 call or inference about provider-side rows_read.
+      {
+       const sqlDb=new DatabaseSync(':memory:');
+       try{
+        const tables=['members','duty_teams','team_memberships','app_developer_accounts','app_developer_switches','app_developer_pin_state','app_smash_publication','app_smash_publication_members'];
+        const defs=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?");
+        for(const name of tables){const d=defs.get(name);assert.ok(d?.sql,name);sqlDb.exec(d.sql)}
+        sqlDb.exec('PRAGMA foreign_keys=ON');
+        const members=Array.from({length:8},(_,i)=>({member_id:'EQ-'+i,line_user_id:'U'+(400+i).toString(16).padStart(32,'0')}));
+        const memberInsert=sqlDb.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin,name_kana) VALUES(?,?,?,?,?,?)");
+        for(const [i,r] of members.entries())memberInsert.run(r.member_id,'架空'+i,r.line_user_id,i===7?0:1,[3,4,7].includes(i)?1:0,'カクウ');
+        sqlDb.exec("INSERT INTO duty_teams(team_id,team_name,active) VALUES('ON','架空ON',1),('OFF','架空OFF',0)");
+        for(const [team,i,active] of [['ON',1,1],['OFF',2,1],['ON',3,1],['ON',5,1],['ON',6,0]])sqlDb.prepare('INSERT INTO team_memberships(team_id,member_id,active) VALUES(?,?,?)').run(team,members[i].member_id,active);
+        for(const i of [4,5,6])sqlDb.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,?,?)').run(members[i].member_id,'a'.repeat(64),i===4?1:0,1);
+        for(const [i,duty] of [[5,0],[6,1]])sqlDb.prepare('INSERT INTO app_developer_pin_state(member_id,pin_version,revision,duty_override) VALUES(?,1,0,?)').run(members[i].member_id,duty);
+        assert.deepEqual(sqlDb.prepare('PRAGMA foreign_key_check').all(),[]);
+        const {desiredMenu}=await import('../d1-staging/app-native/rich-menu.mjs'),{mayDiscoverMySmash}=await import('../d1-staging/app-native/my-smash-read.mjs');
+        const legacyDb={prepare(q){assert.match(q,/^SELECT /);return {bind(...params){return {async first(){return sqlDb.prepare(q).get(...params)??null}}}}}};
+        let comparisons=0;
+        for(const pub of ['absent','developer','limited','all','changed-version','listed-developer']){
+         sqlDb.exec('DELETE FROM app_smash_publication_members; DELETE FROM app_smash_publication;');
+         if(pub!=='absent'){
+          const scope=pub==='changed-version'||pub==='listed-developer'?'developer':pub;
+          sqlDb.prepare("INSERT INTO app_smash_publication(singleton_key,scope,version) VALUES('smash',?,?)").run(scope,pub==='changed-version'?2:1);
+          if(pub==='limited'||pub==='listed-developer')sqlDb.prepare('INSERT INTO app_smash_publication_members(member_id) VALUES(?)').run(members[0].member_id);
+         }
+         for(const duty of [false,true])for(const smash of [false,true])for(const memberPublic of [false,true]){
+          const current=new Map(members.map(r=>[r.line_user_id,ids4['14-'+menuKey]])),expected=new Map();
+          for(const r of members){
+           const role=await desiredMenu(legacyDb,r.line_user_id,duty),hidden=role!=='registration'&&smash&&await mayDiscoverMySmash(legacyDb,r.line_user_id,memberPublic);
+           expected.set(r.line_user_id,{role,hidden:+!!hidden});
+          }
+          assert.equal(expected.get(members[0].line_user_id).role,'member');
+          assert.equal(expected.get(members[1].line_user_id).role,'manager');
+          assert.equal(expected.get(members[2].line_user_id).role,'member');
+          assert.equal(expected.get(members[3].line_user_id).role,'admin');
+          assert.equal(expected.get(members[4].line_user_id).role,'admin');
+          assert.equal(expected.get(members[5].line_user_id).role,duty?'member':'manager');
+          assert.equal(expected.get(members[6].line_user_id).role,duty?'manager':'member');
+          assert.deepEqual(expected.get(members[7].line_user_id),{role:'registration',hidden:0});
+          let posts=0;
+          const query=async({sql,params})=>{
+           assert.match(sql,/^SELECT /);
+           const results=sqlDb.prepare(sql).all(...params).map(r=>({...r}));
+           if(sql!==rosterSql){assert.equal(params.length,2);assert.deepEqual(results,[expected.get(params[1])]);comparisons++}
+           return {success:true,errors:[],result:[{success:true,results,meta:{rows_read:results.length,rows_written:0}}]};
+          };
+          const provider=async(u,o)=>{const p=new URL(u).pathname;
+           if(o.method==='GET'){
+            if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:'@983lkprz'});
+            if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:input.origin+'/d1-app/v1/line/webhook',active:true});
+            if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:records4});
+            if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:aliases4});
+            if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:regId});
+            if(p.endsWith('/content'))return new Response(png4);
+            const sub=p.split('/')[4];assert.ok(current.has(sub));return Response.json({richMenuId:current.get(sub)});
+           }
+           const sub=p.split('/')[4],state=expected.get(sub);assert.ok(state);assert.equal(current.get(sub),ids4['14-'+menuKey]);
+           const wanted=state.role==='registration'?regId:ids4['12-'+(rev4Tabs.tabbedAllowed(menuKey,state.role,!!state.hidden)?menuKey:rev4Tabs.tabKey(state.role,!!state.hidden))];
+           assert.equal(p.split('/').at(-1),wanted);current.set(sub,wanted);posts++;return Response.json({});
+          };
+          const run=await createEntryRosterRecoveryWithReadDb({input:menuInput,menus:rev4Menus,tabs:rev4Tabs,token:'t'.repeat(60),scope:{...rosterPin,rosterCount:members.length,rosterDigest:entryRollbackRosterDigest(members),chunkStart:0,chunkCount:members.length,pinAuthorityEnabled:duty,smashEnabled:smash,smashMemberPublic:memberPublic},clock:()=>t,assertScope:async()=>true,query,fetcher:provider});
+          const v=await run();assert.equal(v.rosterVerified,true);assert.equal(v.rowsWritten,0);assert.equal(posts,members.length);assert.equal(v.queryCalls,2+3*members.length);
+         }
+        }
+        assert.equal(comparisons,6*8*8*3);
+        assert.deepEqual(sqlDb.prepare('PRAGMA foreign_key_check').all(),[]);
+        console.log('PRODUCTION_ENTRY_ROSTER_SQL_EQUIVALENCE: '+comparisons+' actual SQLite compact role/discovery comparisons to existing runtime predicates PASS');
+       }finally{sqlDb.close()}
+      }
+
      }
 
     }
