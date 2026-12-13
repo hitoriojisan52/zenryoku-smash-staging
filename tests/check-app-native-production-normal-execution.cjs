@@ -687,7 +687,11 @@ async function entryRecoveryEvidenceRegression(){
  const currentId=93000020,currentNumber=61,newPermit=93000021,newApproval=93000022,atNow=end+5000,newRev='d'.repeat(40)===revision?'e'.repeat(40):'d'.repeat(40);
  const fullUa=line('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:version}),fullDeploy=line('PUBLIC_DEPLOY_INTENT',{sourceVersionHash:full.priorVersionHash,sourceDeploymentHash:full.priorDeploymentHash,packageDigest,assetDigest:full.assetDigest,intentAt:start+200}),fullDa=line('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:deployment});
  const recoveryLog=[line('ENTRY_PUBLIC_AUTHORIZED_INTENT',authIntent),fullPkg,fullUp,fullUa,fullDeploy,fullDa,stop('FINAL_READBACK',2)].join('\n');
- const scope2=entryRecoveryScope(newRev,currentNumber,{sourceRevision:revision,sourceRunId:runId,sourceJobId:jobId,sourceRunNumber:60,...Object.fromEntries(['schemaRunId','schemaJobId','menu14RunId','menu14JobId','menu15RunId','menu15JobId','menu14Digest','menu15Digest'].map(k=>[k,full[k]])),sourceLogDigest:require('node:crypto').createHash('sha256').update(recoveryLog).digest('hex'),sourceOwnerRecordsDigest:digest(records),sourcePackageDigest:packageDigest,activeVersionHash:version,activeDeploymentHash:deployment,catalogDigest:'7'.repeat(64),rosterDigest:'8'.repeat(64),cronCount:2,rosterCount:42});
+ const scope2=entryRecoveryScope(newRev,currentNumber,{sourceConclusion:'failure',sourceRevision:revision,sourceRunId:runId,sourceJobId:jobId,sourceRunNumber:60,...Object.fromEntries(['schemaRunId','schemaJobId','menu14RunId','menu14JobId','menu15RunId','menu15JobId','menu14Digest','menu15Digest'].map(k=>[k,full[k]])),sourceLogDigest:require('node:crypto').createHash('sha256').update(recoveryLog).digest('hex'),sourceOwnerRecordsDigest:digest(records),sourcePackageDigest:packageDigest,activeVersionHash:version,activeDeploymentHash:deployment,catalogDigest:'7'.repeat(64),rosterDigest:'8'.repeat(64),cronCount:2,rosterCount:42});
+ assert.equal(Object.hasOwn(scope2,'catalogDigest'),false);assert.equal(Object.hasOwn(scope2,'rosterDigest'),false);assert.equal(Object.hasOwn(scope2,'rosterCount'),false);
+ const successLog=[line('ENTRY_PUBLIC_AUTHORIZED_INTENT',authIntent),fullPkg,fullUp,fullUa,fullDeploy,fullDa,line('ENTRY_CODE_ACTIVATION_VERIFIED',{versionHash:version,deploymentHash:deployment,packageDigest,assetDigest:full.assetDigest,cronConfigured:false}),cron,ca,'PRODUCTION_ENTRY_PUBLIC_RESULT '+JSON.stringify({state:'entry-code-and-cron-update-verified',revision,versionHash:version,deploymentHash:deployment,packageDigest,assetDigest:full.assetDigest,cronConfigured:true,cronCount:3,healthVerified:true,unauthenticatedRefused:true,configurationWrites:1,deploymentPosts:1,versionUploads:1,rowsWritten:0,retryAllowed:false})].join('\n');
+ const successScope=entryRecoveryScope(newRev,currentNumber,{...scope2,sourceConclusion:'success',sourceLogDigest:require('node:crypto').createHash('sha256').update(successLog).digest('hex'),cronCount:3});
+ assert.throws(()=>entryRecoveryScope(newRev,currentNumber,{...successScope,cronCount:2}));
  const baseEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:newRev,GITHUB_SHA:newRev,ZS_APP_PROD_EXPECTED_SHA:newRev,GITHUB_RUN_ID:String(currentId),GITHUB_RUN_NUMBER:String(currentNumber)};
  const modes=['entry_public_update','ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
  const recoveryEvent={inputs:{entry_recovery:'true',entry_line_catalog:'none',...Object.fromEntries(modes.map(k=>[k,'false']))}};
@@ -700,20 +704,21 @@ async function entryRecoveryEvidenceRegression(){
  assert.match(wf,/entry_recovery:\s*\n[^]*?type: boolean\s*\n\s*default: false/);
  assert.equal(wf.split('      !inputs.entry_recovery &&\n').length-1,4);
  assert.match(wf,/\(!inputs.entry_recovery \|\| \(!inputs.entry_public_update && !inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy\)\)/);
- for(const fault of ['none','mixed','old-permit','old-purpose','wrong-source-digest','wrong-active','wrong-cron','new-expired','before-source-end','wrong-ref','wrong-run','edited','revoked','main-changed']){
+ for(const fault of ['none','success','success-missing-result','success-wrong-result','success-wrong-conclusion','mixed','old-permit','old-purpose','wrong-source-digest','wrong-active','wrong-cron','new-expired','before-source-end','wrong-ref','wrong-run','edited','revoked','main-changed']){
   let revoked=false,tick=atNow,reads=0,logs=0;
   const event={repository:{id:repositoryId},sender:{id:ownerId,login:'hitoriojisan52'},ref:'main',inputs:{expected_sha:newRev,permit_record:String(fault==='old-permit'?ids[0]:newPermit),entry_recovery:'true',entry_line_catalog:'none',...Object.fromEntries(modes.map(k=>[k,'false']))}};
   if(fault==='mixed')event.inputs.entry_public_update='true';
-  const s={...scope2,...(fault==='wrong-source-digest'?{sourceLogDigest:'0'.repeat(64)}:fault==='wrong-active'?{activeVersionHash:'9'.repeat(64)}:fault==='wrong-cron'?{cronCount:3}:{})};
-  const a=mk(newApproval,{kind:'zs-prod-entry-code-cron-recovery-approval-v1',...s},fault==='before-source-end'?end:atNow-3000);
-  const c=mk(newPermit,{kind:fault==='old-purpose'?'zs-prod-entry-recovery-permit-v1':'zs-prod-entry-code-cron-recovery-permit-v1',approvalRecord:newApproval,...s,validUntil:stamp(fault==='new-expired'?atNow-1:atNow+60000)},atNow-2000);
+  const successful=fault.startsWith('success'),sourceLog=successful?(fault==='success-missing-result'?successLog.split('\n').slice(0,-1).join('\n'):fault==='success-wrong-result'?successLog.replace('"healthVerified":true','"healthVerified":false'):successLog):recoveryLog;
+  const s={...(successful?successScope:scope2),...(successful?{sourceLogDigest:require('node:crypto').createHash('sha256').update(sourceLog).digest('hex')}:{}),...(fault==='wrong-source-digest'?{sourceLogDigest:'0'.repeat(64)}:fault==='wrong-active'?{activeVersionHash:'9'.repeat(64)}:fault==='wrong-cron'?{cronCount:3}:{})};
+  const a=mk(newApproval,{kind:'zs-prod-entry-code-cron-recovery-approval-v2',...s},fault==='before-source-end'?end:atNow-3000);
+  const c=mk(newPermit,{kind:fault==='old-purpose'?'zs-prod-entry-recovery-permit-v1':'zs-prod-entry-code-cron-recovery-permit-v2',approvalRecord:newApproval,...s,validUntil:stamp(fault==='new-expired'?atNow-1:atNow+60000)},atNow-2000);
   if(fault==='edited')a.updated_at=stamp(atNow-1000);
-  const sourceRun={id:runId,workflow_id:442113753,run_number:60,head_sha:revision,head_branch:'main',event:'workflow_dispatch',run_attempt:1,status:'completed',conclusion:'failure',actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},path:workflow,created_at:stamp(start-1000),updated_at:stamp(end+1000)};
-  const sourceJob={id:jobId,run_id:runId,head_sha:revision,name:'deploy_closed',status:'completed',conclusion:'failure',run_attempt:1,started_at:stamp(start),completed_at:stamp(end)};
+  const sourceRun={id:runId,workflow_id:442113753,run_number:60,head_sha:revision,head_branch:'main',event:'workflow_dispatch',run_attempt:1,status:'completed',conclusion:successful&&fault!=='success-wrong-conclusion'?'success':'failure',actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},path:workflow,created_at:stamp(start-1000),updated_at:stamp(end+1000)};
+  const sourceJob={id:jobId,run_id:runId,head_sha:revision,name:'deploy_closed',status:'completed',conclusion:successful?'success':'failure',run_attempt:1,started_at:stamp(start),completed_at:stamp(end)};
   const current={...sourceRun,id:currentId,run_number:fault==='wrong-run'?currentNumber+1:currentNumber,head_sha:newRev,status:'in_progress',conclusion:null,created_at:stamp(atNow-1000),updated_at:stamp(atNow)};
   const fetcher=async(url,o)=>{
    reads++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
-   if(url.startsWith('https://fixture.actions.githubusercontent.com/')){logs++;return new Response(recoveryLog)}
+   if(url.startsWith('https://fixture.actions.githubusercontent.com/')){logs++;return new Response(sourceLog)}
    const k=url.slice(('https://api.github.com/repos/'+repo).length);
    if(k==='/actions/jobs/'+jobId+'/logs')return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/log'}});
    if(k==='/actions/runs/'+runId)return Response.json(sourceRun);if(k==='/actions/jobs/'+jobId)return Response.json(sourceJob);if(k==='/actions/runs/'+currentId)return Response.json(current);
@@ -724,7 +729,7 @@ async function entryRecoveryEvidenceRegression(){
   const opts={env:baseEnv,event,proveMain:async v=>v===newRev&&fault!=='main-changed',fetcher,clock:()=>tick};
   if(fault==='mixed'){await assert.rejects(()=>entryRecoveryAuthorization(opts));assert.equal(reads,0);continue;}
   const auth=await entryRecoveryAuthorization(opts);assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
-  if(['none','revoked'].includes(fault)){
+  if(['none','success','revoked'].includes(fault)){
    assert.equal(await auth(),true);assert.equal(logs,1);assert.equal(auth.assertLocal(),true);
    await assert.rejects(()=>require('../scripts/app-native-production-normal-execution.cjs').runAuthorizedEntryPublicCandidate({env:baseEnv,authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('MUST_NOT_CALL_PROVIDER')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
    if(fault==='revoked'){revoked=true;await assert.rejects(auth);await assert.rejects(auth);}

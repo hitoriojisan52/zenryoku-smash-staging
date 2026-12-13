@@ -822,8 +822,7 @@ function prepareOfflineEntryRecoveryTransition({input,workerId,observation,pack,
   scope?.operation!=='restore-v13-code-cron-only'||scope.sourceRevision!==observed.revision||scope.sourceRunId!==witness.sourceRunId||scope.sourceJobId!==witness.sourceJobId||
   !hex(scope.sourceLogDigest)||scope.sourceLogDigest!==witness.sourceLogDigest||!hex(scope.sourceOwnerRecordsDigest)||scope.sourceOwnerRecordsDigest!==witness.sourceOwnerRecordsDigest||
   scope.sourcePackageDigest!==observed.packageDigest||scope.assetDigest!==observed.assetDigest||scope.priorVersionHash!==pins.activeVersionHash||scope.priorDeploymentHash!==pins.activeDeploymentHash||
-  scope.activeVersionHash!==observed.versionHash||scope.activeDeploymentHash!==observed.deploymentHash||scope.cronCount!==observed.cronCount||
-  !hex(scope.catalogDigest)||!hex(scope.rosterDigest)||!Number.isSafeInteger(scope.rosterCount)||scope.rosterCount<0||scope.rosterCount>100)fail('ENTRY_RECOVERY_TRANSITION_SCOPE');
+  scope.activeVersionHash!==observed.versionHash||scope.activeDeploymentHash!==observed.deploymentHash||scope.cronCount!==observed.cronCount)fail('ENTRY_RECOVERY_TRANSITION_SCOPE');
  const activation=Object.freeze({});entryObservedActivations.set(activation,r.a);
  const cronPlan=observed.cronCount===3?prepareOfflineEntryCronTransition({activation,observation,operation:'restore'}):null;
  const recovery=Object.freeze({state:'entry-recovery-transition-prepared',cronPlan,cronCount:observed.cronCount,activeVersionHash:observed.versionHash,activeDeploymentHash:observed.deploymentHash,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});

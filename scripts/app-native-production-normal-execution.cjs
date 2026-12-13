@@ -316,7 +316,7 @@ function publicNrPurpose(p,scope){
 // Prior runtime inventory and all current quota/rate checks remain mandatory.
 // #731: extract only the fixed previous-run intent commitments. A parsed
 // log, even a successful readback, is NOT a new permit or a retry decision.
-function verifyEntryRecoveryStopLog(log,scope,{startedAt,endedAt}={}){
+function verifyEntryRecoveryStopLog(log,scope,{startedAt,endedAt,sourceConclusion='failure'}={}){
  const bad=()=>fail('ENTRY_RECOVERY_LOG');
  if(typeof log!=='string'||!log.length||Buffer.byteLength(log)>2*1024*1024||!sha40(scope?.revision)||![scope.priorVersionHash,scope.priorDeploymentHash,scope.assetDigest].every(hex64)||![startedAt,endedAt].every(Number.isSafeInteger)||startedAt<0||endedAt<startedAt)bad();
  const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
@@ -327,9 +327,11 @@ function verifyEntryRecoveryStopLog(log,scope,{startedAt,endedAt}={}){
   const x=matches[0];try{return {i:x.i,v:JSON.parse(x.l.slice(prefix.length))}}catch{bad()}
  };
  const pkg=phase('PUBLIC_PACKAGE_VERIFIED',true),up=phase('PUBLIC_UPLOAD_INTENT',true),ua=phase('PUBLIC_UPLOAD_ACK_NOT_FINAL'),dep=phase('PUBLIC_DEPLOY_INTENT'),da=phase('PUBLIC_DEPLOY_ACK_NOT_FINAL'),active=phase('ENTRY_CODE_ACTIVATION_VERIFIED'),cron=phase('ENTRY_CRON_INTENT'),ca=phase('ENTRY_CRON_ACK_NOT_FINAL'),stop=phase('PUBLIC_STOP_NO_RETRY'),cs=phase('ENTRY_CRON_STOP_NO_RETRY');
- const terminal=stop||cs;
- if(!terminal||stop&&cs||lines.some(l=>/^PRODUCTION_(?:ENTRY_PUBLIC|PUBLIC_ORDINARY)_RESULT |^PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_(?:RECOVERY_PIN|EXISTING_VERSION_VERIFIED) /.test(l)))bad();
- const sequence=[pkg,up,ua,dep,da,active,cron,ca,terminal].filter(Boolean);
+ const terminal=stop||cs,success=sourceConclusion==='success',prefix='PRODUCTION_ENTRY_PUBLIC_RESULT ',results=lines.map((l,i)=>({l,i})).filter(x=>x.l.startsWith(prefix));
+ if(!['success','failure'].includes(sourceConclusion)||stop&&cs||(success?terminal!==null||results.length!==1||!ua||!dep||!da||!active||!cron||!ca:!terminal||results.length!==0)||lines.some(l=>/^PRODUCTION_PUBLIC_ORDINARY_RESULT |^PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_(?:RECOVERY_PIN|EXISTING_VERSION_VERIFIED) /.test(l)))bad();
+ let final=null;
+ if(success){try{final={i:results[0].i,v:JSON.parse(results[0].l.slice(prefix.length))}}catch{bad()}}
+ const sequence=[pkg,up,ua,dep,da,active,cron,ca,terminal,final].filter(Boolean);
  if(sequence.some((x,i)=>i>0&&x.i<=sequence[i-1].i))bad();
  const p=pkg.v;
  if(!hex64(p?.packageDigest)||!pos(p?.bytes)||p.bytes>64*1024*1024||!exactKeys(p,{revision:scope.revision,packageDigest:p.packageDigest,assetDigest:scope.assetDigest,bytes:p.bytes}))bad();
@@ -339,7 +341,8 @@ function verifyEntryRecoveryStopLog(log,scope,{startedAt,endedAt}={}){
  if(cron&&(!active||!Number.isSafeInteger(cron.v?.intentAt)||cron.v.intentAt<dep.v.intentAt||cron.v.intentAt>endedAt||!exactKeys(cron.v,{versionHash:ua.v.digest,deploymentHash:da.v.digest,cronCount:3,intentAt:cron.v.intentAt}))||ca&&(!cron||!exactKeys(ca.v,{cronCount:3})))bad();
  if(stop){
   if(active||cron||ca||!['UPLOAD','CREATED_READBACK','DEPLOY','FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v?.phase)||!exactKeys(stop.v,{phase:stop.v.phase,mutationAttempts:dep?2:1,retryAllowed:false})||dep&&['UPLOAD','CREATED_READBACK'].includes(stop.v.phase)||!dep&&['FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v.phase)||!da&&['FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v.phase))bad();
- }else if(!active||!exactKeys(cs.v,{state:cron?(ca?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',codeActivationVerified:true,retryAllowed:false}))bad();
+ }else if(!success){if(!active||!exactKeys(cs.v,{state:cron?(ca?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',codeActivationVerified:true,retryAllowed:false}))bad();}
+ else{const v=final.v;if(v?.state!=='entry-code-and-cron-update-verified'||v.revision!==scope.revision||v.versionHash!==ua.v.digest||v.deploymentHash!==da.v.digest||v.packageDigest!==p.packageDigest||v.assetDigest!==scope.assetDigest||v.cronConfigured!==true||v.cronCount!==3||v.healthVerified!==true||v.unauthenticatedRefused!==true||v.configurationWrites!==1||v.deploymentPosts!==1||v.versionUploads!==1||v.rowsWritten!==0||v.retryAllowed!==false)bad();}
  return Object.freeze({revision:scope.revision,packageDigest:p.packageDigest,assetDigest:scope.assetDigest,priorVersionHash:scope.priorVersionHash,priorDeploymentHash:scope.priorDeploymentHash,uploadIntentAt:up.v.intentAt,uploadAckHash:ua?.v.digest??null,deployIntentAt:dep?.v.intentAt??null,deployAckHash:da?.v.digest??null,cronIntentAt:cron?.v.intentAt??null,packageBytes:p.bytes,sourceIntentVerified:false,remoteAuthorized:false,retryAllowed:false,newApprovalRequired:true});
 }
 // Historical proof only: a consumed/expired source permit is NEVER a new
@@ -369,24 +372,23 @@ async function verifyEntryHistoricalOwnerRecords({log,scope,run,job,witness,get}
   intents.some((v,i)=>v<start||v>end||v>=expiry||i>0&&v<intents[i-1]))bad();
  return Object.freeze({historicalOwnerRecordsVerified:true,sourceIntentVerified:true,sourcePermitId:ids[0],sourceApprovalId:ids[1],sourcePublicationId:ids[2],sourceCronId:ids[3],sourceOwnerRecordsDigest:evidence.ownerRecordsDigest,remoteAuthorized:false,retryAllowed:false,newApprovalRequired:true});
 }
-async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetcher,token,verifyHistoricalOwner=false}={}){
- if(!pos(sourceRunId)||!pos(sourceJobId)||sourceRunId===sourceJobId||typeof get!=='function'||typeof fetcher!=='function')fail('ENTRY_RECOVERY_SOURCE');
+async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetcher,token,verifyHistoricalOwner=false,sourceConclusion='failure'}={}){
+ if(!['success','failure'].includes(sourceConclusion)||!pos(sourceRunId)||!pos(sourceJobId)||sourceRunId===sourceJobId||typeof get!=='function'||typeof fetcher!=='function')fail('ENTRY_RECOVERY_SOURCE');
  const r=await get('/actions/runs/'+sourceRunId,'ENTRY_RECOVERY_SOURCE_RUN'),j=await get('/actions/jobs/'+sourceJobId,'ENTRY_RECOVERY_SOURCE_JOB');
  const start=Date.parse(j?.started_at),end=Date.parse(j?.completed_at);
- if(r?.id!==sourceRunId||r.workflow_id!==ordinaryWorkflowId||r.head_sha!==scope?.revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||r.run_attempt!==1||r.status!=='completed'||r.conclusion!=='failure'||r.actor?.id!==ownerId||r.triggering_actor?.id!==ownerId||r.repository?.id!==repositoryId||r.repository?.full_name!==repo||r.head_repository?.id!==repositoryId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||j?.id!==sourceJobId||j.run_id!==sourceRunId||j.head_sha!==scope.revision||j.name!=='deploy_closed'||j.status!=='completed'||j.conclusion!=='failure'||j.run_attempt!==undefined&&j.run_attempt!==1||![start,end,Date.parse(r.created_at),Date.parse(r.updated_at)].every(Number.isFinite)||start<Date.parse(r.created_at)||end<start||end>Date.parse(r.updated_at))fail('ENTRY_RECOVERY_SOURCE');
+ if(r?.id!==sourceRunId||r.workflow_id!==ordinaryWorkflowId||r.head_sha!==scope?.revision||r.head_branch!=='main'||r.event!=='workflow_dispatch'||r.run_attempt!==1||r.status!=='completed'||r.conclusion!==sourceConclusion||r.actor?.id!==ownerId||r.triggering_actor?.id!==ownerId||r.repository?.id!==repositoryId||r.repository?.full_name!==repo||r.head_repository?.id!==repositoryId||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(r.path)||j?.id!==sourceJobId||j.run_id!==sourceRunId||j.head_sha!==scope.revision||j.name!=='deploy_closed'||j.status!=='completed'||j.conclusion!==sourceConclusion||j.run_attempt!==undefined&&j.run_attempt!==1||![start,end,Date.parse(r.created_at),Date.parse(r.updated_at)].every(Number.isFinite)||start<Date.parse(r.created_at)||end<start||end>Date.parse(r.updated_at))fail('ENTRY_RECOVERY_SOURCE');
  const log=await readPublicPushStageLog({fetcher,token,jobId:sourceJobId});
  if(log.requestedJobId!==sourceJobId)fail('ENTRY_RECOVERY_SOURCE');
- const w=verifyEntryRecoveryStopLog(log.content,scope,{startedAt:start,endedAt:end});
+ const w=verifyEntryRecoveryStopLog(log.content,scope,{startedAt:start,endedAt:end,sourceConclusion});
  // A legacy read-only observation is not sufficient for future recovery.
  // Require the explicit full historical proof for any new recovery authority.
  if(typeof verifyHistoricalOwner!=='boolean')fail('ENTRY_RECOVERY_OWNER_EVIDENCE');
  const ownerProof=verifyHistoricalOwner?await verifyEntryHistoricalOwnerRecords({log:log.content,scope,run:r,job:j,witness:w,get}):{};
- return Object.freeze({...w,...ownerProof,sourceRunId,sourceJobId,sourceLogDigest:require('node:crypto').createHash('sha256').update(log.content).digest('hex'),sourceJobVerified:true,sourceRunNumber:r.run_number,sourceRunEndedAt:Date.parse(r.updated_at)});
+ return Object.freeze({...w,...ownerProof,sourceRunId,sourceJobId,sourceLogDigest:require('node:crypto').createHash('sha256').update(log.content).digest('hex'),sourceJobVerified:true,sourceConclusion,sourceRunNumber:r.run_number,sourceRunEndedAt:Date.parse(r.updated_at)});
 }
-// #731: separate, exact recovery authority for a failed initial publication.
-// A source permit is never accepted by this factory. This is not yet a CLI
-// route; the future credentialed runner must use its own map/claim and prove
-// provider state, quiescence, measured quota, and complete roster before writes.
+// #731: separately authorized code/Cron recovery after initial publication
+// failure or verified publication success. No LINE roster/catalog prerequisites.
+// Source permits never authorize new mutations.
 function entryRecoveryMode(event){
  const i=event?.inputs??{},v=i.entry_recovery;
  if(v===undefined||v==='false')return false;
@@ -396,14 +398,14 @@ function entryRecoveryMode(event){
 function entryRecoveryScope(revision,runNumber,p){
  const ids=['sourceRunId','sourceJobId','sourceRunNumber','schemaRunId','schemaJobId','menu14RunId','menu14JobId','menu15RunId','menu15JobId'];
  if(!sha40(revision)||!sha40(p?.sourceRevision)||!pos(runNumber)||!ids.every(k=>pos(p[k]))||p.sourceRunNumber>=runNumber||
-  !['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','menu14Digest','menu15Digest','activeVersionHash','activeDeploymentHash','catalogDigest','rosterDigest'].every(k=>hex64(p[k]))||
+  !['success','failure'].includes(p.sourceConclusion)||!['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','menu14Digest','menu15Digest','activeVersionHash','activeDeploymentHash'].every(k=>hex64(p[k]))||
   p.sourcePackageDigest===entryPublicPrior.priorPackageDigest||p.activeVersionHash===entryPublicPrior.priorVersionHash||p.activeDeploymentHash===entryPublicPrior.priorDeploymentHash||
-  ![2,3].includes(p.cronCount)||!Number.isSafeInteger(p.rosterCount)||p.rosterCount<0||p.rosterCount>100)fail('ENTRY_RECOVERY_SCOPE');
+  ![2,3].includes(p.cronCount)||p.sourceConclusion==='success'&&p.cronCount!==3)fail('ENTRY_RECOVERY_SCOPE');
  // Validate the exact old preparation scope (fixed V13 source); retain
  // only scalar pins so existing exactKeys remains strict.
  entryPublicScope(p.sourceRevision,p.sourceRunNumber,p);
- return Object.freeze({revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,operation:'restore-v13-code-cron-only',sourceRevision:p.sourceRevision,...Object.fromEntries(ids.map(k=>[k,p[k]])),
-  ...Object.fromEntries(['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','menu14Digest','menu15Digest','activeVersionHash','activeDeploymentHash','catalogDigest','rosterDigest','cronCount','rosterCount'].map(k=>[k,p[k]])),
+ return Object.freeze({revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,operation:'restore-v13-code-cron-only',sourceRevision:p.sourceRevision,sourceConclusion:p.sourceConclusion,...Object.fromEntries(ids.map(k=>[k,p[k]])),
+  ...Object.fromEntries(['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','menu14Digest','menu15Digest','activeVersionHash','activeDeploymentHash','cronCount'].map(k=>[k,p[k]])),
   priorVersionHash:entryPublicPrior.priorVersionHash,priorDeploymentHash:entryPublicPrior.priorDeploymentHash,assetDigest:entryPublicPrior.assetDigest,previousProductionRevision:entryPublicPrior.previousProductionRevision});
 }
 async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
@@ -419,16 +421,16 @@ async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clo
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'ENTRY_RECOVERY_PERMIT');if(!entryOwnerRecord(c,id))fail('ENTRY_RECOVERY_RECORD');
    const p=parse(c),scope=entryRecoveryScope(rev,runNumber,p);
-   if(!pos(p.approvalRecord)||p.approvalRecord===id||scope.sourceRunId===runId||!exactKeys(p,{kind:'zs-prod-entry-code-cron-recovery-permit-v1',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('ENTRY_RECOVERY_PERMIT');
+   if(!pos(p.approvalRecord)||p.approvalRecord===id||scope.sourceRunId===runId||!exactKeys(p,{kind:'zs-prod-entry-code-cron-recovery-permit-v2',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('ENTRY_RECOVERY_PERMIT');
    const a=await get('/issues/comments/'+p.approvalRecord,'ENTRY_RECOVERY_APPROVAL'),r=await get('/actions/runs/'+runId,'ENTRY_RECOVERY_RUN'),prod=await get('/branches/production','ENTRY_RECOVERY_REF');
-   if(!entryOwnerRecord(a,p.approvalRecord)||!exactKeys(parse(a),{kind:'zs-prod-entry-code-cron-recovery-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('ENTRY_RECOVERY_APPROVAL');
+   if(!entryOwnerRecord(a,p.approvalRecord)||!exactKeys(parse(a),{kind:'zs-prod-entry-code-cron-recovery-approval-v2',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('ENTRY_RECOVERY_APPROVAL');
    const now=clock(),expiry=Date.parse(p.validUntil),approved=Date.parse(a.created_at),created=Date.parse(c.created_at),started=Date.parse(r.created_at),immutable=JSON.stringify([c.body,c.created_at,a.body,a.created_at]);
    if(![now,expiry,approved,created,started].every(Number.isSafeInteger)||new Date(expiry).toISOString()!==p.validUntil||approved>created||created>started||started>now||now>=expiry||expiry-created>3600000||original!==null&&immutable!==original)fail('ENTRY_RECOVERY_WINDOW');
    if(!pin){
     const oldScope=entryPublicScope(scope.sourceRevision,scope.sourceRunNumber,scope);
-    const w=await readEntryRecoverySource({scope:oldScope,sourceRunId:scope.sourceRunId,sourceJobId:scope.sourceJobId,get,fetcher,token:env.GITHUB_TOKEN,verifyHistoricalOwner:true});
+    const w=await readEntryRecoverySource({scope:oldScope,sourceRunId:scope.sourceRunId,sourceJobId:scope.sourceJobId,get,fetcher,token:env.GITHUB_TOKEN,verifyHistoricalOwner:true,sourceConclusion:scope.sourceConclusion});
     const oldIds=[w.sourcePermitId,w.sourceApprovalId,w.sourcePublicationId,w.sourceCronId];
-    if(w.sourceIntentVerified!==true||w.historicalOwnerRecordsVerified!==true||w.sourceRunNumber!==scope.sourceRunNumber||!Number.isSafeInteger(w.sourceRunEndedAt)||w.sourceRunEndedAt>approved||oldIds.some(n=>n===id||n===p.approvalRecord)||
+    if(w.sourceIntentVerified!==true||w.historicalOwnerRecordsVerified!==true||w.sourceConclusion!==scope.sourceConclusion||w.sourceRunNumber!==scope.sourceRunNumber||!Number.isSafeInteger(w.sourceRunEndedAt)||w.sourceRunEndedAt>approved||oldIds.some(n=>n===id||n===p.approvalRecord)||
      w.sourceLogDigest!==scope.sourceLogDigest||w.sourceOwnerRecordsDigest!==scope.sourceOwnerRecordsDigest||w.packageDigest!==scope.sourcePackageDigest||
      w.deployIntentAt===null||w.uploadAckHash!==scope.activeVersionHash||w.deployAckHash!==null&&w.deployAckHash!==scope.activeDeploymentHash||scope.cronCount===3&&w.cronIntentAt===null)fail('ENTRY_RECOVERY_SOURCE_PIN');
     pin=Object.freeze({...scope,runId,permitId:id,approvalId:p.approvalRecord,witness:w});
@@ -439,8 +441,7 @@ async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clo
  };
  authorize.assertLocal=()=>{const n=clock();if(failed||busy||!Number.isSafeInteger(at)||n<at||n-at>15000||n>=until)fail('LOCAL_PROOF');return true};
  const claim=()=>{authorize.assertLocal();if(claimed||!pin)fail('ENTRY_RECOVERY_CONSUMED');claimed=true;return pin};
- // Separate code/Cron authority only. Roster/catalog commitments are
- // recovery context; this grant never authorizes LINE reads or writes.
+ // Separate code/Cron authority only; no LINE reads or writes.
  const used=new Set();
  const mutation=async(phase,w)=>{
   if(!claimed||!pin||!['CRON','ROLLBACK'].includes(phase)||used.has(phase)||phase==='CRON'&&(pin.cronCount!==3||used.size!==0)||phase==='ROLLBACK'&&pin.cronCount===3&&!used.has('CRON')||
