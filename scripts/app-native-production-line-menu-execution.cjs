@@ -99,7 +99,7 @@ async function createLineMenuAuthorization({env,event,proveRefs,fetcher,clock=Da
  };
  authorize.assertLocal=assertLocal;
  authorize.finish=refresh;
- grants.set(authorize,{entryVersion,inspectOnly,allowDefaultUnobservable:!entryVersion&&!inspectOnly,claim:()=>{assertLocal();if(claimed)fail('CONSUMED');claimed=true}});
+ grants.set(authorize,{entryVersion,revision:rev,inspectOnly,allowDefaultUnobservable:!entryVersion&&!inspectOnly,claim:()=>{assertLocal();if(claimed)fail('CONSUMED');claimed=true}});
  return authorize;
 }
 // Only the fixed source of the already-created Version 8 is acceptable.
@@ -134,7 +134,7 @@ async function loadGeneratedMenus(root,dir,entryRevision=null){
 }
 async function runAuthorizedLineMenu({env,authorize,fetcher,root=path.resolve(__dirname,'..'),renderMenu,report=()=>{}}={}){
  const grant=grants.get(authorize),secret=env?.ZS_APP_PROD_MESSAGING_SECRET;
- if(!grant||typeof fetcher!=='function'||!/^[a-f0-9]{32}$/i.test(secret||'')||env.ZS_APP_PROD_FREE_CONFIRMED!=='true')fail('RUNNER');
+ if(!grant||grant.entryVersion&&env?.GITHUB_SHA!==grant.revision||typeof fetcher!=='function'||!/^[a-f0-9]{32}$/i.test(secret||'')||env.ZS_APP_PROD_FREE_CONFIRMED!=='true')fail('RUNNER');
  if(await authorize()!==true)fail('AUTHORITY');grant.claim();
  const {entryVersion,inspectOnly,allowDefaultUnobservable}=grant;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prd-line-menu-'));
