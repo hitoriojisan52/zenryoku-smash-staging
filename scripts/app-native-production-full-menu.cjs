@@ -91,6 +91,10 @@ async function prepareProductionLineMenuCandidate(options){
 }
 // Offline candidate only. No token acquisition, old 403 exception, or existing
 // live workflow entrypoint. Each version has its own fixed 24-item boundary.
+async function prepareProductionEntryLineMenuCandidate(version,options){
+ if(![14,15].includes(version)||!options||options.inspectOnly!==undefined||options.allowDefaultUnobservable!==undefined)throw Error('PRODUCTION_ENTRY_MENU_PREPARATION_NO_GO');
+ return prepareMenuCatalog(productionLineMenuTarget,options,version);
+}
 async function prepareOfflineEntryMenuRegistration(input,version,options){
  if(![14,15].includes(version)||!options||options.connect!==undefined||options.inspectOnly!==undefined||options.allowDefaultUnobservable!==undefined)throw Error('PRODUCTION_ENTRY_MENU_PREPARATION_NO_GO');
  return prepareMenuCatalog(require('./app-native-production-target.cjs').validateProductionTarget(input),options,version);
@@ -230,4 +234,4 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId'),links:sort([...prior.links,...newAliases],'richMenuAliasId')},final))fail();
  return {created:menuCount,reused:0,aliasesCreated:menuCount,images:imageCount,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false,...(allowDefaultUnobservable?{defaultState:final.defaultState,defaultIdentityVerified:false,defaultWriteAttempts:0}: {})};
 }
-module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareProductionLineMenuCandidate,prepareOfflineEntryMenuRegistration,productionLineMenuTarget};
+module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareProductionLineMenuCandidate,prepareProductionEntryLineMenuCandidate,prepareOfflineEntryMenuRegistration,productionLineMenuTarget};
