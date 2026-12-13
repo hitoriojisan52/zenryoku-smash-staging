@@ -532,6 +532,84 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal(projected.members[0].ranks.doubles.source,'unset');
   assert.equal(calls,2);assert.equal(writes,0);
   console.log('PRODUCTION_ENTRY_CORE_OFFLINE: exact identity, old closed build unchanged, allowed route auth, history/notice denial, old history navigation, manual rank and ordinary LINE preservation PASS');
+  // #731 V14/V15 Full-only runtime, still separate from the real package.
+  const rev4=require('../scripts/app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources(input,read),rev4Dir=path.join(dir,'entry-rev4-fixture');
+  fs.cpSync(path.join(root,'d1-staging'),path.join(rev4Dir,'d1-staging'),{recursive:true});
+  const rev4Files={...coreFiles,'production-normal.generated.mjs':rev4.worker,'production-rich-menu-tabs.generated.mjs':rev4.tabs,'production-rich-menu.generated.mjs':rev4.menus,'production-line-messaging.generated.mjs':rev4.messaging,'runtime-identity.mjs':rev4.runtimeIdentity};
+  for(const [p,src] of Object.entries(rev4Files))fs.writeFileSync(path.join(rev4Dir,base,p),src);
+  const loadRev4=p=>import(pathToFileURL(path.join(rev4Dir,base,p)).href);
+  const rev4Worker=await loadRev4('production-normal.generated.mjs'),rev4Identity=await loadRev4('runtime-identity.mjs'),rev4Menus=await loadRev4('production-rich-menu.generated.mjs'),rev4Tabs=await loadRev4('production-rich-menu-tabs.generated.mjs');
+  const rev4Env={...coreEnv,APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'};
+  assert.equal(rev4.releaseAllowed,false);assert.equal(rev4.deploymentAllowed,false);
+  assert.equal(coreWorker.initialReleaseReady(rev4Env),false);
+  assert.equal(rev4Worker.initialReleaseReady(rev4Env),true);
+  assert.equal(rev4Worker.initialReleaseReady(coreEnv),true);
+  assert.equal(rev4Identity.productionEntryMenuReady(coreEnv),false);
+  assert.equal(rev4Identity.productionEntryMenuReady(rev4Env),true);
+  assert.equal(rev4Menus.productionMessagingReady(rev4Env),true);
+  for(const patch of [{APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:undefined},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'false'},{ZS_APP_PRODUCTION_MENU_ENABLED:'false'},{ZS_APP_PRODUCTION_CRON_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'}]){
+   const wrong={...rev4Env,...patch};assert.equal(rev4Worker.initialReleaseReady(wrong),false);assert.equal(rev4Identity.productionEntryMenuReady(wrong),false);
+  }
+  assert.equal((await rev4Worker.default.fetch(req('/d1-app/'),rev4Env)).status,503);
+  assert.throws(()=>rev4Worker.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
+  assert.deepEqual(rev4Menus.productionMenuDefinitions(12),menus.productionMenuDefinitions());
+  assert.throws(()=>rev4Menus.productionMenuDefinitions(13),/RICH_MENU_NO_GO/);
+  const rev4Definitions={};
+  for(const v of [14,15]){
+   const d=rev4Menus.productionMenuDefinitions(v),stage=stageTabs.tabbedTiles(input.fullLiffId,input.loginChannelId+'-Tall1234',v),actual=rev4Tabs.tabbedTiles(input.fullLiffId,null,v);
+   assert.deepEqual(actual,JSON.parse(JSON.stringify(stage).replaceAll('zs-v','zs-prd-v')));
+   assert.equal(Object.keys(d.tabs).length,24);
+   assert.deepEqual(d.registration,defs.registration);
+   assert.equal(new Set(Object.keys(d.tabs).map(k=>rev4Tabs.tabbedImageKey(k))).size,6);
+   for(const [k,x] of Object.entries(actual)){
+    assert.equal(x.filter(t=>t.action.uri?.includes('?entry=tournamentEntry')&&!t.action.uri?.includes('&view=manage')).length,v===15?1:0);
+    assert.equal(x.filter(t=>t.action.uri?.endsWith('?entry=tournamentEntry&view=manage')).length,k.endsWith('-admin')?1:0);
+    assert.ok(x.every(t=>!t.action.uri||t.action.uri.startsWith('https://liff.line.me/'+input.fullLiffId+'?entry=')));
+   }
+   rev4Definitions[v]=d;
+  }
+  // Both complete catalogs and old V12 must match the real generated
+  // definitions/aliases. Mock only the provider, not the selection logic.
+  const menuKey='admin-n-admin',regId='richmenu-'+'1'.repeat(32),unknownId='richmenu-'+'f'.repeat(32);
+  const records4=[{...defs.registration,richMenuId:regId}],aliases4=[{richMenuAliasId:rev4Menus.registrationAlias,richMenuId:regId}],ids4={};
+  for(const v of [12,14,15])for(const [k,d] of Object.entries(rev4Menus.productionMenuDefinitions(v).tabs)){
+   const id='richmenu-'+(records4.length+1).toString(16).padStart(32,'0');records4.push({...d,richMenuId:id});aliases4.push({richMenuAliasId:rev4Tabs.tabAlias(k,v),richMenuId:id});ids4[v+'-'+k]=id;
+  }
+  assert.equal(records4.length,73);assert.equal(new Set(aliases4.map(a=>a.richMenuAliasId)).size,73);
+  const png4=Buffer.alloc(128);png4.set([137,80,78,71,13,10,26,10]);png4.writeUInt32BE(1200,16);png4.writeUInt32BE(810,20);
+  const roleDb={prepare(sql){assert.match(sql,/SELECT CASE WHEN m.active/);return {bind(){return {first:async()=>({role:'admin'})}}}}};
+  for(const scenario of ['open','close','unchanged','unknown','unlinked','partial','alias','image','race','mode-change','unknown-write']){
+   let current=scenario==='close'?ids4['15-'+menuKey]:scenario==='unchanged'?ids4['15-'+menuKey]:scenario==='unknown'?unknownId:scenario==='unlinked'?null:ids4['12-'+menuKey],posts=0,userReads=0,stateReads=0;
+   const provider=async(u,o)=>{
+    const p=new URL(u).pathname;
+    if(o.method==='GET'){
+     if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:scenario==='partial'?records4.slice(0,-1):records4});
+     if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:scenario==='alias'?aliases4.slice(0,-1):aliases4});
+     if(p.endsWith('/content'))return scenario==='image'?new Response(null,{status:404}):new Response(png4);
+     if(p==='/v2/bot/user/'+subject+'/richmenu'){userReads++;if(scenario==='race'&&userReads===2)return Response.json({richMenuId:unknownId});return current?Response.json({richMenuId:current}):new Response(null,{status:404});}
+    }
+    if(o.method==='POST'&&p.startsWith('/v2/bot/user/'+subject+'/richmenu/')){posts++;if(scenario==='unknown-write')throw Error('UNKNOWN');current=p.split('/').at(-1);return Response.json({});}
+    throw Error('UNEXPECTED_PROVIDER');
+   };
+   const op=()=>rev4Menus.syncMenu('fixture-token',roleDb,subject,provider,null,false,null,{preserveTab:true,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true,entryMenuState:async()=>{stateReads++;return scenario==='mode-change'?stateReads===1:scenario!=='close'}});
+   if(['partial','alias','image','unknown-write'].includes(scenario))await assert.rejects(op);
+   else assert.equal(await op(),['open','close'].includes(scenario)?'linked':scenario==='unknown'?'preserved_unknown':scenario==='unlinked'?'unlinked':scenario==='unchanged'?'unchanged':'changed_during_sync',scenario);
+   assert.equal(posts,['open','close','unknown-write'].includes(scenario)?1:0,scenario);
+   if(scenario==='open'||scenario==='close')assert.equal(current,ids4[(scenario==='open'?15:14)+'-'+menuKey]);
+  }
+  // Reuse the actual canonical SQLite schema and existing scheduler entry.
+  // An idle synchronized roster performs no write or provider request.
+  db.exec('SAVEPOINT rev4_idle');
+  try{
+   db.exec(read(base+'tournament-entry-schema-candidate.sql'));
+   db.exec(require('../scripts/tournament-entry-deployment-witness.cjs').migrationSql());
+   db.exec("INSERT INTO app_entry_menu_progress(member_id,generation,attempts,status) SELECT member_id,1,1,'unchanged' FROM members WHERE active=1");
+   const idleDb={prepare(sql){assert.match(sql,/^SELECT /);let args=[];return {bind(...a){args=a;return this},async first(){return db.prepare(sql).get(...args)??null},all(){return db.prepare(sql).all(...args)}}},async batch(ss){return ss.map(s=>({success:true,results:s.all()}))}};
+   const result=await rev4Worker.handleProductionScheduledCandidate({cron:'*/5 * * * *',scheduledTime:daily.scheduledTime},{...rev4Env,APP_NATIVE_BFF_DB:idleDb},{clock:at,fetchImpl:async()=>{throw Error('UNEXPECTED_PROVIDER')}});
+   assert.deepEqual(result,{ok:true,processed:0,failed:0,unlinked:0,changed:0});
+  }finally{db.exec('ROLLBACK TO rev4_idle; RELEASE rev4_idle');}
+  console.log('PRODUCTION_ENTRY_REV4_OFFLINE: V12 unchanged, 48 new definitions, 12 image groups, Full LIFF, both catalogs, bounded link readback and real idle Cron route PASS');
+
 
   const {gzipSync}=require('node:zlib'),raw=Buffer.from(JSON.stringify(converted));console.log('GEN129 normal candidate fictional SQLite ready gates + closed entry + full asset conversion PASS; assets='+Object.keys(converted).length+' raw='+raw.length+' gzip='+gzipSync(raw).length);
  }finally{global.fetch=oldFetch;db.close();fs.rmSync(dir,{recursive:true,force:true})}
