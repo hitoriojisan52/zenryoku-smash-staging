@@ -369,6 +369,34 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  for(const patch of [{pack:apacPack},{schemaState:'unknown'},{pins:{...entryPins,nrRefreshTransition:'enable'}},{pins:{...entryPins,activeVersionHash:'0'.repeat(64)}},{pins:{...entryPins,assetDigest:'0'.repeat(64)}}])assert.throws(()=>pub.prepareOfflineEntryReleasePreflight({...entryArgs,...patch}));
  assert.throws(()=>pub.preparePublicOrdinaryUpdate(entryArgs),/PACKAGE/);
  console.log('PRODUCTION_ENTRY_PREFLIGHT_OFFLINE: exact old version/identity/bindings, additive schema predecessor, 4 flags+revision, old cron and rollback keep DB PASS');
+ // Exact module and binding transition through the existing version
+ // inventory/readback contracts. All responses are fictional; no provider.
+ assert.throws(()=>pub.prepareOfflineEntryReleaseUpload(entryArgs));
+ const entryUpload=pub.prepareOfflineEntryReleaseUpload({...entryArgs,before:entryPrepared}),entryMeta=JSON.parse(await entryUpload.form.get('metadata').text());
+ assert.equal(entryMeta.main_module,entryReleaseModuleName);assert.equal(entryMeta.keep_assets,true);
+ assert.equal(entryMeta.bindings.filter(b=>b.type==='inherit').length,7);
+ assert.equal(await entryUpload.form.get(entryReleaseModuleName).text(),entryCode);
+ for(const key of ['remoteAuthorized','deploymentAllowed','publicationAllowed','retryAllowed'])assert.equal(entryUpload[key],false);
+ const flags={APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'false',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'};
+ const nextEntryBindings=[...newBindings.filter(b=>!Object.hasOwn(flags,b.name)).map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:newRevision}:b),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text}))];
+ assert.deepEqual(entryMeta.bindings.filter(b=>b.type!=='inherit').sort((a,b)=>a.name.localeCompare(b.name)),nextEntryBindings.filter(b=>b.type!=='secret_text').sort((a,b)=>a.name.localeCompare(b.name)));
+ const entryNew={...apacVersion,main_module:entryReleaseModuleName,annotations:{'workers/tag':entryUpload.tag},modules:apacVersion.modules.map(m=>m.name===initialReleaseModuleName?{...m,name:entryReleaseModuleName,content_base64:Buffer.from(entryCode).toString('base64')}:m),resources:{bindings:nextEntryBindings}};
+ const entryCreated={...entryPrepared,created:entryNew,createdBindings:nextEntryBindings,versions:apacReadback.versions,now:deployedAt+2000};
+ const entryVerified=pub.verifyOfflineEntryReleaseCreated({candidate:entryUpload,observation:entryCreated});
+ assert.equal(entryVerified.createdVersion,21);assert.equal(entryVerified.activeVersion,20);assert.equal(entryVerified.remoteAuthorized,false);
+ for(const patch of [{schema:publicBefore.schema},{created:{...entryNew,main_module:initialReleaseModuleName}},{created:{...entryNew,modules:apacVersion.modules}},{createdBindings:newBindings},{settings:{bindings:[]}},{deployments:deps([di(21,deployedAt+1000,777),...existingHistory])}])assert.throws(()=>pub.verifyOfflineEntryReleaseCreated({candidate:entryUpload,observation:{...entryCreated,...patch}}));
+ assert.throws(()=>pub.preparePublicOrdinaryActivation({candidate:entryUpload,observation:entryCreated}));
+ const entryActivation=pub.prepareOfflineEntryReleaseActivation({candidate:entryUpload,observation:entryCreated});
+ assert.deepEqual(JSON.parse(entryActivation.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});
+ const entryAt=deployedAt+3000,entryHistory=[di(21,entryAt,778),...existingHistory],entryAfter={...entryCreated,version:entryNew,activeVersion:entryNew,bindings:nextEntryBindings,settings:{bindings:nextEntryBindings},deployments:deps(entryHistory),now:entryAt};
+ const entryObserved=pub.verifyOfflineEntryReleaseActivation({plan:entryActivation,observation:entryAfter,notBefore:entryCreated.now});
+ assert.equal(entryObserved.state,'entry-code-deployment-observed');assert.equal(entryObserved.activeVersion,21);assert.equal(entryObserved.healthVerified,false);assert.equal(entryObserved.schemaPreserved,true);assert.equal(entryObserved.menuReconciliationRequired,true);
+ const rolledAt=entryAt+1000,entryRolled={...entryPrepared,versions:entryCreated.versions,deployments:deps([di(20,rolledAt,779),...entryHistory]),now:rolledAt};
+ for(const patch of [{schema:publicBefore.schema},{schedules:[...publicBefore.schedules,{cron:'*/5 * * * *'}]},{version:entryNew}])assert.throws(()=>pub.verifyOfflineEntryReleaseActivation({plan:entryObserved.rollbackPlan,observation:{...entryRolled,...patch},notBefore:entryAt}));
+ const rolled=pub.verifyOfflineEntryReleaseActivation({plan:entryObserved.rollbackPlan,observation:entryRolled,notBefore:entryAt});
+ assert.equal(rolled.state,'entry-code-rollback-observed');assert.equal(rolled.activeVersion,20);assert.equal(rolled.schemaPreserved,true);assert.equal(rolled.menuReconciliationRequired,true);assert.equal(rolled.rollbackPlan,undefined);
+ console.log('PRODUCTION_ENTRY_VERSION_OFFLINE: exact prepared schema, inherited secrets, distinct module upload/readback, activation and code-only rollback, old Cron and menu reconciliation required PASS');
+
  }
 
  assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,schema:friendshipSchema}}));
