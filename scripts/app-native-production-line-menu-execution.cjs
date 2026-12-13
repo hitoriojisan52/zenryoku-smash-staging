@@ -18,6 +18,7 @@ const ownerRecord=(c,n,issue=517)=>c?.id===n&&c.issue_url==='https://api.github.
 const entryPrior=Object.freeze({productionRevision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',activeVersionHash:'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b',activeDeploymentHash:'49351bf9437f8348dab7b39cf734c0b4459eabb90681d44f20725dc6e6895585'});
 function entryLineVersion(event){
  const i=event?.inputs??{},v=i.entry_line_catalog;
+ if(i.entry_public_update!==undefined&&i.entry_public_update!=='false')fail('ENTRY_MODE');
  if(v===undefined||v==='none')return 0;
  if(!['14','15'].includes(v)||['initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','ordinary_public_update','ordinary_closed_update','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>i[k]!=='false'))fail('ENTRY_MODE');
  return Number(v);
