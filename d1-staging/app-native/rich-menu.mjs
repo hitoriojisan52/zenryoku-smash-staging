@@ -192,6 +192,9 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  if(typeof entryMenuState==='function'&&(await entryMenuState()!==entryMode||await desiredMenu(db,sub,pinAuthorityEnabled)!==role))return 'changed_during_sync';
  if(current===wanted)return 'unchanged';
  if(catalogReady&&entryMode===null&&(await desiredMenu(db,sub,pinAuthorityEnabled)!==role||role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden))return 'changed_during_sync';
+ // REV4 may also be reconciled by a scheduled worker. A changed observed
+ // current link is not safe to overwrite from the earlier read.
+ if(requireRev4Ready&&await linkedMenu(token,sub,fetcher)!==current)return 'changed_during_sync';
  await menuApi(token,'/user/'+sub+'/richmenu/'+wanted,{method:'POST',fetcher});
  if(await linkedMenu(token,sub,fetcher)!==wanted)fail();
  if(typeof entryMenuState==='function'&&await entryMenuState()!==entryMode||await desiredMenu(db,sub,pinAuthorityEnabled)!==role||readyTabs&&role!=='registration'&&smashEnabled&&await mayDiscoverMySmash(db,sub,smashMemberPublic)!==hidden)return 'changed_during_sync';

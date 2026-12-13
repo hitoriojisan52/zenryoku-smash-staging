@@ -294,12 +294,14 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.throws(()=>entryRev4MenuRequest(rev4Env,'update-schedule',rev4Commit.replace('preparation only','activation'),rev4Date));
  assert.throws(()=>entryRev4MenuRequest(rev4Env,'update-schedule',rev4Commit,new Date('2026-12-14T00:00:00Z')));
  assert.throws(()=>entryRev4MenuRequest(rev4Env,'update-schedule',rev4Commit.replace('\n\n','\nparent '+ 'd'.repeat(40)+'\n\n'),rev4Date));
+ // Identical tiles must render identical bytes on preparation and readback.
+ const rev4Render=tiles=>{const b=Buffer.from(png);require('node:crypto').createHash('sha256').update(JSON.stringify(tiles)).digest().copy(b,100);return b;};
  const before14=mutations.length,links14=JSON.stringify([...links]),aliases14=structuredClone(aliases),images14=new Map(images);
- await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{fetcher:fake,renderMenu:skyFake}));
- await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake}));
- await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,'bad',tallId,{approved:true,fetcher:fake,renderMenu:skyFake,assertMain:()=>{}}));assert.equal(mutations.length,before14);
- const missing12=aliases.pop();await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake,assertMain:()=>{}}));assert.equal(mutations.length,before14);aliases.push(missing12);
- let mainChecks=0;const ready14=await prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake,assertMain:()=>{mainChecks++}});
+ await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{fetcher:fake,renderMenu:rev4Render}));
+ await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:rev4Render}));
+ await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,'bad',tallId,{approved:true,fetcher:fake,renderMenu:rev4Render,assertMain:()=>{}}));assert.equal(mutations.length,before14);
+ const missing12=aliases.pop();await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:rev4Render,assertMain:()=>{}}));assert.equal(mutations.length,before14);aliases.push(missing12);
+ let mainChecks=0;const ready14=await prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:rev4Render,assertMain:()=>{mainChecks++}});
  assert.deepEqual(ready14,{created:48,images:12,linked:0,defaultSet:false});assert.equal(mainChecks,3);assert.equal(records.length,208);assert.equal(aliases.length,193);assert.deepEqual(aliases.slice(0,145),aliases14);assert.equal(JSON.stringify([...links]),links14);for(const [id,bytes] of images14)assert.deepEqual(images.get(id),bytes);
  const {entryRev4SyncRequest,ENTRY_REV4_SYNC_MARKER,verifyRev4PreparationOutcome,verifyRev4PreparationRun,verifyEntryRev4Prepared}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const syncEnv={...rev4Env,ZS_APP_STAGE_ENTRY_REV4_MENU:'',ZS_APP_STAGE_ENTRY_REV4_SYNC:ENTRY_REV4_SYNC_MARKER};
@@ -315,7 +317,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.throws(()=>verifyRev4PreparationOutcome({...prepRun,status:'in_progress'},prepJobs));
  const damagedJobs=structuredClone(prepJobs);damagedJobs.jobs.at(-1).steps.at(-1).conclusion='skipped';assert.throws(()=>verifyRev4PreparationOutcome(prepRun,damagedJobs));
  let proofReads=0;assert.equal(await verifyRev4PreparationRun('synthetic-token-1234567890',async(url,o)=>{assert.equal(o.method,'GET');proofReads++;return Response.json(url.endsWith('/jobs?filter=latest&per_page=100')?prepJobs:prepRun)}),true);assert.equal(proofReads,2);
- const beforeProof=mutations.length,proofOpts={fetcher:readOnly,renderMenu:skyFake,assertMain:()=>{}};
+ const beforeProof=mutations.length,proofOpts={fetcher:readOnly,renderMenu:rev4Render,assertMain:()=>{}};
  assert.deepEqual(await verifyEntryRev4Prepared(c12,proof12,m.STAGE_LIFF,tallId,proofOpts),{definitions:48,images:48,imageKinds:12,aliases:48,defaultSet:false,linked:0});
  const lostAlias=aliases.pop();await assert.rejects(()=>verifyEntryRev4Prepared(c12,proof12,m.STAGE_LIFF,tallId,proofOpts));aliases.push(lostAlias);assert.equal(mutations.length,beforeProof);
  console.log('REV4 activation prerequisites: fixed completed preparation, exact catalogs and all 48 image bytes read-only, no mutations PASS');
@@ -324,7 +326,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  openEntry=true;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),cat14.tabbedV15['admin-n-admin']);
  openEntry=false;assert.equal(await m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions),'linked');assert.equal(links.get(sub),cat14.tabbedV14['admin-n-admin']);
  const bad14=aliases.pop(),stop14=mutations.length;await assert.rejects(()=>m.syncMenu(token,db,sub,fake,null,false,tallId,entryOptions));assert.equal(mutations.length,stop14);aliases.push(bad14);
- await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:skyFake,assertMain:()=>{}}));assert.equal(mutations.length,stop14);
+ await assert.rejects(()=>prepareEntryRev4Menus(c12,proof12,m.STAGE_LIFF,tallId,{approved:true,fetcher:fake,renderMenu:rev4Render,assertMain:()=>{}}));assert.equal(mutations.length,stop14);
  console.log('REV4 V14/V15: 48 prepared definitions, 12 verified images, no default/link changes, role and recruitment switch, stale/partial/duplicate refusal PASS');
  console.log('V12: six refreshed Sky images, 24 closed menus and aliases, old catalog and role/tab preservation, partial fallback, open V11 unchanged PASS');
  console.log('Entry menu: 48 isolated definitions, old images/aliases preserved, open/close, stale state, incomplete fallback, no relink on prepare PASS');
