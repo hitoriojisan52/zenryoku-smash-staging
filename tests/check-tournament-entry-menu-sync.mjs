@@ -12,18 +12,26 @@ const env={APP_NATIVE_BFF_DB:db,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_N
 const args={env,clock,menuReady:()=>true,issueToken:async()=>{tokens++;return 'test'},syncUser:async(t,d,sub,f,state)=>{calls.push([sub,await state()]);return sub===users[1]?'unlinked':'linked'}};
 assert(!entryMenuSyncEnabled({...env,APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'false'}));assert.deepEqual(await reconcileEntryMenus({...args,env:{}}),{ok:true,skipped:true});assert.equal(tokens,0);
 assert.equal((await reconcileEntryMenus(args)).processed,3);assert.equal((await reconcileEntryMenus(args)).processed,2);assert.equal((await reconcileEntryMenus(args)).processed,0);assert.equal(tokens,2);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===true));
-// Exact deadline closes the generation without an administrator edit.
-ms=Date.parse('2026-11-30T00:00:00.000Z');calls=[];await reconcileEntryMenus(args);await reconcileEntryMenus(args);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===false));
+// Neither deadline nor manual closure changes the visible generation.
+ms=Date.parse('2026-11-30T00:00:00.000Z');calls=[];assert.equal((await reconcileEntryMenus(args)).processed,0);
+raw.exec("UPDATE app_entry_tournaments SET recruitment_open=0");assert.equal((await reconcileEntryMenus(args)).processed,0);assert.equal(calls.length,0);assert.equal(tokens,2);
+// The event day (JST) closes the generation, not UTC midnight.
+ms=Date.parse('2026-12-31T14:59:59.999Z');assert.equal((await reconcileEntryMenus(args)).processed,0);
+ms+=1;await reconcileEntryMenus(args);await reconcileEntryMenus(args);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===false));
+// Actual schedule view: an individual option on a later date keeps the band.
+raw.exec("INSERT INTO app_entry_schedule_overrides(tournament_id,category_id,rank_key,event_date) VALUES('cup','s','','2027-01-03')");
+calls=[];await reconcileEntryMenus(args);await reconcileEntryMenus(args);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===true));
+raw.exec("DELETE FROM app_entry_schedule_overrides WHERE tournament_id='cup'");calls=[];await reconcileEntryMenus(args);await reconcileEntryMenus(args);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===false));
 // Second overlapping invocation is skipped; generation changes abort stale work.
-raw.exec("UPDATE app_entry_tournaments SET recruitment_deadline=NULL");let overlap;
-await reconcileEntryMenus({...args,syncUser:async(t,d,sub,f,state)=>{overlap=await reconcileEntryMenus(args);raw.exec("UPDATE app_entry_tournaments SET recruitment_open=0");await state();return 'linked'}});assert.equal(overlap.skipped,true);assert.equal(raw.prepare("SELECT lease_id FROM app_entry_menu_sync").get().lease_id,null);
+raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-02',recruitment_deadline=NULL");let overlap;
+await reconcileEntryMenus({...args,syncUser:async(t,d,sub,f,state)=>{overlap=await reconcileEntryMenus(args);raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-01'");await state();return 'linked'}});assert.equal(overlap.skipped,true);assert.equal(raw.prepare("SELECT lease_id FROM app_entry_menu_sync").get().lease_id,null);
 // New generation processes unknown results at most twice; successful/unlinked
 // users are not re-read. A retry must pass through syncUser's real link read.
-raw.exec("UPDATE app_entry_tournaments SET recruitment_open=1");let attempts=0;
+raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-02',recruitment_open=1");let attempts=0;
 const errArgs={...args,syncUser:async(t,d,sub,f,state)=>{await state();if(sub===users[0]){attempts++;throw Error('result unknown')}return sub===users[1]?'preserved_unknown':'unchanged'}};
 for(let i=0;i<4;i++)await reconcileEntryMenus(errArgs);assert.equal(attempts,2);assert.equal(raw.prepare("SELECT status FROM app_entry_menu_progress WHERE member_id='m1'").get().status,'preserved_unknown');
 // A rate limit stops the entire run and honors Retry-After before new traffic.
-raw.exec("UPDATE app_entry_tournaments SET recruitment_open=0");let http=0;const rate={...args,fetchImpl:async()=>{http++;return new Response('',{status:429,headers:{'retry-after':'60'}})},issueToken:async(a,b,f)=>{await f('https://example.invalid');throw Error('quota')}};
+raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-01',recruitment_open=0");let http=0;const rate={...args,fetchImpl:async()=>{http++;return new Response('',{status:429,headers:{'retry-after':'60'}})},issueToken:async(a,b,f)=>{await f('https://example.invalid');throw Error('quota')}};
 await assert.rejects(reconcileEntryMenus(rate));assert.equal(http,1);assert.equal((await reconcileEntryMenus(rate)).skipped,true);assert.equal(http,1);ms+=60000;await reconcileEntryMenus(args);
 // Both direct event sync and scheduled reconciliation use the same stop record.
 assert.equal(entryMenuProviderStopUntil(new Response(null,{status:403}),ms),Number.MAX_SAFE_INTEGER);
@@ -33,7 +41,7 @@ assert.equal(entryMenuProviderStopUntil(new Response(null,{status:200}),ms),0);
 assert.equal(await entryMenuProviderAllowed(db,ms),true);
 await recordEntryMenuProviderStop(db,ms+60000);assert.equal(await entryMenuProviderAllowed(db,ms),false);
 ms+=60000;assert.equal(await entryMenuProviderAllowed(db,ms),true);
-raw.exec("UPDATE app_entry_tournaments SET recruitment_open=1");let deniedCalls=0;
+raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-02',recruitment_open=1");let deniedCalls=0;
 const denied={...args,fetchImpl:async()=>{deniedCalls++;return new Response(null,{status:403});},issueToken:async(a,b,f)=>{await f('https://example.invalid');throw Error('denied')}};
 await assert.rejects(reconcileEntryMenus(denied));assert.equal(deniedCalls,1);
 assert.equal(await entryMenuProviderAllowed(db,ms),false);
@@ -43,4 +51,4 @@ console.log('PASS provider refusal and Retry-After: shared stop record, direct/s
 raw.exec("INSERT INTO app_entry_member_profiles VALUES('m0','female','1995-04-10',1);INSERT INTO app_entry_association_years VALUES('m0',2026,'registered');INSERT INTO app_entry_profile_operations VALUES('o','m0','m4','h','t','{\"profile\":{\"birth_date\":\"1995-04-10\",\"version\":0}}','{\"birthDate\":\"1995-04-10\"}','{\"version\":1,\"_entryWriteVersion\":2}');DELETE FROM members WHERE member_id='m0';");
 for(const t of ['app_entry_member_profiles','app_entry_association_years','app_entry_menu_progress'])assert.equal(raw.prepare(`SELECT COUNT(*) n FROM ${t} WHERE member_id='m0'`).get().n,0);
 assert.equal(JSON.stringify(raw.prepare('SELECT * FROM app_entry_profile_operations').get()).includes('1995-04-10'),false);
-console.log('PASS menu generation, deadline, bounded roster, lease, stale state, unknown retry, rate limit and withdrawal');
+console.log('PASS menu generation, closed intake still visible, exclusive JST date, bounded roster, lease, stale state, unknown retry, rate limit and withdrawal');

@@ -79,12 +79,29 @@ const globalOff=setNotice(null,false,0);await call('saveEntryNotice','admin',glo
 db0.exec("UPDATE members SET is_admin=0 WHERE member_id='alice'; UPDATE members SET is_admin=1 WHERE member_id='alice'");assert.deepEqual((await pref()).members.find(m=>m.memberId==='alice').entryNotice,{enabled:false,version:2});await reject('saveEntryNotice','admin',setNotice('alice',true,1),'conflict','ENTRY_STALE');
 await call('saveEntryNotice','admin',setNotice('alice',true,2));db0.exec("UPDATE members SET active=0 WHERE member_id='alice'; UPDATE members SET active=1 WHERE member_id='alice'");assert.deepEqual((await pref()).members.find(m=>m.memberId==='alice').entryNotice,{enabled:false,version:4});
 // Notification planning and delivery use committed receipts only, synthetic provider.
-const {deliverEntryNotice,entryRecruitmentOpen}=await import('../d1-staging/app-native/tournament-entry-notice.mjs');
+const {deliverEntryNotice,entryRecruitmentOpen,entryMenuVisible}=await import('../d1-staging/app-native/tournament-entry-notice.mjs');
 assert.equal(await entryRecruitmentOpen(db,new Date('2026-11-29T07:00:00.000Z')),true);assert.equal(await entryRecruitmentOpen(db,new Date('2027-04-01T00:00:00.000Z')),false);
 // Multiple openings, last closure, unpublished and exact JST deadline.
 const menuDb0=new DatabaseSync(':memory:');menuDb0.exec('CREATE TABLE app_entry_tournaments(tournament_id INTEGER PRIMARY KEY,published INTEGER,recruitment_open INTEGER,event_date TEXT,recruitment_deadline TEXT); CREATE VIEW app_entry_schedule_options AS SELECT tournament_id,event_date,recruitment_deadline,NULL AS association_deadline_at FROM app_entry_tournaments;');const menuDb={prepare(sql){return{bind(...v){return{run:()=>menuDb0.prepare(sql).all(...v)}}}},async batch(ss){return ss.map(s=>({success:true,results:s.run()}))}};
 assert.equal(await entryRecruitmentOpen(menuDb,now),false);menuDb0.exec("INSERT INTO app_entry_tournaments(published,recruitment_open,event_date,recruitment_deadline) VALUES(0,1,'2027-01-01',NULL),(1,0,'2027-01-01',NULL),(1,1,'2026-11-28',NULL)");assert.equal(await entryRecruitmentOpen(menuDb,now),false);
 menuDb0.exec("INSERT INTO app_entry_tournaments(published,recruitment_open,event_date,recruitment_deadline) VALUES(1,1,'2027-01-01','2026-11-29T07:00:01.000Z'),(1,1,'2027-01-02','2026-11-29T07:00:02.000Z')");assert.equal(await entryRecruitmentOpen(menuDb,now),true);assert.equal(await entryRecruitmentOpen(menuDb,new Date('2026-11-29T07:00:01.000Z')),true);assert.equal(await entryRecruitmentOpen(menuDb,new Date('2026-11-29T07:00:02.000Z')),false);menuDb0.exec("UPDATE app_entry_tournaments SET recruitment_open=1,recruitment_deadline=NULL WHERE event_date='2027-01-02'");assert.equal(await entryRecruitmentOpen(menuDb,now),true);menuDb0.exec("UPDATE app_entry_tournaments SET recruitment_open=0");assert.equal(await entryRecruitmentOpen(menuDb,now),false);
+
+// Band visibility is independent of intake; the latest effective date is exclusive.
+menuDb0.exec("DELETE FROM app_entry_tournaments");
+assert.equal(await entryMenuVisible(menuDb,now),false);
+menuDb0.exec("INSERT INTO app_entry_tournaments(published,recruitment_open,event_date,recruitment_deadline) VALUES(0,0,'2027-01-03',NULL),(1,1,'2026-11-28',NULL),(1,1,'2026-11-29',NULL)");
+assert.equal(await entryMenuVisible(menuDb,now),false);
+menuDb0.exec("INSERT INTO app_entry_tournaments(published,recruitment_open,event_date,recruitment_deadline) VALUES(1,1,'2027-01-01','2026-11-29T07:00:01.000Z'),(1,0,'2027-01-02',NULL)");
+assert.equal(await entryMenuVisible(menuDb,now),true);
+assert.equal(await entryMenuVisible(menuDb,new Date('2026-11-29T07:00:02.000Z')),true);
+menuDb0.exec("UPDATE app_entry_tournaments SET recruitment_open=0");
+assert.equal(await entryRecruitmentOpen(menuDb,now),false);
+assert.equal(await entryMenuVisible(menuDb,now),true);
+assert.equal(await entryMenuVisible(menuDb,new Date('2026-12-31T15:00:00.000Z')),true);
+assert.equal(await entryMenuVisible(menuDb,new Date('2027-01-01T14:59:59.999Z')),true);
+assert.equal(await entryMenuVisible(menuDb,new Date('2027-01-01T15:00:00.000Z')),false);
+menuDb0.exec("UPDATE app_entry_tournaments SET published=0");
+assert.equal(await entryMenuVisible(menuDb,now),false);
 
 await call('saveEntryNotice','admin',setNotice(null,true,1));await call('saveEntryNotice','admin',setNotice('admin',true,0));
 await makeCup('noticeCup','2027-03-01',{id:'single',name:'個人',playerCount:1,genderRule:'any',ranks:['2部','3部']});

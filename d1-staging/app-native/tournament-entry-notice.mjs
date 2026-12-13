@@ -48,6 +48,14 @@ export async function entryRecruitmentOpen(db,now=new Date()){
  const [r]=await arr(db,[q(db,'SELECT EXISTS(SELECT 1 FROM app_entry_tournaments t JOIN app_entry_schedule_options o USING(tournament_id) WHERE t.published=1 AND t.recruitment_open=1 AND o.event_date>=? AND (o.recruitment_deadline IS NULL OR o.recruitment_deadline>?) AND (o.association_deadline_at IS NULL OR o.association_deadline_at>?)) AS open',today,at,at)]);
  if(![0,1].includes(r[0]?.open))throw Error('ENTRY_RECRUITMENT_STATE');return r[0].open===1;
 }
+// The entry band is a viewing shortcut, not permission to submit an application.
+// published stays true after recruitment closes and is cleared by deletion.
+// Use effective dates (including category/rank overrides), strictly after JST today.
+export async function entryMenuVisible(db,now=new Date()){
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+ const [r]=await arr(db,[q(db,'SELECT EXISTS(SELECT 1 FROM app_entry_tournaments t JOIN app_entry_schedule_options o USING(tournament_id) WHERE t.published=1 AND o.event_date>?) AS visible',today)]);
+ if(![0,1].includes(r[0]?.visible))throw Error('ENTRY_MENU_VISIBILITY_STATE');return r[0].visible===1;
+}
 // transport functions are injected by the future approved LINE adapter. A
 // successful profile request is NOT evidence of friendship. true means an
 // independently confirmed, current positive follow status; unknown is skipped.
