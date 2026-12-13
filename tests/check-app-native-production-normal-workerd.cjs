@@ -71,13 +71,13 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   assert.deepEqual(entryConn.cron,[...conn.cron,'*/5 * * * *']);
   assert.deepEqual(entryConn.entryFlags,{APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'false',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'});
   assert.throws(()=>entryTools.offlineEntryReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:'U'+'d'.repeat(32)}),/FRIENDSHIP_LINK/);
-  const fixtureEnv={...baseEnv,...Object.fromEntries(plan.bindings.filter(b=>b.type==='plain_text'||b.type==='secret_text').map(b=>[b.name,b.text])),...conn.desiredPlain,...entryConn.entryFlags,[closedFlag]:'true',APP_NATIVE_BFF_DB:{prepare(){throw Error('UNEXPECTED_D1')}},APP_NATIVE_MESSAGING_SECRET:'c'.repeat(32)};
-  const entryCalls=calls;
+  let entryAssetCalls=0;
+  const fixtureEnv={...baseEnv,APP_NATIVE_PDF_ASSETS:{fetch:async()=>{entryAssetCalls++;return new Response('fixture-pdf')}},...Object.fromEntries(plan.bindings.filter(b=>b.type==='plain_text'||b.type==='secret_text').map(b=>[b.name,b.text])),...conn.desiredPlain,...entryConn.entryFlags,[closedFlag]:'true',APP_NATIVE_BFF_DB:{prepare(){throw Error('UNEXPECTED_D1')}},APP_NATIVE_MESSAGING_SECRET:'c'.repeat(32)};
   for(const patch of [{[closedFlag]:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'},{APP_NATIVE_BFF_ORIGIN:'https://wrong.invalid'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:'9000000001-Tall1234'}]){
    assert.equal((await entryActual.fetch(pdfRequest,{...fixtureEnv,...patch},{})).status,503);
   }
-  assert.equal(calls,entryCalls);
-  assert.equal(await (await entryActual.fetch(pdfRequest,fixtureEnv,{})).text(),'fixture-pdf');assert.equal(calls,entryCalls+1);
+  assert.equal(entryAssetCalls,0);
+  assert.equal(await (await entryActual.fetch(pdfRequest,fixtureEnv,{})).text(),'fixture-pdf');assert.equal(entryAssetCalls,1);
   console.log('PRODUCTION_ENTRY_BUNDLE_OFFLINE: real Wrangler artifact, PDF manifest preserved, strict activation gates, old upload contracts reject distinct module PASS');
 
   // Exercise the new closed-only contract with the actual Wrangler artifact,
