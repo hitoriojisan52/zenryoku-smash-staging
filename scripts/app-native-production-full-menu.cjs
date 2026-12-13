@@ -158,6 +158,7 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  reportStage('initial_snapshot');
  const prior=await snapshot(),current=prior.records.filter(r=>names.has(r.name)),currentAliases=prior.links.filter(r=>aliases.has(r.richMenuAliasId)),created=new Map();
  if(rev4){
+  if(prior.webhook?.active!==true||prior.webhook.endpoint!==target.origin+'/d1-app/v1/line/webhook'||prior.defaultState!=='api_set')fail();
   // Existing production V12 and registration must be present and exact.
   // The sibling may be absent or complete, never partially provisioned.
   // Refuse unknown reserved names/aliases, foreign aliases into the target,
