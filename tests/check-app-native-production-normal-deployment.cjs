@@ -418,6 +418,49 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   assert.throws(()=>pub.prepareOfflineEntryOrdinaryPreflight({...laterArgs,...patch}));
  assert.throws(()=>pub.preparePublicOrdinaryUpdate(laterArgs),/PACKAGE/);
  console.log('PRODUCTION_ENTRY_ORDINARY_PREFLIGHT_OFFLINE: retain exact module/schema/three cron/all entry flags, only revision changes, no authorization PASS');
+ // Exercise the next code version with exactly the retained entry settings.
+ const laterUpload=pub.prepareOfflineEntryOrdinaryUpload(laterArgs),laterMeta=JSON.parse(await laterUpload.form.get('metadata').text());
+ assert.equal(laterMeta.main_module,entryReleaseModuleName);assert.equal(laterMeta.keep_assets,true);assert.equal(laterMeta.bindings.filter(b=>b.type==='inherit').length,7);
+ assert.equal(await laterUpload.form.get(entryReleaseModuleName).text(),laterCode);
+ const laterBindings=nextEntryBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:laterRevision}:b);
+ assert.deepEqual(laterMeta.bindings.filter(b=>b.type!=='inherit').sort((a,b)=>a.name.localeCompare(b.name)),laterBindings.filter(b=>b.type!=='secret_text').sort((a,b)=>a.name.localeCompare(b.name)));
+ const laterCreatedAt=entryAt+1000,laterDeployAt=entryAt+2000;
+ const laterVersion={...entryNew,id:vId(22),number:22,created_on:new Date(laterCreatedAt).toISOString(),annotations:{'workers/tag':laterUpload.tag},modules:entryNew.modules.map(m=>m.name===entryReleaseModuleName?{...m,content_base64:Buffer.from(laterCode).toString('base64')}:m),resources:{bindings:laterBindings}};
+ const laterCreated={...cronAfter,created:laterVersion,createdBindings:laterBindings,versions:vi([22,...cronAfter.versions.result.map(v=>v.number)]),now:laterCreatedAt};
+ const laterHistory=[di(22,laterDeployAt,780),...entryHistory],laterAfter={...laterCreated,version:laterVersion,activeVersion:laterVersion,bindings:laterBindings,settings:{bindings:laterBindings},deployments:deps(laterHistory),now:laterDeployAt};
+ assert.equal(pub.verifyOfflineEntryOrdinaryCreated({candidate:laterUpload,observation:laterCreated}).createdVersion,22);
+ assert.throws(()=>pub.verifyPublicOrdinaryCreated({candidate:laterUpload,observation:laterCreated}));
+ assert.throws(()=>pub.verifyOfflineEntryReleaseCreated({candidate:laterUpload,observation:laterCreated}));
+ for(const patch of [{schedules:entryAfter.schedules},{schema:publicBefore.schema},{createdBindings:nextEntryBindings},{created:{...laterVersion,modules:[]}}])assert.throws(()=>pub.verifyOfflineEntryOrdinaryCreated({candidate:laterUpload,observation:{...laterCreated,...patch}}));
+ const laterActivation=pub.prepareOfflineEntryOrdinaryActivation({candidate:laterUpload,observation:laterCreated});
+ assert.deepEqual(JSON.parse(laterActivation.body),{strategy:'percentage',versions:[{version_id:vId(22),percentage:100}]});
+ assert.throws(()=>pub.verifyPublicOrdinaryActivation({plan:laterActivation,observation:laterAfter,notBefore:laterCreatedAt}));
+ const laterObserved=pub.verifyOfflineEntryOrdinaryActivation({plan:laterActivation,observation:laterAfter,notBefore:laterCreatedAt});
+ assert.equal(laterObserved.activeVersion,22);assert.equal(laterObserved.schemaPreserved,true);
+ assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:laterObserved,observation:laterAfter,operation:'restore'}));
+ for(const patch of [{schedules:entryAfter.schedules},{schema:publicBefore.schema},{bindings:nextEntryBindings},{deployments:entryAfter.deployments}])assert.throws(()=>pub.verifyOfflineEntryOrdinaryActivation({plan:laterActivation,observation:{...laterAfter,...patch},notBefore:laterCreatedAt}));
+ const laterRollbackAt=laterDeployAt+1000,laterRolled={...cronAfter,versions:laterCreated.versions,deployments:deps([di(21,laterRollbackAt,781),...laterHistory]),now:laterRollbackAt};
+ const laterRollback=pub.verifyOfflineEntryOrdinaryActivation({plan:laterObserved.rollbackPlan,observation:laterRolled,notBefore:laterDeployAt});
+ assert.equal(laterRollback.activeVersion,21);assert.equal(laterRollback.schemaPreserved,true);assert.equal(laterRollback.state,'public-code-rollback-observed');
+ // Run the same bounded sequence with mocked quota/transport, never live.
+ const {createOfflineEntryOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+ for(const scenario of ['success','deny-upload','deny-deploy','unknown-deploy','cron-drift']){
+  let tick=cronAfter.now;const writes=[],permits=[];
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const measure=async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:200,rowsWritten:10,withinReserve:true},worker:{observedAt,day,requests:10,withinReserve:true}}};
+  const run=createOfflineEntryOrdinaryUpdateSequence({...laterArgs,authorize,measure,clock:()=>tick,
+   authorizeEntryMutation:async(phase,w)=>{permits.push(phase);assert.equal(w.packageDigest,laterPack.digest);assert.equal(w.revision,laterRevision);return !(scenario==='deny-upload'&&phase==='UPLOAD'||scenario==='deny-deploy'&&phase==='DEPLOY')},
+   readBefore:async()=>cronAfter,readCreated:async()=>scenario==='cron-drift'?{...laterCreated,schedules:entryAfter.schedules}:laterCreated,readAfter:async()=>laterAfter,
+   request:async(url,o,kind)=>{assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');if(kind==='PUBLIC_UPLOAD'){assert.ok(url.endsWith('/versions?bindings_inherit=strict'));writes.push('UPLOAD');assert.deepEqual(JSON.parse(await o.body.get('metadata').text()),laterMeta);tick=laterCreatedAt;return Response.json({success:true,errors:[],result:{id:vId(22),number:22}});}
+    assert.equal(kind,'PUBLIC_DEPLOY');assert.ok(url.endsWith('/deployments'));writes.push('DEPLOY');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(22),percentage:100}]});tick=laterDeployAt;if(scenario==='unknown-deploy')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:laterHistory[0].id}});},
+   publicGet:async(url,o)=>{assert.equal(o.method,'GET');return url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}):Response.json({ok:false,error:'unauthorized'},{status:401});},
+   fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:tick}),reserve:()=>true});
+  if(scenario==='success'){const v=await run();assert.equal(v.state,'entry-ordinary-code-update-offline-verified');assert.equal(v.configurationWrites,0);assert.equal(v.rowsWritten,0);assert.equal(v.remoteAuthorized,false);assert.equal(v.activationEvidence,undefined);assert.deepEqual(permits,['UPLOAD','DEPLOY']);}else await assert.rejects(run);
+  assert.deepEqual(writes,scenario==='deny-upload'?[]:['deny-deploy','cron-drift'].includes(scenario)?['UPLOAD']:['UPLOAD','DEPLOY'],scenario);
+  await assert.rejects(run,/REPEAT_NO_RETRY/);
+ }
+ console.log('PRODUCTION_ENTRY_ORDINARY_UPDATE_OFFLINE: shared bounded code-only update, exact retained entry module/schema/Cron, rollback, distinct mode, no configuration/DB writes PASS');
+
  for(const patch of [{schedules:entryAfter.schedules},{schedules:[...cronAfter.schedules,{cron:'* * * * *'}]},{schema:publicBefore.schema},{version:publicBefore.version},{deployments:entryBefore.deployments}])assert.throws(()=>pub.verifyOfflineEntryCronTransition({plan:cronEnable,observation:{...cronAfter,...patch}}));
  assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:cronAfter,operation:'enable'}));
  assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:entryAfter,operation:'restore'}));
