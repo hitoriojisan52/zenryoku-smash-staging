@@ -364,6 +364,44 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  await evaluate('document.open();document.write('+JSON.stringify(formHtml)+');document.close();true');
  assert.equal(await evaluate('window.runOptionalFormChecks()'),true);
  console.log('Optional receipt generated forms in Chromium: all 3 routes, finance-before-prepare, no file, conversion/storage/response loss, receipt-only, existing flag-off and true finance/read failure PASS');
+
+ // #1104: actual generated collection home + shared CSS + exact generated
+ // control sync/filter functions. Only business data are fictional.
+ const todoMain=h.match(/<main class="container">[\s\S]*?<\/main>/)?.[0];
+ assert.ok(todoMain&&todoMain.includes('id="d1DutyTodo"'));
+ const inline=[...h.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m=>m[1]).join('\n');
+ const todoFixture=String.raw`
+ const $=id=>document.getElementById(id),today=()=> '2026-12-13';
+ const S={actor:{role:'duty',collectionAvailable:true,ledgerAvailable:true,receiptAvailable:true},pending:new Set(),overview:{practice:{practiceId:'PR-todo-fixture',date:'2026-12-13'},participants:Array.from({length:11},(_,i)=>({attending:true,collectionCompleted:i<10})),ledger:{status:'open',expense:3570,expenseRecorded:true,receiptFileId:'',receiptCheckPending:false,canConfirm:true},collectionAccess:{canCollect:true}}};
+ $('date').append(new Option('2026/12/13(日)13:30～16:00@練習会場','PR-todo-fixture'));
+ $('place').textContent='場所：練習会場';$('hours').textContent='時間区分：3h';$('expense').value='3570';
+ for(let i=0;i<11;i++){const p=document.createElement('div');p.className='participant-card'+(i<10?' checked':'');p.dataset.id=String(i);p.innerHTML='<div class="info"><div class="name-row"><span class="name">'+(i+1)+'. 架空利用者</span><span class="type">メンバー</span><span class="amount">(700円)</span></div></div><div class="checkbox-container"><input type="checkbox" '+(i<10?'checked':'')+'></div>'; $('list').append(p);}
+ $('confirm').textContent='収支を確定';$('income').textContent='集金額：7,000円 / 7,700円';$('expenseDisplay').textContent='支出：3,570円';
+ window.todoCheck=()=>{
+  const d=$('d1DutyTodo'),l=S.overview.ledger,tiles=[...d.querySelectorAll('.native-duty-todo-tile')],summary=d.querySelector('output'),states=()=>tiles.map(t=>t.dataset.state).join(','),check=(v,m)=>{if(!v)throw Error(m)};
+  S.actor.role='duty';S.homeReadFailed=false;l.status='open';l.receiptCheckPending=false;syncPaymentControls();
+  check(states()==='pending,done,pending,pending'&&summary.textContent==='1/4 完了','open state');
+  const r=d.getBoundingClientRect(),list=$('list').getBoundingClientRect(),footer=document.querySelector('.home-footer-bar').getBoundingClientRect(),filter=$('d1CollectionFilter').getBoundingClientRect();
+  check(!d.hidden&&r.left>=0&&r.right<=innerWidth+1&&r.height<=130&&filter.top>=r.bottom-1&&list.top>=filter.bottom-1&&list.height>0&&footer.bottom<=innerHeight+1,'compact home layout');
+  check(tiles.every(t=>{const b=t.getBoundingClientRect(),a=t.querySelector('.native-duty-todo-label'),v=t.querySelector('.native-duty-todo-value');return b.left>=r.left-1&&b.right<=r.right+1&&t.scrollWidth<=t.clientWidth+1&&getComputedStyle(a).fontSize==='14px'&&getComputedStyle(v).fontSize==='14px'}),'14px tile fit');
+  check(d.querySelectorAll('button,input,select,a').length===0,'read only');
+  collectionFilter_('uncollected',true);check([...$('list').children].filter(p=>!p.hidden).length===1,'filter preserved');collectionFilter_('all',true);
+  l.status='confirmed';syncPaymentControls();check(states()==='na,done,na,done'&&summary.textContent==='2/2 完了'&&tiles[0].textContent.includes('11名中10名・対象外'),'closed exclusion');
+  check(getComputedStyle(tiles[0]).backgroundColor==='rgb(232, 237, 242)','Sky neutral grey');
+  l.status='open';syncPaymentControls();check(states()==='pending,done,pending,pending','reopen');
+  S.homeReadFailed=true;syncPaymentControls();check(states()==='unknown,unknown,unknown,unknown'&&!d.querySelector('progress').hasAttribute('value'),'unknown');S.homeReadFailed=false;
+  S.actor.role='member';syncPaymentControls();check(d.hidden,'non-duty hidden');S.actor.role='duty';syncPaymentControls();
+  return {height:r.height,participants:list.height,footer:footer.bottom};
+ };
+ `;
+ const todoSource=[slice('function nativeHomeMenuAllowed_(){','function nativeHomeAuthorityError_(e){'),slice('function syncPaymentControls(){','function drainPaymentQueue_(){'),slice('function collectionFilter_(','function renderHome(){')].join('\n');
+ const todoHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+assets['style.css']+assets['live-access.css']+assets['live-access-v2.css']+assets['stage-ui.css']+inline+assets['d1-sky-premium.css']+'</style><body class="stage-ui" data-sky-theme="premium-sport">'+todoMain+'<script>;(function(){try{'+todoFixture+'\n'+todoSource+'\n}catch(e){window.todoCheck=()=>{throw e};}})();</script>';
+ await evaluate('document.open();document.write('+JSON.stringify(todoHtml)+');document.close();true');
+ for(const width of [320,390,400]){
+  await command('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+  assert.equal(await evaluate('innerWidth'),width);
+  console.log('Duty TODO actual generated home '+width+'px:',await evaluate('window.todoCheck()'));
+ }
  // Actual generated stage-ui.js already embeds the native error catalog.
  const warningHtml='<!doctype html><meta charset="utf-8"><style>'+assets['style.css']+assets['stage-ui.css']+'</style><body class="stage-ui"><main></main>'+dialog('manageDialog')+dialog('ledgerDialog')+dialog('stageBusyDialog')+dialog('stageErrorDialog')+'<script>'+assets['stage-ui.js']+'</script><script>'+assets['d1-ui-interaction.js']+'</script>';
  await evaluate('document.open();document.write('+JSON.stringify(warningHtml)+');document.close();true');

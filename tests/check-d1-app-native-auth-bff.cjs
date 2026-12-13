@@ -1116,6 +1116,11 @@ const {DatabaseSync}=require('node:sqlite');
  sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE kind='practice' AND ledger_date<'2026-12-01'").run();
  const ov=(await readCollection({...day,body:{practiceId,selectEligible:true}})).data;
  assert.equal(ov.collectionAccess.canCollect,true);assert.equal(ov.participants.length,1);
+ assert.equal(ov.ledger.expenseRecorded,false);assert.equal(ov.ledger.receiptCheckPending,false);
+ const cachedTodo=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version}})).data;
+ assert.equal(cachedTodo.ledger.expenseRecorded,null);assert.equal(cachedTodo.ledger.receiptCheckPending,null);
+ assert.equal((await readCollection({...day,body:{practiceId,todoKnownVersion:0}})).data.ledger.expenseRecorded,false);
+ await assert.rejects(()=>readCollection({...day,body:{todoKnownVersion:1}}),e=>e.code==='invalid_input');
  // Match the old JS prefix calculation exactly, including other-income,
  // reimbursement and same-day ordering, while returning one ledger row.
  async function compactOverviewParity(){
@@ -1169,6 +1174,11 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(adj.income,700);assert.equal(adj.adjustment,-100);
  let exp=(await setExpense({...day,body:{operationId:'OP-SYN-COLL-EXP001',practiceId,value:200,expectedVersion:adj.ledgerVersion}})).data;
  assert.equal(exp.expense,200);assert.equal(exp.balance,adj.balance-200);
+ assert.equal((await readCollection({...day,body:{practiceId}})).data.ledger.expenseRecorded,true);
+ const zeroExpense=(await setExpense({...day,body:{operationId:'OP-SYN-TODO-EXP-ZERO',practiceId,value:0,expectedVersion:exp.ledgerVersion}})).data;
+ const zeroTodo=(await readCollection({...day,body:{practiceId}})).data;
+ assert.equal(zeroTodo.ledger.expense,0);assert.equal(zeroTodo.ledger.expenseRecorded,true);
+ exp=(await setExpense({...day,body:{operationId:'OP-SYN-TODO-EXP-RESTORE',practiceId,value:200,expectedVersion:zeroExpense.ledgerVersion}})).data;
  // Migrate the populated fixture with the same atomic plan intended for the
  // dedicated validation database. No original migration is edited.
  const signed=require('../scripts/native-signed-collection.cjs');
