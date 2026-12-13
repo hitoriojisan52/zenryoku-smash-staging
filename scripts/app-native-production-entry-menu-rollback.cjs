@@ -145,4 +145,50 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
   }catch(e){terminal=true;report({stage:posts?'partial-result-requires-reconciliation':'pre-mutation-stop',processed,counts:{...counts},lineCalls:calls,postAttempts:posts,retryAllowed:false});throw e;}
  };
 }
-module.exports={entryRollbackCatalogDigest,createOfflineEntryMenuRollback,entryRollbackRosterDigest,createOfflineEntryRosterRollback,rosterSql};
+
+// D1 REST adapter for recovery only. Exact existing read statements and
+// parameter shapes, no arbitrary SQL, writes, retries or logging identities.
+// A caught discovery read failure is still terminal for the outer operation.
+async function createEntryRollbackReadDb({query,assertScope,maxQueries=60,maxRowsRead=2048,report=()=>{}}={}){
+ if(typeof query!=='function'||typeof assertScope!=='function'||typeof report!=='function'||!Number.isSafeInteger(maxQueries)||maxQueries<1||maxQueries>60||!Number.isSafeInteger(maxRowsRead)||maxRowsRead<1||maxRowsRead>2048)fail('DB_SCOPE');
+ const {effectiveDutySql}=await import('../d1-staging/app-native/effective-role.mjs'),{mySmashPublicationScopeSql,mySmashMemberScopeSql}=await import('../d1-staging/app-native/my-smash-read.mjs');
+ const roleSql=v=>"SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(v)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?";
+ const discoverySql=v=>"SELECT EXISTS(SELECT 1 FROM members m JOIN app_smash_publication p ON p.singleton_key='smash' WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+(v?mySmashMemberScopeSql:mySmashPublicationScopeSql)+") AS authorized";
+ const memberSql='SELECT 1 AS ok FROM members WHERE member_id=? AND line_user_id=?',activeSql='SELECT member_id FROM members WHERE line_user_id=? AND active=1';
+ const memberId=s=>typeof s==='string'&&s.length>0&&s.length<=100, exact=(o,ks)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.hasOwn(o,k));
+ const roles=new Set(['registration','admin','manager','member']);
+ let calls=0,rowsRead=0,terminal=false,busy=false,roster=null;
+ const check=async()=>{if(terminal||await assertScope()!==true){terminal=true;fail('DB_AUTHORITY')}return true};
+ const run=async(sql,args,all)=>{
+  if(busy||terminal)fail('DB_TERMINAL');busy=true;
+  try{
+   await check();
+   const rosterRead=sql===rosterSql,member=sql===memberSql,active=sql===activeSql,role=[roleSql(false),roleSql(true)].includes(sql),discovery=[discoverySql(false),discoverySql(true)].includes(sql);
+   if(rosterRead?(!all||args.length!==0):all||!(member||active||role||discovery)||!roster||((member||discovery)?args.length!==2||!memberId(args[0])||!subjectOk(args[1])||roster.get(args[1])!==args[0]:args.length!==1||!subjectOk(args[0])||!roster.has(args[0])))fail('DB_SQL_SCOPE');
+   if(++calls>maxQueries)fail('DB_BUDGET');
+   const b=await query(Object.freeze({sql,params:Object.freeze(args.slice())})),r=b?.result?.[0],rows=r?.results,n=r?.meta?.rows_read,w=r?.meta?.rows_written;
+   if(b?.success!==true||!Array.isArray(b.errors)||b.errors.length||!Array.isArray(b.result)||b.result.length!==1||r?.success!==true||!Array.isArray(rows)||!Number.isSafeInteger(n)||n<rows.length||n>maxRowsRead||w!==0||rowsRead+n>maxRowsRead||rows.length>(rosterRead?100:1))fail('DB_READBACK');
+   rowsRead+=n;
+   if(rosterRead){
+    const digest=entryRollbackRosterDigest(rows),map=new Map(rows.map(row=>[row.line_user_id,row.member_id]));
+    if(roster&&([...roster].some(([sub,id])=>map.get(sub)!==id)||roster.size!==map.size))fail('DB_ROSTER_CHANGED');
+    roster=map;report({stage:'roster-read',count:rows.length,digest,queryCalls:calls,rowsRead});
+   }else if(rows.some(row=>member?!exact(row,['ok'])||row.ok!==1:active?!exact(row,['member_id'])||row.member_id!==roster.get(args[0]):role?!exact(row,['role'])||!roles.has(row.role):!exact(row,['authorized'])||![0,1].includes(row.authorized)))fail('DB_READBACK');
+   await check();
+   return all?{success:true,results:rows}:rows[0]??null;
+  }catch(e){terminal=true;throw e}finally{busy=false}
+ };
+ return Object.freeze({db:Object.freeze({prepare(sql){return Object.freeze({bind(...args){return Object.freeze({first:()=>run(sql,args,false),all:()=>run(sql,args,true)})}})}}),assertHealthy:check,stats:()=>Object.freeze({queryCalls:calls,rowsRead,rowsWritten:0,terminal})});
+}
+
+// Compose the existing roster executor with strict REST reads. No new
+// provider credential or write route; the outer runner must prove old code,
+// stopped sync and a fresh separate grant before supplying transports.
+async function createEntryRosterRecoveryWithReadDb({query,maxQueries,maxRowsRead,assertScope,report=()=>{},...options}={}){
+ if(typeof assertScope!=='function'||Object.hasOwn(options,'db'))fail('DB_SCOPE');
+ const db=await createEntryRollbackReadDb({query,maxQueries,maxRowsRead,assertScope:()=>assertScope(options.scope),report});
+ const run=createOfflineEntryRosterRollback({...options,db:db.db,assertScope:async pin=>await db.assertHealthy()===true&&await assertScope(pin)===true,report});
+ return async()=>{const result=await run();await db.assertHealthy();return Object.freeze({...result,...db.stats()})};
+}
+
+module.exports={entryRollbackCatalogDigest,createOfflineEntryMenuRollback,entryRollbackRosterDigest,createOfflineEntryRosterRollback,createEntryRollbackReadDb,createEntryRosterRecoveryWithReadDb,rosterSql};

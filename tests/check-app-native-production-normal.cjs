@@ -758,6 +758,39 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
      assert.ok(!JSON.stringify(reports).includes(people[0].line_user_id));const n=calls;await assert.rejects(run,/ROSTER_REPLAY/);assert.equal(calls,n);
     }
     console.log('PRODUCTION_ENTRY_ROSTER_ROLLBACK_OFFLINE: complete fixed roster including withdrawn, shared catalog, full final link scan, no blind retry, drift/partial/429/authority refusal PASS');
+    {
+     const {createEntryRollbackReadDb,createEntryRosterRecoveryWithReadDb}=require('../scripts/app-native-production-entry-menu-rollback.cjs');
+     const people2=people.slice(0,2),{effectiveDutySql}=await import('../d1-staging/app-native/effective-role.mjs'),roleSql="SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(false)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?";
+     for(const fault of ['none','wrong-subject','write','row-limit','query-limit','sql','no-data','role-shape','scope','transport']){
+      let calls=0,stop=false;
+      const query=async({sql,params})=>{calls++;if(fault==='transport'&&calls>1)throw Error('fixture transport');const rows=sql===rosterSql?people2:[{role:fault==='role-shape'?'owner':'admin'}];return {success:true,errors:[],result:[{success:true,results:rows,meta:{rows_read:fault==='row-limit'?2049:rows.length,rows_written:fault==='write'?1:0}}]};};
+      const a=await createEntryRollbackReadDb({query,assertScope:async()=>!stop,maxQueries:fault==='query-limit'?1:60});
+      const read=()=>a.db.prepare(rosterSql).bind().all();
+      if(['write','row-limit'].includes(fault)){await assert.rejects(read);assert.equal(a.stats().terminal,true);continue}
+      await read();
+      if(fault==='scope')stop=true;
+      const r=()=>a.db.prepare(fault==='sql'?'DELETE FROM members':roleSql).bind(fault==='wrong-subject'?'U'+'f'.repeat(32):people2[0].line_user_id).first();
+      if(['none','no-data'].includes(fault)){assert.deepEqual(await r(),{role:'admin'});assert.equal(a.stats().rowsWritten,0);}
+      else{await assert.rejects(r);const n=calls;await assert.rejects(a.assertHealthy);await assert.rejects(r);assert.equal(calls,n);}
+     }
+     // Real roster executor + strict adapter, fixed provider only.
+     const rows=people2,current=new Map(rows.map((r,i)=>[r.line_user_id,ids4[(i===0?'14-':'12-')+menuKey]]));let posts=0,queries=0;
+     const query=async({sql,params})=>{queries++;let result;if(sql===rosterSql)result=rows;else if(sql==='SELECT 1 AS ok FROM members WHERE member_id=? AND line_user_id=?'){assert.equal(rows.find(r=>r.line_user_id===params[1])?.member_id,params[0]);result=[{ok:1}]}else{assert.equal(sql,roleSql);result=[{role:'admin'}]};return {success:true,errors:[],result:[{success:true,results:result,meta:{rows_read:result.length,rows_written:0}}]}};
+     const provider=async(u,o)=>{const p=new URL(u).pathname;if(o.method==='GET'){
+      if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:'@983lkprz'});
+      if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:input.origin+'/d1-app/v1/line/webhook',active:true});
+      if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:records4});
+      if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:aliases4});
+      if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:regId});
+      if(p.endsWith('/content'))return new Response(png4);
+      const sub=p.split('/')[4];assert.ok(current.has(sub));return Response.json({richMenuId:current.get(sub)});
+     }
+     const sub=p.split('/')[4];assert.equal(sub,rows[0].line_user_id);posts++;current.set(sub,p.split('/').at(-1));return Response.json({})};
+     const run=await createEntryRosterRecoveryWithReadDb({input:menuInput,menus:rev4Menus,tabs:rev4Tabs,token:'t'.repeat(60),scope:{...rosterPin,rosterCount:rows.length,rosterDigest:entryRollbackRosterDigest(rows)},clock:()=>t,assertScope:async()=>true,query,fetcher:provider});
+     const v=await run();assert.equal(v.rosterVerified,true);assert.equal(v.rowsWritten,0);assert.equal(v.queryCalls,queries);assert.equal(posts,1);assert.equal(v.providerQuiescenceVerified,false);assert.equal(v.remoteAuthorized,false);
+     console.log('PRODUCTION_ENTRY_ROSTER_D1_ADAPTER_OFFLINE: fixed SELECT only, exact response, terminal read failure and integrated roster restoration PASS');
+    }
+
    }
 
   }
