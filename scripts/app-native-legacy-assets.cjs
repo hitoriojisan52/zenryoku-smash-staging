@@ -910,13 +910,39 @@ function legacyAssets(root){
  replaceAsset('live.html','<div class="list" id="list"','<div id="d1CollectionFilter" class="native-filter-tabs native-collection-filter" role="group" aria-label="集金処理状況"><button type="button" class="btn-outline" data-filter="all" aria-pressed="true">全件</button><button type="button" class="btn-outline" data-filter="uncollected" aria-pressed="false">未集金</button><button type="button" class="btn-outline" data-filter="complete" aria-pressed="false">集金済</button></div><div class="list" id="list"');
  assets['stage-ui.css']+='\n.stage-ui .native-collection-filter{grid-template-columns:repeat(3,minmax(0,1fr))}.stage-ui #list .participant-card[hidden]{display:none!important}';
  for(const [from,to] of multiuserUiEdits)replaceAsset('live.js',from,to);
- // Match settings: status-only filtering; no text search/count; excluded names are struck through.
+ // Match settings: status-only filtering; excluded names are struck through.
  replaceAsset("match.html","<div id=\"matchPeople\" class=\"match-people\">","<div class=\"native-match-person-tools\"><select id=\"matchPeopleState\" aria-label=\"参加状態\" disabled><option value=\"all\">全件</option><option value=\"include\">参加</option><option value=\"exclude\">除外</option></select></div><div id=\"matchPeople\" class=\"match-people\">");
  replaceAsset("match.js","function selectOptions(id,people,placeholder,finished){","function filterMatchPeople_(){const state=$(\"matchPeopleState\"),people=$(\"matchPeople\");if(!state||!people)return;for(const row of people.querySelectorAll(\".match-person\"))row.hidden=state.value!==\"all\"&&row.dataset.status!==state.value;}\nfunction selectOptions(id,people,placeholder,finished){");
  replaceAsset("match.js","row.append(el('span','',`${p.number} ${p.displayName}`));","row.append(el('span','match-person-name',`${p.number} ${p.displayName}`));");
  replaceAsset("match.js","select.value=cfg.excludedIds.includes(p.participationId)?'exclude':'include';select.disabled=finished;","select.value=cfg.excludedIds.includes(p.participationId)?'exclude':'include';row.dataset.status=select.value;select.disabled=finished;");
  replaceAsset("match.js","row.append(select);people.append(row);});","row.append(select);people.append(row);});\n const state=$('matchPeopleState');if(state){if(state.dataset.practiceId!==S.practiceId){state.dataset.practiceId=S.practiceId;state.value='all';}state.disabled=!s;state.onchange=filterMatchPeople_;filterMatchPeople_();}");
  assets['match.css']+="\n.native-match-person-tools{display:flex;justify-content:flex-end;align-items:center;gap:5px}.match-person[hidden]{display:none!important}.match-person[data-status=\"exclude\"] .match-person-name{text-decoration:line-through;color:#64748b}";
+ // #1091: display confirmed appearances from the full, already loaded session.
+ replaceAsset('match.js',"function filterMatchPeople_(){",`function completedMatchAppearances_(rounds){
+ const counts=new Map(),unresolved=new Set();
+ for(const round of rounds||[]){
+  if(round.state!=='completed')continue;
+  const confirmed=new Set();
+  for(const court of round.courts){
+   for(const team of [court.teamA,court.teamB]){
+    // A saved three-person side records the group, with no individual rotation.
+    for(const id of team)(team.length===3?unresolved:confirmed).add(id);
+   }
+  }
+  for(const id of confirmed)counts.set(id,(counts.get(id)||0)+1);
+ }
+ return {counts,unresolved};
+}
+function filterMatchPeople_(){`);
+ replaceAsset('match.html','<div id="matchPeople" class="match-people">','<p id="matchAppearanceNote" class="muted match-appearance-note" hidden>3人側の出場者は記録されていないため、確認できた出場数を表示しています。</p><div id="matchPeople" class="match-people">');
+ replaceAsset('match.js',"people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');row.append(el('span','match-person-name',`${p.number} ${p.displayName}`));",`const {counts,unresolved}=completedMatchAppearances_(s?.rounds);
+ $('matchAppearanceNote').hidden=!roster.some(p=>unresolved.has(p.participationId));
+ people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');
+ const name=el('div','match-person-identity');name.append(el('span','match-person-name',\`\${p.number} \${p.displayName}\`));
+ const count=counts.get(p.participationId)||0,uncertain=unresolved.has(p.participationId);
+ name.append(el('span','muted match-person-appearances',uncertain?(count?\`出場 \${count}試合以上\`:'出場数未確定'):\`出場 \${count}試合\`));
+ row.append(name);`);
+ assets['match.css']+='\n.match-person-identity .match-person-name,.match-person-appearances{display:block}.match-person-appearances{font-size:12px}.match-appearance-note{font-size:12px;margin:4px 0}';
 
  // Local read-only filter requires no API or storage; later status changes
  // reuse the same helper.
