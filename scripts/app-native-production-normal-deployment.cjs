@@ -468,8 +468,8 @@ function verifyInitialReleaseVersionCreated({candidate,versions,deployments,vers
  ordinaryPage(versions,n+1);const all=inventory(versions,n+1);
  ordinaryPage(deployments,ds.length,p.versions);deployList(deployments,ds.map(d=>d.versions[0].version_id));
  if(!uuid(id)||old.some(v=>v.id===id)||!eq(all.filter(v=>v.id!==id),old)||all.find(v=>v.id===id)?.number!==p.closed.activeVersion+1||!eq(deployments.result.deployments,ds))fail('RELEASE_VERSION_HISTORY');
- const cfg=version.assets?.config,created=Date.parse(version.created_on);
- if(version.number!==p.closed.activeVersion+1||!Number.isFinite(created)||created<p.at||created>now||!Array.isArray(version.urls)||version.urls.length!==0||version.main_module!==initialReleaseModuleName||version.compatibility_date!=='2026-11-24'||version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length!==0)||version.cache_options?.enabled!==false||version.annotations?.['workers/tag']!==candidate.tag||!ordinaryModulesMatch(version.modules,cfg,{main:initialReleaseModuleName,modules:{[initialReleaseModuleName]:p.code},pdf:{config:pdfConfig}})||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('RELEASE_VERSION_CODE');
+ const cfg=version.assets?.config,created=Date.parse(version.created_on),main=p.main??initialReleaseModuleName;
+ if(version.number!==p.closed.activeVersion+1||!Number.isFinite(created)||created<p.at||created>now||!Array.isArray(version.urls)||version.urls.length!==0||version.main_module!==main||version.compatibility_date!=='2026-11-24'||version.compatibility_flags!==undefined&&(!Array.isArray(version.compatibility_flags)||version.compatibility_flags.length!==0)||version.cache_options?.enabled!==false||version.annotations?.['workers/tag']!==candidate.tag||!ordinaryModulesMatch(version.modules,cfg,{main,modules:{[main]:p.code},pdf:{config:pdfConfig}})||!(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/')fail('RELEASE_VERSION_CODE');
  if(activeVersion?.id!==ds[0].versions[0].version_id||activeVersion.number!==p.closed.activeVersion||!eq(normalizeBindings(activeVersion.resources?.bindings),p.old)||!eq(normalizeBindings(bindings),p.expected)||!Array.isArray(latestSecrets)||latestSecrets.some(b=>b?.type!=='secret_text')||!eq(latestSecrets.map(b=>b.name).sort(),p.expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('RELEASE_VERSION_BINDINGS');
  return Object.freeze({state:'release-version-created-not-deployed',activeVersion:p.closed.activeVersion,createdVersion:version.number,createdVersionHash:versionPin(id),activeDeploymentHash:p.closed.deploymentHash,packageDigest:p.closed.packageDigest,assetDigest:p.closed.assetDigest,assetContentsVerified:false,publicSurfaceVerified:false,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
 }
@@ -589,7 +589,7 @@ function ordinarySettingsEvidence(settings,worker,runtimeVersions=[]){
 // contracts. Pure/offline only. No authorization, credential or network here.
 // First implementation requires the complete linear history, latest=active.
 // Non-linear history after rollback needs independently verified reconciliation.
-const publicUpdates=new WeakMap(),publicActivations=new WeakMap();
+const publicUpdates=new WeakMap(),publicActivations=new WeakMap(),entryUpdates=new WeakMap(),entryActivations=new WeakMap();
 const publicCron=['0 15 * * *','0-9 3 * * *'];
 function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared=false}){
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input),w=x?.worker,s=x?.subdomain;
@@ -611,11 +611,11 @@ function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared
  if(!Array.isArray(x.secrets)||x.secrets.some(b=>b?.type!=='secret_text')||!eq(x.secrets.map(b=>b.name).sort(),expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('PUBLIC_SECRETS');
  return (entrySchemaPrepared?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema(x.schema):require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema(x.schema)).catalogDigest;
 }
-function publicVersion(v,expected,code,tag){
+function publicVersion(v,expected,code,tag,main=initialReleaseModuleName){
  const cfg=v?.assets?.config;
  if(!uuid(v?.id)||!Number.isSafeInteger(v.number)||!Number.isFinite(Date.parse(v.created_on))||!Array.isArray(v.urls)||v.urls.length!==0||
-  v.main_module!==initialReleaseModuleName||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||
-  v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==tag||!ordinaryModulesMatch(v.modules,cfg,{main:initialReleaseModuleName,modules:{[initialReleaseModuleName]:code},pdf:{config:pdfConfig}})||
+  v.main_module!==main||v.compatibility_date!=='2026-11-24'||v.compatibility_flags!==undefined&&(!Array.isArray(v.compatibility_flags)||v.compatibility_flags.length!==0)||
+  v.cache_options?.enabled!==false||v.annotations?.['workers/tag']!==tag||!ordinaryModulesMatch(v.modules,cfg,{main,modules:{[main]:code},pdf:{config:pdfConfig}})||
   !(cfg?.run_worker_first===true||eq(cfg?.run_worker_first,['/*']))||cfg.html_handling!=='none'||cfg.not_found_handling!=='none'||cfg.base_path!==undefined&&cfg.base_path!=='/'||
   Object.hasOwn(v,'bindings')&&!eq(normalizeBindings(v.bindings),expected))fail('PUBLIC_VERSION');
 }
@@ -673,6 +673,54 @@ function prepareOfflineEntryReleasePreflight({input,workerId,before:x,pack,pins,
  const schema=productionEntrySchemaPlan();
  if(schemaDigest!==(schemaState==='before'?schema.beforeDigest:schema.afterDigest))fail('ENTRY_PREFLIGHT_SCHEMA');
  return Object.freeze({revision:target.revision,sourceRevision:pins.sourceRevision,activeNumber:prior.priorNumber,activeVersionHash:pins.activeVersionHash,activeDeploymentHash:pins.activeDeploymentHash,priorPackageDigest:pins.packageDigest,packageDigest:pack.digest,assetDigest:pack.pdf.digest,schemaState,schemaDigest,entrySchemaPlanDigest:schema.digest,entrySchemaAfterDigest:schema.afterDigest,oldBindingDigest:bindingHash(old),entryBindingDigest:bindingHash(next),changedBindingNames:Object.freeze(changed),oldCron:Object.freeze(publicCron.slice()),entryCron:conn.cron,rollback:Object.freeze({retainEntrySchema:true,restorePriorCode:true,restorePriorCron:true,requiresPriorMenuReconciliation:true,automaticDbRestore:false}),requiredEvidence:conn.requiredEvidence,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+}
+// #731 offline-only upload/activation/readback contracts. These are not
+// accepted by the existing live authorization or ordinary runner. DB and
+// menu preparation, Cron changes and publication need their own permits.
+// Only the exact post-DDL catalog is accepted; no DDL is performed here.
+function prepareOfflineEntryReleaseUpload({input,workerId,before:x,pack,pins}={}){
+ const {entryReleaseModuleName,offlineEntryReleaseConnectionPlan}=require('./app-native-production-normal-package.cjs');
+ const proof=prepareOfflineEntryReleasePreflight({input,workerId,before:x,pack,pins,schemaState:'prepared'});
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input),{old,expected}=publicBindingTransition(input,target,x,pins),v=x.version;
+ const bot=old.find(b=>b.name==='APP_NATIVE_MESSAGING_BOT_ID')?.text,linked=old.find(b=>b.name==='APP_NATIVE_LINE_FRIENDSHIP_BOT_ID')?.text;
+ const flags=offlineEntryReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:linked}).entryFlags;
+ const next=sorted([...expected.filter(b=>!Object.hasOwn(flags,b.name)),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text}))]);
+ if(bindingHash(next)!==proof.entryBindingDigest||bindingHash(old)!==proof.oldBindingDigest)fail('ENTRY_UPLOAD_DELTA');
+ const code=Buffer.from(pack.modules[pack.main]),priorCode=Buffer.from(v.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64'),priorTag=pins.priorTagPrefix+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
+ const tag='zs-entry-offline-'+hash(pack.digest+'\n'+pack.pdf.digest+'\n'+bindingHash(next)).slice(0,40);
+ const metadata={main_module:entryReleaseModuleName,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},bindings:next.map(b=>b.type==='secret_text'?{name:b.name,type:'inherit',old_name:b.name}:b),keep_assets:true,assets:{config:pdfConfig},annotations:{'workers/tag':tag}};
+ const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.append(entryReleaseModuleName,new Blob([code],{type:'application/javascript+module'}),entryReleaseModuleName);
+ const candidate=Object.freeze({method:'POST',path:'workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict',form,sourceVersion:proof.activeNumber,sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest,tag,assetReuseRequested:true,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+ releaseVersionCandidates.set(candidate,{main:entryReleaseModuleName,closed:{activeVersion:proof.activeNumber,deploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest},code,expected:next,old,versions:JSON.parse(JSON.stringify(x.versions)),deployments:JSON.parse(JSON.stringify(x.deployments)),at:x.now});
+ entryUpdates.set(candidate,{main:entryReleaseModuleName,input:JSON.parse(JSON.stringify(input)),workerId,old,expected:next,priorId:v.id,priorNumber:v.number,priorCode,priorTag,code,tag,schemaDigest:proof.schemaDigest,pins:Object.freeze({...pins})});
+ return candidate;
+}
+function verifyOfflineEntryReleaseCreated({candidate,observation:x}={}){
+ const p=entryUpdates.get(candidate);
+ if(!p||publicSnapshot({...p,x,expected:p.old,alternate:p.expected,entrySchemaPrepared:true})!==p.schemaDigest||x.version?.id!==p.priorId||x.version.number!==p.priorNumber)fail('ENTRY_CREATED_SCOPE');
+ publicActive(x,x.version,p.old);publicVersion(x.version,p.old,p.priorCode,p.priorTag);
+ publicVersion(x.created,p.expected,p.code,p.tag,p.main);
+ return verifyInitialReleaseVersionCreated({candidate,versions:x.versions,deployments:x.deployments,version:x.created,bindings:x.createdBindings,activeVersion:x.activeVersion,latestSecrets:x.secrets,now:x.now});
+}
+function prepareOfflineEntryReleaseActivation({candidate,observation:x}={}){
+ const verified=verifyOfflineEntryReleaseCreated({candidate,observation:x}),p=entryUpdates.get(candidate);
+ const plan=prepareExistingVersionDeployment({versions:x.versions,deployments:x.deployments,now:x.now,activeNumber:p.priorNumber,createdNumber:verified.createdVersion,activeVersionHash:p.pins.activeVersionHash,createdVersionHash:verified.createdVersionHash,activeDeploymentHash:p.pins.activeDeploymentHash,versionCount:x.versions.result.length,deploymentCount:x.deployments.result.deployments.length});
+ entryActivations.set(plan,{p,id:x.created.id,rollback:false});
+ return plan;
+}
+function verifyOfflineEntryReleaseActivation({plan,observation:x,notBefore}={}){
+ const a=entryActivations.get(plan);
+ if(!a)fail('ENTRY_ACTIVATION_SCOPE');
+ const {p,rollback}=a,expected=rollback?p.old:p.expected,v=x?.version;
+ // Old two Cron schedules remain during activation readback; for rollback
+ // they must already have been restored. Added DB catalog is kept in both.
+ if(publicSnapshot({...p,x,expected,entrySchemaPrepared:true})!==p.schemaDigest||v?.id!==(rollback?p.priorId:a.id)||v.number!==(rollback?p.priorNumber:p.priorNumber+1))fail('ENTRY_ACTIVATION_SCOPE');
+ publicActive(x,v,expected);publicVersion(v,expected,rollback?p.priorCode:p.code,rollback?p.priorTag:p.tag,rollback?initialReleaseModuleName:p.main);
+ const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore,now:x.now});
+ const {rollbackPlan,...safe}=transition;
+ if(rollback)return Object.freeze({...safe,state:'entry-code-rollback-observed',schemaPreserved:true,oldCronVerified:true,menuReconciliationRequired:true,healthVerified:false});
+ entryActivations.set(rollbackPlan,{...a,rollback:true});
+ return Object.freeze({...safe,rollbackPlan,state:'entry-code-deployment-observed',schemaPreserved:true,oldCronVerified:true,menuReconciliationRequired:true,healthVerified:false});
 }
 function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  verifyPack(pack,initialReleaseModuleName);
@@ -752,4 +800,4 @@ function verifyPublicOrdinaryActivation({plan,observation:x,notBefore}={}){
  return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={ordinarySettingsEvidence,prepareOfflineEntryReleasePreflight,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={ordinarySettingsEvidence,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
