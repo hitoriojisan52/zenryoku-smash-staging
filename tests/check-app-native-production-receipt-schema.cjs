@@ -87,12 +87,22 @@ const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sq
   assert.deepEqual(s.prepare('PRAGMA foreign_key_check').all(),[]);assert.equal(s.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
   // #731 additive tournament schema must preserve the fully restored receipt
   // state, including the real optional-receipt/finance/audit fixture above.
-  const {productionEntrySchemaPlan,verifyProductionEntrySchema}=require('../scripts/app-native-production-entry-schema.cjs');
+  const {productionEntrySchemaPlan,verifyProductionEntrySchema,verifyProductionEntrySchemaBatch}=require('../scripts/app-native-production-entry-schema.cjs');
   const {inspectEntryDeployment}=require('../scripts/tournament-entry-deployment-witness.cjs');
   const entry=productionEntrySchemaPlan();
   assert.equal(entry.remoteAuthorized,false);assert.equal(entry.deploymentAllowed,false);assert.equal(entry.retryAllowed,false);
   assert.deepEqual(entry.before,plan.objects);
   assert.equal(entry.added.length,75);assert.equal(entry.objects.length,253);assert.equal(entry.batch.length,78);
+  {
+   const ack=()=>({success:true,errors:[],result:entry.batch.map((_,i)=>({success:true,results:i===0||i===77?[{authorized:1}]:[],meta:{rows_read:1,rows_written:i===0||i===77?0:1}}))}),limits={rowsReadLimit:78,rowsWrittenLimit:76};
+   assert.deepEqual(verifyProductionEntrySchemaBatch(ack(),limits),{rowsRead:78,rowsWritten:76,ddlAcknowledged:true,final:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+   for(const mutate of [b=>b.success=false,b=>b.errors=[{code:1}],b=>b.result.pop(),b=>b.result[0].results=[{authorized:0}],b=>b.result[77].results=[],b=>b.result[1].results=[{}],b=>b.result[2].success=false,b=>delete b.result[3].meta.rows_read,b=>b.result[4].meta.rows_written=-1,b=>b.result[0].meta.rows_written=1,b=>b.result[5].meta.rows_read=100,b=>b.result[5].meta.rows_written=100]){
+    const b=ack();mutate(b);assert.throws(()=>verifyProductionEntrySchemaBatch(b,limits),/PRODUCTION_ENTRY_SCHEMA_NO_GO_DDL_/);
+   }
+   assert.throws(()=>verifyProductionEntrySchemaBatch(ack()),/DDL_BUDGET/);
+   assert.throws(()=>verifyProductionEntrySchemaBatch(ack(),{rowsReadLimit:50000,rowsWrittenLimit:2000}),/DDL_BUDGET/);
+  }
+
   assert.equal(entry.objects.filter(o=>o.type==='table').length,87);
   assert.ok(entry.batch.every(x=>!/^\s*(DROP|ALTER)\b/i.test(x.sql)));
   assert.equal(entry.batch.filter(x=>/^INSERT INTO/i.test(x.sql)).length,1);
