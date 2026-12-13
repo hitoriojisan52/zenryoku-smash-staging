@@ -342,6 +342,33 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const publicPins={...apacPins,targetHash:releaseTargetHash,priorTagPrefix:'zs-initial-release-'};
  const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database+'-apac'},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:schemaEnvelope(require('../scripts/app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan().objects),activeVersion:apacBefore.version};
  const publicArgs={input:publicInput,workerId:releaseWorker,before:publicBefore,pack:apacPack,pins:publicPins};
+ // #731 offline entry predecessor and rollback shape, reusing the complete
+ // ordinary production fixture. No request/transport authority is returned.
+ const {entryReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
+ const entryCode=apacCode+'\n// synthetic entry offline candidate',entryPack={...apacPack,main:entryReleaseModuleName,modules:{[entryReleaseModuleName]:entryCode},bytes:Buffer.byteLength(entryCode),digest:hash(entryCode)};
+ const entryPins={...publicPins,nrRefreshTransition:'disabled'},entryArgs={...publicArgs,pack:entryPack,pins:entryPins};
+ const entryBefore=pub.prepareOfflineEntryReleasePreflight(entryArgs);
+ const schema=require('../scripts/app-native-production-entry-schema.cjs').productionEntrySchemaPlan();
+ assert.equal(entryBefore.schemaDigest,schema.beforeDigest);assert.equal(entryBefore.entrySchemaAfterDigest,schema.afterDigest);assert.equal(entryBefore.entrySchemaPlanDigest,schema.digest);
+ assert.equal(entryBefore.activeNumber,20);assert.equal(entryBefore.packageDigest,entryPack.digest);assert.equal(entryBefore.priorPackageDigest,releasePack.digest);
+ assert.deepEqual(entryBefore.changedBindingNames,['APP_NATIVE_TOURNAMENT_ENTRY_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED','ZS_APP_PRODUCTION_REVISION']);
+ assert.deepEqual(entryBefore.entryCron,['0 15 * * *','0-9 3 * * *','*/5 * * * *']);
+ assert.deepEqual(entryBefore.rollback,{retainEntrySchema:true,restorePriorCode:true,restorePriorCron:true,requiresPriorMenuReconciliation:true,automaticDbRestore:false});
+ assert.ok(!['form','path','method','body'].some(k=>Object.hasOwn(entryBefore,k)));
+ for(const k of ['remoteAuthorized','deploymentAllowed','publicationAllowed','retryAllowed'])assert.equal(entryBefore[k],false,k);
+ const entryPrepared={...publicBefore,schema:schemaEnvelope(schema.objects)};
+ const prepared=pub.prepareOfflineEntryReleasePreflight({...entryArgs,before:entryPrepared,schemaState:'prepared'});
+ assert.equal(prepared.schemaDigest,schema.afterDigest);assert.equal(prepared.oldBindingDigest,entryBefore.oldBindingDigest);assert.equal(prepared.entryBindingDigest,entryBefore.entryBindingDigest);
+ // Old V13-shaped code plus exact additive schema is the safe rollback
+ // predecessor shape. Do not accept a partial or extra object or erase data.
+ assert.throws(()=>pub.prepareOfflineEntryReleasePreflight({...entryArgs,before:entryPrepared}));
+ assert.throws(()=>pub.prepareOfflineEntryReleasePreflight({...entryArgs,schemaState:'prepared'}));
+ assert.throws(()=>pub.prepareOfflineEntryReleasePreflight({...entryArgs,before:{...entryPrepared,schema:schemaEnvelope(schema.objects.slice(0,-1))},schemaState:'prepared'}));
+ for(const patch of [{schedules:[...publicBefore.schedules,{cron:'*/5 * * * *'}]},{database:{uuid:newDatabase,name:spec.database+'-apac'}},{settings:{bindings:publicBefore.bindings.filter(b=>b.name!=='APP_NATIVE_MESSAGING_BOT_ID')}},{version:{...publicBefore.version,modules:[]}}])assert.throws(()=>pub.prepareOfflineEntryReleasePreflight({...entryArgs,before:{...publicBefore,...patch}}));
+ for(const patch of [{pack:apacPack},{schemaState:'unknown'},{pins:{...entryPins,nrRefreshTransition:'enable'}},{pins:{...entryPins,activeVersionHash:'0'.repeat(64)}},{pins:{...entryPins,assetDigest:'0'.repeat(64)}}])assert.throws(()=>pub.prepareOfflineEntryReleasePreflight({...entryArgs,...patch}));
+ assert.throws(()=>pub.preparePublicOrdinaryUpdate(entryArgs),/PACKAGE/);
+ console.log('PRODUCTION_ENTRY_PREFLIGHT_OFFLINE: exact old version/identity/bindings, additive schema predecessor, 4 flags+revision, old cron and rollback keep DB PASS');
+
  assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,schema:friendshipSchema}}));
  const publicCandidate=pub.preparePublicOrdinaryUpdate(publicArgs),publicMeta=JSON.parse(await publicCandidate.form.get('metadata').text());
  const publicBindings=newBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:newRevision}:b);
