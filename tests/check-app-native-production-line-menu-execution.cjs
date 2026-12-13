@@ -250,7 +250,7 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
      throw Error('unexpected provider path');
     };
     const run=()=>runAuthorizedLineMenu({env:f.args.env,authorize:auth,fetcher:provider,root,renderMenu:()=>{rendered++;assert.equal(tokenCalls,0);return png},report:x=>{stop=x}});
-    if(['success','reuse'].includes(scenario)){const result=await run();assert.equal(result.state,'entry-line-catalog-verified-not-public');assert.equal(result.catalogVersion,version);assert.equal(result.created,scenario==='success'?24:0);assert.equal(result.reused,scenario==='reuse'?24:0);assert.equal(result.mutationCount,scenario==='success'?72:0);assert.equal(result.cloudflareCalls,0);assert.equal(result.publicationAllowed,false);assert.equal(result.retryAllowed,false);assert.equal(rendered,6);}
+    if(['success','reuse'].includes(scenario)){const result=await run();assert.equal(result.state,'entry-line-catalog-verified-not-public');assert.equal(result.catalogVersion,version);assert.match(result.catalogDigest,/^[a-f0-9]{64}$/);assert.equal(Object.keys(result.imageGroupDigests).length,6);assert.ok(Object.values(result.imageGroupDigests).every(v=>/^[a-f0-9]{64}$/.test(v)));assert.equal(result.created,scenario==='success'?24:0);assert.equal(result.reused,scenario==='reuse'?24:0);assert.equal(result.mutationCount,scenario==='success'?72:0);assert.equal(result.cloudflareCalls,0);assert.equal(result.publicationAllowed,false);assert.equal(result.retryAllowed,false);assert.equal(rendered,6);}
     else await assert.rejects(run);
     assert.equal(posts,scenario==='success'?72:scenario==='unknown-write'?1:0,scenario);
     assert.equal(tokenCalls,['old-permit','wrong-refs'].includes(scenario)?0:1,scenario);
