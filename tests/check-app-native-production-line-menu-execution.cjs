@@ -197,6 +197,28 @@ async function verifyLineMenuExecution(root=path.resolve(__dirname,'..'),{realRe
   assert.ok(!calls.some(([u,m])=>m==='POST'&&/\/v2\/bot\/(?:user|channel|message)\//.test(u)));
  }
  console.log('GEN54 isolated LINE owner authorization, exact source pin, workflow separation, full fixture 116 calls+token, 75 POST, old state preservation, terminal/replay denial PASS');
+ if(realRender){
+  // Use the actual generated Full-only REV4 tabs and existing SKY renderer.
+  // Render one PNG per image group, not 48 duplicate images. No provider.
+  const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:require('../scripts/app-native-production-target.cjs').spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
+  const g=require('../scripts/app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources(input,p=>fs.readFileSync(path.join(root,p),'utf8'));
+  const tabs=await import('data:text/javascript;base64,'+Buffer.from(g.tabs).toString('base64'));
+  const {renderSky,checkPng}=require('../scripts/app-native-rich-menu-deploy.cjs'),hashes={};
+  for(const version of [14,15]){
+   const tiles=tabs.tabbedTiles(input.fullLiffId,null,version),groups=new Set();
+   for(const [key,x] of Object.entries(tiles)){
+    const group=tabs.tabbedImageKey(key);
+    if(groups.has(group))continue;groups.add(group);
+    const bytes=renderSky(x);checkPng(bytes);
+    hashes[version+':'+group]=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+   }
+   assert.equal(groups.size,6);
+  }
+  assert.equal(Object.keys(hashes).length,12);
+  assert.equal(new Set(Object.values(hashes)).size,12);
+  console.log('PRODUCTION_ENTRY_REV4_REAL_PNG_OFFLINE '+JSON.stringify(hashes));
+ }
+
 }
 if(require.main===module)verifyLineMenuExecution(undefined,{realRender:process.argv.includes('--real-render')}).catch(e=>{console.error(e);process.exitCode=1});
 module.exports={verifyLineMenuExecution};
