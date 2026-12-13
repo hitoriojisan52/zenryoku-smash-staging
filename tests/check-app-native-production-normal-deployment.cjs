@@ -533,6 +533,26 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
    const done=pub.verifyOfflineEntryRecoveryRollback({recovery,plan,observation:entryRolled,notBefore:stopped.now});
    assert.equal(done.activeVersion,20);assert.equal(done.schemaPreserved,true);assert.equal(done.oldCronVerified,true);assert.equal(done.providerQuiescenceVerified,false);assert.equal(done.menuReconciliationRequired,true);assert.equal(done.remoteAuthorized,false);
    assert.throws(()=>pub.verifyOfflineEntryRecoveryRollback({recovery,plan,observation:entryRolled,notBefore:stopped.now}));
+   const {createOfflineEntryRecoverySequence}=require('../scripts/app-native-production-normal-execution.cjs');
+   for(const scenario of ['success','deny-cron','deny-rollback','quota','unknown-cron','unknown-rollback','cron-readback','rollback-readback','bad-health']){
+    if(cronCount===2&&['deny-cron','unknown-cron','cron-readback'].includes(scenario))continue;
+    let tick=x.now;const writes=[],reports=[],permits=[];
+    const authorize=async()=>true;authorize.assertLocal=()=>true;
+    const measure=async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:200,rowsWritten:10,withinReserve:scenario!=='quota'},worker:{observedAt,day,requests:10,withinReserve:true}}};
+    const run=createOfflineEntryRecoverySequence({...args,authorize,measure,clock:()=>tick,
+     authorizeMutation:async(phase,p)=>{permits.push(phase);assert.equal(p.priorVersionHash,entryPins.activeVersionHash);return !(scenario==='deny-cron'&&phase==='CRON'||scenario==='deny-rollback'&&phase==='ROLLBACK')},
+     readBefore:async()=>x,readCron:async()=>scenario==='cron-readback'?{...stopped,schedules:cronAfter.schedules}:stopped,readAfter:async()=>scenario==='rollback-readback'?{...entryRolled,schedules:cronAfter.schedules}:entryRolled,
+     request:async(url,o,kind)=>{assert.equal(o.redirect,'manual');if(kind==='ENTRY_RECOVERY_CRON'){assert.equal(o.method,'PUT');assert.ok(url.endsWith('/schedules'));writes.push('CRON');tick=stopped.now;if(scenario==='unknown-cron')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{schedules:JSON.parse(o.body)}});}
+      assert.equal(kind,'ENTRY_RECOVERY_ROLLBACK');assert.equal(o.method,'POST');assert.ok(url.endsWith('/deployments'));writes.push('ROLLBACK');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(20),percentage:100}]});tick=entryRolled.now;if(scenario==='unknown-rollback')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:entryRolled.deployments.result.deployments[0].id}});},
+     publicGet:async(url,o)=>{assert.equal(o.method,'GET');return url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:scenario!=='bad-health'}):Response.json({ok:false,error:'unauthorized'},{status:401});},
+     fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:tick}),reserve:()=>true,report:(n,v)=>reports.push({n,v})});
+    if(scenario==='success'){const result=await run();assert.equal(result.state,'entry-code-cron-recovery-offline-verified');assert.equal(result.healthVerified,true);assert.equal(result.rowsWritten,0);assert.equal(result.versionUploads,0);assert.equal(result.menuReconciliationRequired,true);assert.equal(result.providerQuiescenceVerified,false);assert.equal(result.remoteAuthorized,false);}
+    else await assert.rejects(run);
+    const expected=scenario==='quota'||scenario==='deny-cron'?[]:cronCount===3?['deny-rollback','unknown-cron','cron-readback'].includes(scenario)?['CRON']:['CRON','ROLLBACK']:scenario==='deny-rollback'?[]:['ROLLBACK'];
+    assert.deepEqual(writes,expected,scenario);const n=writes.length;await assert.rejects(run,/REPEAT_NO_RETRY/);assert.equal(writes.length,n);
+    if(scenario!=='success'&&writes.length)assert.ok(reports.some(v=>v.n==='ENTRY_RECOVERY_STOP_NO_RETRY'));
+   }
+
   }
   console.log('PRODUCTION_ENTRY_CROSS_RUN_ROLLBACK_OFFLINE: pinned historical source -> exact Cron readback -> old version rollback -> schema and menus pending PASS');
 
