@@ -789,6 +789,35 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
      const run=await createEntryRosterRecoveryWithReadDb({input:menuInput,menus:rev4Menus,tabs:rev4Tabs,token:'t'.repeat(60),scope:{...rosterPin,rosterCount:rows.length,rosterDigest:entryRollbackRosterDigest(rows)},clock:()=>t,assertScope:async()=>true,query,fetcher:provider});
      const v=await run();assert.equal(v.rosterVerified,true);assert.equal(v.rowsWritten,0);assert.equal(v.queryCalls,queries);assert.equal(posts,1);assert.equal(v.providerQuiescenceVerified,false);assert.equal(v.remoteAuthorized,false);
      console.log('PRODUCTION_ENTRY_ROSTER_D1_ADAPTER_OFFLINE: fixed SELECT only, exact response, terminal read failure and integrated roster restoration PASS');
+     {
+      const full=Array.from({length:50},(_,i)=>({member_id:'C-'+String(i).padStart(2,'0'),line_user_id:'U'+(100+i).toString(16).padStart(32,'0')})),links=new Map(full.map(row=>[row.line_user_id,ids4['14-'+menuKey]]));
+      let totalPosts=0;
+      for(const [start,count,remaining] of [[0,19,31],[19,19,12],[38,12,0]]){
+       let dbCalls=0,posts=0;
+       const query=async({sql,params})=>{dbCalls++;let result;
+        if(sql===rosterSql){assert.deepEqual(params,[]);result=full}
+        else{assert.match(sql,/ AS role, .* AS hidden FROM members m WHERE m.member_id=\? AND m.line_user_id=\?$/);assert.equal(full.find(r=>r.line_user_id===params[1])?.member_id,params[0]);result=[{role:'admin',hidden:0}]}
+        return {success:true,errors:[],result:[{success:true,results:result,meta:{rows_read:result.length,rows_written:0}}]}};
+       const provider=async(u,o)=>{const p=new URL(u).pathname;if(o.method==='GET'){
+        if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:'@983lkprz'});
+        if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:input.origin+'/d1-app/v1/line/webhook',active:true});
+        if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:records4});
+        if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:aliases4});
+        if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:regId});
+        if(p.endsWith('/content'))return new Response(png4);
+        const sub=p.split('/')[4];assert.ok(links.has(sub));return Response.json({richMenuId:links.get(sub)});
+       }
+       const sub=p.split('/')[4];assert.ok(full.slice(start,start+count).some(r=>r.line_user_id===sub));assert.equal(links.get(sub),ids4['14-'+menuKey]);posts++;links.set(sub,p.split('/').at(-1));return Response.json({})};
+       const scope={...rosterPin,rosterCount:full.length,rosterDigest:entryRollbackRosterDigest(full),chunkStart:start,chunkCount:count};
+       const opts={input:menuInput,menus:rev4Menus,tabs:rev4Tabs,token:'t'.repeat(60),scope,clock:()=>t,assertScope:async()=>true,query,fetcher:provider};
+       await assert.rejects(()=>createEntryRosterRecoveryWithReadDb({...opts,scope:{...scope,chunkCount:20}}));
+       const run=await createEntryRosterRecoveryWithReadDb(opts),v=await run();
+       assert.equal(v.rosterVerified,remaining===0);assert.equal(v.remainingKnownLinks,remaining);assert.equal(v.newApprovalRequired,remaining!==0);assert.equal(v.queryCalls,2+3*count);assert.equal(dbCalls,v.queryCalls);assert.ok(v.queryCalls<=60);assert.equal(v.rowsWritten,0);assert.equal(posts,count);assert.equal(v.providerQuiescenceVerified,false);totalPosts+=posts;await assert.rejects(run,/ROSTER_REPLAY/);
+      }
+      assert.equal(totalPosts,50);assert.ok([...links.values()].every(v=>v===ids4['12-'+menuKey]));
+      console.log('PRODUCTION_ENTRY_ROSTER_CHUNKS_OFFLINE: 50 all-REV4, three bounded slices, full final known-roster scan, no false completion PASS');
+     }
+
     }
 
    }

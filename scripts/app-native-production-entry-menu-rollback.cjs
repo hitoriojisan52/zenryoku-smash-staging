@@ -10,6 +10,7 @@ const fail=c=>{throw Error('PRODUCTION_ENTRY_ROLLBACK_NO_GO_'+c)};
 const menuId=s=>typeof s==='string'&&/^richmenu-[a-f0-9]{32}$/.test(s);
 const digestOk=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const subjectOk=s=>typeof s==='string'&&/^U[a-f0-9]{32}$/i.test(s);
+const compactReaders=new WeakMap();
 const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 function entryRollbackCatalogDigest(c){
  if(!c||!menuId(c.registration)||!c.catalogs||Object.keys(c.catalogs).sort().join(',')!=='12,14,15')fail('CATALOG');
@@ -50,7 +51,8 @@ function createOfflineEntryMenuRollback({input,menus,tabs,db,token,scope,assertS
    const {mayDiscoverMySmash}=await import('../d1-staging/app-native/my-smash-read.mjs');
    const get=p=>menuApi(token,p,{fetcher:bounded});
    const member=async()=>!!await db.prepare('SELECT 1 AS ok FROM members WHERE member_id=? AND line_user_id=?').bind(pin.memberId,sub).first();
-   await check();if(!await member())fail('MEMBER');
+   const readState=compactReaders.get(db);
+   await check();const initial=readState?await readState(pin):null;if(readState?!initial:!await member())fail('MEMBER');
    const bot=await get('/info'),hook=await get('/channel/webhook/endpoint');
    if(bot?.userId!==pin.botId||bot.basicId!==target.legacyLine?.botBasicId||hook?.active!==true||hook.endpoint!==target.origin+'/d1-app/v1/line/webhook')fail('IDENTITY');
    const c=await menus.discoverProductionCatalog(token,bounded,{rev4:true});
@@ -60,12 +62,12 @@ function createOfflineEntryMenuRollback({input,menus,tabs,db,token,scope,assertS
    const newKey=[14,15].flatMap(v=>Object.entries(c.catalogs[v])).find(([,id])=>id===current)?.[0];
    const result=status=>Object.freeze({status,lineCalls:calls,postAttempts:posts,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false,rosterVerified:false});
    if(!newKey)return result(current===null?'unlinked':c.ids.includes(current)?'prior_link_preserved':'preserved_unknown');
-   const role=await desiredMenu(db,sub,pin.pinAuthorityEnabled),hidden=role!=='registration'&&pin.smashEnabled&&await mayDiscoverMySmash(db,sub,pin.smashMemberPublic);
+   const role=readState?initial.role:await desiredMenu(db,sub,pin.pinAuthorityEnabled),hidden=readState?initial.hidden===1:role!=='registration'&&pin.smashEnabled&&await mayDiscoverMySmash(db,sub,pin.smashMemberPublic);
    wanted=role==='registration'?c.registration:c.catalogs[12][tabs.tabbedAllowed(newKey,role,!!hidden)?newKey:tabs.tabKey(role,!!hidden)];
    if(!menuId(wanted)||!(wanted===c.registration||Object.values(c.catalogs[12]).includes(wanted)))fail('DESTINATION');
    const png=await get('/richmenu/'+wanted+'/content');
    if(!png||png.length<100||[137,80,78,71,13,10,26,10].some((v,i)=>png[i]!==v)||new DataView(png.buffer,png.byteOffset,png.byteLength).getUint32(16)!==1200||new DataView(png.buffer,png.byteOffset,png.byteLength).getUint32(20)!==810)fail('IMAGE');
-   const unchanged=async()=>await member()&&await desiredMenu(db,sub,pin.pinAuthorityEnabled)===role&&(!pin.smashEnabled||role==='registration'||await mayDiscoverMySmash(db,sub,pin.smashMemberPublic)===hidden);
+   const unchanged=async()=>{if(readState){const v=await readState(pin);return !!v&&v.role===role&&(v.hidden===1)===hidden}return await member()&&await desiredMenu(db,sub,pin.pinAuthorityEnabled)===role&&(!pin.smashEnabled||role==='registration'||await mayDiscoverMySmash(db,sub,pin.smashMemberPublic)===hidden)};
    if(!await unchanged()||await linkedMenu(token,sub,bounded)!==current)return result('changed_during_sync');
    await check();await menuApi(token,link+'/'+wanted,{method:'POST',fetcher:bounded});
    if(await linkedMenu(token,sub,bounded)!==wanted||!await unchanged())fail('READBACK');
@@ -85,6 +87,8 @@ function entryRollbackRosterDigest(rows){
 function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,assertScope,fetcher,clock=Date.now,report=()=>{}}={}){
  const target=validateProductionTarget(input);
  if(!scope||scope.revision!==target.revision||!digestOk(scope.rosterDigest)||!digestOk(scope.catalogDigest)||!digestOk(scope.activeVersionHash)||!digestOk(scope.activeDeploymentHash)||!subjectOk(scope.botId)||!Number.isSafeInteger(scope.quiescentSince)||scope.quiescentSince<0||!Number.isSafeInteger(scope.rosterCount)||scope.rosterCount<0||scope.rosterCount>100||typeof scope.smashEnabled!=='boolean'||typeof scope.smashMemberPublic!=='boolean'||typeof scope.pinAuthorityEnabled!=='boolean'||typeof assertScope!=='function'||typeof fetcher!=='function'||typeof report!=='function'||typeof clock!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!db||!menus||!tabs)fail('ROSTER_SCOPE');
+ const chunk=scope.chunkStart!==undefined||scope.chunkCount!==undefined;
+ if(chunk&&(!compactReaders.has(db)||!Number.isSafeInteger(scope.chunkStart)||!Number.isSafeInteger(scope.chunkCount)||scope.chunkStart<0||scope.chunkCount<1||scope.chunkCount>19||scope.chunkStart+scope.chunkCount>scope.rosterCount))fail('ROSTER_CHUNK');
  const pin=Object.freeze({...scope}),api='https://api.line.me/v2/bot',globalPaths=['/info','/channel/webhook/endpoint','/richmenu/list','/richmenu/alias/list','/user/all/richmenu'].map(p=>api+p);
  let claimed=false,terminal=false,calls=0,posts=0,processed=0,started=null;
  const counts={restored:0,prior_link_preserved:0,unlinked:0,preserved_unknown:0};
@@ -108,7 +112,7 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
   const user=/^https:\/\/api\.line\.me\/v2\/bot\/user\/(U[a-f0-9]{32})\/richmenu(?:\/(richmenu-[a-f0-9]{32}))?$/i.exec(u),image=/^https:\/\/api-data\.line\.me\/v2\/bot\/richmenu\/(richmenu-[a-f0-9]{32})\/content$/.exec(u);
   if(!(o.method==='GET'&&(globalPaths.includes(u)||user&&!user[2]&&subjects.has(user[1])||image&&destinations.has(image[1]))||o.method==='POST'&&user&&subjects.has(user[1])&&destinations.has(user[2])))fail('ROSTER_HTTP');
   if(cached&&o.method==='GET'&&globalPaths.includes(u)&&cache.has(u))return cache.get(u).clone();
-  if(++calls>10+6*pin.rosterCount||o.method==='POST'&&++posts>pin.rosterCount)fail('ROSTER_BUDGET');
+  if(++calls>(chunk?10+pin.rosterCount+5*pin.chunkCount:10+6*pin.rosterCount)||o.method==='POST'&&++posts>(chunk?pin.chunkCount:pin.rosterCount))fail('ROSTER_BUDGET');
   const r=await fetcher(u,o);
   if(r?.redirected!==false||r.headers?.get('retry-after')!==null||!(r.status===200&&r.ok===true||o.method==='GET'&&/^https:\/\/api\.line\.me\/v2\/bot\/user\/U[a-f0-9]{32}\/richmenu$/i.test(u)&&r.status===404))fail('ROSTER_HTTP');
   if(cached&&o.method==='GET'&&globalPaths.includes(u))cache.set(u,r.clone());
@@ -127,7 +131,8 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
    };
    const c=await snapshot(true),rev4=new Set([...Object.values(c.catalogs[14]),...Object.values(c.catalogs[15])]);
    for(const id of [c.registration,...Object.values(c.catalogs[12])])destinations.add(id);
-   for(const row of people){
+   const selected=chunk?people.slice(pin.chunkStart,pin.chunkStart+pin.chunkCount):people,selectedSubjects=new Set(selected.map(r=>r.line_user_id));
+   for(const row of selected){
     await check();
     const run=createOfflineEntryMenuRollback({input,menus,tabs,db,token,scope:{...pin,memberId:row.member_id,subject:row.line_user_id},assertScope:check,fetcher:(u,o)=>network(u,o,{cached:true})});
     const v=await run();
@@ -136,12 +141,13 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
    }
    // Full final read of known subjects, not just successfully changed ones.
    // Client tab changes or concurrent role changes cannot be called success.
+   let remaining=0;
    for(const row of people){
     const link=await linkedMenu(token,row.line_user_id,(u,o)=>network(u,o));
-    if(rev4.has(link))fail('ROSTER_REMAINS');
+    if(rev4.has(link)){if(!chunk||selectedSubjects.has(row.line_user_id))fail('ROSTER_REMAINS');remaining++}
    }
    await snapshot(false);await roster();await check();
-   return Object.freeze({state:'known-roster-reconciled',rosterVerified:true,rosterCount:people.length,counts:Object.freeze({...counts}),lineCalls:calls,postAttempts:posts,unknownLinksPreserved:counts.preserved_unknown,unregisteredSubjectsVerified:false,providerQuiescenceVerified:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+   return Object.freeze({state:remaining?'known-roster-partially-reconciled':'known-roster-reconciled',rosterVerified:remaining===0,rosterCount:people.length,...(chunk?{chunkStart:pin.chunkStart,chunkCount:pin.chunkCount,remainingKnownLinks:remaining,newApprovalRequired:remaining!==0}:{}),counts:Object.freeze({...counts}),lineCalls:calls,postAttempts:posts,unknownLinksPreserved:counts.preserved_unknown,unregisteredSubjectsVerified:false,providerQuiescenceVerified:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
   }catch(e){terminal=true;report({stage:posts?'partial-result-requires-reconciliation':'pre-mutation-stop',processed,counts:{...counts},lineCalls:calls,postAttempts:posts,retryAllowed:false});throw e;}
  };
 }
@@ -149,11 +155,13 @@ function createOfflineEntryRosterRollback({input,menus,tabs,db,token,scope,asser
 // D1 REST adapter for recovery only. Exact existing read statements and
 // parameter shapes, no arbitrary SQL, writes, retries or logging identities.
 // A caught discovery read failure is still terminal for the outer operation.
-async function createEntryRollbackReadDb({query,assertScope,maxQueries=60,maxRowsRead=2048,report=()=>{}}={}){
- if(typeof query!=='function'||typeof assertScope!=='function'||typeof report!=='function'||!Number.isSafeInteger(maxQueries)||maxQueries<1||maxQueries>60||!Number.isSafeInteger(maxRowsRead)||maxRowsRead<1||maxRowsRead>2048)fail('DB_SCOPE');
+async function createEntryRollbackReadDb({query,assertScope,maxQueries=60,maxRowsRead=2048,report=()=>{},compact=false}={}){
+ if(typeof compact!=='boolean'||typeof query!=='function'||typeof assertScope!=='function'||typeof report!=='function'||!Number.isSafeInteger(maxQueries)||maxQueries<1||maxQueries>60||!Number.isSafeInteger(maxRowsRead)||maxRowsRead<1||maxRowsRead>2048)fail('DB_SCOPE');
  const {effectiveDutySql}=await import('../d1-staging/app-native/effective-role.mjs'),{mySmashPublicationScopeSql,mySmashMemberScopeSql}=await import('../d1-staging/app-native/my-smash-read.mjs');
  const roleSql=v=>"SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(v)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?";
  const discoverySql=v=>"SELECT EXISTS(SELECT 1 FROM members m JOIN app_smash_publication p ON p.singleton_key='smash' WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND "+(v?mySmashMemberScopeSql:mySmashPublicationScopeSql)+") AS authorized";
+ const stateSql=(duty,smash,publicMember)=>"SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(duty)+" THEN 'manager' ELSE 'member' END AS role, "+(smash?"CASE WHEN m.active=1 AND EXISTS(SELECT 1 FROM app_smash_publication p WHERE p.singleton_key='smash' AND "+(publicMember?mySmashMemberScopeSql:mySmashPublicationScopeSql)+") THEN 1 ELSE 0 END":"0")+" AS hidden FROM members m WHERE m.member_id=? AND m.line_user_id=?";
+ const states=new Set([false,true].flatMap(d=>[false,true].flatMap(sm=>[false,true].map(p=>stateSql(d,sm,p)))));
  const memberSql='SELECT 1 AS ok FROM members WHERE member_id=? AND line_user_id=?',activeSql='SELECT member_id FROM members WHERE line_user_id=? AND active=1';
  const memberId=s=>typeof s==='string'&&s.length>0&&s.length<=100, exact=(o,ks)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.hasOwn(o,k));
  const roles=new Set(['registration','admin','manager','member']);
@@ -163,8 +171,8 @@ async function createEntryRollbackReadDb({query,assertScope,maxQueries=60,maxRow
   if(busy||terminal)fail('DB_TERMINAL');busy=true;
   try{
    await check();
-   const rosterRead=sql===rosterSql,member=sql===memberSql,active=sql===activeSql,role=[roleSql(false),roleSql(true)].includes(sql),discovery=[discoverySql(false),discoverySql(true)].includes(sql);
-   if(rosterRead?(!all||args.length!==0):all||!(member||active||role||discovery)||!roster||((member||discovery)?args.length!==2||!memberId(args[0])||!subjectOk(args[1])||roster.get(args[1])!==args[0]:args.length!==1||!subjectOk(args[0])||!roster.has(args[0])))fail('DB_SQL_SCOPE');
+   const rosterRead=sql===rosterSql,member=sql===memberSql,active=sql===activeSql,role=[roleSql(false),roleSql(true)].includes(sql),discovery=[discoverySql(false),discoverySql(true)].includes(sql),state=compact&&states.has(sql);
+   if(rosterRead?(!all||args.length!==0):all||!(member||active||role||discovery||state)||!roster||((member||discovery||state)?args.length!==2||!memberId(args[0])||!subjectOk(args[1])||roster.get(args[1])!==args[0]:args.length!==1||!subjectOk(args[0])||!roster.has(args[0])))fail('DB_SQL_SCOPE');
    if(++calls>maxQueries)fail('DB_BUDGET');
    const b=await query(Object.freeze({sql,params:Object.freeze(args.slice())})),r=b?.result?.[0],rows=r?.results,n=r?.meta?.rows_read,w=r?.meta?.rows_written;
    if(b?.success!==true||!Array.isArray(b.errors)||b.errors.length||!Array.isArray(b.result)||b.result.length!==1||r?.success!==true||!Array.isArray(rows)||!Number.isSafeInteger(n)||n<rows.length||n>maxRowsRead||w!==0||rowsRead+n>maxRowsRead||rows.length>(rosterRead?100:1))fail('DB_READBACK');
@@ -173,12 +181,14 @@ async function createEntryRollbackReadDb({query,assertScope,maxQueries=60,maxRow
     const digest=entryRollbackRosterDigest(rows),map=new Map(rows.map(row=>[row.line_user_id,row.member_id]));
     if(roster&&([...roster].some(([sub,id])=>map.get(sub)!==id)||roster.size!==map.size))fail('DB_ROSTER_CHANGED');
     roster=map;report({stage:'roster-read',count:rows.length,digest,queryCalls:calls,rowsRead});
-   }else if(rows.some(row=>member?!exact(row,['ok'])||row.ok!==1:active?!exact(row,['member_id'])||row.member_id!==roster.get(args[0]):role?!exact(row,['role'])||!roles.has(row.role):!exact(row,['authorized'])||![0,1].includes(row.authorized)))fail('DB_READBACK');
+   }else if(rows.some(row=>member?!exact(row,['ok'])||row.ok!==1:active?!exact(row,['member_id'])||row.member_id!==roster.get(args[0]):role?!exact(row,['role'])||!roles.has(row.role):state?!exact(row,['role','hidden'])||!roles.has(row.role)||![0,1].includes(row.hidden)||row.role==='registration'&&row.hidden!==0:!exact(row,['authorized'])||![0,1].includes(row.authorized)))fail('DB_READBACK');
    await check();
    return all?{success:true,results:rows}:rows[0]??null;
   }catch(e){terminal=true;throw e}finally{busy=false}
  };
- return Object.freeze({db:Object.freeze({prepare(sql){return Object.freeze({bind(...args){return Object.freeze({first:()=>run(sql,args,false),all:()=>run(sql,args,true)})}})}}),assertHealthy:check,stats:()=>Object.freeze({queryCalls:calls,rowsRead,rowsWritten:0,terminal})});
+ const db=Object.freeze({prepare(sql){return Object.freeze({bind(...args){return Object.freeze({first:()=>run(sql,args,false),all:()=>run(sql,args,true)})}})}});
+ if(compact)compactReaders.set(db,pin=>run(stateSql(pin.pinAuthorityEnabled,pin.smashEnabled,pin.smashMemberPublic),[pin.memberId,pin.subject],false));
+ return Object.freeze({db,assertHealthy:check,stats:()=>Object.freeze({queryCalls:calls,rowsRead,rowsWritten:0,terminal})});
 }
 
 // Compose the existing roster executor with strict REST reads. No new
@@ -186,7 +196,9 @@ async function createEntryRollbackReadDb({query,assertScope,maxQueries=60,maxRow
 // stopped sync and a fresh separate grant before supplying transports.
 async function createEntryRosterRecoveryWithReadDb({query,maxQueries,maxRowsRead,assertScope,report=()=>{},...options}={}){
  if(typeof assertScope!=='function'||Object.hasOwn(options,'db'))fail('DB_SCOPE');
- const db=await createEntryRollbackReadDb({query,maxQueries,maxRowsRead,assertScope:()=>assertScope(options.scope),report});
+ const chunk=options.scope?.chunkStart!==undefined||options.scope?.chunkCount!==undefined;
+ if(chunk&&(!Number.isSafeInteger(options.scope.chunkCount)||2+3*options.scope.chunkCount>(maxQueries??60)))fail('DB_BUDGET');
+ const db=await createEntryRollbackReadDb({query,maxQueries,maxRowsRead,assertScope:()=>assertScope(options.scope),report,compact:chunk});
  const run=createOfflineEntryRosterRollback({...options,db:db.db,assertScope:async pin=>await db.assertHealthy()===true&&await assertScope(pin)===true,report});
  return async()=>{const result=await run();await db.assertHealthy();return Object.freeze({...result,...db.stats()})};
 }
