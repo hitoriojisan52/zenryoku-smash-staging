@@ -589,7 +589,7 @@ function ordinarySettingsEvidence(settings,worker,runtimeVersions=[]){
 // contracts. Pure/offline only. No authorization, credential or network here.
 // First implementation requires the complete linear history, latest=active.
 // Non-linear history after rollback needs independently verified reconciliation.
-const publicUpdates=new WeakMap(),publicActivations=new WeakMap(),entryUpdates=new WeakMap(),entryActivations=new WeakMap(),entryObservedActivations=new WeakMap(),entryCronPlans=new WeakMap();
+const publicUpdates=new WeakMap(),publicActivations=new WeakMap(),entryUpdates=new WeakMap(),entryActivations=new WeakMap(),entryObservedActivations=new WeakMap(),entryCronPlans=new WeakMap(),entryRecoveryObserved=new WeakMap(),entryRecoveryTransitions=new WeakMap();
 const publicCron=['0 15 * * *','0-9 3 * * *'];
 function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared=false,entryCronPrepared=false}){
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input),w=x?.worker,s=x?.subdomain;
@@ -779,6 +779,7 @@ function observeOfflineEntryRecovery({input,workerId,observation:x,pack,pins,wit
  if(pre.schemaDigest!==schemaDigest||bindingHash(old)!==pre.oldBindingDigest||bindingHash(newBindings)!==pre.entryBindingDigest)fail('ENTRY_RECOVERY_SCHEMA');
  // Current observation must prove actual active state independently.
  const active=deployed?newBindings:old,v=x.version;
+ let recoverable=null;
  publicActive(x,v,active);
  if(!created){
   if(v.id!==prior.id||witness.deployIntentAt!==null||witness.cronIntentAt!==null)fail('ENTRY_RECOVERY_STATE');
@@ -795,14 +796,55 @@ function observeOfflineEntryRecovery({input,workerId,observation:x,pack,pins,wit
   if(deployed){
    if(v.id!==nv.id||witness.deployIntentAt<createdAt||witness.deployAckHash!==null&&deploymentPin(ds[0].id)!==witness.deployAckHash||witness.cronIntentAt!==null&&witness.cronIntentAt<Date.parse(ds[0].created_on))fail('ENTRY_RECOVERY_DEPLOYED');
    publicVersion(v,newBindings,candidateCode,tag,entryReleaseModuleName);
-   verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore:witness.deployIntentAt,now:x.now});
+   const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore:witness.deployIntentAt,now:x.now});
+   // Reconstruct the already-verified rollback handle across runs. It is
+   // not exposed by observation and has no transport or live authority.
+   const p={input:JSON.parse(JSON.stringify(input)),workerId,old,expected:newBindings,priorId:prior.id,priorNumber:pins.activeNumber,priorCode:Buffer.from(priorVersion.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64'),priorTag:priorVersion.annotations['workers/tag'],code:candidateCode,tag,main:entryReleaseModuleName,schemaDigest};
+   const a={p,id:nv.id,versions:JSON.parse(JSON.stringify(x.versions)),deployments:JSON.parse(JSON.stringify(x.deployments)),at:x.now};
+   entryActivations.set(transition.rollbackPlan,{p,id:nv.id,rollback:true});
+   recoverable={a,rollbackPlan:transition.rollbackPlan};
   }else{
    if(v.id!==prior.id||witness.cronIntentAt!==null)fail('ENTRY_RECOVERY_STATE');
    publicVersion(v,old,Buffer.from(priorVersion.modules.find(m=>m.name===initialReleaseModuleName).content_base64,'base64'),priorVersion.annotations['workers/tag']);
   }
  }
  const state=!created?'no-candidate-observed':!deployed?'candidate-observed-not-active':cron?'entry-code-and-cron-observed':'entry-code-observed-old-cron';
- return Object.freeze({state,revision:target.revision,schemaPreserved:true,versionHash:versionPin(v.id),deploymentHash:deploymentPin(ds[0].id),candidateVersionHash:created?versionPin(next.id):null,packageDigest:pack.digest,assetDigest:pack.pdf.digest,cronCount:cron?3:2,sourceIntentVerified:false,providerQuiescenceVerified:false,healthVerified:false,menuReconciliationRequired:deployed,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false,newApprovalRequired:true});
+ const observed=Object.freeze({state,revision:target.revision,schemaPreserved:true,versionHash:versionPin(v.id),deploymentHash:deploymentPin(ds[0].id),candidateVersionHash:created?versionPin(next.id):null,packageDigest:pack.digest,assetDigest:pack.pdf.digest,cronCount:cron?3:2,sourceIntentVerified:false,providerQuiescenceVerified:false,healthVerified:false,menuReconciliationRequired:deployed,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false,newApprovalRequired:true});
+ if(recoverable)entryRecoveryObserved.set(observed,recoverable);
+ return observed;
+}
+// Cross-run transition planning reuses the verified source inventory and
+// existing Cron/rollback verifiers. A scope is not itself authorization;
+// the credentialed runner must supply the separately claimed grant.
+function prepareOfflineEntryRecoveryTransition({input,workerId,observation,pack,pins,witness,scope}={}){
+ const observed=observeOfflineEntryRecovery({input,workerId,observation,pack,pins,witness}),r=entryRecoveryObserved.get(observed);
+ if(!r||witness?.historicalOwnerRecordsVerified!==true||witness.sourceIntentVerified!==true||witness.sourceJobVerified!==true||
+  scope?.operation!=='restore-v13-code-cron-known-roster'||scope.sourceRevision!==observed.revision||scope.sourceRunId!==witness.sourceRunId||scope.sourceJobId!==witness.sourceJobId||
+  !hex(scope.sourceLogDigest)||scope.sourceLogDigest!==witness.sourceLogDigest||!hex(scope.sourceOwnerRecordsDigest)||scope.sourceOwnerRecordsDigest!==witness.sourceOwnerRecordsDigest||
+  scope.sourcePackageDigest!==observed.packageDigest||scope.assetDigest!==observed.assetDigest||scope.priorVersionHash!==pins.activeVersionHash||scope.priorDeploymentHash!==pins.activeDeploymentHash||
+  scope.activeVersionHash!==observed.versionHash||scope.activeDeploymentHash!==observed.deploymentHash||scope.cronCount!==observed.cronCount||
+  !hex(scope.catalogDigest)||!hex(scope.rosterDigest)||!Number.isSafeInteger(scope.rosterCount)||scope.rosterCount<0||scope.rosterCount>100)fail('ENTRY_RECOVERY_TRANSITION_SCOPE');
+ const activation=Object.freeze({});entryObservedActivations.set(activation,r.a);
+ const cronPlan=observed.cronCount===3?prepareOfflineEntryCronTransition({activation,observation,operation:'restore'}):null;
+ const recovery=Object.freeze({state:'entry-recovery-transition-prepared',cronPlan,cronCount:observed.cronCount,activeVersionHash:observed.versionHash,activeDeploymentHash:observed.deploymentHash,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+ entryRecoveryTransitions.set(recovery,{...r,cronPlan,claimed:false,verified:false});
+ return recovery;
+}
+function prepareOfflineEntryRecoveryRollback({recovery,observation}={}){
+ const r=entryRecoveryTransitions.get(recovery);
+ if(!r||r.claimed||!Number.isSafeInteger(observation?.now)||observation.now-r.a.at>300000)fail('ENTRY_RECOVERY_TRANSITION_SCOPE');
+ // Verify actual readback of the restored two schedules first; no
+ // synthetic post-Cron projection, even if the request ACK succeeded.
+ if(r.cronPlan)verifyOfflineEntryCronTransition({plan:r.cronPlan,observation});
+ else verifyOfflineEntryCronObservation(r.a,observation,false);
+ r.claimed=true;return r.rollbackPlan;
+}
+function verifyOfflineEntryRecoveryRollback({recovery,plan,observation,notBefore}={}){
+ const r=entryRecoveryTransitions.get(recovery);
+ if(!r||!r.claimed||r.verified||plan!==r.rollbackPlan)fail('ENTRY_RECOVERY_TRANSITION_SCOPE');
+ const v=verifyOfflineEntryReleaseActivation({plan,observation,notBefore});
+ r.verified=true;
+ return Object.freeze({...v,providerQuiescenceVerified:false,menuReconciliationRequired:true,remoteAuthorized:false,retryAllowed:false});
 }
 // #731 subsequent ordinary update: exact post-entry predecessor only.
 // This is a pure offline preflight; it returns no request or authorization.
@@ -942,4 +984,4 @@ function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},ret
  return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

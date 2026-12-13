@@ -510,6 +510,32 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
    [entryCreated,{revision:'0'.repeat(40)}]
   ])assert.throws(()=>observe(x,w));
   console.log('PRODUCTION_ENTRY_PARTIAL_RECOVERY_OFFLINE: independent observation across runs, old/created/deployed/cron state, exact code/history/DB, no retry or authority PASS');
+  // Across-run recovery uses a separately pinned historical source, not
+  // the same-process release activation handle. Never expose a deployment
+  // request until the old two schedules are actually observed.
+  for(const cronCount of [2,3]){
+   const x=withPrior(cronCount===3?cronAfter:entryAfter),w={...witness,...(cronCount===3?scheduled:deployed),historicalOwnerRecordsVerified:true,sourceIntentVerified:true,sourceJobVerified:true,sourceRunId:101,sourceJobId:102,sourceLogDigest:'1'.repeat(64),sourceOwnerRecordsDigest:'2'.repeat(64)};
+   const scope={operation:'restore-v13-code-cron-known-roster',sourceRevision:w.revision,sourceRunId:w.sourceRunId,sourceJobId:w.sourceJobId,sourceLogDigest:w.sourceLogDigest,sourceOwnerRecordsDigest:w.sourceOwnerRecordsDigest,sourcePackageDigest:entryPack.digest,assetDigest:entryPack.pdf.digest,priorVersionHash:entryPins.activeVersionHash,priorDeploymentHash:entryPins.activeDeploymentHash,activeVersionHash:uploaded.uploadAckHash,activeDeploymentHash:deployed.deployAckHash,cronCount,catalogDigest:'3'.repeat(64),rosterDigest:'4'.repeat(64),rosterCount:42};
+   const args={...entryArgs,observation:x,witness:w,scope},prepare=patch=>pub.prepareOfflineEntryRecoveryTransition({...args,...patch});
+   for(const k of ['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','activeVersionHash','activeDeploymentHash','priorVersionHash','assetDigest'])assert.throws(()=>prepare({scope:{...scope,[k]:'0'.repeat(64)}}));
+   assert.throws(()=>prepare({witness:{...w,sourceIntentVerified:false}}));
+   assert.throws(()=>prepare({scope:{...scope,cronCount:cronCount===2?3:2}}));
+   const recovery=prepare({});
+   assert.equal(recovery.remoteAuthorized,false);assert.equal(recovery.retryAllowed,false);assert.equal(recovery.rollbackPlan,undefined);
+   if(cronCount===3){assert.equal(recovery.cronPlan.method,'PUT');assert.deepEqual(JSON.parse(recovery.cronPlan.body),[{cron:'0 15 * * *'},{cron:'0-9 3 * * *'}]);assert.throws(()=>pub.prepareOfflineEntryRecoveryRollback({recovery,observation:x}));}
+   else assert.equal(recovery.cronPlan,null);
+   const stopped=withPrior({...entryAfter,now:entryAt+200});
+   assert.throws(()=>pub.prepareOfflineEntryRecoveryRollback({recovery,observation:{...stopped,deployments:entryCreated.deployments}}));
+   const plan=pub.prepareOfflineEntryRecoveryRollback({recovery,observation:stopped});
+   assert.deepEqual(JSON.parse(plan.body),{strategy:'percentage',versions:[{version_id:vId(20),percentage:100}]});
+   assert.equal(plan.remoteAuthorized,false);assert.throws(()=>pub.prepareOfflineEntryRecoveryRollback({recovery,observation:stopped}));
+   assert.throws(()=>pub.verifyOfflineEntryRecoveryRollback({recovery,plan,observation:{...entryRolled,schedules:cronAfter.schedules},notBefore:stopped.now}));
+   const done=pub.verifyOfflineEntryRecoveryRollback({recovery,plan,observation:entryRolled,notBefore:stopped.now});
+   assert.equal(done.activeVersion,20);assert.equal(done.schemaPreserved,true);assert.equal(done.oldCronVerified,true);assert.equal(done.providerQuiescenceVerified,false);assert.equal(done.menuReconciliationRequired,true);assert.equal(done.remoteAuthorized,false);
+   assert.throws(()=>pub.verifyOfflineEntryRecoveryRollback({recovery,plan,observation:entryRolled,notBefore:stopped.now}));
+  }
+  console.log('PRODUCTION_ENTRY_CROSS_RUN_ROLLBACK_OFFLINE: pinned historical source -> exact Cron readback -> old version rollback -> schema and menus pending PASS');
+
  }
 
  {
