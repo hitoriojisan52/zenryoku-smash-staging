@@ -163,7 +163,7 @@ const entryResume57=Object.freeze({
 });
 const entryResume57Kind='zs-prod-entry-resume57-permit-v1';
 function entryResume57Scope(revision,runNumber){
- if(!sha40(revision)||revision===entryResume57.sourceRevision||!pos(runNumber)||runNumber<=57)fail('ENTRY_RESUME57_SCOPE');
+ if(!sha40(revision)||revision===entryResume57.sourceRevision||runNumber!==58)fail('ENTRY_RESUME57_SCOPE');
  return Object.freeze({...entryPublicScope(revision,runNumber,entryResume57),...entryResume57,operation:'activate-acknowledged-entry-version-only'});
 }
 // GitHub may mask the two outer JSON braces (observed in #53 and #57).
