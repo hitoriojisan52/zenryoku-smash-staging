@@ -185,11 +185,13 @@ async function verifyEntryPreparationRuns({scope,approved,runId,get,fetcher,toke
   if(log.requestedJobId!==jobId||verifyEntryPreparationLog(log.content,kind,scope)!==true)fail('ENTRY_PREPARATION_LOG');
  }
 }
+function entryOwnerRecord(c,n){return c?.id===n&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/731'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096}
+function entryOwnerRecordsDigest(c,a,pub,cron){return require('node:crypto').createHash('sha256').update(JSON.stringify([c.body,c.created_at,a.body,a.created_at,pub.body,pub.created_at,cron.body,cron.created_at])).digest('hex')}
 async function entryPublicAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
  const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
  if(!entryPublicMode(event)||env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_closed'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!sha40(rev)||env.ZS_APP_PROD_EXPECTED_SHA!==rev||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||event.inputs?.expected_sha!==rev||!['main','refs/heads/main'].includes(event.ref)||![id,runId,runNumber].every(pos)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof proveMain!=='function')fail('ENTRY_PUBLIC_AUTH');
  const get=(p,stage)=>ordinaryGithubEvidenceRead({fetcher,token:env.GITHUB_TOKEN,p,stage,report,stopOnLimit:true});
- const record=(c,n)=>c?.id===n&&c.issue_url==='https://api.github.com/repos/'+repo+'/issues/731'&&c.author_association==='OWNER'&&c.user?.id===ownerId&&c.user.login===owner&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
+ const record=entryOwnerRecord;
  const parse=c=>{try{return JSON.parse(c.body)}catch{fail('ENTRY_PUBLIC_RECORD')}};
  let original=null,pin=null,at=null,until=null,failed=false,busy=false,claimed=false,phase=0,bundle=null;
  const authorize=async()=>{
@@ -205,11 +207,11 @@ async function entryPublicAuthorization({env,event,proveMain,fetcher=fetch,clock
    if(![now,expiry,approved,published,scheduled,created,started].every(Number.isFinite)||new Date(expiry).toISOString()!==p.validUntil||Math.max(approved,published,scheduled)>created||created>started||started>now||now>=expiry||expiry-created>3600000||original!==null&&immutable!==original)fail('ENTRY_PUBLIC_WINDOW');
    if(!pin)await verifyEntryPreparationRuns({scope,approved:Math.min(approved,published,scheduled),runId,get,fetcher,token:env.GITHUB_TOKEN});
    if(await proveMain(rev)!==true||clock()<now||clock()>=expiry||failed)fail('MAIN_CHANGED');
-   original=immutable;until=expiry;at=clock();if(!pin)pin=Object.freeze({...scope,runId,permitId:id,approvalId:p.approvalRecord,publicationId:p.publicationRecord,cronId:p.cronRecord,nrRefreshTransition:'retain'});return true;
+   original=immutable;until=expiry;at=clock();if(!pin)pin=Object.freeze({...scope,runId,permitId:id,approvalId:p.approvalRecord,publicationId:p.publicationRecord,cronId:p.cronRecord,ownerRecordsDigest:entryOwnerRecordsDigest(c,a,pub,cron),nrRefreshTransition:'retain'});return true;
   }catch(e){failed=true;throw e}finally{busy=false}
  };
  authorize.assertLocal=()=>{const n=clock();if(failed||busy||!Number.isFinite(at)||n<at||n-at>15000||n>=until)fail('LOCAL_PROOF');return true};
- const claim=()=>{authorize.assertLocal();if(claimed||!pin)fail('ORDINARY_RUN_CONSUMED');claimed=true;return pin};
+ const claim=()=>{authorize.assertLocal();if(claimed||!pin)fail('ORDINARY_RUN_CONSUMED');claimed=true;report('ENTRY_PUBLIC_AUTHORIZED_INTENT',{revision:pin.revision,runId:pin.runId,runNumber:pin.runNumber,permitId:pin.permitId,approvalId:pin.approvalId,publicationId:pin.publicationId,cronId:pin.cronId,ownerRecordsDigest:pin.ownerRecordsDigest});return pin};
  const mutation=async(which,w)=>{
   authorize.assertLocal();if(!claimed||which!==['UPLOAD','DEPLOY','CRON'][phase]||w?.revision!==pin.revision||w.sourceVersionHash!==pin.priorVersionHash||w.sourceDeploymentHash!==pin.priorDeploymentHash||w.assetDigest!==pin.assetDigest||!hex64(w.packageDigest)||w.packageDigest===pin.priorPackageDigest||bundle!==null&&bundle!==w.packageDigest)fail('ENTRY_MUTATION_AUTHORITY');
   bundle=w.packageDigest;phase++;return true;
@@ -337,7 +339,34 @@ function verifyEntryRecoveryStopLog(log,scope,{startedAt,endedAt}={}){
  }else if(!active||!exactKeys(cs.v,{state:cron?(ca?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',codeActivationVerified:true,retryAllowed:false}))bad();
  return Object.freeze({revision:scope.revision,packageDigest:p.packageDigest,assetDigest:scope.assetDigest,priorVersionHash:scope.priorVersionHash,priorDeploymentHash:scope.priorDeploymentHash,uploadIntentAt:up.v.intentAt,uploadAckHash:ua?.v.digest??null,deployIntentAt:dep?.v.intentAt??null,deployAckHash:da?.v.digest??null,cronIntentAt:cron?.v.intentAt??null,packageBytes:p.bytes,sourceIntentVerified:false,remoteAuthorized:false,retryAllowed:false,newApprovalRequired:true});
 }
-async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetcher,token}={}){
+// Historical proof only: a consumed/expired source permit is NEVER a new
+// grant. Match the original immutable owner records against the exact source
+// job's own authorized-intent log and the times of its actual mutation intents.
+async function verifyEntryHistoricalOwnerRecords({log,scope,run,job,witness,get}={}){
+ const bad=()=>fail('ENTRY_RECOVERY_OWNER_EVIDENCE');
+ if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024||typeof get!=='function'||!pos(run?.run_number)||!pos(run?.id)||job?.run_id!==run.id||witness?.revision!==scope?.revision)bad();
+ const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
+ const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ENTRY_PUBLIC_AUTHORIZED_INTENT ',idx=lines.map((l,i)=>l.startsWith(prefix)?i:-1).filter(i=>i>=0);
+ const upload=lines.findIndex(l=>l.startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_UPLOAD_INTENT '));
+ const pkg=lines.findIndex(l=>l.startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_PACKAGE_VERIFIED '));
+ if(idx.length!==1||pkg<0||upload<=pkg||idx[0]>=pkg)bad();
+ let evidence;try{evidence=JSON.parse(lines[idx[0]].slice(prefix.length))}catch{bad()}
+ const ids=[evidence?.permitId,evidence?.approvalId,evidence?.publicationId,evidence?.cronId];
+ if(!ids.every(pos)||new Set(ids).size!==4||!hex64(evidence.ownerRecordsDigest)||!exactKeys(evidence,{revision:scope.revision,runId:run.id,runNumber:run.run_number,permitId:ids[0],approvalId:ids[1],publicationId:ids[2],cronId:ids[3],ownerRecordsDigest:evidence.ownerRecordsDigest}))bad();
+ const records=[];for(const id of ids){const c=await get('/issues/comments/'+id,'ENTRY_RECOVERY_OWNER_RECORD');if(!entryOwnerRecord(c,id))bad();records.push(c)}
+ const [c,a,pub,cron]=records;
+ let p,expected,ab,pb,cb;try{p=JSON.parse(c.body);ab=JSON.parse(a.body);pb=JSON.parse(pub.body);cb=JSON.parse(cron.body);expected=entryPublicScope(scope.revision,run.run_number,p)}catch{bad()}
+ if(!exactKeys(scope,expected)||!exactKeys(p,{kind:'zs-prod-entry-public-permit-v1',approvalRecord:ids[1],publicationRecord:ids[2],cronRecord:ids[3],...expected,validUntil:p.validUntil})||
+  !exactKeys(ab,{kind:'zs-prod-entry-upload-approval-v1',...expected})||!exactKeys(pb,{kind:'zs-prod-entry-publication-approval-v1',...expected})||!exactKeys(cb,{kind:'zs-prod-entry-cron-approval-v1',...expected})||
+  entryOwnerRecordsDigest(c,a,pub,cron)!==evidence.ownerRecordsDigest)bad();
+ const [created,approved,published,scheduled]=records.map(v=>Date.parse(v.created_at)),expiry=Date.parse(p.validUntil),runStart=Date.parse(run.created_at),start=Date.parse(job.started_at),end=Date.parse(job.completed_at);
+ const intents=[witness.uploadIntentAt,...[witness.deployIntentAt,witness.cronIntentAt].filter(v=>v!==null)];
+ if(![created,approved,published,scheduled,expiry,runStart,start,end,...intents].every(Number.isSafeInteger)||new Date(expiry).toISOString()!==p.validUntil||
+  Math.max(approved,published,scheduled)>created||created>runStart||runStart>start||start>=expiry||expiry-created>3600000||end<start||
+  intents.some((v,i)=>v<start||v>end||v>=expiry||i>0&&v<intents[i-1]))bad();
+ return Object.freeze({historicalOwnerRecordsVerified:true,sourceIntentVerified:true,sourcePermitId:ids[0],sourceApprovalId:ids[1],sourcePublicationId:ids[2],sourceCronId:ids[3],sourceOwnerRecordsDigest:evidence.ownerRecordsDigest,remoteAuthorized:false,retryAllowed:false,newApprovalRequired:true});
+}
+async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetcher,token,verifyHistoricalOwner=false}={}){
  if(!pos(sourceRunId)||!pos(sourceJobId)||sourceRunId===sourceJobId||typeof get!=='function'||typeof fetcher!=='function')fail('ENTRY_RECOVERY_SOURCE');
  const r=await get('/actions/runs/'+sourceRunId,'ENTRY_RECOVERY_SOURCE_RUN'),j=await get('/actions/jobs/'+sourceJobId,'ENTRY_RECOVERY_SOURCE_JOB');
  const start=Date.parse(j?.started_at),end=Date.parse(j?.completed_at);
@@ -345,8 +374,11 @@ async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetche
  const log=await readPublicPushStageLog({fetcher,token,jobId:sourceJobId});
  if(log.requestedJobId!==sourceJobId)fail('ENTRY_RECOVERY_SOURCE');
  const w=verifyEntryRecoveryStopLog(log.content,scope,{startedAt:start,endedAt:end});
- // The caller still has to verify historical owner records against scope.
- return Object.freeze({...w,sourceRunId,sourceJobId,sourceLogDigest:require('node:crypto').createHash('sha256').update(log.content).digest('hex'),sourceJobVerified:true});
+ // A legacy read-only observation is not sufficient for future recovery.
+ // Require the explicit full historical proof for any new recovery authority.
+ if(typeof verifyHistoricalOwner!=='boolean')fail('ENTRY_RECOVERY_OWNER_EVIDENCE');
+ const ownerProof=verifyHistoricalOwner?await verifyEntryHistoricalOwnerRecords({log:log.content,scope,run:r,job:j,witness:w,get}):{};
+ return Object.freeze({...w,...ownerProof,sourceRunId,sourceJobId,sourceLogDigest:require('node:crypto').createHash('sha256').update(log.content).digest('hex'),sourceJobVerified:true});
 }
 function verifyPublicPrechangeStopLog(log,revision){
  const bad=()=>fail('PUBLIC_RESUME_LOG');

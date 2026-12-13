@@ -641,6 +641,38 @@ async function entryRecoveryEvidenceRegression(){
   else{await assert.rejects(read);assert.equal(logReads,fault==='bad-log'?1:0);}
  }
  console.log('PRODUCTION_ENTRY_RECOVERY_SOURCE_OFFLINE: exact failed source job/log, timed intents, partial ACK and stop provenance; never a new permit PASS');
+ const {entryPublicScope}=require('../scripts/app-native-production-normal-execution.cjs');
+ const full=entryPublicScope(revision,60,{schemaRunId:93000001,schemaJobId:93000002,menu14RunId:93000003,menu14JobId:93000004,menu15RunId:93000005,menu15JobId:93000006,menu14Digest:'1'.repeat(64),menu15Digest:'2'.repeat(64)});
+ const ids=[93000010,93000011,93000012,93000013],stamp=n=>new Date(n).toISOString();
+ const mk=(id,body,at)=>({id,issue_url:'https://api.github.com/repos/'+repo+'/issues/731',author_association:'OWNER',user:{id:ownerId,login:'hitoriojisan52',type:'User'},created_at:stamp(at),updated_at:stamp(at),body:JSON.stringify(body)});
+ const records=[mk(ids[0],{kind:'zs-prod-entry-public-permit-v1',approvalRecord:ids[1],publicationRecord:ids[2],cronRecord:ids[3],...full,validUntil:stamp(start+500)},start-2000),...['upload','publication','cron'].map((k,i)=>mk(ids[i+1],{kind:'zs-prod-entry-'+k+'-approval-v1',...full},start-3000))];
+ const digest=rows=>require('node:crypto').createHash('sha256').update(JSON.stringify(rows.flatMap(c=>[c.body,c.created_at]))).digest('hex');
+ const authIntent={revision,runId,runNumber:60,permitId:ids[0],approvalId:ids[1],publicationId:ids[2],cronId:ids[3],ownerRecordsDigest:digest(records)};
+ const fullPkg=line('PUBLIC_PACKAGE_VERIFIED',{revision,packageDigest,assetDigest:full.assetDigest,bytes:1000});
+ const fullUp=line('PUBLIC_UPLOAD_INTENT',{sourceVersionHash:full.priorVersionHash,sourceDeploymentHash:full.priorDeploymentHash,packageDigest,assetDigest:full.assetDigest,intentAt:start+100});
+ for(const fault of ['none','missing','duplicate','late-marker','wrong-run','wrong-digest','edited','wrong-owner','wrong-kind','wrong-scope','expired-at-intent','same-id','wrong-run-number']){
+  const rows=records.map(c=>({...c})),intent={...authIntent};
+  if(fault==='wrong-run')intent.runId++;
+  if(fault==='wrong-run-number')intent.runNumber++;
+  if(fault==='wrong-digest')intent.ownerRecordsDigest='0'.repeat(64);
+  if(fault==='edited')rows[1].updated_at=stamp(start-2500);
+  if(fault==='wrong-owner')rows[2].user={...rows[2].user,id:1};
+  if(fault==='wrong-kind')rows[2].body=JSON.stringify({...JSON.parse(rows[2].body),kind:'zs-prod-entry-upload-approval-v1'});
+  if(fault==='wrong-scope')rows[3].body=JSON.stringify({...JSON.parse(rows[3].body),menu15Digest:'0'.repeat(64)});
+  if(fault==='expired-at-intent')rows[0].body=JSON.stringify({...JSON.parse(rows[0].body),validUntil:stamp(start+50)});
+  if(fault==='same-id')intent.cronId=intent.approvalId;
+  if(['wrong-kind','wrong-scope','expired-at-intent'].includes(fault))intent.ownerRecordsDigest=digest(rows);
+  const marker=line('ENTRY_PUBLIC_AUTHORIZED_INTENT',intent),log=(fault==='missing'?[fullPkg,fullUp,stop('UPLOAD',1)]:fault==='late-marker'?[fullPkg,marker,fullUp,stop('UPLOAD',1)]:[marker,...(fault==='duplicate'?[marker]:[]),fullPkg,fullUp,stop('UPLOAD',1)]).join('\n');
+  const run={id:runId,workflow_id:442113753,run_number:60,head_sha:revision,head_branch:'main',event:'workflow_dispatch',run_attempt:1,status:'completed',conclusion:'failure',actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},path:workflow,created_at:stamp(start-1000),updated_at:stamp(end+1000)};
+  const job={id:jobId,run_id:runId,head_sha:revision,name:'deploy_closed',status:'completed',conclusion:'failure',run_attempt:1,started_at:stamp(start),completed_at:stamp(end)};
+  let ownerReads=0;const get=async p=>{if(p==='/actions/runs/'+runId)return run;if(p==='/actions/jobs/'+jobId)return job;const match=/^\/issues\/comments\/(\d+)$/.exec(p);assert.ok(match,p);ownerReads++;return rows.find(c=>c.id===Number(match[1]));};
+  const fetcher=async(u,o)=>u.startsWith('https://api.github.com/')?new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/log'}}):new Response(log);
+  const read=()=>readEntryRecoverySource({scope:full,sourceRunId:runId,sourceJobId:jobId,get,fetcher,token:'g'.repeat(32),verifyHistoricalOwner:true});
+  if(fault==='none'){const v=await read();assert.equal(v.historicalOwnerRecordsVerified,true);assert.equal(v.sourceIntentVerified,true);assert.equal(v.sourcePermitId,ids[0]);assert.equal(v.remoteAuthorized,false);assert.equal(v.retryAllowed,false);assert.equal(v.newApprovalRequired,true);assert.equal(ownerReads,4);}
+  else await assert.rejects(read,/ENTRY_RECOVERY_OWNER_EVIDENCE/);
+ }
+ console.log('PRODUCTION_ENTRY_HISTORICAL_OWNER_OFFLINE: consumed source approval/permit, exact authorized intent and timestamp/digest, no new grant PASS');
+
 }
 async function entryPublicAuthRegression(){
  const api=require('../scripts/app-native-production-normal-execution.cjs'),repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflow='.github/workflows/app-native-production-normal-closed.yml',schemaWorkflow='.github/workflows/app-native-production-last-access-schema.yml',runId=91000050,runNumber=60,permitId=91000051,approvalId=91000052,pubId=91000053,cronId=91000054;
