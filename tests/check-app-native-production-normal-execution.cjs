@@ -608,6 +608,40 @@ async function recovery53AuthFixture(fault){
  const a=await make();assert.equal(await a(),true);const pin=mod.exports.fixturePublicProductionPushClaim(a);assert.equal(pin.nrRefreshTransition,'retain');assert.equal(pin.nrRecovery.versionHash,'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b');assert.equal(pin.nrRecovery.revision,recoveryRevision);assert.equal(pin.readPolicy,undefined);assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(a),/CONSUMED/);assert.equal(await a(),true);assert.equal(downloads,1);
 }
 
+async function entryRecoveryEvidenceRegression(){
+ const {verifyEntryRecoveryStopLog,readEntryRecoverySource}=require('../scripts/app-native-production-normal-execution.cjs'),repo='hitoriojisan52/zenryoku-smash-staging',ownerId=357278270,repositoryId=1459765623,runId=92000001,jobId=92000002,workflow='.github/workflows/app-native-production-normal-closed.yml';
+ const scope={revision,priorVersionHash:'1'.repeat(64),priorDeploymentHash:'2'.repeat(64),assetDigest:'3'.repeat(64)},packageDigest='4'.repeat(64),version='5'.repeat(64),deployment='6'.repeat(64),start=now-10000,end=now;
+ const line=(name,v)=>new Date(now-1000).toISOString()+' PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' '+JSON.stringify(v),pkg=line('PUBLIC_PACKAGE_VERIFIED',{revision,packageDigest,assetDigest:scope.assetDigest,bytes:1000});
+ const payload={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest,assetDigest:scope.assetDigest};
+ const upload=line('PUBLIC_UPLOAD_INTENT',{...payload,intentAt:start+100}),ua=line('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:version}),deploy=line('PUBLIC_DEPLOY_INTENT',{...payload,intentAt:start+200}),da=line('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:deployment}),active=line('ENTRY_CODE_ACTIVATION_VERIFIED',{versionHash:version,deploymentHash:deployment,packageDigest,assetDigest:scope.assetDigest,cronConfigured:false}),cron=line('ENTRY_CRON_INTENT',{versionHash:version,deploymentHash:deployment,cronCount:3,intentAt:start+300}),ca=line('ENTRY_CRON_ACK_NOT_FINAL',{cronCount:3});
+ const stop=(phase,n)=>line('PUBLIC_STOP_NO_RETRY',{phase,mutationAttempts:n,retryAllowed:false}),cs=state=>line('ENTRY_CRON_STOP_NO_RETRY',{state,codeActivationVerified:true,retryAllowed:false}),verify=xs=>verifyEntryRecoveryStopLog(xs.join('\n'),scope,{startedAt:start,endedAt:end});
+ for(const [ls,expected] of [
+  [[pkg,upload,stop('UPLOAD',1)],[null,null,null,null]],
+  [[pkg,upload,ua,stop('CREATED_READBACK',1)],[version,null,null,null]],
+  [[pkg,upload,ua,stop('DEPLOY',1)],[version,null,null,null]],
+  [[pkg,upload,ua,deploy,stop('DEPLOY',2)],[version,start+200,null,null]],
+  [[pkg,upload,ua,deploy,da,stop('FINAL_READBACK',2)],[version,start+200,deployment,null]],
+  [[pkg,upload,ua,deploy,da,active,cs('not-sent')],[version,start+200,deployment,null]],
+  [[pkg,upload,ua,deploy,da,active,cron,cs('sent-ack-unconfirmed')],[version,start+200,deployment,start+300]],
+  [[pkg,upload,ua,deploy,da,active,cron,ca,cs('acknowledged-readback-incomplete')],[version,start+200,deployment,start+300]]
+ ]){
+  const v=verify(ls);assert.deepEqual([v.uploadAckHash,v.deployIntentAt,v.deployAckHash,v.cronIntentAt],expected);assert.equal(v.uploadIntentAt,start+100);assert.equal(v.packageDigest,packageDigest);assert.equal(v.retryAllowed,false);assert.equal(v.sourceIntentVerified,false);
+ }
+ for(const ls of [
+  [pkg,upload], [pkg,upload,upload,stop('UPLOAD',1)], [pkg,upload,deploy,stop('DEPLOY',2)], [pkg,upload,ua,stop('FINAL_READBACK',1)], [pkg,upload,ua,deploy,da,active,ca,cs('acknowledged-readback-incomplete')], [pkg,upload,ua,deploy,da,active,cron,cs('not-sent')], [pkg,upload,ua,deploy,da,active,cron,ca,cs('sent-ack-unconfirmed')], [pkg,upload,stop('UPLOAD',2)], [pkg,upload,ua,stop('UPLOAD',1),'PRODUCTION_ENTRY_PUBLIC_RESULT {}'], [pkg,line('PUBLIC_UPLOAD_INTENT',{...payload,intentAt:end+1}),stop('UPLOAD',1)], [pkg,line('PUBLIC_UPLOAD_INTENT',{...payload,packageDigest:'0'.repeat(64),intentAt:start+100}),stop('UPLOAD',1)], [pkg,upload,stop('UPLOAD',1),ua]
+ ])assert.throws(()=>verify(ls),/ENTRY_RECOVERY_LOG/);
+ for(const fault of ['none','wrong-job','wrong-sha','source-success','wrong-owner','bad-log','bad-redirect']){
+  const stamp=n=>new Date(n).toISOString(),run={id:runId,workflow_id:442113753,head_sha:fault==='wrong-sha'?'0'.repeat(40):revision,head_branch:'main',event:'workflow_dispatch',run_attempt:1,status:'completed',conclusion:fault==='source-success'?'success':'failure',actor:{id:fault==='wrong-owner'?1:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},path:workflow,created_at:stamp(start-1000),updated_at:stamp(end+1000)};
+  const job={id:jobId,run_id:runId,head_sha:revision,name:fault==='wrong-job'?'offline':'deploy_closed',status:'completed',conclusion:'failure',run_attempt:1,started_at:stamp(start),completed_at:stamp(end)};
+  let logReads=0;
+  const get=async p=>{assert.ok(['/actions/runs/'+runId,'/actions/jobs/'+jobId].includes(p));return p.includes('/runs/')?run:job};
+  const fetcher=async(u,o)=>{assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');if(u.startsWith('https://api.github.com/'))return new Response(null,{status:302,headers:{location:fault==='bad-redirect'?'https://wrong.invalid/log':'https://fixture.actions.githubusercontent.com/log'}});assert.equal(o.headers,undefined);logReads++;return new Response(fault==='bad-log'?'invalid':[pkg,upload,stop('UPLOAD',1)].join('\n'));};
+  const read=()=>readEntryRecoverySource({scope,sourceRunId:runId,sourceJobId:jobId,get,fetcher,token:'g'.repeat(32)});
+  if(fault==='none'){const v=await read();assert.equal(v.sourceJobVerified,true);assert.equal(v.sourceIntentVerified,false);assert.equal(v.sourceRunId,runId);assert.equal(v.sourceJobId,jobId);assert.match(v.sourceLogDigest,/^[a-f0-9]{64}$/);assert.equal(v.retryAllowed,false);assert.equal(logReads,1);}
+  else{await assert.rejects(read);assert.equal(logReads,fault==='bad-log'?1:0);}
+ }
+ console.log('PRODUCTION_ENTRY_RECOVERY_SOURCE_OFFLINE: exact failed source job/log, timed intents, partial ACK and stop provenance; never a new permit PASS');
+}
 async function entryPublicAuthRegression(){
  const api=require('../scripts/app-native-production-normal-execution.cjs'),repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflow='.github/workflows/app-native-production-normal-closed.yml',schemaWorkflow='.github/workflows/app-native-production-last-access-schema.yml',runId=91000050,runNumber=60,permitId=91000051,approvalId=91000052,pubId=91000053,cronId=91000054;
  const scope=api.entryPublicScope(revision,runNumber,{schemaRunId:91000001,schemaJobId:91000002,menu14RunId:91000003,menu14JobId:91000004,menu15RunId:91000005,menu15JobId:91000006,menu14Digest:'1'.repeat(64),menu15Digest:'2'.repeat(64)});
@@ -1567,6 +1601,7 @@ async function observeOrdinary(mode,initialRelease=false){
  await publicRunnerFixture('receipt-protocol');
  await publicRunnerFixture('receipt-schema');
  for(const fault of [null,'quota','drift','unknown-deploy','health'])await publicRunnerFixture(fault,true);
+ await entryRecoveryEvidenceRegression();
  await entryPublicAuthRegression();
  for(const fault of [null,'quota','receipt-schema','drift','unknown-upload','unknown-deploy','deny-publication','health','deny-cron','unknown-cron','cron-ack','cron-drift'])await publicRunnerFixture(fault,false,true);
  console.log('PRODUCTION_ENTRY_PUBLIC_RUNNER_FIXTURE: actual shared transport and fixed entry bundle/SQL, separate publication denial and unknown-stop PASS');
