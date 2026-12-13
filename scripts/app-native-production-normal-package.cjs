@@ -13,6 +13,8 @@ const fail=c=>{throw Error('PRODUCTION_NORMAL_PACKAGE_NO_GO_'+c)};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const moduleName='d1-staging/app-native/production-normal.bundle.mjs';
 const initialReleaseModuleName='d1-staging/app-native/production-initial-release.candidate.mjs';
+// Separate from the two modules accepted by existing live executors.
+const entryReleaseModuleName='d1-staging/app-native/production-entry.offline-candidate.mjs';
 const closedFlag='ZS_APP_PRODUCTION_RELEASE_ENABLED';
 const expectedRetained=Object.freeze(['PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256']);
 const assetBinding='APP_NATIVE_PDF_ASSETS';
@@ -31,6 +33,13 @@ function initialReleaseConnectionPlan(input,{messagingBotId,linkedBotId}={}){
  if(!/^U[0-9a-f]{32}$/i.test(messagingBotId||'')||messagingBotId!==linkedBotId)fail('FRIENDSHIP_LINK');
  const plain={APP_NATIVE_MESSAGING_CHANNEL_ID:target.messagingChannelId,APP_NATIVE_MESSAGING_BOT_ID:messagingBotId,APP_NATIVE_LINE_FRIENDSHIP_BOT_ID:linkedBotId,APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true',APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'true',ZS_APP_PRODUCTION_MESSAGING_ENABLED:'true',ZS_APP_PRODUCTION_MENU_ENABLED:'true',ZS_APP_PRODUCTION_CRON_ENABLED:'true',APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true',...Object.fromEntries(['MEMBER_PUBLIC_ENABLED','ENABLED','STORE_ENABLED','IMAGE_ENABLED','MANAGED_ENABLED','MUTATIONS_ENABLED','VALIDATION_ONLY'].map(k=>['APP_NATIVE_MY_SMASH_'+k,'true']))};
  return Object.freeze({desiredPlain:Object.freeze(plain),requiredSecretNames:Object.freeze(['APP_NATIVE_MESSAGING_SECRET']),releaseFlagRequired:'true',webhook:target.origin+'/d1-app/v1/line/webhook',callback:target.callback,fullEndpoint:target.fullEndpoint,cron:Object.freeze(['0 15 * * *','0-9 3 * * *']),requiredEvidence:Object.freeze(['version-7-pin','friendship-schema-exact','initial-registration-preserved','production-line-identity-and-independent-bot-link','closed-and-rollback-ready','separate-publication-approval']),deploymentAllowed:false,publicationAllowed:false});
+}
+// Offline binding delta only. No secret values, API body, transport or
+// permission. All existing settings stay under the old exact binding verifier.
+function offlineEntryReleaseConnectionPlan(input,{messagingBotId,linkedBotId}={}){
+ const existing=initialReleaseConnectionPlan(input,{messagingBotId,linkedBotId});
+ const entryFlags=Object.freeze({APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'false',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'});
+ return Object.freeze({entryFlags,cron:Object.freeze([...existing.cron,'*/5 * * * *']),requiredEvidence:Object.freeze(['fixed-source-and-active-version','exact-additive-entry-schema','V12-and-registration-preserved','V14-and-V15-exact-definitions-aliases-image-hashes','production-line-identity-and-independent-bot-link','separate-cron-and-publication-approval','old-version-and-menu-rollback-ready']),remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
 }
 function bindingPlan(input,{seed,lineSecret,lastAccessSchemaVerified=false}={}){
  const publicPlan=publicBindingPlan(input,{lastAccessSchemaVerified});
@@ -65,12 +74,16 @@ function materializeBundle(options){return buildBundle(options,false);}
  // Build the exact initial-release candidate with the existing pinned toolchain.
  // Deliberately incompatible with the existing closed upload contract.
  function materializeInitialReleaseBundle(options){return buildBundle(options,true);}
- function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease){
+ // This builder is called only by offline regression. The different main
+ // module name is rejected by the current production upload contracts.
+ function materializeOfflineEntryReleaseBundle(options){return buildBundle(options,true,true);}
+ function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false){
  if(!path.isAbsolute(root)||!path.isAbsolute(dir)||!path.isAbsolute(runtimeDir)||!Number.isFinite(Date.parse(builtAt))||new Date(builtAt).toISOString()!==builtAt)fail('BUILD_CONFIG');
- const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=(initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=(entryRelease?require('./app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources:initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
  const sourceRoot=path.join(dir,'src'),out=path.join(dir,'out');
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
  const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'line-messaging.mjs':g.messagingAlias,'runtime-identity.mjs':g.runtimeIdentity};
+ if(entryRelease)Object.assign(gen,{'line-friendship.mjs':g.friendship,'tournament-entry-navigation.mjs':g.navigation,'tournament-entry-native.mjs':g.entryNative});
  for(const [p,s] of Object.entries(gen))fs.writeFileSync(path.join(sourceRoot,base,p),s);
  const nr=prepareBuildAssets(root),assets=convertNormalAssets(g,nr.assets),tags=nrDeliveryEtags(assets);
  const pdf=pdfPlan(loadPdfAssets(pdfDist));
@@ -95,7 +108,7 @@ function materializeBundle(options){return buildBundle(options,false);}
  const bytes=Buffer.byteLength(source);
  if(!bytes||bytes>64*1024*1024)fail('BUNDLE_SIZE');
  if(!source.includes(closedFlag)||!source.includes('production_not_approved')||!source.includes('PRODUCTION_NOT_APPROVED'))fail('BUNDLE_FENCE');
- const main=initialRelease?initialReleaseModuleName:moduleName;
+ const main=entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
  return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={publicBindingPlan,initialReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};
