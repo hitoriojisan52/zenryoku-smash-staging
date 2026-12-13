@@ -157,6 +157,7 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  };
  reportStage('initial_snapshot');
  const prior=await snapshot(),current=prior.records.filter(r=>names.has(r.name)),currentAliases=prior.links.filter(r=>aliases.has(r.richMenuAliasId)),created=new Map();
+ const entryEvidence=()=>rev4?{catalogDigest:sha(Buffer.from(JSON.stringify(entries.map(([k,definition])=>[definition,created.get(k),aliasFor(k),sha(images.get(groups.get(k)))])))),imageGroupDigests:Object.fromEntries([...images].map(([k,v])=>[k,sha(v)]))}:{};
  if(rev4){
   if(prior.webhook?.active!==true||prior.webhook.endpoint!==target.origin+'/d1-app/v1/line/webhook'||prior.defaultState!=='api_set')fail();
   // Existing production V12 and registration must be present and exact.
@@ -213,7 +214,7 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
    created.set(k,richMenuId);
   }
   if(!m.same(prior,await snapshot()))fail();
-  return {created:0,reused:menuCount,aliasesCreated:0,images:imageCount,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
+  return {created:0,reused:menuCount,aliasesCreated:0,images:imageCount,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false,...entryEvidence()};
  }
  if(prior.records.length+menuCount>1000||prior.links.length+menuCount>1000)fail();
  reportStage('create_and_image');
@@ -233,6 +234,6 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  reportStage('verify_final');
  const final=await snapshot();
  if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId'),links:sort([...prior.links,...newAliases],'richMenuAliasId')},final))fail();
- return {created:menuCount,reused:0,aliasesCreated:menuCount,images:imageCount,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false,...(allowDefaultUnobservable?{defaultState:final.defaultState,defaultIdentityVerified:false,defaultWriteAttempts:0}: {})};
+ return {created:menuCount,reused:0,aliasesCreated:menuCount,images:imageCount,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false,...entryEvidence(),...(allowDefaultUnobservable?{defaultState:final.defaultState,defaultIdentityVerified:false,defaultWriteAttempts:0}: {})};
 }
 module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareProductionLineMenuCandidate,prepareProductionEntryLineMenuCandidate,prepareOfflineEntryMenuRegistration,productionLineMenuTarget};
