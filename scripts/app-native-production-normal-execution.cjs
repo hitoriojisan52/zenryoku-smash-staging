@@ -432,7 +432,13 @@ async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clo
  const claim=()=>{authorize.assertLocal();if(claimed||!pin)fail('ENTRY_RECOVERY_CONSUMED');claimed=true;return pin};
  // No mutation capability/transport exported. Provider proof must bind
  // actual active hashes, cron count, original code, roster and catalog.
- entryRecoveryAuthorizations.set(authorize,{claim});return authorize;
+ const used=new Set();
+ const mutation=async(phase,w)=>{
+  if(!claimed||!pin||!['CRON','ROLLBACK'].includes(phase)||used.has(phase)||phase==='CRON'&&(pin.cronCount!==3||used.size!==0)||phase==='ROLLBACK'&&pin.cronCount===3&&!used.has('CRON')||
+   !exactKeys(w,{sourceRunId:pin.sourceRunId,activeVersionHash:pin.activeVersionHash,activeDeploymentHash:pin.activeDeploymentHash,priorVersionHash:pin.priorVersionHash})||await authorize()!==true)fail('ENTRY_RECOVERY_MUTATION_AUTHORITY');
+  used.add(phase);return true;
+ };
+ entryRecoveryAuthorizations.set(authorize,{claim,mutation});return authorize;
 }
 function verifyPublicPrechangeStopLog(log,revision){
  const bad=()=>fail('PUBLIC_RESUME_LOG');
@@ -1658,10 +1664,11 @@ async function runAuthorizedInitialReleaseVersionUpload({env,authorize,proveMain
 // package and immutable-version contracts. No configuration or business SQL.
 async function runAuthorizedPublicOrdinaryCandidate(options){return runAuthorizedPublicCandidate(options,false)}
 async function runAuthorizedEntryPublicCandidate(options){return runAuthorizedPublicCandidate(options,true)}
+async function runAuthorizedEntryRecoveryCandidate(options){return runAuthorizedPublicCandidate(options,'recovery')}
 async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..')}={},entryMode){
- const auth=(entryMode?entryPublicAuthorizations:publicOrdinaryAuthorizations).get(authorize);
+ const restoring=entryMode==='recovery',auth=(restoring?entryRecoveryAuthorizations:entryMode?entryPublicAuthorizations:publicOrdinaryAuthorizations).get(authorize);
  if(!auth||typeof proveMain!=='function'||await authorize()!==true)fail('PUBLIC_RUNNER_NOT_ACTIVE');
- const pin=auth.claim(),account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
+ const grant=auth.claim(),pin=restoring?Object.freeze({...grant,...entryPublicPrior,nrRefreshTransition:'retain'}):grant,account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  if(!/^[a-f0-9]{32}$/.test(account||'')||![token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))||pin.revision!==env.GITHUB_SHA)fail('PUBLIC_CONFIG');
  const {pins:apac}=require('./app-native-production-release-surface.cjs');
  const {verifyDatabases}=require('./app-native-production-apac-migration.cjs');
@@ -1695,7 +1702,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  const prepared=await supplyVersionInputs({env,read:p=>fs.readFileSync(path.join(root,p),'utf8'),proveMain,verifyPreparation:authorize,fetcher:metaFetch,githubFetcher,state:'public-apac-pair'});
  const preparedInput={...prepared.privateTarget,databaseId:apac.database},target=validateProductionTarget(preparedInput);
  if(prepared.expectedTarget?.workerId!==workerId||targetCommitment(prepared.expectedTarget)!==targetHash||prepared.privateTarget.databaseId!==apac.sourceDb||target.accountId!==account||target.revision!==pin.revision||prepared.receiptMetadataVerified!==true||prepared.receiptHistoryVerified!==true||prepared.lineConsoleEvidenceVerified!==true||prepared.receiptLiveProbePerformed!==false||prepared.lineAuthenticationVerified!==false)fail('PUBLIC_METADATA');
- const input=pin.nrRecovery?{...preparedInput,revision:pin.nrRecovery.revision}:preparedInput;
+ const input=restoring?{...preparedInput,revision:grant.sourceRevision}:pin.nrRecovery?{...preparedInput,revision:pin.nrRecovery.revision}:preparedInput;
  // #1094: read-only signed probes before normal version/activation mutations.
  // No CF/D1 calls or retries, no bootstrap, no receipt/claim/file writes.
  // Existing preparation, metadata, authorization and quota gates remain.
@@ -1706,7 +1713,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  const pins={targetHash:targetCommitment({accountId:account,workerId,databaseId:target.databaseId}),sourceRevision:pin.priorRevision,activeVersionHash:pin.priorVersionHash,activeDeploymentHash:pin.priorDeploymentHash,packageDigest:pin.priorPackageDigest,assetDigest:pin.assetDigest,activeNumber:pin.activeNumber,versionCount:pin.versionCount,deploymentCount:pin.deploymentCount,priorTagPrefix:pin.priorTagPrefix,nrRefreshTransition:pin.nrRefreshTransition};
  // Approved HEAD/tree only. Build tool receives no production credentials.
  let pack;
- if(!pin.nrRecovery){
+ if(!pin.nrRecovery&&!restoring){
  const exec=require('node:child_process').execFileSync,dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prod-public-'));
  try{
   const clean=()=>exec('git',['-C',root,'status','--porcelain','--untracked-files=all','--','d1-staging','scripts'],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:10000}).trim()==='';
@@ -1717,7 +1724,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   if(await proveMain(pin.revision)!==true||!clean())fail('PUBLIC_SOURCE');
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
  report('PUBLIC_PACKAGE_VERIFIED',{revision:pin.revision,packageDigest:pack.digest,assetDigest:pack.pdf.digest,bytes:pack.bytes});
- }else report('PUBLIC_RECOVERY_PIN',{revision:pin.nrRecovery.revision,versionHash:pin.nrRecovery.versionHash,packageDigest:pin.nrRecovery.packageDigest});
+ }else if(!restoring)report('PUBLIC_RECOVERY_PIN',{revision:pin.nrRecovery.revision,versionHash:pin.nrRecovery.versionHash,packageDigest:pin.nrRecovery.packageDigest});
  phase=pin.nrRecovery?'UPLOADED':'BEFORE';
  const bounded=async(url,o,credential)=>{rate.before();const r=await transport(url,o);rate.after({headers:r.headers,credential,status:r.status});return r};
  const fresh=async()=>{
@@ -1745,6 +1752,55 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   confirmBracket(pre,await fresh(),report);
   return b;
  };
+ // Recovery: do not rebuild or execute historical code. Read exact
+ // immutable deployed bytes and compare the original source-job package
+ // digest/length, module name and retained PDF manifest before any mutation.
+ if(restoring){
+  const {entryReleaseModuleName,pdfPlan}=require('./app-native-production-normal-package.cjs'),witness=grant.witness;
+  let base=null,priorId=null,nextId=null;
+  phase='RECOVERY_BEFORE';
+  const observeRecovery=async(stage)=>{
+   if(phase!==stage||await authorize()!==true)fail('ENTRY_RECOVERY_OBSERVATION_PHASE');
+   const w=verifyWorker(complete(await get({path:wl}),1)[0]),dbs=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(dbs);
+   const database=dbs.result.find(d=>d.uuid===target.databaseId),wp='workers/workers/'+workerId,versions=await get({path:wp+'/versions?page=1&per_page=100'}),deployments=await get({path:sp+'/deployments?page=1&per_page=100'});
+   const vs=complete(versions,pin.versionCount+1),prior=vs.find(v=>v.number===pin.activeNumber),next=vs.find(v=>v.number===pin.activeNumber+1);
+   if(!validUuid(prior?.id)||!validUuid(next?.id)||versionHash(prior.id)!==pin.priorVersionHash||versionHash(next.id)!==grant.activeVersionHash||base&&(prior.id!==priorId||next.id!==nextId))fail('ENTRY_RECOVERY_VERSION');
+   priorId=prior.id;nextId=next.id;
+   const activeId=stage==='RECOVERY_ROLLED'?priorId:nextId;
+   const activeVersion=await read(sp+'/versions/'+activeId),version=await read(wp+'/versions/'+activeId+'?include=modules');
+   const settings=await read(sp+'/settings'),secrets=await read(sp+'/secrets'),subdomain=await read(sp+'/subdomain'),schedules=(await read(sp+'/schedules'))?.schedules;
+   let x;
+   if(!base){
+    const priorVersion=await read(wp+'/versions/'+priorId+'?include=modules'),priorView=await read(sp+'/versions/'+priorId);
+    const domains=await read('workers/domains?service='+encodeURIComponent(spec.worker)),scripts=await read('workers/scripts'),zones=complete(await get({path:zone,zone:true}),0),pages=complete(await get({path:'pages/projects?page=1&per_page=10'}),0);
+    if(priorView?.id!==priorId||priorView.number!==priorVersion.number)fail('ENTRY_RECOVERY_VERSION');
+    const m=version.modules?.find(v=>v.name===entryReleaseModuleName),code=Buffer.from(m?.content_base64||'','base64').toString('utf8'),digest=require('node:crypto').createHash('sha256').update(code).digest('hex'),pdf=pdfPlan(loadPdfAssets(env.ZS_RECEIPT_PDF_DIST));
+    if(digest!==witness.packageDigest||digest!==grant.sourcePackageDigest||Buffer.byteLength(code)!==witness.packageBytes||pdf.digest!==grant.assetDigest)fail('ENTRY_RECOVERY_PACKAGE');
+    pack={main:entryReleaseModuleName,modules:{[entryReleaseModuleName]:code},bytes:witness.packageBytes,digest,pdf,releaseAllowed:false,deploymentAllowed:false};
+    x={domains,scripts,zones,pages,priorVersion,priorBindings:priorView.resources?.bindings,candidateVersion:version,candidateBindings:activeVersion.resources?.bindings};
+   }else x={...base};
+   x={...x,accountId:account,database,worker:w,subdomain,schedules,settings,secrets,versions,deployments,version,activeVersion,bindings:activeVersion?.resources?.bindings,runtimeVersions:[version,activeVersion],schema:await schema(),now:window()};
+   if(!base)base=x;
+   phase=stage==='RECOVERY_BEFORE'?(grant.cronCount===3?'RECOVERY_CRON_READY':'RECOVERY_ROLLBACK_READY'):stage==='RECOVERY_CRON_READBACK'?'RECOVERY_ROLLBACK_READY':'RECOVERY_DONE';
+   return x;
+  };
+  // The package is derived from the initial immutable observation. The
+  // sequence receives a getter-backed object without any executable code.
+  const packView={};for(const k of ['main','modules','bytes','digest','pdf','releaseAllowed','deploymentAllowed'])Object.defineProperty(packView,k,{get:()=>pack?.[k],enumerable:true});
+  const request=async(url,o,kind)=>{
+   const cron=kind==='ENTRY_RECOVERY_CRON'&&phase==='RECOVERY_CRON_READY'&&url===prefix+sp+'/schedules'&&o.method==='PUT'&&o.body===JSON.stringify([{cron:'0 15 * * *'},{cron:'0-9 3 * * *'}]);
+   const rollback=kind==='ENTRY_RECOVERY_ROLLBACK'&&phase==='RECOVERY_ROLLBACK_READY'&&url===prefix+sp+'/deployments'&&o.method==='POST'&&validUuid(priorId)&&o.body===JSON.stringify({strategy:'percentage',versions:[{version_id:priorId,percentage:100}]});
+   if(!cron&&!rollback||o.redirect!=='manual')fail('ENTRY_RECOVERY_MUTATION_SCOPE');
+   authorize.assertLocal();requireFresh(lastRate,window());rate.before();phase=cron?'RECOVERY_CRON_READBACK':'RECOVERY_ROLLED';
+   const r=await transport(url,{...o,headers:{...o.headers,authorization:'Bearer '+token}});rate.afterMutation({headers:r.headers,status:r.status,globalName:lastRate.name});return r;
+  };
+  const publicGet=async(url,o)=>{if(++publicCalls>2||o.method!=='GET'||o.redirect!=='manual'||![target.origin+'/d1-app/v1/health',target.origin+'/d1-app/v1/auth/session'].includes(url)||o.headers?.authorization!==undefined)fail('PUBLIC_HTTP_PROBE_SCOPE');window();return fetcher(url,o)};
+  const sequence=createOfflineEntryRecoverySequence({input,workerId,pack:packView,pins,witness,scope:grant,authorize,authorizeMutation:auth.mutation,measure,fresh,clock:window,report,
+   readBefore:()=>observeRecovery('RECOVERY_BEFORE'),readCron:()=>observeRecovery('RECOVERY_CRON_READBACK'),readAfter:()=>observeRecovery('RECOVERY_ROLLED'),request,publicGet,reserve:(mutations,reads)=>calls+mutations+reads<=100});
+  const result=await sequence();
+  if(phase!=='RECOVERY_DONE'||publicCalls!==2)fail('ENTRY_RECOVERY_FINAL');
+  return Object.freeze({...result,state:'entry-code-cron-recovery-verified-menu-pending',revision:grant.revision,sourceRevision:grant.sourceRevision,apiCalls:calls,rowsRead,publicChecks:publicCalls,completeRecoveryVerified:false});
+ }
  const observe=async(expectedPhase,id)=>{
   if(phase!==expectedPhase||await authorize()!==true)fail('PUBLIC_OBSERVATION_PHASE');
   const w=verifyWorker(complete(await get({path:wl}),1)[0]),dbs=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(dbs);
@@ -2350,4 +2406,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryScope,entryRecoveryAuthorization,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};

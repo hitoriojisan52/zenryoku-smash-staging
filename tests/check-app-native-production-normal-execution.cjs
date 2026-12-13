@@ -674,7 +674,8 @@ async function entryRecoveryEvidenceRegression(){
  console.log('PRODUCTION_ENTRY_HISTORICAL_OWNER_OFFLINE: consumed source approval/permit, exact authorized intent and timestamp/digest, no new grant PASS');
  // Separate recovery grant: old source approval is deliberately expired
  // at the new run, but source intent occurred before expiry.
- const {entryRecoveryScope,entryRecoveryAuthorization}=require('../scripts/app-native-production-normal-execution.cjs');
+ const {entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate}=require('../scripts/app-native-production-normal-execution.cjs');
+ await assert.rejects(()=>runAuthorizedEntryRecoveryCandidate({env,authorize:async()=>true,proveMain:async()=>true,fetcher:async()=>{throw Error('MUST_NOT_CALL_PROVIDER')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
  const currentId=93000020,currentNumber=61,newPermit=93000021,newApproval=93000022,atNow=end+5000,newRev='d'.repeat(40)===revision?'e'.repeat(40):'d'.repeat(40);
  const fullUa=line('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:version}),fullDeploy=line('PUBLIC_DEPLOY_INTENT',{sourceVersionHash:full.priorVersionHash,sourceDeploymentHash:full.priorDeploymentHash,packageDigest,assetDigest:full.assetDigest,intentAt:start+200}),fullDa=line('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:deployment});
  const recoveryLog=[line('ENTRY_PUBLIC_AUTHORIZED_INTENT',authIntent),fullPkg,fullUp,fullUa,fullDeploy,fullDa,stop('FINAL_READBACK',2)].join('\n');
