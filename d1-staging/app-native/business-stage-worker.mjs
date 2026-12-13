@@ -91,7 +91,8 @@ export async function handleBusinessStage(req,env,options={}){
   }
   if(u.pathname===LINE_WEBHOOK_PATH){
    if(!liffOnly||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))return reply(404,{ok:false,error:'not_found'});
-   return await handleLineWebhook(req,env,{...options,entryMenuValidation:stageMenu});
+   options={...options,entryMenuValidation:stageMenu};
+   return await handleLineWebhook(req,env,options);
   }
   const guestEnabled=liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.ZS_APP_STAGE_GUEST_ENABLED==='true';
   if(scheduleOnly&&options.legacyAssets&&req.method==='GET'&&u.pathname.startsWith('/d1-app/')){
@@ -142,7 +143,8 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  // Only the exact menu tick may retain the core flags. All other scheduled
  // events continue through the original publication fence.
  const stageMenu=controller?.cron===ENTRY_MENU_CRON&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);
- if(entryReleasePaused(env,options)&&!stageMenu)env=entryReleaseEnvironment(env);
+ if(stageMenu)options={...options,entryReleasePaused:false};
+ if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
  let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
