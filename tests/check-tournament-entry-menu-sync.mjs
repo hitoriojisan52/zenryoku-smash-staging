@@ -18,6 +18,10 @@ raw.exec("UPDATE app_entry_tournaments SET recruitment_open=0");assert.equal((aw
 // The event day (JST) closes the generation, not UTC midnight.
 ms=Date.parse('2026-12-31T14:59:59.999Z');assert.equal((await reconcileEntryMenus(args)).processed,0);
 ms+=1;await reconcileEntryMenus(args);await reconcileEntryMenus(args);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===false));
+// Actual schedule view: an individual option on a later date keeps the band.
+raw.exec("INSERT INTO app_entry_schedule_overrides(tournament_id,category_id,rank_key,event_date) VALUES('cup','s','','2027-01-03')");
+calls=[];await reconcileEntryMenus(args);await reconcileEntryMenus(args);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===true));
+raw.exec("DELETE FROM app_entry_schedule_overrides WHERE tournament_id='cup'");calls=[];await reconcileEntryMenus(args);await reconcileEntryMenus(args);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===false));
 // Second overlapping invocation is skipped; generation changes abort stale work.
 raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-02',recruitment_deadline=NULL");let overlap;
 await reconcileEntryMenus({...args,syncUser:async(t,d,sub,f,state)=>{overlap=await reconcileEntryMenus(args);raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-01'");await state();return 'linked'}});assert.equal(overlap.skipped,true);assert.equal(raw.prepare("SELECT lease_id FROM app_entry_menu_sync").get().lease_id,null);
