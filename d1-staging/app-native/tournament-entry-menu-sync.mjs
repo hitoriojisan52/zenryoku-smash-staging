@@ -1,6 +1,6 @@
 // Bounded reconciliation of already linked registered users. No broadcast,
 // bulk/default menu mutation, follower-list enumeration, or extra message use.
-import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
+import {entryMenuVisible} from './tournament-entry-notice.mjs';
 const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
 const subject=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
 export const ENTRY_MENU_CRON='*/5 * * * *';
@@ -35,7 +35,7 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
  if(!entryMenuSyncEnabled(env)||!menuReady?.(env))return {ok:true,skipped:true};
  const db=env.APP_NATIVE_BFF_DB,now=clock().getTime(),lease=crypto.randomUUID();
  if(!Number.isSafeInteger(now)||now<0)throw Error('ENTRY_MENU_SYNC_TIME');
- const mode=Number(await entryRecruitmentOpen(db,new Date(now)));
+ const mode=Number(await entryMenuVisible(db,new Date(now)));
  // Idle runs are read-only. Newly registered users are picked up on a later
  // tick even if the global recruitment mode did not change.
  const [idle]=await batch(db,[q(db,`SELECT s.generation,s.desired,s.lease_until_ms,s.blocked_until_ms,EXISTS(SELECT 1 FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation WHERE m.active=1 AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2)) AS pending FROM app_entry_menu_sync s WHERE singleton_key='entry'`)]);
@@ -45,7 +45,7 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
  const [,rows]=await batch(db,[q(db,`UPDATE app_entry_menu_sync SET generation=generation+CASE WHEN desired<>? THEN 1 ELSE 0 END,desired=?,lease_id=?,lease_until_ms=? WHERE singleton_key='entry' AND lease_until_ms<=? AND blocked_until_ms<=? AND ${ready}`,mode,mode,lease,now+60000,now,now),q(db,leaseSql)]);
  const job=rows[0];if(job?.lease_id!==lease)return {ok:true,skipped:true};
  let processed=0,failed=0,unlinked=0,changed=0,blockedUntil=0,halt=false;
- const stillCurrent=async()=>{const x=await q(db,leaseSql).first();return x?.lease_id===lease&&x.generation===job.generation&&x.lease_until_ms>clock().getTime()&&Number(await entryRecruitmentOpen(db,clock()))===mode;};
+ const stillCurrent=async()=>{const x=await q(db,leaseSql).first();return x?.lease_id===lease&&x.generation===job.generation&&x.lease_until_ms>clock().getTime()&&Number(await entryMenuVisible(db,clock()))===mode;};
  const deadline=AbortSignal.timeout(18000);
  const bounded=async(url,options={})=>{
   if(halt||deadline.aborted)throw Error('ENTRY_MENU_SYNC_STOP');
