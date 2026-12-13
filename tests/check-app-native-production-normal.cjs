@@ -763,14 +763,14 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
      const people2=people.slice(0,2),{effectiveDutySql}=await import('../d1-staging/app-native/effective-role.mjs'),roleSql="SELECT CASE WHEN m.active<>1 THEN 'registration' WHEN m.is_admin=1 THEN 'admin' WHEN "+effectiveDutySql(false)+" THEN 'manager' ELSE 'member' END AS role FROM members m WHERE m.line_user_id=?";
      for(const fault of ['none','wrong-subject','write','row-limit','query-limit','sql','no-data','role-shape','scope','transport']){
       let calls=0,stop=false;
-      const query=async({sql,params})=>{calls++;if(fault==='transport'&&calls>1)throw Error('fixture transport');const rows=sql===rosterSql?people2:[{role:fault==='role-shape'?'owner':'admin'}];return {success:true,errors:[],result:[{success:true,results:rows,meta:{rows_read:fault==='row-limit'?2049:rows.length,rows_written:fault==='write'?1:0}}]};};
+      const query=async({sql,params})=>{calls++;if(fault==='transport'&&calls>1)throw Error('fixture transport');const rows=sql===rosterSql?people2:[{role:fault==='role-shape'?'owner':'admin'}];return {success:true,errors:[],result:[{success:true,results:rows,meta:{...(fault==='no-data'&&calls>1?{}:{rows_read:fault==='row-limit'?2049:rows.length}),rows_written:fault==='write'?1:0}}]};};
       const a=await createEntryRollbackReadDb({query,assertScope:async()=>!stop,maxQueries:fault==='query-limit'?1:60});
       const read=()=>a.db.prepare(rosterSql).bind().all();
       if(['write','row-limit'].includes(fault)){await assert.rejects(read);assert.equal(a.stats().terminal,true);continue}
       await read();
       if(fault==='scope')stop=true;
       const r=()=>a.db.prepare(fault==='sql'?'DELETE FROM members':roleSql).bind(fault==='wrong-subject'?'U'+'f'.repeat(32):people2[0].line_user_id).first();
-      if(['none','no-data'].includes(fault)){assert.deepEqual(await r(),{role:'admin'});assert.equal(a.stats().rowsWritten,0);}
+      if(fault==='none'){assert.deepEqual(await r(),{role:'admin'});assert.equal(a.stats().rowsWritten,0);}
       else{await assert.rejects(r);const n=calls;await assert.rejects(a.assertHealthy);await assert.rejects(r);assert.equal(calls,n);}
      }
      // Real roster executor + strict adapter, fixed provider only.
