@@ -9,11 +9,19 @@ const SNAPSHOTS=new Set(['/info','/channel/webhook/endpoint','/richmenu/list','/
 const MISSING=new Set(['/channel/webhook/endpoint','/user/all/richmenu']);
 const fail=()=>{throw Error('PRODUCTION_MENU_TRANSPORT_NO_GO')};
 const json=x=>JSON.stringify(x);
-function createLineMenuTransport({fetcher,token,entries,inspectOnly=false,allowDefaultUnobservable=false}={}){
- if(typeof inspectOnly!=='boolean'||typeof allowDefaultUnobservable!=='boolean'||inspectOnly&&allowDefaultUnobservable||typeof fetcher!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!Array.isArray(entries)||entries.length!==MAX_MENUS)fail();
+function createLineMenuTransport(options){return createLineMenuTransportFor(options,12)}
+// Separate offline-only fixed scope; the original V12 API never accepts it.
+function createOfflineEntryMenuTransport(options,version){if(![14,15].includes(version))fail();return createLineMenuTransportFor(options,version)}
+function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,allowDefaultUnobservable=false}={},version){
+ const rev4=version!==12,maxMenus=rev4?24:MAX_MENUS,maxPosts=rev4?72:MAX_POSTS;
+ if(rev4&&(inspectOnly||allowDefaultUnobservable))fail();
+ if(typeof inspectOnly!=='boolean'||typeof allowDefaultUnobservable!=='boolean'||inspectOnly&&allowDefaultUnobservable||typeof fetcher!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!Array.isArray(entries)||entries.length!==maxMenus)fail();
  const byName=new Map(),byAlias=new Map(),created=new Map(),prior=new Map(),readable=new Set(),sent=new Set();
+ const keys=new Set();
+ if(rev4)for(const [role,available] of [['member',['member']],['manager',['member','manager']],['admin',['member','manager','admin']]])for(const h of ['h','n'])for(const tab of available)for(let step=0;step<(h==='h'&&tab==='member'?5:1);step++)keys.add(role+'-'+h+'-'+tab+(tab==='member'?'-'+step:''));
+ if(rev4&&keys.size!==maxMenus)fail();
  for(const e of entries){
-  if(!e||typeof e.alias!=='string'||!/^zs-prd-[a-z0-9_-]{1,25}$/.test(e.alias)||typeof e.definition?.name!=='string'||!/^ZS-D1-PRD-(?:v12-.+|sky-registration)$/.test(e.definition.name)||byName.has(e.definition.name)||byAlias.has(e.alias))fail();
+  if(!e||typeof e.alias!=='string'||!/^zs-prd-[a-z0-9_-]{1,25}$/.test(e.alias)||typeof e.definition?.name!=='string'||(rev4?!keys.has(e.definition.name.slice(('ZS-D1-PRD-v'+version+'-').length))||!e.definition.name.startsWith('ZS-D1-PRD-v'+version+'-')||e.alias!=='zs-prd-v'+version+'-'+e.definition.name.slice(('ZS-D1-PRD-v'+version+'-').length):!/^ZS-D1-PRD-(?:v12-.+|sky-registration)$/.test(e.definition.name))||byName.has(e.definition.name)||byAlias.has(e.alias))fail();
   const v=Object.freeze({name:e.definition.name,alias:e.alias,body:json(e.definition)});
   byName.set(v.name,v);byAlias.set(v.alias,v);
  }
@@ -30,7 +38,7 @@ function createLineMenuTransport({fetcher,token,entries,inspectOnly=false,allowD
    if(isGet){
     if(o.body!==undefined||!(isData?image&&inventory&&readable.has(image[1]):SNAPSHOTS.has(p)))fail();
    }else{
-    if(inspectOnly||!inventory||++posts>MAX_POSTS)fail();
+    if(inspectOnly||!inventory||++posts>maxPosts)fail();
     if(isData){
      if(!image||!created.has(image[1])||o.headers['content-type']!=='image/png'||!(o.body instanceof Uint8Array)||o.body.byteLength<100||o.body.byteLength>1000000)fail();
      intent='image:'+image[1];
@@ -79,4 +87,4 @@ function createLineMenuTransport({fetcher,token,entries,inspectOnly=false,allowD
   }catch{terminal=true;fail()}finally{busy=false}
  };
 }
-module.exports={createLineMenuTransport,MAX_CALLS,MAX_POSTS};
+module.exports={createLineMenuTransport,createOfflineEntryMenuTransport,MAX_CALLS,MAX_POSTS};
