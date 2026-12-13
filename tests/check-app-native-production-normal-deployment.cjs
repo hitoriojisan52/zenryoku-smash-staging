@@ -412,6 +412,38 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const rolled=pub.verifyOfflineEntryReleaseActivation({plan:entryObserved.rollbackPlan,observation:entryRolled,notBefore:entryAt});
  assert.equal(rolled.state,'entry-code-rollback-observed');assert.equal(rolled.activeVersion,20);assert.equal(rolled.schemaPreserved,true);assert.equal(rolled.menuReconciliationRequired,true);assert.equal(rolled.rollbackPlan,undefined);
  console.log('PRODUCTION_ENTRY_VERSION_OFFLINE: exact prepared schema, inherited secrets, distinct module upload/readback, activation and code-only rollback, old Cron and menu reconciliation required PASS');
+ {
+  const {createOfflineEntryPublicUpdateSequence,createPublicOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+  assert.throws(()=>createOfflineEntryPublicUpdateSequence({}),/ENTRY_SEQUENCE_SCOPE/);
+  for(const scenario of ['success','deny-upload','deny-deploy','missing-quota','stale-rest','unknown-upload','unknown-deploy','readback-drift','schema-drift','health-fail']){
+   let clockNow=deployedAt,tag=null;const writes=[],permits=[],reports=[];
+   const authorize=async()=>true;authorize.assertLocal=()=>true;
+   const measure=async()=>{const observedAt=new Date(clockNow).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:200,rowsWritten:10,withinReserve:scenario!=='missing-quota'},worker:{observedAt,day,requests:10,withinReserve:true}}};
+   const getCreated=()=>({...entryCreated,created:{...entryNew,annotations:{'workers/tag':tag}},now:clockNow});
+   const getAfter=()=>{const v=getCreated().created;return {...entryAfter,version:v,activeVersion:v,created:v,now:clockNow}};
+   const opts={input:entryArgs.input,workerId:entryArgs.workerId,pack:entryPack,pins:entryPins,authorize,measure,clock:()=>clockNow,
+    authorizeEntryMutation:async(phase,w)=>{permits.push(phase);assert.equal(w.packageDigest,entryPack.digest);assert.equal(w.revision,newRevision);return !(scenario==='deny-upload'&&phase==='UPLOAD'||scenario==='deny-deploy'&&phase==='DEPLOY')},
+    readBefore:async()=>scenario==='schema-drift'?publicBefore:entryPrepared,
+    readCreated:async()=>scenario==='readback-drift'?{...getCreated(),createdBindings:newBindings}:getCreated(),
+    readAfter:async()=>getAfter(),
+    request:async(url,o,kind)=>{
+     assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
+     if(kind==='PUBLIC_UPLOAD'){assert.ok(url.endsWith('/versions?bindings_inherit=strict'));writes.push('UPLOAD');const meta=JSON.parse(await o.body.get('metadata').text());tag=meta.annotations['workers/tag'];assert.equal(meta.main_module,entryReleaseModuleName);clockNow=deployedAt+2000;if(scenario==='unknown-upload')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:vId(21),number:21}});}
+     assert.equal(kind,'PUBLIC_DEPLOY');assert.ok(url.endsWith('/deployments'));writes.push('DEPLOY');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(21),percentage:100}]});clockNow=entryAt;if(scenario==='unknown-deploy')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:entryHistory[0].id}});
+    },
+    publicGet:async(url,o)=>{assert.equal(o.method,'GET');return url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:!(scenario==='health-fail'&&writes.length===2)}):Response.json({ok:false,error:'unauthorized'},{status:401});},
+    fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:clockNow-(scenario==='stale-rest'?1000:0)}),reserve:()=>true,report:(name,data)=>reports.push({name,data})};
+   const run=createOfflineEntryPublicUpdateSequence(opts);
+   if(scenario==='success'){const result=await run();assert.equal(result.state,'entry-code-update-offline-verified');assert.equal(result.healthVerified,true);assert.equal(result.remoteAuthorized,false);assert.equal(result.activationEvidence.state,'entry-code-deployment-observed');}
+   else await assert.rejects(run);
+   const expected=['deny-upload','missing-quota','stale-rest','schema-drift'].includes(scenario)?[]:['deny-deploy','unknown-upload','readback-drift'].includes(scenario)?['UPLOAD']:['UPLOAD','DEPLOY'];
+   assert.deepEqual(writes,expected,scenario);
+   const count=writes.length;await assert.rejects(run,/REPEAT_NO_RETRY/);assert.equal(writes.length,count);
+   if(scenario==='success'){assert.deepEqual(permits,['UPLOAD','DEPLOY']);await assert.rejects(createPublicOrdinaryUpdateSequence(opts),/PACKAGE/);}
+  }
+  console.log('PRODUCTION_ENTRY_SEQUENCE_OFFLINE: shared existing execution, separate mutation grants, measured quota/REST, exact readback, health, no retry PASS');
+ }
+
 
  }
 
