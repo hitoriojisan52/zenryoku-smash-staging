@@ -17,7 +17,7 @@ const {verifyNormalReceiptCompatibility}=require('./app-native-production-receip
 const {configurationStatus}=require('./app-native-production-initialization-config.cjs');
 const {loadPdfAssets}=require('./native-receipt-pdf-assets.cjs');
 const {materializeBundle,materializeInitialReleaseBundle}=require('./app-native-production-normal-package.cjs');
-const {prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,ordinarySettingsEvidence,prepareExistingVersionDeployment,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,initialReleaseClosedRecoveryInventory,verifyInitialReleaseClosedRecovery,verifyInitialReleaseFriendshipObservation,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
+const {prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,ordinarySettingsEvidence,prepareExistingVersionDeployment,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPrior,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,initialReleaseClosedRecoveryInventory,verifyInitialReleaseClosedRecovery,verifyInitialReleaseFriendshipObservation,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets}=require('./app-native-production-normal-deployment.cjs');
 const {deploymentCommitment}=require('./app-native-production-initialization-package.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-closed.yml',approvalRecord=7439382763,priorRun=47533653066,priorRevision='6d545249c0d176e7394c924c704aafd06191eff2';
@@ -161,7 +161,7 @@ function entryPublicMode(event){
 function entryPublicScope(revision,runNumber,prepared){
  const schema=require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan(),keys=['schemaRunId','schemaJobId','menu14RunId','menu14JobId','menu15RunId','menu15JobId'],ids=keys.map(k=>prepared?.[k]);
  if(!sha40(revision)||revision===entryPublicPrior.priorRevision||!pos(runNumber)||!ids.every(pos)||new Set(ids).size!==ids.length||!hex64(prepared?.menu14Digest)||!hex64(prepared?.menu15Digest)||prepared.menu14Digest===prepared.menu15Digest)fail('ENTRY_PREPARATION_SCOPE');
- return Object.freeze({revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,...entryPublicPrior,entryPlanDigest:schema.digest,entrySchemaDigest:schema.afterDigest,...Object.fromEntries(keys.map(k=>[k,prepared[k]])),menu14Digest:prepared.menu14Digest,menu15Digest:prepared.menu15Digest});
+ return Object.freeze({revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,...entryPublicPrior,entryPlanDigest:schema.digest,entrySchemaDigest:schema.afterDigest,cronChange:'add-entry-five-minute-only',...Object.fromEntries(keys.map(k=>[k,prepared[k]])),menu14Digest:prepared.menu14Digest,menu15Digest:prepared.menu15Digest});
 }
 function verifyEntryPreparationLog(log,kind,scope){
  const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
@@ -198,20 +198,20 @@ async function entryPublicAuthorization({env,event,proveMain,fetcher=fetch,clock
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'ENTRY_PUBLIC_PERMIT');if(!record(c,id))fail('ENTRY_PUBLIC_RECORD');
    const p=parse(c),scope=entryPublicScope(rev,runNumber,p);
-   if(![p.approvalRecord,p.publicationRecord].every(pos)||new Set([id,p.approvalRecord,p.publicationRecord]).size!==3||!exactKeys(p,{kind:'zs-prod-entry-public-permit-v1',approvalRecord:p.approvalRecord,publicationRecord:p.publicationRecord,...scope,validUntil:p.validUntil}))fail('ENTRY_PUBLIC_PERMIT');
-   const a=await get('/issues/comments/'+p.approvalRecord,'ENTRY_UPLOAD_APPROVAL'),pub=await get('/issues/comments/'+p.publicationRecord,'ENTRY_PUBLICATION_APPROVAL'),r=await get('/actions/runs/'+runId,'ENTRY_PUBLIC_RUN'),prod=await get('/branches/production','ENTRY_PUBLIC_REF');
-   if(!record(a,p.approvalRecord)||!record(pub,p.publicationRecord)||!exactKeys(parse(a),{kind:'zs-prod-entry-upload-approval-v1',...scope})||!exactKeys(parse(pub),{kind:'zs-prod-entry-publication-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('ENTRY_PUBLIC_APPROVAL');
-   const now=clock(),expiry=Date.parse(p.validUntil),approved=Date.parse(a.created_at),published=Date.parse(pub.created_at),created=Date.parse(c.created_at),started=Date.parse(r.created_at),immutable=JSON.stringify([c.body,c.created_at,a.body,a.created_at,pub.body,pub.created_at]);
-   if(![now,expiry,approved,published,created,started].every(Number.isFinite)||new Date(expiry).toISOString()!==p.validUntil||Math.max(approved,published)>created||created>started||started>now||now>=expiry||expiry-created>3600000||original!==null&&immutable!==original)fail('ENTRY_PUBLIC_WINDOW');
-   if(!pin)await verifyEntryPreparationRuns({scope,approved:Math.min(approved,published),runId,get,fetcher,token:env.GITHUB_TOKEN});
+   if(![p.approvalRecord,p.publicationRecord,p.cronRecord].every(pos)||new Set([id,p.approvalRecord,p.publicationRecord,p.cronRecord]).size!==4||!exactKeys(p,{kind:'zs-prod-entry-public-permit-v1',approvalRecord:p.approvalRecord,publicationRecord:p.publicationRecord,cronRecord:p.cronRecord,...scope,validUntil:p.validUntil}))fail('ENTRY_PUBLIC_PERMIT');
+   const a=await get('/issues/comments/'+p.approvalRecord,'ENTRY_UPLOAD_APPROVAL'),pub=await get('/issues/comments/'+p.publicationRecord,'ENTRY_PUBLICATION_APPROVAL'),cron=await get('/issues/comments/'+p.cronRecord,'ENTRY_CRON_APPROVAL'),r=await get('/actions/runs/'+runId,'ENTRY_PUBLIC_RUN'),prod=await get('/branches/production','ENTRY_PUBLIC_REF');
+   if(!record(a,p.approvalRecord)||!record(pub,p.publicationRecord)||!record(cron,p.cronRecord)||!exactKeys(parse(cron),{kind:'zs-prod-entry-cron-approval-v1',...scope})||!exactKeys(parse(a),{kind:'zs-prod-entry-upload-approval-v1',...scope})||!exactKeys(parse(pub),{kind:'zs-prod-entry-publication-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('ENTRY_PUBLIC_APPROVAL');
+   const now=clock(),expiry=Date.parse(p.validUntil),approved=Date.parse(a.created_at),published=Date.parse(pub.created_at),scheduled=Date.parse(cron.created_at),created=Date.parse(c.created_at),started=Date.parse(r.created_at),immutable=JSON.stringify([c.body,c.created_at,a.body,a.created_at,pub.body,pub.created_at,cron.body,cron.created_at]);
+   if(![now,expiry,approved,published,scheduled,created,started].every(Number.isFinite)||new Date(expiry).toISOString()!==p.validUntil||Math.max(approved,published,scheduled)>created||created>started||started>now||now>=expiry||expiry-created>3600000||original!==null&&immutable!==original)fail('ENTRY_PUBLIC_WINDOW');
+   if(!pin)await verifyEntryPreparationRuns({scope,approved:Math.min(approved,published,scheduled),runId,get,fetcher,token:env.GITHUB_TOKEN});
    if(await proveMain(rev)!==true||clock()<now||clock()>=expiry||failed)fail('MAIN_CHANGED');
-   original=immutable;until=expiry;at=clock();if(!pin)pin=Object.freeze({...scope,runId,permitId:id,approvalId:p.approvalRecord,publicationId:p.publicationRecord,nrRefreshTransition:'retain'});return true;
+   original=immutable;until=expiry;at=clock();if(!pin)pin=Object.freeze({...scope,runId,permitId:id,approvalId:p.approvalRecord,publicationId:p.publicationRecord,cronId:p.cronRecord,nrRefreshTransition:'retain'});return true;
   }catch(e){failed=true;throw e}finally{busy=false}
  };
  authorize.assertLocal=()=>{const n=clock();if(failed||busy||!Number.isFinite(at)||n<at||n-at>15000||n>=until)fail('LOCAL_PROOF');return true};
  const claim=()=>{authorize.assertLocal();if(claimed||!pin)fail('ORDINARY_RUN_CONSUMED');claimed=true;return pin};
  const mutation=async(which,w)=>{
-  authorize.assertLocal();if(!claimed||which!==['UPLOAD','DEPLOY'][phase]||w?.revision!==pin.revision||w.sourceVersionHash!==pin.priorVersionHash||w.sourceDeploymentHash!==pin.priorDeploymentHash||w.assetDigest!==pin.assetDigest||!hex64(w.packageDigest)||w.packageDigest===pin.priorPackageDigest||bundle!==null&&bundle!==w.packageDigest)fail('ENTRY_MUTATION_AUTHORITY');
+  authorize.assertLocal();if(!claimed||which!==['UPLOAD','DEPLOY','CRON'][phase]||w?.revision!==pin.revision||w.sourceVersionHash!==pin.priorVersionHash||w.sourceDeploymentHash!==pin.priorDeploymentHash||w.assetDigest!==pin.assetDigest||!hex64(w.packageDigest)||w.packageDigest===pin.priorPackageDigest||bundle!==null&&bundle!==w.packageDigest)fail('ENTRY_MUTATION_AUTHORITY');
   bundle=w.packageDigest;phase++;return true;
  };
  entryPublicAuthorizations.set(authorize,{claim,mutation});return authorize;
@@ -1489,7 +1489,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  const api='https://api.cloudflare.com/client/v4/',prefix=api+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker;
  const zone='zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const rate=createBoundedReadRate({report}),start=clock(),day=new Date(start).toISOString().slice(0,10);
- let calls=0,workerId=null,phase='METADATA',candidateId=null,lastRate=null,publicCalls=0,rowsRead=0;
+ let calls=0,workerId=null,phase='METADATA',candidateId=null,lastRate=null,publicCalls=0,rowsRead=0,entryAfter=null;
  const window=()=>{const n=clock();if(!Number.isSafeInteger(n)||n<start||n-start>600000||new Date(n).toISOString().slice(0,10)!==day)fail('PUBLIC_WINDOW');return n};
  const transport=async(url,o)=>{
   window();if(++calls>100||o?.redirect!=='manual')fail('PUBLIC_HTTP_SCOPE');
@@ -1578,7 +1578,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    if(!validUuid(created?.id)||versionHash(created.id)!==pin.nrRecovery.versionHash)fail('PUBLIC_RECOVERY_VERSION');
    id=created.id;candidateId=id;
   }
-  const activeId=expectedPhase==='DEPLOYED'?id:prior.id;
+  const activeId=expectedPhase==='DEPLOYED'||entryMode&&expectedPhase==='CRON_WRITTEN'?id:prior.id;
   if(!validUuid(activeId)||expectedPhase!=='BEFORE'&&(!validUuid(id)||vs.find(v=>v.number===pin.activeNumber+1)?.id!==id))fail('PUBLIC_VERSION');
   const activeVersion=await read(sp+'/versions/'+activeId),version=await read(wp+'/versions/'+activeId+'?include=modules');
   const subdomain=await read(sp+'/subdomain'),domains=await read('workers/domains?service='+encodeURIComponent(spec.worker)),schedules=(await read(sp+'/schedules'))?.schedules,scripts=await read('workers/scripts');
@@ -1590,7 +1590,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    x.created=created;x.createdBindings=bindingVersion.resources?.bindings;x.runtimeVersions.push(created,bindingVersion);
   }
   x.schema=await schema();x.now=window();
-  phase=expectedPhase==='BEFORE'?'UPLOAD_READY':expectedPhase==='UPLOADED'?'DEPLOY_READY':'DONE';
+  phase=expectedPhase==='BEFORE'?'UPLOAD_READY':expectedPhase==='UPLOADED'?'DEPLOY_READY':expectedPhase==='CRON_WRITTEN'?'CRON_DONE':'DONE';
   return x;
  };
  const request=async(url,o,kind)=>{
@@ -1608,11 +1608,40 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   window();return fetcher(url,o);
  };
  const sequence=(entryMode?createOfflineEntryPublicUpdateSequence:createPublicOrdinaryUpdateSequence)({input,workerId,pack,pins,recovery:pin.nrRecovery,readPolicy:pin.readPolicy,authorize,...(entryMode?{authorizeEntryMutation:auth.mutation}:{}),measure,fresh,clock:window,report,
-  readBefore:()=>observe(pin.nrRecovery?'UPLOADED':'BEFORE'),readCreated:id=>{candidateId=id;return observe('UPLOADED',id)},readAfter:id=>{if(id!==candidateId)fail('PUBLIC_CREATED_ID');return observe('DEPLOYED',id)},request,publicGet,reserve:(mutations,reads)=>calls+mutations+reads<=100});
+  readBefore:()=>observe(pin.nrRecovery?'UPLOADED':'BEFORE'),readCreated:id=>{candidateId=id;return observe('UPLOADED',id)},readAfter:async id=>{if(id!==candidateId)fail('PUBLIC_CREATED_ID');const x=await observe('DEPLOYED',id);if(entryMode)entryAfter=x;return x},request,publicGet,reserve:(mutations,reads)=>calls+mutations+reads+(entryMode?27:0)<=100});
  const result=await sequence();
  if(phase!=='DONE'||publicCalls!==4)fail('PUBLIC_FINAL');
  const {activationEvidence,...safeResult}=result;
- return {...safeResult,...(entryMode?{state:'entry-code-update-verified',cronConfigured:false,menuReconciliationRequired:true,realDeviceVerified:false}:{}),revision:input.revision,...(pin.nrRecovery?{executionRevision:pin.revision,recoveredExistingVersion:true}:{}),sourceRevision:pin.priorRevision,packageDigest:pin.nrRecovery?pin.nrRecovery.packageDigest:pack.digest,assetDigest:pin.nrRecovery?pin.nrRecovery.assetDigest:pack.pdf.digest,apiCalls:calls,rowsRead,publicChecks:publicCalls};
+ let cronResult=null;
+ if(entryMode){
+  // Do not log internal handles or raw bindings. Successful code switch
+  // remains distinguishable from a later configuration failure.
+  report('ENTRY_CODE_ACTIVATION_VERIFIED',{versionHash:result.versionHash,deploymentHash:result.deploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest,cronConfigured:false});
+  let sent=false,ack=false;
+  try{
+   if(!entryAfter||!activationEvidence||calls+27>100||await authorize()!==true)fail('ENTRY_CRON_BUDGET');
+   // Immutable code + complete current inventories and schedules rechecked
+   // before the single fixed PUT; reuse the just verified binding snapshot.
+   const x={...entryAfter,versions:await get({path:'workers/workers/'+workerId+'/versions?page=1&per_page=100'}),deployments:await get({path:sp+'/deployments?page=1&per_page=100'}),schedules:(await read(sp+'/schedules'))?.schedules,now:window()};
+   const plan=prepareOfflineEntryCronTransition({activation:activationEvidence,observation:x,operation:'enable'}),expected=['0 15 * * *','0-9 3 * * *','*/5 * * * *'];
+   if(plan.method!=='PUT'||plan.path!==sp+'/schedules'||plan.body!==JSON.stringify(expected.map(cron=>({cron}))))fail('ENTRY_CRON_SCOPE');
+   const q=await measure();verifyCombinedQuota(q,window(),pin.readPolicy);
+   if(await authorize()!==true||await auth.mutation('CRON',Object.freeze({revision:target.revision,sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest}))!==true)fail('ENTRY_CRON_AUTH');
+   if(calls+23>100)fail('ENTRY_CRON_BUDGET');
+   const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window(),pin.readPolicy);authorize.assertLocal();rate.before();
+   report('ENTRY_CRON_INTENT',{versionHash:result.versionHash,deploymentHash:result.deploymentHash,cronCount:3});
+   phase='CRON_WRITTEN';sent=true;
+   const response=await transport(prefix+plan.path,{method:'PUT',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:plan.body,signal:AbortSignal.timeout(30000)});
+   const body=await response.json();
+   if(!okEnvelope(body)||!Array.isArray(body.result?.schedules)||JSON.stringify(body.result.schedules.map(x=>x?.cron).sort())!==JSON.stringify(expected.slice().sort()))fail('ENTRY_CRON_ACK');
+   ack=true;report('ENTRY_CRON_ACK_NOT_FINAL',{cronCount:3});mutationRate(response.headers,pre,report,0);rate.afterMutation({headers:response.headers,status:response.status,globalName:pre.name});confirmBracket(pre,await fresh(),report);
+   const observed=await observe('CRON_WRITTEN',candidateId);
+   cronResult=verifyOfflineEntryCronTransition({plan,observation:observed});
+   verifyCombinedQuota(await measure(),window(),pin.readPolicy);
+   if(phase!=='CRON_DONE'||await authorize()!==true)fail('ENTRY_CRON_FINAL');
+  }catch(e){report('ENTRY_CRON_STOP_NO_RETRY',{state:sent?(ack?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',codeActivationVerified:true,retryAllowed:false});throw e;}
+ }
+ return {...safeResult,...(entryMode?{state:'entry-code-and-cron-update-verified',cronConfigured:true,cronCount:cronResult.cronCount,scheduledExecutionVerified:false,configurationWrites:1,menuReconciliationRequired:true,realDeviceVerified:false}:{}),revision:input.revision,...(pin.nrRecovery?{executionRevision:pin.revision,recoveredExistingVersion:true}:{}),sourceRevision:pin.priorRevision,packageDigest:pin.nrRecovery?pin.nrRecovery.packageDigest:pack.digest,assetDigest:pin.nrRecovery?pin.nrRecovery.assetDigest:pack.pdf.digest,apiCalls:calls,rowsRead,publicChecks:publicCalls};
 }
 
 async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
