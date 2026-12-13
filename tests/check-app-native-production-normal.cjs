@@ -465,6 +465,74 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const notify={cron:live.BUSINESS_STAGE_NOTIFICATION_CRON,scheduledTime:daily.scheduledTime};
   assert.deepEqual(await live.handleProductionScheduledCandidate(notify,{...cronEnv,APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:undefined},{clock:at,fetchImpl:fake}),{ok:true,skipped:true});
   assert.equal(cronWrites,0);assert.equal(calls,2);assert.equal(writes,0);
+  // #731 intermediate production-core source candidate only. The existing
+  // package builder still uses the original V12/closed generators.
+  const core=require('../scripts/app-native-production-entry-core.cjs').prepareOfflineEntryCoreSources(input,read);
+  const coreDir=path.join(dir,'entry-core-fixture');
+  fs.cpSync(path.join(root,'d1-staging'),path.join(coreDir,'d1-staging'),{recursive:true});
+  const coreFiles={'production-normal.generated.mjs':core.worker,'production-auth.generated.mjs':core.auth,'production-rich-menu-tabs.generated.mjs':core.tabs,'production-rich-menu.generated.mjs':core.menus,'production-line-messaging.generated.mjs':core.messaging,'line-messaging.mjs':core.messagingAlias,'runtime-identity.mjs':core.runtimeIdentity,'line-friendship.mjs':core.friendship,'tournament-entry-navigation.mjs':core.navigation,'tournament-entry-native.mjs':core.entryNative};
+  for(const [p,src] of Object.entries(coreFiles))fs.writeFileSync(path.join(coreDir,base,p),src);
+  const loadCore=p=>import(pathToFileURL(path.join(coreDir,base,p)).href);
+  const coreWorker=await loadCore('production-normal.generated.mjs'),coreIdentity=await loadCore('runtime-identity.mjs'),coreLine=await loadCore('line-messaging.mjs'),coreNotice=await loadCore('notifications.mjs'),coreFriend=await loadCore('line-friendship.mjs'),coreNav=await loadCore('tournament-entry-navigation.mjs'),coreNative=await loadCore('tournament-entry-native.mjs');
+  const coreEnv={...relEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'false'};
+  assert.equal(core.releaseAllowed,false);assert.equal(core.deploymentAllowed,false);
+  assert.equal(live.initialReleaseReady(coreEnv),false);
+  assert.equal(coreWorker.initialReleaseReady(coreEnv),true);
+  assert.equal(coreWorker.initialReleaseReady(relEnv),true);
+  assert.equal(coreIdentity.productionEntryCoreReady(relEnv),false);
+  assert.equal(coreIdentity.productionEntryCoreReady(coreEnv),true);
+  assert.equal(coreLine.messagingReady(coreEnv),true);
+  assert.equal(coreNotice.notificationFollowSendEnabled(coreEnv),true);
+  assert.equal(coreNotice.applicationNotificationSendEnabled(coreEnv),true);
+  assert.equal(coreNotice.notificationSendEnabled(coreEnv),false);
+  const coreFriendEnv={...coreEnv,APP_NATIVE_LINE_FRIENDSHIP_OBSERVATION_ENABLED:'true'};
+  assert.equal(coreWorker.initialReleaseReady(coreFriendEnv),true);
+  assert.equal(coreFriend.friendshipObservationEnabled(coreFriendEnv),true);
+  assert.equal(coreFriend.friendshipObservationEnabled({...coreFriendEnv,APP_NATIVE_LINE_FRIENDSHIP_BOT_ID:'U'+'d'.repeat(32)}),false);
+  const coreReadStart=reads;
+  for(const patch of [{APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:undefined},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_UNKNOWN_ENABLED:'true'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{APP_NATIVE_LIFF_ID:'9000000001-Wrong123'},{ZS_APP_STAGE_AUTH_ONLY:'true'},{ZS_APP_STAGE_CRON_ENABLED:'true'},{APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:'9000000001-Tall1234'},{ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'}]){
+   const wrong={...coreEnv,...patch};
+   assert.equal(coreIdentity.productionEntryCoreReady(wrong),false);
+   assert.equal(coreWorker.initialReleaseReady(wrong),false);
+   assert.equal((await coreWorker.handleProductionBusiness(req('/d1-app/v1/health'),wrong)).status,503);
+  }
+  assert.equal(reads,coreReadStart);
+  assert.equal((await coreWorker.default.fetch(req('/d1-app/'),coreEnv)).status,503);
+  assert.throws(()=>coreWorker.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
+  assert.equal((await coreWorker.handleProductionBusiness(req('/d1-app/v1/health'),coreEnv)).status,200);
+  assert.equal((await coreWorker.handleProductionBusiness(req('/d1-app/v1/tournament-entry/list','POST'),relEnv)).status,404);
+  for(const endpoint of ['history','notice','unknown']){
+   const r=await coreWorker.handleProductionBusiness(req('/d1-app/v1/tournament-entry/'+endpoint,'POST'),coreEnv);
+   assert.equal(r.status,404,endpoint);
+  }
+  const coreRequest=new Request(input.origin+'/d1-app/v1/tournament-entry/list',{method:'POST',headers:{'x-zs-request':'1',origin:input.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
+  assert.equal((await coreWorker.handleProductionBusiness(coreRequest,coreEnv)).status,401);
+  await assert.rejects(coreWorker.handleProductionScheduledCandidate({cron:'*/5 * * * *',scheduledTime:daily.scheduledTime},coreEnv,{clock:at,fetchImpl:fake}),/PRODUCTION_CRON_NO_GO/);
+  const oldHistory='entry=tournamentEntry&view=history&returnTo=smash',entryPath='/d1-app/liff/tournament-entry.html?returnTo=smash';
+  assert.equal(coreNav.entryLaunchTarget('?'+oldHistory,true),entryPath);
+  assert.equal(coreNav.entryLaunchTarget('?liff.state='+encodeURIComponent('?'+oldHistory),true),entryPath);
+  assert.equal(coreNav.entryPageSelection('?view=history&returnTo=smash').path,entryPath);
+  assert.equal(coreNav.entryRegistrationSelection('?'+oldHistory).path,entryPath);
+  assert.equal(coreNav.entryLaunchTarget('?entry=tournamentEntry&view=history&view=manage',true),null);
+  assert.equal(coreNav.entryLaunchTarget('?entry=tournamentEntry&view=history&returnTo=management',true),null);
+  assert.equal(coreNav.entryLaunchTarget('?entry=tournamentEntry&view=manage&returnTo=management',true),'/d1-app/liff/tournament-entry.html?view=manage&returnTo=management');
+  assert.equal(coreNav.entryLaunchTarget('?'+oldHistory,false),null);
+  // Actual generated profile SQL uses the canonical manual basis and an
+  // empty event/notice projection; no tournament-derived rank is applied.
+  const statements=coreNative.entryProfileStatements({prepare(sql){return {bind(...params){return {sql,params}}}}},now,true);
+  assert.equal(statements.length,5);
+  assert.match(statements[2].sql,/WHERE 0 AND a\.status='approved'/);
+  assert.match(statements[3].sql,/app_entry_rank_operations/);
+  assert.equal(statements[4].sql,'SELECT NULL AS target,0 AS enabled,0 AS version WHERE 0');
+  const projected=coreNative.projectEntryProfiles([[{member_id:'M-TEST',display_name:'架空',name_kana:'カクウ',is_admin:1,version:1,gender:'male',birth_date:null}],[],[],[{member_id:'M-TEST',rank_kind:'singles',rank:'3部',version:1,manual_day:'2026-12-01',reason:'手動',at_raw:'2026-12-01T00:00:00Z',actor_member_id:'M-TEST'}],[]],now,true);
+  assert.equal(projected.entryNotice,undefined);
+  assert.equal(projected.members[0].entryNotice,undefined);
+  assert.equal(projected.members[0].ranks.singles.rank,'3部');
+  assert.deepEqual(projected.members[0].ranks.singles.basis,{manualVersion:1,event:null});
+  assert.equal(projected.members[0].ranks.doubles.source,'unset');
+  assert.equal(calls,2);assert.equal(writes,0);
+  console.log('PRODUCTION_ENTRY_CORE_OFFLINE: exact identity, old closed build unchanged, allowed route auth, history/notice denial, old history navigation, manual rank and ordinary LINE preservation PASS');
+
   const {gzipSync}=require('node:zlib'),raw=Buffer.from(JSON.stringify(converted));console.log('GEN129 normal candidate fictional SQLite ready gates + closed entry + full asset conversion PASS; assets='+Object.keys(converted).length+' raw='+raw.length+' gzip='+gzipSync(raw).length);
  }finally{global.fetch=oldFetch;db.close();fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
