@@ -1477,8 +1477,10 @@ async function runAuthorizedInitialReleaseVersionUpload({env,authorize,proveMain
 // Environment and exclusion. Never select a historical permit or a generic
 // management operation. Reuse the existing metadata, read/rate, quota,
 // package and immutable-version contracts. No configuration or business SQL.
-async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..')}={}){
- const auth=publicOrdinaryAuthorizations.get(authorize);
+async function runAuthorizedPublicOrdinaryCandidate(options){return runAuthorizedPublicCandidate(options,false)}
+async function runAuthorizedEntryPublicCandidate(options){return runAuthorizedPublicCandidate(options,true)}
+async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fetch,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..')}={},entryMode){
+ const auth=(entryMode?entryPublicAuthorizations:publicOrdinaryAuthorizations).get(authorize);
  if(!auth||typeof proveMain!=='function'||await authorize()!==true)fail('PUBLIC_RUNNER_NOT_ACTIVE');
  const pin=auth.claim(),account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  if(!/^[a-f0-9]{32}$/.test(account||'')||![token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))||pin.revision!==env.GITHUB_SHA)fail('PUBLIC_CONFIG');
@@ -1530,7 +1532,7 @@ async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fet
  try{
   const clean=()=>exec('git',['-C',root,'status','--porcelain','--untracked-files=all','--','d1-staging','scripts'],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:10000}).trim()==='';
   if(await proveMain(pin.revision)!==true||!clean())fail('PUBLIC_SOURCE');
-  const js="const fs=require('node:fs');const o=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(require(o.module).materializeInitialReleaseBundle(o.options)));";
+  const js="const fs=require('node:fs');const o=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(require(o.module)."+(entryMode?'materializeOfflineEntryReleaseBundle':'materializeInitialReleaseBundle')+"(o.options)));";
   const options={input,root,dir,runtimeDir:env.ZS_OFFLINE_RUNTIME_DIR,pdfDist:env.ZS_RECEIPT_PDF_DIST,builtAt:new Date(window()).toISOString()};
   pack=JSON.parse(exec(process.execPath,['-e',js],{input:JSON.stringify({module:path.join(root,'scripts/app-native-production-normal-package.cjs'),options}),encoding:'utf8',env:{PATH:env.PATH||'',HOME:dir,LANG:'C.UTF-8',CI:'true',ZS_NR_ART_PYTHON:env.ZS_NR_ART_PYTHON||''},stdio:['pipe','pipe','ignore'],timeout:180000,maxBuffer:96*1024*1024}));
   if(await proveMain(pin.revision)!==true||!clean())fail('PUBLIC_SOURCE');
@@ -1555,11 +1557,12 @@ async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fet
  const schema=async()=>{
   if(await authorize()!==true)fail('PUBLIC_AUTHORITY');
   const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();
-  const body=JSON.stringify({batch:[require('./app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan().query]});
+  const schemaPlan=entryMode?require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan():require('./app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan();
+  const body=JSON.stringify({batch:[schemaPlan.query]});
   rate.before();
   const r=await transport(prefix+'d1/database/'+target.databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(20000)});
   mutationRate(r.headers,pre,report,2);rate.afterMutation({headers:r.headers,status:r.status,globalName:pre.name});
-  const b=await r.json(),v=require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema(b);rowsRead+=v.rowsRead;
+  const b=await r.json(),v=(entryMode?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema:require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema)(b);rowsRead+=v.rowsRead;
   confirmBracket(pre,await fresh(),report);
   return b;
  };
@@ -1604,11 +1607,12 @@ async function runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,fet
   if(++publicCalls>4||o.method!=='GET'||o.redirect!=='manual'||![target.origin+'/d1-app/v1/health',target.origin+'/d1-app/v1/auth/session'].includes(url)||o.headers?.authorization!==undefined)fail('PUBLIC_HTTP_PROBE_SCOPE');
   window();return fetcher(url,o);
  };
- const sequence=createPublicOrdinaryUpdateSequence({input,workerId,pack,pins,recovery:pin.nrRecovery,readPolicy:pin.readPolicy,authorize,measure,fresh,clock:window,report,
+ const sequence=(entryMode?createOfflineEntryPublicUpdateSequence:createPublicOrdinaryUpdateSequence)({input,workerId,pack,pins,recovery:pin.nrRecovery,readPolicy:pin.readPolicy,authorize,...(entryMode?{authorizeEntryMutation:auth.mutation}:{}),measure,fresh,clock:window,report,
   readBefore:()=>observe(pin.nrRecovery?'UPLOADED':'BEFORE'),readCreated:id=>{candidateId=id;return observe('UPLOADED',id)},readAfter:id=>{if(id!==candidateId)fail('PUBLIC_CREATED_ID');return observe('DEPLOYED',id)},request,publicGet,reserve:(mutations,reads)=>calls+mutations+reads<=100});
  const result=await sequence();
  if(phase!=='DONE'||publicCalls!==4)fail('PUBLIC_FINAL');
- return {...result,revision:input.revision,...(pin.nrRecovery?{executionRevision:pin.revision,recoveredExistingVersion:true}:{}),sourceRevision:pin.priorRevision,packageDigest:pin.nrRecovery?pin.nrRecovery.packageDigest:pack.digest,assetDigest:pin.nrRecovery?pin.nrRecovery.assetDigest:pack.pdf.digest,apiCalls:calls,rowsRead,publicChecks:publicCalls};
+ const {activationEvidence,...safeResult}=result;
+ return {...safeResult,...(entryMode?{state:'entry-code-update-verified',cronConfigured:false,menuReconciliationRequired:true,realDeviceVerified:false}:{}),revision:input.revision,...(pin.nrRecovery?{executionRevision:pin.revision,recoveredExistingVersion:true}:{}),sourceRevision:pin.priorRevision,packageDigest:pin.nrRecovery?pin.nrRecovery.packageDigest:pack.digest,assetDigest:pin.nrRecovery?pin.nrRecovery.assetDigest:pack.pdf.digest,apiCalls:calls,rowsRead,publicChecks:publicCalls};
 }
 
 async function runAuthorizedOrdinaryCandidate({env,authorize,proveMain,fetcher,githubFetcher=fetch,clock=Date.now,report=()=>{},root=path.resolve(__dirname,'..'),runtimeDir=env?.ZS_OFFLINE_RUNTIME_DIR,pdfDist=env?.ZS_RECEIPT_PDF_DIST}={}){
@@ -2102,6 +2106,12 @@ async function main(){
  }
  if(['initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>event?.inputs?.[k]!==undefined&&event.inputs[k]!=='false'))fail('LINE_MENU_SEPARATE_MODE');
  const proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
+ if(entryPublicMode(event)){
+  const authorize=await entryPublicAuthorization({env,event,proveMain,report});
+  const result=await runAuthorizedEntryPublicCandidate({env,authorize,proveMain,report});
+  console.log('PRODUCTION_ENTRY_PUBLIC_RESULT '+JSON.stringify(result));return;
+ }
+ if(event?.inputs?.entry_line_catalog!==undefined&&event.inputs.entry_line_catalog!=='none')fail('LINE_MENU_SEPARATE_MODE');
  if(publicOrdinaryMode(event)){
   const authorize=await publicOrdinaryAuthorization({env,event,proveMain,report});
   const result=await runAuthorizedPublicOrdinaryCandidate({env,authorize,proveMain,report});
@@ -2122,4 +2132,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={verifyPublicProductionPushEvidence,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={verifyPublicProductionPushEvidence,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
