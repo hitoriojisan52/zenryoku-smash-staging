@@ -7,23 +7,28 @@ const {base}=require('./app-native-production-normal.cjs');
 const fail=()=>{throw Error('PRODUCTION_ENTRY_MENU_NO_GO_SOURCE_DRIFT')};
 function replace(s,a,b){if(typeof s!=='string'||s.split(a).length!==2)fail();return s.replace(a,b)}
 function cut(s,a,b,next){const i=s.indexOf(a),j=s.indexOf(b,i+a.length);if(i<0||j<=i||s.split(a).length!==2||s.split(b).length!==2)fail();return s.slice(0,i)+next+s.slice(j)}
+function prepareEntryCatalogSources(g,raw){
+ // Preserve V12 byte-for-byte definitions; reinsert only the exact REV4
+ // layout from stage and keep the already deployed production Full LIFF.
+ const start='  // V13 is the new open catalog candidate.',end='  out[key]=[...header,...body];';
+ const i=raw.indexOf(start),j=raw.indexOf(end);
+ if(i<0||j<=i||raw.split(start).length!==2||raw.split(end).length!==2)fail();
+ let tabs=replace(g.tabs,'if(version!==12||tall!==null||full!==','if(![12,14,15].includes(version)||tall!==null||full!==');
+ tabs=replace(tabs,end,raw.slice(i,j)+end);
+ let menus=g.menus;
+ menus=replace(menus,'export function productionMenuDefinitions(){','export function productionMenuDefinitions(version=12){');
+ menus=replace(menus,'tabbedDefinitions(TARGET.full,null,12)','tabbedDefinitions(TARGET.full,null,version)');
+ return Object.freeze({tabs,menus});
+}
 function prepareOfflineEntryMenuSources(input,read){
  const g=prepareOfflineEntryCoreSources(input,read);
  const flags=['APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'];
  const pair="const productionEntryMenuPair=env=>"+JSON.stringify(flags)+".every(k=>env?.[k]==='true')&&env.ZS_APP_PRODUCTION_MENU_ENABLED==='true'&&env.ZS_APP_PRODUCTION_CRON_ENABLED==='true';\n";
  let runtimeIdentity=replace(g.runtimeIdentity,"||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||env[k]===undefined||env[k]==='false');","||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||productionEntryMenuPair(env)&&"+JSON.stringify(flags)+".includes(k)||env[k]===undefined||env[k]==='false');");
  runtimeIdentity+='\n'+pair+"export const productionEntryMenuReady=env=>productionEntryCoreReady(env)&&productionEntryMenuPair(env);\n";
- // Preserve V12 byte-for-byte definitions; reinsert only the exact REV4
- // layout from stage and keep the already deployed production Full LIFF.
- const raw=read(base+'rich-menu-tabs.mjs'),start='  // V13 is the new open catalog candidate.',end='  out[key]=[...header,...body];';
- const i=raw.indexOf(start),j=raw.indexOf(end);
- if(i<0||j<=i||raw.split(start).length!==2||raw.split(end).length!==2)fail();
- let tabs=replace(g.tabs,'if(version!==12||tall!==null||full!==','if(![12,14,15].includes(version)||tall!==null||full!==');
- tabs=replace(tabs,end,raw.slice(i,j)+end);
- let menus=replace(g.menus,'import {productionEntryCoreReady} from','import {productionEntryCoreReady,productionEntryMenuReady} from');
+ let {tabs,menus}=prepareEntryCatalogSources(g,read(base+'rich-menu-tabs.mjs'));
+ menus=replace(menus,'import {productionEntryCoreReady} from','import {productionEntryCoreReady,productionEntryMenuReady} from');
  menus=replace(menus,"&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'&&","&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||productionEntryMenuReady(env))&&");
- menus=replace(menus,'export function productionMenuDefinitions(){','export function productionMenuDefinitions(version=12){');
- menus=replace(menus,'tabbedDefinitions(TARGET.full,null,12)','tabbedDefinitions(TARGET.full,null,version)');
  const discovery=[
   "export async function discoverProductionCatalog(token,fetcher=fetch,{rev4=false}={}){",
   " if(typeof rev4!=='boolean')fail();const versions=rev4?[12,14,15]:[12],defs=productionMenuDefinitions(12);",
@@ -71,4 +76,4 @@ function prepareOfflineEntryMenuSources(input,read){
  if(!worker.includes("fetch:()=>reply(503")||!worker.includes("scheduled:()=>{throw Error('PRODUCTION_NOT_APPROVED')"))fail();
  return Object.freeze({...g,worker,runtimeIdentity,tabs,menus,messaging,releaseAllowed:false,deploymentAllowed:false});
 }
-module.exports={prepareOfflineEntryMenuSources};
+module.exports={prepareOfflineEntryMenuSources,prepareEntryCatalogSources};
