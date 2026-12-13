@@ -342,11 +342,17 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(homeHtml,/<div id="stageHomeMessageRegion"[\s\S]*?id="d1AmountNotice"/);
  assert.doesNotMatch(homeHtml,/id="(?:adjustmentStatus|expenseStatus)"/);
  const controls=Object.fromEntries(['adjustment','expense','adjustmentDirection','d1AmountNotice'].map(k=>[k,{value:'0',dataset:{},hidden:true,disabled:false}]));
- controls.adjustmentDirection.value='income';const account={version:1,income:500,adjustment:0,expense:0,balance:1000,status:'open'};
+ controls.adjustmentDirection.value='income';const account={version:1,income:500,adjustment:0,expense:0,expenseRecorded:false,balance:1000,status:'open'};
  const state={practiceId:'PR-fictional-amount',actor:{role:'duty'},overview:{ledger:account,collectionAccess:{canCollect:true}},pending:new Set(),paymentNeedsRefresh:false};
  const sent=[],footer=[],ctx={S:state,$:id=>controls[id],uuid:()=> 'OP-fictional-amount',syncPaymentControls:()=>{},updateFooter:()=>footer.push(1),call:async(path,b)=>{sent.push([path,b]);if(b.value===77)throw Error('lost');const adjustment=path.endsWith('/adjustment')?b.value:account.adjustment,expense=path.endsWith('/expense')?b.value:account.expense;return {practiceId:b.practiceId,ledgerVersion:account.version+1,adjustment,expense,income:500+adjustment,balance:1000+adjustment-expense};},toast:()=>{throw Error('amount toast forbidden');},window:{SMStageUX:{showError:()=>{throw Error('amount popup forbidden');}}}};
  const start=home.indexOf('function adjustmentValue_(){'),end=home.indexOf('function ledgerLoadingRow_',start);assert.ok(start>=0&&end>start);
  vm.createContext(ctx);vm.runInContext(home.slice(start,end),ctx);
+ assert.match(homeHtml,/<input id="expense"[^>]*placeholder="0"/);
+ assert.ok(home.includes("ledger?.status==='open'&&ledger.expense===0&&ledger.expenseRecorded===false?'':ledger?.expense??0"));
+ ctx.restoreAmount_('expense',0);assert.equal(controls.expense.value,'');
+ controls.expense.value='0';await ctx.saveAmount('expense');assert.equal(sent.length,1);assert.equal(sent[0][0],'/api/expense');assert.equal(sent[0][1].value,0);assert.equal(account.expenseRecorded,true);assert.equal(account.balance,1000);
+ // HTMLInputElement.value is always a string; the synthetic control is a plain object.
+ controls.expense.value=String(controls.expense.value);await ctx.saveAmount('expense');assert.equal(sent.length,1,'already recorded zero must not resave');
  controls.adjustment.value='120';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,120);assert.equal(account.adjustment,120);assert.equal(controls.d1AmountNotice.hidden,true);
  controls.adjustment.value='80';controls.adjustmentDirection.value='expense';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-80);assert.equal(account.adjustment,-80);assert.equal(controls.adjustment.value,80);assert.equal(controls.adjustmentDirection.value,'expense');
  controls.expense.value='20';await ctx.saveAmount('expense');assert.equal(account.expense,20);assert.equal(controls.d1AmountNotice.hidden,true);

@@ -1117,8 +1117,39 @@ const {DatabaseSync}=require('node:sqlite');
  const ov=(await readCollection({...day,body:{practiceId,selectEligible:true}})).data;
  assert.equal(ov.collectionAccess.canCollect,true);assert.equal(ov.participants.length,1);
  assert.equal(ov.ledger.expenseRecorded,false);assert.equal(ov.ledger.receiptCheckPending,false);
- const cachedTodo=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version}})).data;
+ assert.match(ov.ledger.receiptCursor,/^[1-9][0-9]*:[a-f0-9]{64}$/);
+ const cachedTodo=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version,todoReceiptCursor:ov.ledger.receiptCursor}})).data;
  assert.equal(cachedTodo.ledger.expenseRecorded,null);assert.equal(cachedTodo.ledger.receiptCheckPending,null);
+ assert.equal(cachedTodo.ledger.receiptCursor,ov.ledger.receiptCursor);
+ // Receipt audit changes are independent of ledger version. A signed rowid
+ // anchor must detect claim and terminal from another client, including abort/close.
+ const todoDir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'zs-todo-cursor-')),todoDb=sql;
+ try{
+  const file=path.join(todoDir,'clone.sqlite');sql.prepare('VACUUM INTO ?').run(file);sql=new DatabaseSync(file);sql.exec('PRAGMA foreign_keys=ON');
+  const hint=async cursor=>(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version,todoReceiptCursor:cursor}})).data.ledger;
+  const first=(await readCollection({...day,body:{practiceId}})).data.ledger;
+  const insert=sql.prepare('INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)');
+  const stamp=day.now.toISOString(),hash='a'.repeat(64),proof='b'.repeat(64),resultHash='c'.repeat(64),mark='d'.repeat(64),claimId='OP-SYN-TODO-CLAIM',terminalId='RA-'+mark,marker='RV2-'+mark;
+  const claim={protocol:2,requestHash:hash,terminalId,marker,version:ov.ledger.version,oldFileId:''};
+  insert.run('OP-SYN-TODO-UNRELATED','todo.test','M-SYN',stamp,'unrelated','{}');
+  const unrelated=await hint(first.receiptCursor);assert.equal(unrelated.receiptCheckPending,null);assert.notEqual(unrelated.receiptCursor,first.receiptCursor);
+  insert.run(claimId,'receipt.claim','M-SYN',stamp,rowId,JSON.stringify(claim));
+  const pending=await hint(unrelated.receiptCursor);assert.equal(pending.version,ov.ledger.version);assert.equal(pending.receiptCheckPending,true);
+  assert.equal((await hint(pending.receiptCursor)).receiptCheckPending,null);
+  insert.run(terminalId,'receipt.abort','M-SYN',stamp,rowId,JSON.stringify({protocol:2,status:'not_saved',claimId,requestHash:hash,marker,version:claim.version,oldFileId:'',reason:'RECEIPT_PERMISSION',proofMac:proof,resultHash}));
+  const aborted=await hint(pending.receiptCursor);assert.equal(aborted.version,ov.ledger.version);assert.equal(aborted.receiptCheckPending,false);
+  const legacyId='OP-SYN-TODO-LEGACY',legacyMarker='e'.repeat(64),legacyTerminal='RA-'+legacyMarker;
+  insert.run(legacyId,'receipt.claim','M-SYN',stamp,rowId,JSON.stringify({requestHash:hash,terminalId:legacyTerminal,marker:legacyMarker,version:claim.version,oldFileId:''}));
+  const legacyPending=await hint(aborted.receiptCursor);assert.equal(legacyPending.receiptCheckPending,true);
+  insert.run(legacyTerminal,'receipt.close','M-SYN',stamp,rowId,JSON.stringify({protocol:1,status:'closed_unknown',originalActor:'M-SYN',claimId:legacyId,requestHash:hash,marker:legacyMarker,version:claim.version,oldFileId:'',reason:'ADMIN_CLOSE_NO_FILE_OBSERVED',proofMac:proof,resultHash}));
+  const closed=await hint(legacyPending.receiptCursor);assert.equal(closed.version,ov.ledger.version);assert.equal(closed.receiptCheckPending,false);
+  const forged=closed.receiptCursor.split(':')[0]+':'+ '0'.repeat(64);assert.equal((await hint(forged)).receiptCheckPending,false);
+  const noHint=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version}})).data.ledger;assert.equal(noHint.receiptCheckPending,false);
+  // The normal refresh searches rowid ranges, not the entire audit history.
+  const plan=sql.prepare("EXPLAIN QUERY PLAN SELECT 1 FROM operation_audit t WHERE t.rowid>? AND t.target_id=? AND t.operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close')").all(Number(closed.receiptCursor.split(':')[0]),rowId);
+  assert.ok(plan.some(x=>/SEARCH.*INTEGER PRIMARY KEY.*rowid>\?/.test(x.detail)),JSON.stringify(plan));
+  console.log('Duty TODO receipt cursor: same-version claim/abort/close, unrelated audit, tampered cursor, indexed rowid tail PASS');
+ }finally{if(sql!==todoDb)sql.close();sql=todoDb;fs.rmSync(todoDir,{recursive:true,force:true});}
  assert.equal((await readCollection({...day,body:{practiceId,todoKnownVersion:0}})).data.ledger.expenseRecorded,false);
  await assert.rejects(()=>readCollection({...day,body:{todoKnownVersion:1}}),e=>e.code==='invalid_input');
  // Match the old JS prefix calculation exactly, including other-income,
