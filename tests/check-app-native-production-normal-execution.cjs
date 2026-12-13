@@ -607,6 +607,66 @@ async function recovery53AuthFixture(fault){
  const a=await make();assert.equal(await a(),true);const pin=mod.exports.fixturePublicProductionPushClaim(a);assert.equal(pin.nrRefreshTransition,'retain');assert.equal(pin.nrRecovery.versionHash,'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b');assert.equal(pin.nrRecovery.revision,recoveryRevision);assert.equal(pin.readPolicy,undefined);assert.throws(()=>mod.exports.fixturePublicProductionPushClaim(a),/CONSUMED/);assert.equal(await a(),true);assert.equal(downloads,1);
 }
 
+async function entryPublicAuthRegression(){
+ const api=require('../scripts/app-native-production-normal-execution.cjs'),repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflow='.github/workflows/app-native-production-normal-closed.yml',schemaWorkflow='.github/workflows/app-native-production-last-access-schema.yml',runId=91000050,runNumber=60,permitId=91000051,approvalId=91000052,pubId=91000053;
+ const scope=api.entryPublicScope(revision,runNumber,{schemaRunId:91000001,schemaJobId:91000002,menu14RunId:91000003,menu14JobId:91000004,menu15RunId:91000005,menu15JobId:91000006,menu14Digest:'1'.repeat(64),menu15Digest:'2'.repeat(64)});
+ const stamp=n=>new Date(now+n).toISOString(),modes=['ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
+ const authEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber)};
+ const schemaResult={state:'entry-schema-verified',version:13,tables:87,objectsBefore:178,objectsAfter:253,ddlBatches:1,accountingAuditPreserved:true,friendshipAndTicketJournalPreserved:true,bookmarkVerified:true,publicationAllowed:false,workerInvocations:0,deploymentPosts:0,retryAllowed:false};
+ const menuResult=version=>({state:'entry-line-catalog-verified-not-public',catalogVersion:version,created:24,reused:0,aliasesCreated:24,mutationCount:72,catalogDigest:scope['menu'+version+'Digest'],images:6,imageGroupDigests:Object.fromEntries(Array.from({length:6},(_,i)=>['group'+i,String(i+1).repeat(64)])),linked:0,defaultChanged:false,webhookChanged:false,tokenIssues:1,cloudflareCalls:0,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false});
+ const schemaLog='PRODUCTION_ENTRY_SCHEMA_PHASE DDL_INTENT '+JSON.stringify({statements:78,planDigest:scope.entryPlanDigest})+'\nPRODUCTION_ENTRY_SCHEMA_RESULT '+JSON.stringify(schemaResult);
+ const menuLog=v=>'PRODUCTION_LINE_MENU_RESULT '+JSON.stringify(menuResult(v));
+ for(const fault of ['none','mixed-mode','wrong-actor','old-permit','missing-publication','same-record','changed-ref','wrong-sha','wrong-job','bad-log','wrong-catalog','duplicate-log','expired','edited','log-redirect','revoked']){
+  let time=now,calls=0,logs=0,revoked=false;
+  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),entry_public_update:'true',entry_line_catalog:'none',...Object.fromEntries(modes.map(k=>[k,'false']))},ref:'main'};
+  if(fault==='mixed-mode')event.inputs.ordinary_public_update='true';
+  const record=(id,body,at)=>({id,issue_url:'https://api.github.com/repos/'+repo+'/issues/731',author_association:'OWNER',user:{id:ownerId,login:owner,type:'User'},created_at:at,updated_at:at,body:JSON.stringify(body)});
+  const run=(id,wf,file,complete)=>({id,workflow_id:wf,run_number:complete?59:runNumber,run_attempt:1,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:file,status:complete?'completed':'in_progress',conclusion:complete?'success':null,actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:stamp(complete?-20000:-1000),updated_at:stamp(-10000)});
+  const records=new Map([
+   ['/issues/comments/'+permitId,record(permitId,{kind:fault==='old-permit'?'zs-prod-ordinary-public-nr-retain-permit-v1':'zs-prod-entry-public-permit-v1',approvalRecord:approvalId,publicationRecord:fault==='same-record'?approvalId:pubId,...scope,validUntil:stamp(fault==='expired'?-1:60000)},stamp(-2000))],
+   ['/issues/comments/'+approvalId,record(approvalId,{kind:'zs-prod-entry-upload-approval-v1',...scope},stamp(-4000))],
+   ['/issues/comments/'+pubId,record(pubId,{kind:fault==='missing-publication'?'zs-prod-entry-upload-approval-v1':'zs-prod-entry-publication-approval-v1',...scope},stamp(-3000))],
+   ['/actions/runs/'+runId,run(runId,442113753,workflow,false)],
+   ['/branches/production',{commit:{sha:fault==='changed-ref'?'0'.repeat(40):scope.previousProductionRevision},protected:true}]
+  ]),jobLogs=new Map();
+  for(const kind of [0,14,15]){
+   const n=kind===0?'schema':'menu'+kind,rid=scope[n+'RunId'],jid=scope[n+'JobId'],file=kind===0?schemaWorkflow:workflow,wf=kind===0?442091881:442113753;
+   const item=run(rid,wf,file,true);if(fault==='wrong-sha'&&kind===14)item.head_sha='0'.repeat(40);records.set('/actions/runs/'+rid,item);
+   records.set('/actions/jobs/'+jid,{id:jid,run_id:rid,head_sha:revision,name:fault==='wrong-job'&&kind===15?'offline':kind===0?'prepare_entry_schema':'prepare_line_menu',status:'completed',conclusion:'success',run_attempt:1});
+   let log=kind===0?schemaLog:menuLog(kind);
+   if(fault==='bad-log'&&kind===0)log=log.replace('"objectsAfter":253','"objectsAfter":252');
+   if(fault==='wrong-catalog'&&kind===15)log=log.replace(scope.menu15Digest,'3'.repeat(64));
+   if(fault==='duplicate-log'&&kind===14)log+='\n'+log;
+   jobLogs.set(jid,log);
+  }
+  if(fault==='edited')records.get('/issues/comments/'+pubId).updated_at=stamp(-1000);
+  const fetcher=async(url,o)=>{
+   calls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+   if(url.startsWith('https://fixture.actions.githubusercontent.com/')){assert.equal(o.headers,undefined);logs++;return new Response(jobLogs.get(Number(new URL(url).pathname.slice(1))));}
+   assert.ok(url.startsWith('https://api.github.com/repos/'+repo));assert.equal(o.headers.authorization,'Bearer '+authEnv.GITHUB_TOKEN);
+   const k=url.slice(('https://api.github.com/repos/'+repo).length),m=/^\/actions\/jobs\/(\d+)\/logs$/.exec(k);
+   if(m)return new Response(null,{status:302,headers:{location:fault==='log-redirect'?'https://wrong.invalid/'+m[1]:'https://fixture.actions.githubusercontent.com/'+m[1]}});
+   assert.ok(records.has(k),k);
+   const result=records.get(k);if(revoked&&k==='/issues/comments/'+pubId)return Response.json({...result,updated_at:stamp(1)});
+   return Response.json(result);
+  };
+  const opts={env:fault==='wrong-actor'?{...authEnv,GITHUB_ACTOR_ID:'1'}:authEnv,event,proveMain:async x=>x===revision,fetcher,clock:()=>time};
+  if(['mixed-mode','wrong-actor'].includes(fault)){await assert.rejects(()=>api.entryPublicAuthorization(opts));assert.equal(calls,0);continue;}
+  const auth=await api.entryPublicAuthorization(opts);
+  assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);
+  if(['none','revoked'].includes(fault)){
+   assert.equal(await auth(),true);assert.equal(logs,3);
+   await assert.rejects(()=>api.runAuthorizedPublicOrdinaryCandidate({env:authEnv,authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('OLD_RUNNER_MUST_NOT_CALL')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
+   if(fault==='revoked'){revoked=true;await assert.rejects(auth);await assert.rejects(auth);}
+   else{
+    assert.equal(await auth(),true);assert.equal(logs,3);
+    await assert.rejects(()=>api.runAuthorizedEntryPublicCandidate({env:{...authEnv,ZS_APP_PROD_ACCOUNT_ID:'invalid'},authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('NO_PROVIDER')}}),/PUBLIC_CONFIG/);
+    await assert.rejects(()=>api.runAuthorizedEntryPublicCandidate({env:authEnv,authorize:auth,proveMain:async()=>true,fetcher:async()=>{throw Error('NO_PROVIDER')}}),/ORDINARY_RUN_CONSUMED/);
+   }
+  }else{await assert.rejects(auth);await assert.rejects(auth);}
+ }
+ console.log('PRODUCTION_ENTRY_PUBLIC_AUTH_FIXTURE: distinct immutable upload/publication permits, exact successful D1/V14/V15 run and log, old/mixed/replay/expiry/drift denial PASS');
+}
 async function publicRunnerFixture(fault,recovering=false){
  const {auth,authEnv,githubFetcher,proveMain,scope}=await ordinaryAuthFixture('public-runner');
  const recoveryRevision='e'.repeat(40),newBindings=recovering?publicOldBindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:recoveryRevision}:b).concat({name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'}).sort((a,b)=>a.name.localeCompare(b.name)):publicNewBindings;
@@ -1500,6 +1560,7 @@ async function observeOrdinary(mode,initialRelease=false){
  await publicRunnerFixture('receipt-protocol');
  await publicRunnerFixture('receipt-schema');
  for(const fault of [null,'quota','drift','unknown-deploy','health'])await publicRunnerFixture(fault,true);
+ await entryPublicAuthRegression();
  console.log('Public ordinary scoped provider runner: success and five stop/no-retry cases; exact SQL/HTTP/immutable mutations PASS');
  console.log('Public ordinary owner authorization: exact public permit, separate mode/ref, replay and legacy exception rejection PASS');
  console.log('GEN129 normal executor simulated HTTP lifecycle: success, no-data, schema drift, unknown asset/PUT, post-drift, owner permit PASS');
