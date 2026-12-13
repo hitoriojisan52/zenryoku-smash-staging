@@ -439,7 +439,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
    const expected=['deny-upload','missing-quota','stale-rest','schema-drift'].includes(scenario)?[]:['deny-deploy','unknown-upload','readback-drift'].includes(scenario)?['UPLOAD']:['UPLOAD','DEPLOY'];
    assert.deepEqual(writes,expected,scenario);
    const count=writes.length;await assert.rejects(run,/REPEAT_NO_RETRY/);assert.equal(writes.length,count);
-   if(scenario==='success'){assert.deepEqual(permits,['UPLOAD','DEPLOY']);await assert.rejects(createPublicOrdinaryUpdateSequence(opts),/PACKAGE/);}
+   if(scenario==='success'){assert.deepEqual(permits,['UPLOAD','DEPLOY']);clockNow=deployedAt;const beforeWrites=writes.length;await assert.rejects(createPublicOrdinaryUpdateSequence({...opts,request:async()=>{throw Error('OLD_EXECUTOR_MUST_NOT_WRITE')}}),/PACKAGE/);assert.equal(writes.length,beforeWrites);}
   }
   console.log('PRODUCTION_ENTRY_SEQUENCE_OFFLINE: shared existing execution, separate mutation grants, measured quota/REST, exact readback, health, no retry PASS');
  }
