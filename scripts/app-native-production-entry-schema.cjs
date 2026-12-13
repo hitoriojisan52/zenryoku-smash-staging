@@ -77,4 +77,22 @@ function productionEntrySchemaPlan(){
  return cache;
 }
 function verifyProductionEntrySchema(body){return verifyExactCatalog(body,productionEntrySchemaPlan().objects)}
-module.exports={productionEntrySchemaPlan,verifyProductionEntrySchema};
+// Match the existing receipt ACK contract: same upper bounds, an explicit
+// measured reserve supplied by the future authorized runner, exact result
+// count/guards, no inferred zero metrics. ACK is not provider readback.
+function verifyProductionEntrySchemaBatch(body,{rowsReadLimit,rowsWrittenLimit}={}){
+ const budget=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<max;
+ if(!budget(rowsReadLimit,50000)||!budget(rowsWrittenLimit,2000))fail('DDL_BUDGET');
+ const expected=productionEntrySchemaPlan().batch,rs=body?.result;
+ if(expected.length!==78||body?.success!==true||!(body.errors==null||Array.isArray(body.errors)&&body.errors.length===0)||!Array.isArray(rs)||rs.length!==expected.length)fail('DDL_RESULT');
+ let rowsRead=0,rowsWritten=0;
+ for(const [i,r] of rs.entries()){
+  const guard=i===0||i===expected.length-1;
+  if(r?.success!==true||!Array.isArray(r.results)||!Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||!Number.isSafeInteger(r.meta?.rows_written)||r.meta.rows_written<0||guard&&r.meta.rows_written!==0)fail('DDL_METRICS');
+  if(guard?!same(r.results,[{authorized:1}]):r.results.length!==0)fail('DDL_ACK');
+  rowsRead+=r.meta.rows_read;rowsWritten+=r.meta.rows_written;
+  if(rowsRead>rowsReadLimit||rowsWritten>rowsWrittenLimit)fail('DDL_BUDGET');
+ }
+ return Object.freeze({rowsRead,rowsWritten,ddlAcknowledged:true,final:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+}
+module.exports={productionEntrySchemaPlan,verifyProductionEntrySchema,verifyProductionEntrySchemaBatch};
