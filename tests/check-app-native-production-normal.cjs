@@ -609,6 +609,67 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
    assert.deepEqual(result,{ok:true,processed:0,failed:0,unlinked:0,changed:0});
   }finally{db.exec('ROLLBACK TO rev4_idle; RELEASE rev4_idle');}
   console.log('PRODUCTION_ENTRY_REV4_OFFLINE: V12 unchanged, 48 new definitions, 12 image groups, Full LIFF, both catalogs, bounded link readback and real idle Cron route PASS');
+  // The REV4 registration candidate uses the existing bounded transport and
+  // same immutable generated menus. Each invocation covers one catalog only.
+  const {prepareOfflineEntryMenuRegistration}=require('../scripts/app-native-production-full-menu.cjs');
+  const {createOfflineEntryMenuTransport,createLineMenuTransport}=require('../scripts/app-native-production-line-menu-transport.cjs');
+  const menuInput={...input,messagingChannelId:'2012596717',legacyLine:{messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'}};
+  const newScope=Object.entries(rev4Definitions[14].tabs).map(([k,definition])=>({definition,alias:rev4Tabs.tabAlias(k,14)}));
+  const noProvider=async()=>{throw Error('UNEXPECTED_PROVIDER')},transportArgs={entries:newScope,token:'t'.repeat(60),fetcher:noProvider};
+  assert.throws(()=>createLineMenuTransport(transportArgs));
+  assert.throws(()=>createOfflineEntryMenuTransport(transportArgs,15));
+  assert.throws(()=>createOfflineEntryMenuTransport({...transportArgs,allowDefaultUnobservable:true},14));
+  assert.throws(()=>createOfflineEntryMenuTransport({...transportArgs,entries:newScope.slice(1)},14));
+  assert.throws(()=>createOfflineEntryMenuTransport({...transportArgs,entries:newScope.map((x,i)=>i===0?{...x,alias:'zs-prd-v12-other'}:x)},14));
+  const oldRecords=records4.filter(r=>!/^ZS-D1-PRD-v(?:14|15)-/.test(r.name)),oldLinks=aliases4.filter(a=>!/^zs-prd-v(?:14|15)-/.test(a.richMenuAliasId)),legacyId='richmenu-'+'e'.repeat(32);
+  const legacy={richMenuId:legacyId,name:'旧運用'},legacyAlias={richMenuAliasId:'legacy-old',richMenuId:legacyId};
+  const webhook={endpoint:input.origin+'/d1-app/v1/line/webhook',active:true};
+  for(const scenario of ['both','partial','old-drift','foreign-alias','default-403','retry-after','unknown-upload','image-mismatch','scope-stop']){
+   const rs=[legacy,...structuredClone(oldRecords)],ls=[legacyAlias,...structuredClone(oldLinks)],images=new Map(),calls4=[];
+   let posts=0,rendered=0,version=14;
+   if(scenario==='partial')rs.push({...rev4Definitions[15].tabs[menuKey],richMenuId:'richmenu-'+'d'.repeat(32)});
+   if(scenario==='old-drift')rs[1].chatBarText='drift';
+   if(scenario==='foreign-alias')ls.push({richMenuAliasId:'zs-prd-v99-unapproved',richMenuId:legacyId});
+   const provider=async(u,o)=>{
+    const p=new URL(u).pathname;calls4.push([p,o.method]);
+    if(o.method==='GET'){
+     if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:'@983lkprz'});
+     if(p==='/v2/bot/channel/webhook/endpoint')return Response.json(webhook);
+     if(p==='/v2/bot/user/all/richmenu')return scenario==='default-403'?new Response(null,{status:403}):Response.json({richMenuId:legacyId});
+     if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:rs});
+     if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:ls});
+     if(p.endsWith('/content')){const bytes=images.get(p.split('/')[4]);return bytes?new Response(scenario==='image-mismatch'?Buffer.alloc(128):bytes):new Response(null,{status:404});}
+    }
+    if(o.method==='POST'){
+     posts++;
+     if(p==='/v2/bot/richmenu'){
+      if(scenario==='retry-after')return new Response(null,{status:429,headers:{'retry-after':'1'}});
+      const d=JSON.parse(o.body),id='richmenu-'+(100+rs.length).toString(16).padStart(32,'0');
+      assert.ok(d.name.startsWith('ZS-D1-PRD-v'+version+'-'));rs.push({...d,richMenuId:id});return Response.json({richMenuId:id});
+     }
+     if(p.endsWith('/content')){images.set(p.split('/')[4],Buffer.from(o.body));if(scenario==='unknown-upload')throw Error('UNKNOWN');return Response.json({});}
+     if(p==='/v2/bot/richmenu/alias'){ls.push(JSON.parse(o.body));return Response.json({});}
+    }
+    throw Error('UNEXPECTED_PROVIDER');
+   };
+   const op=()=>prepareOfflineEntryMenuRegistration(menuInput,version,{menus:rev4Menus,tabs:rev4Tabs,token:'t'.repeat(60),linkedBotId:bot,fetcher:provider,assertScope:async()=>scenario!=='scope-stop'||posts===0,renderMenu:()=>{rendered++;return png4}});
+   if(scenario==='both'){
+    const first=await op();assert.equal(first.created,24);assert.equal(first.images,6);assert.equal(first.mutationCount,72);assert.equal(first.remoteAuthorized,false);assert.equal(first.publicationAllowed,false);
+    const reuse=await op();assert.equal(reuse.created,0);assert.equal(reuse.reused,24);assert.equal(reuse.mutationCount,0);
+    version=15;const second=await op();assert.equal(second.created,24);assert.equal(second.mutationCount,72);assert.equal(second.images,6);
+    assert.equal(rs.length,74);assert.equal(ls.length,74);assert.equal(posts,144);assert.equal(rendered,18);
+    assert.deepEqual(rs.slice(0,26),[legacy,...oldRecords]);assert.deepEqual(ls.slice(0,26),[legacyAlias,...oldLinks]);
+    for(const v of [14,15])for(const [k,d] of Object.entries(rev4Definitions[v].tabs)){const rec=rs.find(x=>x.name===d.name);assert.ok(rec);assert.equal(ls.find(a=>a.richMenuAliasId===rev4Tabs.tabAlias(k,v)).richMenuId,rec.richMenuId);assert.deepEqual(images.get(rec.richMenuId),png4);}
+   }else{
+    await assert.rejects(op);
+    assert.equal(posts,scenario==='retry-after'||scenario==='scope-stop'?1:['unknown-upload','image-mismatch'].includes(scenario)?2:0,scenario);
+    assert.equal(rendered,6);
+   }
+   assert.ok(!calls4.some(([p,m])=>m==='POST'&&/\/v2\/bot\/(?:user|channel|message)\//.test(p)));
+   assert.deepEqual(rs[0],legacy);assert.deepEqual(ls[0],legacyAlias);
+  }
+  console.log('PRODUCTION_ENTRY_REV4_REGISTRATION_OFFLINE: fixed 24/72 scope, legacy V12/registration/default/webhook, complete reuse, partial/403/rate limit/unknown/readback/scope refusal PASS');
+
 
 
   const {gzipSync}=require('node:zlib'),raw=Buffer.from(JSON.stringify(converted));console.log('GEN129 normal candidate fictional SQLite ready gates + closed entry + full asset conversion PASS; assets='+Object.keys(converted).length+' raw='+raw.length+' gzip='+gzipSync(raw).length);
