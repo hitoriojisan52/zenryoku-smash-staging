@@ -64,9 +64,23 @@ function entryCoreFromSurface(surface){
  if(f.length!==1||f[0].name!==entryBinding||f[0].type!=='plain_text'||f[0].text!=='true')fail('CORE_SURFACE');
  return true;
 }
+// The original initial-install witness stays strict. Only the dedicated
+// validation deployer recognizes the separately activated exact menu pair.
+const entryStageMenuBindings=()=>['APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'].map(name=>({name,type:'plain_text',text:'true'}));
+function entryStageMenuFromSurface(surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))fail('SURFACE');
+ const pair=entryStageMenuBindings(),names=new Set(pair.map(x=>x.name)),found=b.filter(x=>names.has(x.name));
+ if(!found.length){entryCoreFromSurface(surface);return false;}
+ if(found.length!==2||!pair.every(y=>found.some(x=>x.name===y.name&&x.type===y.type&&x.text===y.text)))fail('MENU_SURFACE');
+ if(!entryCoreFromSurface({settings:{bindings:b.filter(x=>!names.has(x.name))}}))fail('MENU_CORE_REQUIRED');
+ return true;
+}
+function entryStageCoreFromSurface(surface){
+ return entryStageMenuFromSurface(surface)||entryCoreFromSurface(surface);
+}
 function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker===undefined||marker==='')return false;
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryCoreRequest};
