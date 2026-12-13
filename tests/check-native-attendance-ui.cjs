@@ -351,7 +351,8 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.ok(home.includes("ledger?.status==='open'&&ledger.expense===0&&ledger.expenseRecorded===false?'':ledger?.expense??0"));
  ctx.restoreAmount_('expense',0);assert.equal(controls.expense.value,'');
  controls.expense.value='0';await ctx.saveAmount('expense');assert.equal(sent.length,1);assert.equal(sent[0][0],'/api/expense');assert.equal(sent[0][1].value,0);assert.equal(account.expenseRecorded,true);assert.equal(account.balance,1000);
- await ctx.saveAmount('expense');assert.equal(sent.length,1,'already recorded zero must not resave');
+ // HTMLInputElement.value is always a string; the synthetic control is a plain object.
+ controls.expense.value=String(controls.expense.value);await ctx.saveAmount('expense');assert.equal(sent.length,1,'already recorded zero must not resave');
  controls.adjustment.value='120';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,120);assert.equal(account.adjustment,120);assert.equal(controls.d1AmountNotice.hidden,true);
  controls.adjustment.value='80';controls.adjustmentDirection.value='expense';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-80);assert.equal(account.adjustment,-80);assert.equal(controls.adjustment.value,80);assert.equal(controls.adjustmentDirection.value,'expense');
  controls.expense.value='20';await ctx.saveAmount('expense');assert.equal(account.expense,20);assert.equal(controls.d1AmountNotice.hidden,true);
