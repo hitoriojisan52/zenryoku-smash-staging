@@ -387,10 +387,22 @@ async function prepareEntryMenuPair(c,proof,full,tallId,versions,{approved=false
  if(rev4&&await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
  return {created:48,images:Object.keys(images).length,linked:0,defaultSet:false};
 }
-// Fixed catalog versions only. REV4 is not wired to ordinary deployment; the
-// separate validation LINE activation and exact-SHA permit remain mandatory.
+// Fixed catalog versions only. Ordinary deployment never prepares REV4;
+// the first-main-push permit below is limited to preparation, not activation.
 const prepareEntryMenus=(c,p,f,t,o)=>prepareEntryMenuPair(c,p,f,t,[10,11],o);
 const prepareEntryRev4Menus=(c,p,f,t,o)=>prepareEntryMenuPair(c,p,f,t,[14,15],o);
+// Fixed first-main-push preparation only. Never a reusable dispatch or retry.
+// A separate fixed-target execution decision is required before this merge subject.
+const ENTRY_REV4_MENU_MARKER='approved-entry-rev4-menu-20261213';
+const ENTRY_REV4_MENU_PARENT='396708542c23ec2cf5b4c7a3ab82b9163ed767b5';
+const ENTRY_REV4_MENU_SUBJECT=ENTRY_REV4_MENU_MARKER+': #731 V14/V15 preparation only';
+function entryRev4MenuRequest(env,mode,commitText='',now=new Date()){
+ if(!menuRenameGuard(env,mode,'ZS_APP_STAGE_ENTRY_REV4_MENU',ENTRY_REV4_MENU_MARKER))return false;
+ if(env.GITHUB_WORKFLOW_REF!=='hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main'||env.GITHUB_SHA===ENTRY_REV4_MENU_PARENT||env.ZS_RECEIPT_RECOVERY_DIAGNOSE)noGo();
+ const split=commitText.indexOf('\n\n'),header=split>=0?commitText.slice(0,split):'',subject=split>=0?commitText.slice(split+2).split('\n')[0]:'';
+ if(header.split('\n').filter(l=>l.startsWith('parent ')).join('\n')!=='parent '+ENTRY_REV4_MENU_PARENT||subject!==ENTRY_REV4_MENU_SUBJECT||now.toISOString().slice(0,10)!=='2026-12-13')noGo();
+ return true;
+}
 // One-shot read-only inspection after an uncertain menu registration. No user
 // lookups, D1, provider menu writes, or retries. Report fixed keys/counts only.
 async function readRenameCatalog(token,fetcher=fetch){
@@ -529,4 +541,4 @@ async function prepareAttendanceMenus(c,proof,full,tallId,{approved=false,fetche
  if(!m.same(ordered(actual,'richMenuAliasId'),ordered([...aliases,...added],'richMenuAliasId'))||!m.tabbedAliasMatches(created,actual,12)||await m.menuApi(token,'/user/all/richmenu',{...opts,missing:true})!==null)noGo();
  return {created:24,images:6,aliases:24,linked:0,defaultSet:false};
 }
-module.exports={ATTENDANCE_MENU_MARKER,attendanceRenameRequest,verifiedAttendanceStop,verifyAttendanceResume,prepareAttendanceMenus,recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,prepareEntryRev4Menus,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
+module.exports={ATTENDANCE_MENU_MARKER,attendanceRenameRequest,verifiedAttendanceStop,verifyAttendanceResume,prepareAttendanceMenus,recoverRenameAliases,inspectRenameCatalog,inspectRenameMain,renameRequest,prepareEntryMenus,prepareEntryRev4Menus,ENTRY_REV4_MENU_MARKER,entryRev4MenuRequest,provisionRegistrationSky,renderSky,prepareV9,linkV9,prepareV8,linkV8,prepareV7,linkV7,prepareV6,linkV6,render,provision,prepareV2,linkV2,prepareV3,linkV3,prepareV4,linkV4,prepareV5,linkV5,checkPng};
