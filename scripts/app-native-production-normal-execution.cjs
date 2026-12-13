@@ -153,6 +153,7 @@ async function ordinaryGithubEvidenceRead({fetcher,token,p,stage,report,stopOnLi
 // records, exact preparation jobs and logged results, no legacy permit.
 const entryPublicPrior=Object.freeze({priorRevision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',priorVersionHash:'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b',priorDeploymentHash:'49351bf9437f8348dab7b39cf734c0b4459eabb90681d44f20725dc6e6895585',priorPackageDigest:'adbb5021c17a08406cd30c16a65f7561ae6b319ff724228fc08dd9d1ee5054f5',assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',activeNumber:13,versionCount:12,deploymentCount:11,priorTagPrefix:'zs-public-update-',previousProductionRevision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39'});
 function entryPublicMode(event){
+ if(entryRecoveryMode(event))return false;
  const i=event?.inputs??{},v=i.entry_public_update;
  if(v===undefined||v==='false')return false;
  if(v!=='true'||(i.entry_line_catalog!==undefined&&i.entry_line_catalog!=='none')||['ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>i[k]!=='false'))fail('ENTRY_PUBLIC_MODE');
@@ -386,6 +387,12 @@ async function readEntryRecoverySource({scope,sourceRunId,sourceJobId,get,fetche
 // A source permit is never accepted by this factory. This is not yet a CLI
 // route; the future credentialed runner must use its own map/claim and prove
 // provider state, quiescence, measured quota, and complete roster before writes.
+function entryRecoveryMode(event){
+ const i=event?.inputs??{},v=i.entry_recovery;
+ if(v===undefined||v==='false')return false;
+ if(v!=='true'||i.entry_line_catalog!=='none'||['entry_public_update','ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>i[k]!=='false'))fail('ENTRY_RECOVERY_MODE');
+ return true;
+}
 function entryRecoveryScope(revision,runNumber,p){
  const ids=['sourceRunId','sourceJobId','sourceRunNumber','schemaRunId','schemaJobId','menu14RunId','menu14JobId','menu15RunId','menu15JobId'];
  if(!sha40(revision)||!sha40(p?.sourceRevision)||!pos(runNumber)||!ids.every(k=>pos(p[k]))||p.sourceRunNumber>=runNumber||
@@ -395,13 +402,13 @@ function entryRecoveryScope(revision,runNumber,p){
  // Validate the exact old preparation scope (fixed V13 source); retain
  // only scalar pins so existing exactKeys remains strict.
  entryPublicScope(p.sourceRevision,p.sourceRunNumber,p);
- return Object.freeze({revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,operation:'restore-v13-code-cron-known-roster',sourceRevision:p.sourceRevision,...Object.fromEntries(ids.map(k=>[k,p[k]])),
+ return Object.freeze({revision,workflowId:ordinaryWorkflowId,runNumber,targetHash,operation:'restore-v13-code-cron-only',sourceRevision:p.sourceRevision,...Object.fromEntries(ids.map(k=>[k,p[k]])),
   ...Object.fromEntries(['sourceLogDigest','sourceOwnerRecordsDigest','sourcePackageDigest','menu14Digest','menu15Digest','activeVersionHash','activeDeploymentHash','catalogDigest','rosterDigest','cronCount','rosterCount'].map(k=>[k,p[k]])),
   priorVersionHash:entryPublicPrior.priorVersionHash,priorDeploymentHash:entryPublicPrior.priorDeploymentHash,assetDigest:entryPublicPrior.assetDigest,previousProductionRevision:entryPublicPrior.previousProductionRevision});
 }
 async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={}){
  const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record),i=event?.inputs;
- if(i?.entry_recovery!=='true'||i.entry_line_catalog!=='none'||['entry_public_update','ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>i[k]!=='false')||
+ if(!entryRecoveryMode(event)||
   env?.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REPOSITORY_ID!==String(repositoryId)||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_JOB!=='deploy_closed'||env.GITHUB_ACTOR_ID!==String(ownerId)||env.GITHUB_ACTOR!==owner||env.GITHUB_WORKFLOW_REF!==repo+'/'+workflow+'@refs/heads/main'||env.GITHUB_WORKFLOW_SHA!==rev||!sha40(rev)||env.ZS_APP_PROD_EXPECTED_SHA!==rev||event?.repository?.id!==repositoryId||event.sender?.id!==ownerId||event.sender.login!==owner||i.expected_sha!==rev||!['main','refs/heads/main'].includes(event.ref)||![id,runId,runNumber].every(pos)||!['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')||!/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')||typeof proveMain!=='function')fail('ENTRY_RECOVERY_AUTH');
  const get=(p,stage)=>ordinaryGithubEvidenceRead({fetcher,token:env.GITHUB_TOKEN,p,stage,report,stopOnLimit:true});
  const parse=c=>{try{return JSON.parse(c.body)}catch{fail('ENTRY_RECOVERY_RECORD')}};
@@ -412,9 +419,9 @@ async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clo
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'ENTRY_RECOVERY_PERMIT');if(!entryOwnerRecord(c,id))fail('ENTRY_RECOVERY_RECORD');
    const p=parse(c),scope=entryRecoveryScope(rev,runNumber,p);
-   if(!pos(p.approvalRecord)||p.approvalRecord===id||scope.sourceRunId===runId||!exactKeys(p,{kind:'zs-prod-entry-recovery-permit-v1',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('ENTRY_RECOVERY_PERMIT');
+   if(!pos(p.approvalRecord)||p.approvalRecord===id||scope.sourceRunId===runId||!exactKeys(p,{kind:'zs-prod-entry-code-cron-recovery-permit-v1',approvalRecord:p.approvalRecord,...scope,validUntil:p.validUntil}))fail('ENTRY_RECOVERY_PERMIT');
    const a=await get('/issues/comments/'+p.approvalRecord,'ENTRY_RECOVERY_APPROVAL'),r=await get('/actions/runs/'+runId,'ENTRY_RECOVERY_RUN'),prod=await get('/branches/production','ENTRY_RECOVERY_REF');
-   if(!entryOwnerRecord(a,p.approvalRecord)||!exactKeys(parse(a),{kind:'zs-prod-entry-recovery-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('ENTRY_RECOVERY_APPROVAL');
+   if(!entryOwnerRecord(a,p.approvalRecord)||!exactKeys(parse(a),{kind:'zs-prod-entry-code-cron-recovery-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('ENTRY_RECOVERY_APPROVAL');
    const now=clock(),expiry=Date.parse(p.validUntil),approved=Date.parse(a.created_at),created=Date.parse(c.created_at),started=Date.parse(r.created_at),immutable=JSON.stringify([c.body,c.created_at,a.body,a.created_at]);
    if(![now,expiry,approved,created,started].every(Number.isSafeInteger)||new Date(expiry).toISOString()!==p.validUntil||approved>created||created>started||started>now||now>=expiry||expiry-created>3600000||original!==null&&immutable!==original)fail('ENTRY_RECOVERY_WINDOW');
    if(!pin){
@@ -432,8 +439,8 @@ async function entryRecoveryAuthorization({env,event,proveMain,fetcher=fetch,clo
  };
  authorize.assertLocal=()=>{const n=clock();if(failed||busy||!Number.isSafeInteger(at)||n<at||n-at>15000||n>=until)fail('LOCAL_PROOF');return true};
  const claim=()=>{authorize.assertLocal();if(claimed||!pin)fail('ENTRY_RECOVERY_CONSUMED');claimed=true;return pin};
- // No mutation capability/transport exported. Provider proof must bind
- // actual active hashes, cron count, original code, roster and catalog.
+ // Separate code/Cron authority only. Roster/catalog commitments are
+ // recovery context; this grant never authorizes LINE reads or writes.
  const used=new Set();
  const mutation=async(phase,w)=>{
   if(!claimed||!pin||!['CRON','ROLLBACK'].includes(phase)||used.has(phase)||phase==='CRON'&&(pin.cronCount!==3||used.size!==0)||phase==='ROLLBACK'&&pin.cronCount===3&&!used.has('CRON')||
@@ -2389,7 +2396,12 @@ async function main(){
  }
  if(['initial_release_line_menu_prepare','initial_release_line_menu_inspect'].some(k=>event?.inputs?.[k]!==undefined&&event.inputs[k]!=='false'))fail('LINE_MENU_SEPARATE_MODE');
  const proveMain=createMainProof(execFileSync),ordinary=ordinaryMode(event);
- if(event?.inputs?.entry_recovery!==undefined&&event.inputs.entry_recovery!=='false')fail('ENTRY_RECOVERY_RUNNER_NOT_CONNECTED');
+ if(entryRecoveryMode(event)){
+  const authorize=await entryRecoveryAuthorization({env,event,proveMain,report});
+  const result=await runAuthorizedEntryRecoveryCandidate({env,authorize,proveMain,report});
+  if(result.completeRecoveryVerified!==false||result.menuReconciliationRequired!==true||result.providerQuiescenceVerified!==false||result.state!=='entry-code-cron-recovery-verified-menu-pending')fail('ENTRY_RECOVERY_FINAL');
+  console.log('PRODUCTION_ENTRY_CODE_CRON_RECOVERY_RESULT '+JSON.stringify(result));return;
+ }
  if(entryPublicMode(event)){
   const authorize=await entryPublicAuthorization({env,event,proveMain,report});
   const result=await runAuthorizedEntryPublicCandidate({env,authorize,proveMain,report});
@@ -2416,4 +2428,4 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};

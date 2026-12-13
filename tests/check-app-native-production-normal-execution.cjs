@@ -682,7 +682,7 @@ async function entryRecoveryEvidenceRegression(){
  console.log('PRODUCTION_ENTRY_HISTORICAL_OWNER_OFFLINE: consumed source approval/permit, exact authorized intent and timestamp/digest, no new grant PASS');
  // Separate recovery grant: old source approval is deliberately expired
  // at the new run, but source intent occurred before expiry.
- const {entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate}=require('../scripts/app-native-production-normal-execution.cjs');
+ const {entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate}=require('../scripts/app-native-production-normal-execution.cjs');
  await assert.rejects(()=>runAuthorizedEntryRecoveryCandidate({env,authorize:async()=>true,proveMain:async()=>true,fetcher:async()=>{throw Error('MUST_NOT_CALL_PROVIDER')}}),/PUBLIC_RUNNER_NOT_ACTIVE/);
  const currentId=93000020,currentNumber=61,newPermit=93000021,newApproval=93000022,atNow=end+5000,newRev='d'.repeat(40)===revision?'e'.repeat(40):'d'.repeat(40);
  const fullUa=line('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:version}),fullDeploy=line('PUBLIC_DEPLOY_INTENT',{sourceVersionHash:full.priorVersionHash,sourceDeploymentHash:full.priorDeploymentHash,packageDigest,assetDigest:full.assetDigest,intentAt:start+200}),fullDa=line('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:deployment});
@@ -690,13 +690,23 @@ async function entryRecoveryEvidenceRegression(){
  const scope2=entryRecoveryScope(newRev,currentNumber,{sourceRevision:revision,sourceRunId:runId,sourceJobId:jobId,sourceRunNumber:60,...Object.fromEntries(['schemaRunId','schemaJobId','menu14RunId','menu14JobId','menu15RunId','menu15JobId','menu14Digest','menu15Digest'].map(k=>[k,full[k]])),sourceLogDigest:require('node:crypto').createHash('sha256').update(recoveryLog).digest('hex'),sourceOwnerRecordsDigest:digest(records),sourcePackageDigest:packageDigest,activeVersionHash:version,activeDeploymentHash:deployment,catalogDigest:'7'.repeat(64),rosterDigest:'8'.repeat(64),cronCount:2,rosterCount:42});
  const baseEnv={...env,GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:'hitoriojisan52',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:newRev,GITHUB_SHA:newRev,ZS_APP_PROD_EXPECTED_SHA:newRev,GITHUB_RUN_ID:String(currentId),GITHUB_RUN_NUMBER:String(currentNumber)};
  const modes=['entry_public_update','ordinary_public_update','ordinary_closed_update','initial_release_surface','initial_release_line_cutover','initial_developer_reserve','apac_data_migration','initial_release_version_upload','initial_release_existing_version_deploy','initial_release_line_menu_prepare','initial_release_line_menu_inspect'];
- for(const fault of ['none','mixed','old-permit','wrong-source-digest','wrong-active','wrong-cron','new-expired','before-source-end','wrong-ref','wrong-run','edited','revoked','main-changed']){
+ const recoveryEvent={inputs:{entry_recovery:'true',entry_line_catalog:'none',...Object.fromEntries(modes.map(k=>[k,'false']))}};
+ assert.equal(entryRecoveryMode(recoveryEvent),true);
+ assert.equal(entryRecoveryMode({inputs:{entry_recovery:'false'}}),false);assert.equal(entryRecoveryMode({}),false);
+ assert.throws(()=>entryRecoveryMode({inputs:{...recoveryEvent.inputs,entry_recovery:'unexpected'}}),/ENTRY_RECOVERY_MODE/);
+ for(const k of modes)assert.throws(()=>entryRecoveryMode({inputs:{...recoveryEvent.inputs,[k]:'true'}}),/ENTRY_RECOVERY_MODE/);
+ assert.throws(()=>entryRecoveryMode({inputs:{...recoveryEvent.inputs,entry_line_catalog:'14'}}),/ENTRY_RECOVERY_MODE/);
+ const wf=fs.readFileSync(require('node:path').resolve(__dirname,'../.github/workflows/app-native-production-normal-closed.yml'),'utf8');
+ assert.match(wf,/entry_recovery:\s*\n[^]*?type: boolean\s*\n\s*default: false/);
+ assert.equal(wf.split('      !inputs.entry_recovery &&\n').length-1,4);
+ assert.match(wf,/\(!inputs.entry_recovery \|\| \(!inputs.entry_public_update && !inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy\)\)/);
+ for(const fault of ['none','mixed','old-permit','old-purpose','wrong-source-digest','wrong-active','wrong-cron','new-expired','before-source-end','wrong-ref','wrong-run','edited','revoked','main-changed']){
   let revoked=false,tick=atNow,reads=0,logs=0;
   const event={repository:{id:repositoryId},sender:{id:ownerId,login:'hitoriojisan52'},ref:'main',inputs:{expected_sha:newRev,permit_record:String(fault==='old-permit'?ids[0]:newPermit),entry_recovery:'true',entry_line_catalog:'none',...Object.fromEntries(modes.map(k=>[k,'false']))}};
   if(fault==='mixed')event.inputs.entry_public_update='true';
   const s={...scope2,...(fault==='wrong-source-digest'?{sourceLogDigest:'0'.repeat(64)}:fault==='wrong-active'?{activeVersionHash:'9'.repeat(64)}:fault==='wrong-cron'?{cronCount:3}:{})};
-  const a=mk(newApproval,{kind:'zs-prod-entry-recovery-approval-v1',...s},fault==='before-source-end'?end:atNow-3000);
-  const c=mk(newPermit,{kind:'zs-prod-entry-recovery-permit-v1',approvalRecord:newApproval,...s,validUntil:stamp(fault==='new-expired'?atNow-1:atNow+60000)},atNow-2000);
+  const a=mk(newApproval,{kind:'zs-prod-entry-code-cron-recovery-approval-v1',...s},fault==='before-source-end'?end:atNow-3000);
+  const c=mk(newPermit,{kind:fault==='old-purpose'?'zs-prod-entry-recovery-permit-v1':'zs-prod-entry-code-cron-recovery-permit-v1',approvalRecord:newApproval,...s,validUntil:stamp(fault==='new-expired'?atNow-1:atNow+60000)},atNow-2000);
   if(fault==='edited')a.updated_at=stamp(atNow-1000);
   const sourceRun={id:runId,workflow_id:442113753,run_number:60,head_sha:revision,head_branch:'main',event:'workflow_dispatch',run_attempt:1,status:'completed',conclusion:'failure',actor:{id:ownerId},triggering_actor:{id:ownerId},repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},path:workflow,created_at:stamp(start-1000),updated_at:stamp(end+1000)};
   const sourceJob={id:jobId,run_id:runId,head_sha:revision,name:'deploy_closed',status:'completed',conclusion:'failure',run_attempt:1,started_at:stamp(start),completed_at:stamp(end)};
@@ -721,7 +731,7 @@ async function entryRecoveryEvidenceRegression(){
    else{assert.equal(await auth(),true);assert.equal(logs,1);tick=atNow+16000;assert.throws(()=>auth.assertLocal(),/LOCAL_PROOF/);}
   }else{await assert.rejects(auth);await assert.rejects(auth);}
  }
- console.log('PRODUCTION_ENTRY_RECOVERY_AUTH_OFFLINE: new exact run/owner/source/roster/active/cron pins, historical permit never reused, live runner unavailable PASS');
+ console.log('PRODUCTION_ENTRY_RECOVERY_AUTH_OFFLINE: new exact run/owner/source/roster/active/cron pins, historical permit never reused, separate code/Cron mode PASS');
 
 
 }
@@ -887,7 +897,7 @@ async function entryRecoveryRunnerFixture(fault,cronCount){
  const oldTag=scope.priorTagPrefix+hash(publicPriorDigest+'\n'+pack.pdf.digest+'\n'+bindingDigest(oldBindings)).slice(0,40),newTag='zs-entry-offline-'+hash(hash(source)+'\n'+pack.pdf.digest+'\n'+bindingDigest(newBindings)).slice(0,40);
  const priorHash=versionHash(publicPriorId),activeHash=versionHash(publicNextId),depHash=deploymentCommitment(publicNewDeployment),rollbackId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1';
  const witness={revision,packageDigest:hash(source),assetDigest:pack.pdf.digest,priorVersionHash:priorHash,priorDeploymentHash:scope.priorDeploymentHash,packageBytes:Buffer.byteLength(source),uploadIntentAt:now-1000,uploadAckHash:activeHash,deployIntentAt:now,deployAckHash:depHash,cronIntentAt:cronCount===3?now:null,historicalOwnerRecordsVerified:true,sourceIntentVerified:true,sourceJobVerified:true,sourceRunId:101,sourceJobId:102,sourceLogDigest:'1'.repeat(64),sourceOwnerRecordsDigest:'2'.repeat(64)};
- const grant={revision,sourceRevision:revision,operation:'restore-v13-code-cron-known-roster',sourceRunId:101,sourceJobId:102,sourceLogDigest:witness.sourceLogDigest,sourceOwnerRecordsDigest:witness.sourceOwnerRecordsDigest,sourcePackageDigest:witness.packageDigest,priorVersionHash:priorHash,priorDeploymentHash:scope.priorDeploymentHash,activeVersionHash:activeHash,activeDeploymentHash:depHash,assetDigest:pack.pdf.digest,cronCount,catalogDigest:'3'.repeat(64),rosterDigest:'4'.repeat(64),rosterCount:42,witness};
+ const grant={revision,sourceRevision:revision,operation:'restore-v13-code-cron-only',sourceRunId:101,sourceJobId:102,sourceLogDigest:witness.sourceLogDigest,sourceOwnerRecordsDigest:witness.sourceOwnerRecordsDigest,sourcePackageDigest:witness.packageDigest,priorVersionHash:priorHash,priorDeploymentHash:scope.priorDeploymentHash,activeVersionHash:activeHash,activeDeploymentHash:depHash,assetDigest:pack.pdf.digest,cronCount,catalogDigest:'3'.repeat(64),rosterDigest:'4'.repeat(64),rosterCount:42,witness};
  const writes=[],calls=[],sqls=[],probes=[],phases=[],reports=[];
  isolated.exports.fixtureRecoveryAuthority(auth,grant,async(phase,p)=>{phases.push(phase);assert.equal(p.activeVersionHash,activeHash);return !(fault==='deny-cron'&&phase==='CRON'||fault==='deny-rollback'&&phase==='ROLLBACK')});
  let cron=cronCount===3,rolled=false;

@@ -819,7 +819,7 @@ function observeOfflineEntryRecovery({input,workerId,observation:x,pack,pins,wit
 function prepareOfflineEntryRecoveryTransition({input,workerId,observation,pack,pins,witness,scope}={}){
  const observed=observeOfflineEntryRecovery({input,workerId,observation,pack,pins,witness}),r=entryRecoveryObserved.get(observed);
  if(!r||witness?.historicalOwnerRecordsVerified!==true||witness.sourceIntentVerified!==true||witness.sourceJobVerified!==true||
-  scope?.operation!=='restore-v13-code-cron-known-roster'||scope.sourceRevision!==observed.revision||scope.sourceRunId!==witness.sourceRunId||scope.sourceJobId!==witness.sourceJobId||
+  scope?.operation!=='restore-v13-code-cron-only'||scope.sourceRevision!==observed.revision||scope.sourceRunId!==witness.sourceRunId||scope.sourceJobId!==witness.sourceJobId||
   !hex(scope.sourceLogDigest)||scope.sourceLogDigest!==witness.sourceLogDigest||!hex(scope.sourceOwnerRecordsDigest)||scope.sourceOwnerRecordsDigest!==witness.sourceOwnerRecordsDigest||
   scope.sourcePackageDigest!==observed.packageDigest||scope.assetDigest!==observed.assetDigest||scope.priorVersionHash!==pins.activeVersionHash||scope.priorDeploymentHash!==pins.activeDeploymentHash||
   scope.activeVersionHash!==observed.versionHash||scope.activeDeploymentHash!==observed.deploymentHash||scope.cronCount!==observed.cronCount||

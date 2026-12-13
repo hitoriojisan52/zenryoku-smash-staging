@@ -67,6 +67,11 @@ on:
         required: false
         type: boolean
         default: false
+      entry_recovery:
+        description: 'Separately approved #731 restore fixed V13 code and original two Cron schedules only; LINE reconciliation remains separate.'
+        required: false
+        type: boolean
+        default: false
       entry_line_catalog:
         description: 'Separately approved #731 LINE catalog only (one fixed 24-menu version).'
         required: false
@@ -142,6 +147,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      (!inputs.entry_recovery || (!inputs.entry_public_update && !inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy)) &&
       (!inputs.entry_public_update || (!inputs.ordinary_public_update && !inputs.ordinary_closed_update && !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy)) &&
       inputs.entry_line_catalog == 'none' &&
       !inputs.initial_release_surface &&
@@ -205,6 +211,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       !inputs.initial_release_surface &&
       !inputs.initial_developer_reserve &&
@@ -346,6 +353,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       inputs.entry_line_catalog == 'none' &&
       !inputs.initial_release_surface &&
@@ -407,6 +415,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       inputs.entry_line_catalog == 'none' &&
       !inputs.initial_release_surface &&
@@ -453,6 +462,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
+      !inputs.entry_recovery &&
       !inputs.entry_public_update &&
       inputs.entry_line_catalog == 'none' &&
       inputs.initial_release_surface &&
