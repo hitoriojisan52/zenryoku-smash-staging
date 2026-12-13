@@ -97,6 +97,7 @@ async function jsonResponse(r){const httpStatus=Number.isInteger(r.status)&&r.st
 // Only fixed return destinations accepted by the server navigation contract.
 // Never navigate using referrer, a caller-supplied URL, or an arbitrary history entry.
 document.querySelector('#entryClose').addEventListener('click',async()=>{
+  invalidateEntryShare();
  if(busy||reloading||pending||!await mayLeaveEntryDraft())return;
  if(query.getAll('returnTo').length===1&&query.get('returnTo')==='management'&&query.get('view')==='manage'&&state?.isAdmin===true){
   try{location.replace('/d1-app/liff/live.html?screen=adminManagement')}catch{note('運用管理メニューに戻れませんでした。もう一度お試しください。','error')}
@@ -119,14 +120,14 @@ const entryDrafts=new WeakMap();let discardPrompt=false;
 function trackEntryDraft(form,dirty){if(!entryDrafts.has(form)){let changed=false;form.addEventListener('input',()=>{changed=true});form.addEventListener('change',()=>{changed=true});entryDrafts.set(form,dirty??(()=>changed));}return form;}
 async function mayLeaveEntryDraft(root=app){if(discardPrompt||busy||reloading)return false;const form=[...(root.matches?.('.form')?[root]:[]),...root.querySelectorAll('.form')].find(f=>entryDrafts.get(f)?.());if(!form)return true;discardPrompt=true;try{const text='未保存の入力内容を破棄しますか？';const accepted=await (window.SMD1UIConfirm?.ask({owner:form,inlineOwner:true,title:'入力内容の確認',message:text,action:'破棄',danger:true})??Promise.resolve(window.confirm(text)));return !!accepted&&!busy&&!reloading&&!pending;}finally{discardPrompt=false;}}
 let entrySurface=null;
-function removeEntryForm(form){if(entrySurface?.form===form){const {dialog}=entrySurface;entrySurface=null;if(msg.isConnected)app.before(msg);if(dialog.open)dialog.close();dialog.remove();}else form.remove();}
+function removeEntryForm(form){if(entrySurface?.form===form){const {dialog}=entrySurface;entrySurface=null;if(msg.isConnected)app.before(msg);if(dialog.open)dialog.close();dialog.remove();refreshEntryShare();}else form.remove();}
 async function closeEntryDraft(form){if(pending||!await mayLeaveEntryDraft(form))return;removeEntryForm(form);}
-function discardEntryForms(){if(entrySurface)removeEntryForm(entrySurface.form);app.querySelectorAll('.form').forEach(n=>n.remove());}
-async function show(parent,f){if(pending||!await mayLeaveEntryDraft()||!parent.isConnected||parent.closest('.form'))return false;discardEntryForms();if(!parent.isConnected)return false;trackEntryDraft(f);const dialog=e('dialog',undefined,'entry-operation');dialog.id='entryOperationDialog';const h=f.querySelector('.entry-heading h2');if(h){h.id='entryOperationTitle';dialog.setAttribute('aria-labelledby',h.id);}dialog.append(f);parent.append(dialog);entrySurface={dialog,form:f};const heading=f.querySelector('.entry-heading');if(heading)heading.after(msg);else f.prepend(msg);dialog.addEventListener('cancel',ev=>{ev.preventDefault();if(busy||pending||reloading)return;const close=[...f.querySelectorAll('.entry-heading button')].find(b=>!b.closest('[hidden]')&&b.textContent.includes('閉じる'));if(close)close.click();else void closeEntryDraft(f);});try{dialog.showModal();return true;}catch{removeEntryForm(f);note('操作画面を開けませんでした。更新してください。','error');return false;}}
+function discardEntryForms(){invalidateEntryShare();if(entrySurface)removeEntryForm(entrySurface.form);app.querySelectorAll('.form').forEach(n=>n.remove());}
+async function show(parent,f){if(pending||!await mayLeaveEntryDraft()||!parent.isConnected||parent.closest('.form'))return false;discardEntryForms();if(!parent.isConnected)return false;trackEntryDraft(f);const dialog=e('dialog',undefined,'entry-operation');dialog.id='entryOperationDialog';const h=f.querySelector('.entry-heading h2');if(h){h.id='entryOperationTitle';dialog.setAttribute('aria-labelledby',h.id);}dialog.append(f);parent.append(dialog);entrySurface={dialog,form:f};refreshEntryShare();const heading=f.querySelector('.entry-heading');if(heading)heading.after(msg);else f.prepend(msg);dialog.addEventListener('cancel',ev=>{ev.preventDefault();if(busy||pending||reloading)return;const close=[...f.querySelectorAll('.entry-heading button')].find(b=>!b.closest('[hidden]')&&b.textContent.includes('閉じる'));if(close)close.click();else void closeEntryDraft(f);});try{dialog.showModal();return true;}catch{removeEntryForm(f);note('操作画面を開けませんでした。更新してください。','error');return false;}}
 const register=document.querySelector('#entryRegister'),refreshButton=document.querySelector('#entryRefresh');let reloading=false;
  function renderTabs(){tabs.replaceChildren();for(const [key,label] of [['events','大会エントリー'],...(state.isAdmin?[['manage','大会管理']]:[])]){const b=btn(label,async()=>{if(busy||reloading||pending||view===key||!await mayLeaveEntryDraft())return;discardEntryForms();view=key;renderTabs();if(key==='events'||key==='manage'){focusTournament=null;renderEvents()}else await renderHistory()},view===key?'primary':undefined);b.disabled=busy||reloading;b.setAttribute('role','tab');b.setAttribute('aria-selected',String(view===key));tabs.append(b)}register.hidden=!state.isAdmin||view!=='manage';register.disabled=busy||!!pending||reloading;}
  register.onclick=()=>{if(busy||pending||app.querySelector(':scope > .entry-wizard'))return;show(app,simpleEventForm());};refreshButton.onclick=async()=>{if(reloading||busy||!pending&&!await mayLeaveEntryDraft())return;try{await reload();if(pending)lookup();else note('')}catch{note('読み込みに失敗しました。','error')}};
- async function reload(){if(reloading)return;reloading=true;refreshButton.disabled=true;try{state=await call('list',{});discardEntryForms();if(view==='profiles'&&state.isAdmin)await profiles();else if(view==='history')await renderHistory();else{if(view!=='manage'||!state.isAdmin)view='events';renderEvents()}renderTabs()}finally{reloading=false;lock()}}
+ async function reload(){if(reloading)return;invalidateEntryShare();reloading=true;refreshEntryShare();refreshButton.disabled=true;try{state=await call('list',{});discardEntryForms();if(view==='profiles'&&state.isAdmin)await profiles();else if(view==='history')await renderHistory();else{if(view!=='manage'||!state.isAdmin)view='events';renderEvents()}renderTabs()}finally{reloading=false;lock()}}
 function eligibleCategories(t){const ids=Array.isArray(t.eligibleCategoryIds)?new Set(t.eligibleCategoryIds):null;return state.isAdmin||!ids?t.categories:t.categories.filter(c=>ids.has(c.id))}
 const availableCategory=c=>!Array.isArray(c.options)||c.options.some(o=>o.accepting);
 const slotLabel=(c,o)=>[c.name,o.rankKey,dayText(o.eventDate),o.venue,'募集締切：'+dt(o.recruitmentDeadline),'協会締切：'+dt(o.associationDeadlineAt)].filter(Boolean).join('　');
@@ -177,9 +178,12 @@ function renderMemberEvents(){
  if(focusTournament)void loadFocused();else loadCurrent();
 }
 
-let managementTournament='',entrySharing=false;
+let managementTournament='',entrySharing=false,entryShareEpoch=0;
+ function invalidateEntryShare(){entryShareEpoch++;}
  const shareLiffId=()=>/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(document.body.dataset.liffId??'')?document.body.dataset.liffId:'';
- const shareTournament=()=>state?.isAdmin===true&&view==='manage'&&state.tournaments.find(t=>t.tournamentId===managementTournament&&t.accepting===true&&t.published!==false&&t.recruitmentOpen===true&&Date.parse(t.recruitmentDeadline)>Date.now());
+ const liveShareSlots=t=>{const now=new Date().toISOString(),today=window.SMDate.todayJst();return t.categories.flatMap(c=>c.options??[]).filter(o=>o.accepting===true&&o.eventDate>=today&&(!o.recruitmentDeadline||now<o.recruitmentDeadline)&&(!o.associationDeadlineAt||now<o.associationDeadlineAt));};
+ const shareTournament=()=>state?.isAdmin===true&&view==='manage'&&!entrySurface&&state.tournaments.find(t=>t.tournamentId===managementTournament&&t.accepting===true&&t.published!==false&&t.recruitmentOpen===true&&liveShareSlots(t).length>0);
+ function shareDeadlineText(t){const deadlines=[...new Set(liveShareSlots(t).map(o=>o.recruitmentDeadline??null))];return deadlines.length===1&&deadlines[0]?'クラブ内募集締切：'+dt(deadlines[0]):'種目・ランク別の募集締切は大会画面でご確認ください。';}
  function refreshEntryShare(){const b=app.querySelector('#entryLineShare');if(b)b.disabled=busy||reloading||!!pending||entrySharing||!shareLiffId()||!shareTournament();}
  // Same public LIFF, recipient's own authentication, and Flex structure as the attendance share.
  // No automatic send, recipient enumeration or server token.
@@ -188,7 +192,7 @@ let managementTournament='',entrySharing=false;
   const uri='https://liff.line.me/'+id+'?entry=tournamentEntry&tournamentId='+encodeURIComponent(t.tournamentId)+'&view=events';
   return {type:'flex',altText:'全力☆スマッシュ 大会エントリー',contents:{type:'bubble',size:'mega',
    header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[{type:'text',text:'ZENRYOKU SMASH',size:'xs',weight:'bold',color:'#BCE7FF'},{type:'text',text:'🏸 全力☆スマッシュ',size:'xl',weight:'bold',color:'#FFFFFF',wrap:true}]},
-   body:{type:'box',layout:'vertical',spacing:'md',contents:[{type:'text',text:'大会エントリー',size:'lg',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:t.name,size:'md',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:'大会の参加申請を受け付けています。',size:'sm',color:'#526475',wrap:true},{type:'text',text:'クラブ内募集締切：'+dt(t.recruitmentDeadline),size:'sm',color:'#526475',wrap:true}]},
+   body:{type:'box',layout:'vertical',spacing:'md',contents:[{type:'text',text:'大会エントリー',size:'lg',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:t.name,size:'md',weight:'bold',color:'#20374B',wrap:true},{type:'text',text:'大会の参加申請を受け付けています。',size:'sm',color:'#526475',wrap:true},{type:'text',text:shareDeadlineText(t),size:'sm',color:'#526475',wrap:true}]},
    footer:{type:'box',layout:'vertical',spacing:'sm',contents:[{type:'button',style:'primary',color:'#087AB8',action:{type:'uri',label:'大会エントリーはこちら',uri}}]}}};
  }
  async function entryShareSdk(){
@@ -198,11 +202,11 @@ let managementTournament='',entrySharing=false;
  }
  async function shareEntry(button){
   const t=shareTournament(),id=shareLiffId();if(button.disabled||!t||!id||entrySharing||busy||reloading||pending)return;
-  entrySharing=true;refreshEntryShare();let pickerOpened=false;
-  const current=()=>button.isConnected&&!busy&&!reloading&&!pending&&shareLiffId()===id&&shareTournament()===t;
-  try{const message=entryShareMessage(id,t),sdk=await entryShareSdk();if(!current())return;let timer;try{await Promise.race([sdk.init({liffId:id}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('sdk timeout')),15000)})])}finally{clearTimeout(timer)}if(!current())return;
+  entrySharing=true;const epoch=++entryShareEpoch;refreshEntryShare();let pickerOpened=false;
+  const current=()=>epoch===entryShareEpoch&&button.isConnected&&!busy&&!reloading&&!pending&&shareLiffId()===id&&shareTournament()===t;
+  try{const sdk=await entryShareSdk();if(!current())return;let timer;try{await Promise.race([sdk.init({liffId:id}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('sdk timeout')),15000)})])}finally{clearTimeout(timer)}if(!current())return;
    if(!sdk.isInClient?.()||!sdk.isLoggedIn?.()||!sdk.isApiAvailable?.('shareTargetPicker')){note('LINE共有を利用できません。LINEから開き直すか、共有機能の設定を確認してください。','warning');return;}
-   pickerOpened=true;const result=await sdk.shareTargetPicker([message],{isMultiple:true});if(current()){if(result?.status==='success')note('LINEで共有しました。','success');else note('共有の送信結果は確認されていません。')}
+   const message=entryShareMessage(id,t);pickerOpened=true;const result=await sdk.shareTargetPicker([message],{isMultiple:true});if(current()){if(result?.status==='success')note('LINEで共有しました。','success');else note('共有の送信結果は確認されていません。')}
   }catch{if(current())note(pickerOpened?'共有結果を確認できません。LINEのトークを確認してください。':'LINE共有を開始できません。LINEから開き直してください。','warning')}
   finally{entrySharing=false;refreshEntryShare();}
  }
