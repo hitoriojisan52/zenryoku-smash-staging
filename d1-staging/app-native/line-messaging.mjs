@@ -8,7 +8,7 @@ import {queueLastAccess} from './member-last-access.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
-import {entryRecruitmentOpen} from './tournament-entry-notice.mjs';
+import {entryMenuVisible} from './tournament-entry-notice.mjs';
 import {reconcileEntryMenus,entryMenuSyncEnabled,entryMenuProviderStopUntil,entryMenuProviderAllowed,recordEntryMenuProviderStop} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
 import {developerEnabled,developerPinEnabled,handleDeveloperCommand} from './developer-authority.mjs';
@@ -94,7 +94,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
   if(rev4&&!await entryMenuProviderAllowed(db,clock().getTime()))return;
   let halted=false;const provider=rev4?async(u,o)=>{if(halted)throw Error('ENTRY_MENU_SYNC_STOP');const r=await fetchImpl(u,o),until=entryMenuProviderStopUntil(r,clock().getTime());if(until){halted=true;await recordEntryMenuProviderStop(db,until);throw Error('ENTRY_MENU_SYNC_STOP');}return r;}:fetchImpl;
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,provider);
-  await syncMenu(token,db,sub,provider,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:rev4||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryRecruitmentOpen(env.APP_NATIVE_BFF_DB,clock()):null,requireRev4Ready:rev4});
+  await syncMenu(token,db,sub,provider,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:rev4||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryMenuVisible(env.APP_NATIVE_BFF_DB,clock()):null,requireRev4Ready:rev4});
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
