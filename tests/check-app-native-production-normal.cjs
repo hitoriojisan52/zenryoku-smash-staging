@@ -669,6 +669,54 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
    assert.deepEqual(rs[0],legacy);assert.deepEqual(ls[0],legacyAlias);
   }
   console.log('PRODUCTION_ENTRY_REV4_REGISTRATION_OFFLINE: fixed 24/72 scope, legacy V12/registration/default/webhook, complete reuse, partial/403/rate limit/unknown/readback/scope refusal PASS');
+  {
+   // Recovery uses one explicit existing member binding and the complete
+   // observed catalog. No default/bulk/unlink/webhook/D1 writes.
+   const {entryRollbackCatalogDigest,createOfflineEntryMenuRollback}=require('../scripts/app-native-production-entry-menu-rollback.cjs');
+   const catalogs=Object.fromEntries([12,14,15].map(v=>[v,Object.fromEntries(Object.keys(rev4Menus.productionMenuDefinitions(v).tabs).map(k=>[k,ids4[v+'-'+k]]))]));
+   const pin={revision:menuInput.revision,activeVersionHash:'a'.repeat(64),catalogDigest:entryRollbackCatalogDigest({registration:regId,catalogs,ids:records4.map(r=>r.richMenuId)}),memberId:'fixture-member',subject,botId:bot,smashEnabled:false,smashMemberPublic:false,pinAuthorityEnabled:false};
+   for(const scenario of ['restore14','restore15','role-change','withdrawn','prior','unknown','unlinked','stale-catalog','wrong-bot','wrong-hook','wrong-default','403','429','missing-member','scope-stop','role-race','link-race','bad-image','unknown-write','wrong-readback','invalid-ack']){
+    let current=scenario==='restore15'?ids4['15-'+menuKey]:scenario==='prior'?ids4['12-'+menuKey]:scenario==='unknown'?unknownId:scenario==='unlinked'?null:ids4['14-'+menuKey];
+    let posts=0,reads=0,roles=0;
+    const requests=[],reports=[];
+    const role=scenario==='role-change'?'member':scenario==='withdrawn'?'registration':'admin';
+    const db={prepare(sql){
+     return {bind(...args){return {async first(){
+      if(sql==='SELECT 1 AS ok FROM members WHERE member_id=? AND line_user_id=?'){assert.deepEqual(args,[pin.memberId,subject]);return scenario==='missing-member'?null:{ok:1};}
+      assert.match(sql,/SELECT CASE WHEN m.active/);assert.deepEqual(args,[subject]);
+      roles++;return {role:scenario==='role-race'&&roles>1?'member':role};
+     }}}}
+    }};
+    const provider=async(u,o)=>{
+     const p=new URL(u).pathname;requests.push([p,o.method]);
+     if(o.method==='GET'){
+      if(p==='/v2/bot/info')return Response.json({userId:scenario==='wrong-bot'?'U'+'d'.repeat(32):bot,basicId:'@983lkprz'});
+      if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:scenario==='wrong-hook'?'https://wrong.invalid':input.origin+'/d1-app/v1/line/webhook',active:true});
+      if(p==='/v2/bot/richmenu/list')return Response.json({richmenus:records4});
+      if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:aliases4});
+      if(p==='/v2/bot/user/all/richmenu')return scenario==='403'?new Response(null,{status:403}):Response.json({richMenuId:scenario==='wrong-default'?unknownId:regId});
+      if(p.endsWith('/content'))return new Response(scenario==='bad-image'?Buffer.alloc(128):png4);
+      if(p==='/v2/bot/user/'+subject+'/richmenu'){reads++;if(scenario==='429')return new Response(null,{status:429,headers:{'retry-after':'60'}});if(scenario==='link-race'&&reads===2)return Response.json({richMenuId:unknownId});return current?Response.json({richMenuId:current}):new Response(null,{status:404});}
+     }
+     if(o.method==='POST'&&p.startsWith('/v2/bot/user/'+subject+'/richmenu/')){
+      posts++;if(scenario!=='wrong-readback')current=p.split('/').at(-1);
+      if(scenario==='unknown-write')throw Error('UNKNOWN');
+      return Response.json(scenario==='invalid-ack'?{unexpected:true}:{});
+     }
+     throw Error('UNEXPECTED_PROVIDER');
+    };
+    const run=createOfflineEntryMenuRollback({input:menuInput,menus:rev4Menus,tabs:rev4Tabs,db,token:'t'.repeat(60),scope:scenario==='stale-catalog'?{...pin,catalogDigest:'0'.repeat(64)}:pin,assertScope:async()=>scenario!=='scope-stop',fetcher:provider,report:x=>reports.push(x)});
+    const expected={restore14:'restored',restore15:'restored','role-change':'restored',withdrawn:'restored',prior:'prior_link_preserved',unknown:'preserved_unknown',unlinked:'unlinked','role-race':'changed_during_sync','link-race':'changed_during_sync'}[scenario];
+    if(expected){const result=await run();assert.equal(result.status,expected,scenario);assert.equal(result.retryAllowed,false);assert.equal(result.rosterVerified,false);assert.ok(result.lineCalls<=10);}
+    else{await assert.rejects(run);assert.equal(reports.length,1);assert.equal(reports[0].retryAllowed,false);}
+    const mutated=['restore14','restore15','role-change','withdrawn','unknown-write','wrong-readback','invalid-ack'].includes(scenario);
+    assert.equal(posts,mutated?1:0,scenario);
+    if(expected==='restored')assert.equal(current,scenario==='withdrawn'?regId:scenario==='role-change'?ids4['12-member-n-member-0']:ids4['12-'+menuKey]);
+    const n=requests.length;await assert.rejects(run,/REPLAY/);assert.equal(requests.length,n);
+   }
+   console.log('PRODUCTION_ENTRY_ROLLBACK_OFFLINE: exact current link, current member role, one V12 write, unknown/default/webhook preserved, ambiguous/403/429/race stop PASS');
+  }
+
 
 
 
