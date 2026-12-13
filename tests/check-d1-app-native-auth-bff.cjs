@@ -1118,6 +1118,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(ov.collectionAccess.canCollect,true);assert.equal(ov.participants.length,1);
  assert.equal(ov.ledger.expenseRecorded,false);assert.equal(ov.ledger.receiptCheckPending,false);
  assert.match(ov.ledger.receiptCursor,/^[1-9][0-9]*:[a-f0-9]{64}$/);
+ {
  // Fault injection: a failed TODO-only SQL/guard must not fail a verified
  // core read, change balances, or authorize a caller who lacks core access.
  let evidenceReads=0;
@@ -1131,6 +1132,7 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>readCollection({...bctx,db:brokenTodoDb,body:{practiceId}}),e=>e.code==='forbidden');assert.equal(evidenceReads,1);
  assert.equal((await readCollection({...day,body:{practiceId}})).data.ledger.todoEvidenceUnavailable,false);
  console.log('Duty TODO isolation: optional SQL failure, core snapshot intact, defer, role denial and recovery PASS');
+ }
  const cachedTodo=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version,todoReceiptCursor:ov.ledger.receiptCursor}})).data;
  assert.equal(cachedTodo.ledger.expenseRecorded,null);assert.equal(cachedTodo.ledger.receiptCheckPending,null);
  assert.equal(cachedTodo.ledger.receiptCursor,ov.ledger.receiptCursor);
