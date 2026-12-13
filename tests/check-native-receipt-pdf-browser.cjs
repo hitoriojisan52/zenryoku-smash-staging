@@ -138,7 +138,9 @@ matchTest.setAppearanceRounds=(states,regenerated=false)=>{
  const singles={courtNumber:1,teamA:['P1'],teamB:['P2']};
  const doubles={courtNumber:1,teamA:['P1','P3'],teamB:['P4','P5']};
  const trio={courtNumber:1,teamA:['P3','P4','P6'],teamB:['P5','P7']};
- session.rounds=states.map((state,i)=>({roundNumber:i+1,state,courts:[[singles],[doubles],[trio],[doubles],[regenerated?singles:trio]][i]}));
+ // Include a repeated ID in the second court to check round-level deduplication.
+ const secondCourt={courtNumber:2,teamA:['P6'],teamB:['P8']};
+ session.rounds=states.map((state,i)=>({roundNumber:i+1,state,courts:[[singles],[doubles],[trio,secondCourt],[doubles],[regenerated?singles:trio]][i]}));
  session.sessionState=states.includes('running')?'running':states.some(s=>s==='completed')?'finished':'ready';
  session.currentRound=states.indexOf('running')+1;
 };
@@ -147,6 +149,13 @@ window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push([path,body]);
 if(path==='/api/match/practices')return {practices:[practice,otherPractice]};
 if(path==='/api/match/get')return body.practiceId===otherPractice.practiceId?{practiceId:otherPractice.practiceId,participants:people,session:null,visibleRounds:[]}:view();
 if(path==='/api/match/delete'){session=null;return view();}
+if(path==='/api/match/change'&&matchTest.nextAppearance?.action===body.action){
+ const {states,regenerated}=matchTest.nextAppearance;delete matchTest.nextAppearance;
+ matchTest.setAppearanceRounds(states,regenerated);
+ session.sessionVersion++;
+ session.undoHistory=body.action==='advance'?[{operationId:body.operationId}]:[];
+ return view();
+}
 if(path==='/api/match/create'){matchTest.created=body;session={sessionState:'ready',sessionVersion:1,settingsVersion:1,settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups,...(body.singlesIds?{singlesIds:body.singlesIds}:{})},rounds:JSON.parse(JSON.stringify(rounds)),undoHistory:[]};if(body.singlesIds?.length>=2)session.rounds.forEach(r=>{r.courts=[{courtNumber:1,teamA:[body.singlesIds[0]],teamB:[body.singlesIds[1]]}];});return view();}
 if(path==='/api/match/change'){if(body.action==='groups'){if(body.fixedGroups.some(g=>g.participationIds.length===3)&&people.length===4)throw Object.assign(Error('private diagnostic'),{status:400,code:'invalid_input',detail:'MATCH_GROUP_INFEASIBLE',apiPath:path});session.settings.fixedGroups=body.fixedGroups;session.settingsVersion++;}else if(body.action==='singles'){if(matchTest.failSingles){matchTest.failSingles=false;throw Object.assign(Error('private diagnostic'),{status:409,code:'VERSION_CONFLICT',apiPath:path});}if(body.removeConflictingGroups||body.singlesIds.some(id=>session.settings.fixedGroups.some(g=>g.participationIds.includes(id))))throw Error('unexpected singles conflict');session.settings.singlesIds=body.singlesIds;session.settingsVersion++;}else if(body.action==='status'){session.settings.excludedIds=body.status==='exclude'?[...new Set([...session.settings.excludedIds,body.participationId])]:session.settings.excludedIds.filter(id=>id!==body.participationId);session.settingsVersion++;}else if(body.action==='courts'){session.settings.enabledCourts=body.enabledCourts;session.settingsVersion++;}else if(body.action==='start'){session.sessionState='running';session.currentRound=1;session.rounds[0].state='running';session.sessionVersion++;}else throw Error('unexpected action');return view();}
 throw Error('unexpected path '+path);}};`;
@@ -694,6 +703,12 @@ throw Error('unexpected path '+path);}};`;
     const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
     const layout=await evalInPage(`(()=>{const rows=[...document.querySelectorAll("#matchPeople .match-person")];return rows.map(r=>{const n=r.querySelector(".match-person-name"),s=r.querySelector("select"),l=r.querySelector(".match-singles-label"),c=r.querySelector(".match-singles-check"),a=n.getBoundingClientRect(),b=s.getBoundingClientRect(),d=l.getBoundingClientRect(),e=c.getBoundingClientRect(),f=r.getBoundingClientRect();return {selectX:b.left,checkX:e.left,selectWidth:b.width,disabled:s.disabled,selectHeight:b.height,checkWidth:e.width,gap:d.left-b.right,rowWidth:f.width,rowScroll:r.scrollWidth,rowClient:r.clientWidth,fit:b.width>=83&&b.height===28&&e.width>=18&&a.right<=b.left+1&&b.right<=d.left+1&&d.left-b.right<=8&&d.right<=f.right+1&&f.right<=innerWidth+1&&Math.abs((b.top+b.bottom-e.top-e.bottom)/2)<=2&&r.scrollWidth<=r.clientWidth+1};})})()`);
     assert.equal(layout.length,expectedRows);assert.ok(layout.every(x=>x.fit&&x.disabled===locked&&Math.abs(x.selectX-layout[0].selectX)<=1&&Math.abs(x.checkX-layout[0].checkX)<=1),'Aligned match controls at '+width+'px: '+JSON.stringify(layout));
+    const countsFit=await evalInPage(`Array.from(document.querySelectorAll('#matchPeople .match-person')).every(row=>{
+     const bounds=selector=>row.querySelector(selector).getBoundingClientRect();
+     const name=bounds('.match-person-name'),count=bounds('.match-person-appearances'),control=bounds('select');
+     return count.left>=name.right&&count.right<control.left&&count.top<name.top+20&&count.width>0;
+    })`);
+    assert.ok(countsFit,'Match counts stay beside the names and clear of controls at '+width+'px');
    }
    await evalInPage('(()=>{const names='+JSON.stringify(originalNames)+';document.querySelectorAll("#matchPeople .match-person-name").forEach((n,i)=>n.textContent=names[i]);return true})()');
   };
@@ -725,42 +740,57 @@ throw Error('unexpected path '+path);}};`;
   await openMatchFixture();await refreshMatchFixture(8);await createMatchFixture();
   await evalInPage('document.querySelector("#participantSettings summary").click()');
   const appearances=()=>evalInPage('[...document.querySelectorAll("#matchPeople .match-person-appearances")].map(n=>n.textContent)');
-  const zero=Array(8).fill('出場 0試合');
+  const zero=Array(8).fill('0/0試合');
   assert.deepEqual(await appearances(),zero);
+  const expectCounts=async(total,counts)=>assert.deepEqual(await appearances(),counts.map(count=>count+'/'+total+'試合'));
   const applyRounds=async (states,regenerated=false)=>{
    await evalInPage('matchTest.setAppearanceRounds('+JSON.stringify(states)+','+regenerated+');document.getElementById("refreshMatch").click()');
    await until(()=>evalInPage('!document.querySelector("main").inert&&!document.getElementById("refreshMatch").disabled'));
   };
-  await applyRounds(['running','planned','planned']);
-  assert.deepEqual(await appearances(),zero);
-  await applyRounds(['completed','running','planned']);
-  assert.deepEqual(await appearances(),['出場 1試合','出場 1試合',...zero.slice(2)]);
-  await applyRounds(['running','planned','planned']);
-  assert.deepEqual(await appearances(),zero);
+  const progress=async (action,id,states,{confirm=false,regenerated=false}={})=>{
+   const next=JSON.stringify({action,states,regenerated});
+   await evalInPage('matchTest.nextAppearance='+next+';document.getElementById('+JSON.stringify(id)+').click()');
+   if(confirm){
+    await until(()=>evalInPage('!document.getElementById("matchConfirmOverlay").hidden'));
+    await evalInPage('document.getElementById("matchConfirmOk").click()');
+   }
+   await until(()=>evalInPage('!matchTest.nextAppearance&&!document.querySelector("main").inert'));
+  };
+  await applyRounds(['planned','planned','planned']);
+  await progress('start','mainMatchAction',['running','planned','planned']);
+  await expectCounts(1,[1,1,0,0,0,0,0,0]);
+  await progress('advance','mainMatchAction',['completed','running','planned']);
+  await expectCounts(2,[2,1,1,1,1,0,0,0]);
+  await progress('undo','undoMatch',['running','planned','planned']);
+  await expectCounts(1,[1,1,0,0,0,0,0,0]);
+  await applyRounds(['completed','completed','running','planned']);
+  await expectCounts(3,[2,1,2,2,2,1,1,1]);
   await applyRounds(['completed','completed','completed','running','planned']);
-  const mixed=['出場 2試合','出場 1試合','出場 1試合以上','出場 1試合以上','出場 2試合','出場数未確定','出場 1試合','出場 0試合'];
-  assert.deepEqual(await appearances(),mixed);
-  assert.equal(await evalInPage('document.getElementById("matchAppearanceNote").hidden'),false);
+  const mixed=[3,1,3,3,3,1,1,1];
+  await expectCounts(4,mixed);
+  await pickGroup(1,'P3');await pickGroup(2,'P4');await pickGroup(3,'P6');
+  await evalInPage('document.getElementById("addFixedGroup").click()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.getElementById("currentGroups").children.length===1'));
+  await expectCounts(4,mixed);
   await evalInPage('(()=>{const s=document.querySelector("#matchPeople .match-person select");s.value="exclude";s.dispatchEvent(new Event("change"));})()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelector("#matchPeople .match-person").dataset.status==="exclude"'));
-  assert.deepEqual(await appearances(),mixed);
-  await applyRounds(['completed','completed','completed','running','planned'],true);
-  assert.deepEqual(await appearances(),mixed);
+  await expectCounts(4,mixed);
+  await progress('regenerate','regenerateMatch',['completed','completed','completed','running','planned'],{confirm:true,regenerated:true});
+  await expectCounts(4,mixed);
   await evalInPage('(()=>{const s=document.querySelector("#matchPeople .match-person select");s.value="include";s.dispatchEvent(new Event("change"));})()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelector("#matchPeople .match-person").dataset.status==="include"'));
-  assert.deepEqual(await appearances(),mixed);
-  await applyRounds(['completed','completed','completed','completed','not_played']);
-  assert.deepEqual(await appearances(),['出場 3試合','出場 1試合','出場 2試合以上','出場 2試合以上','出場 3試合','出場数未確定','出場 1試合','出場 0試合']);
+  await expectCounts(4,mixed);
+  await progress('finish','finishMatch',['completed','completed','completed','completed','not_played'],{confirm:true});
+  await expectCounts(4,mixed);
   await evalInPage('document.getElementById("deleteMatch").click()');
   await until(()=>evalInPage('!document.getElementById("matchConfirmOverlay").hidden'));
   await evalInPage('document.getElementById("matchConfirmOk").click()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.getElementById("mainMatchAction").dataset.command==="create"'));
   assert.deepEqual(await appearances(),[]);
-  assert.equal(await evalInPage('document.getElementById("matchAppearanceNote").hidden'),true);
   await createMatchFixture();
   await until(()=>evalInPage('document.getElementById("matchHeader").textContent==="試合開始前"'));
   assert.deepEqual(await appearances(),zero);
-  console.log('Actual Chromium #1091 completed singles/doubles, uncertain trio, zero, advance/undo/finish/regeneration snapshots, excluded and reset PASS');
+  console.log('Actual Chromium #1091 started rounds, singles/doubles/trio, multiple courts, start/advance/undo/regenerate/finish, excluded and reset PASS');
   // #1078 registered fixed members cannot switch to singles; transient dropdown choices can.
   await openMatchFixture();await refreshMatchFixture(12);await createMatchFixture();
   await evalInPage('document.getElementById("fixedGroupSettings").open=true;document.getElementById("participantSettings").open=true;true');
