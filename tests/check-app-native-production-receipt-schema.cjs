@@ -85,6 +85,52 @@ const adapter=s=>({prepare(sql){const bind=(...v)=>({first:async()=>s.prepare(sq
   assert.equal(recovery.data.status,'no_matching_record');
   assert.throws(()=>s.exec("DELETE FROM operation_audit WHERE operation='receipt.optional.stage'"),/OPTIONAL_RECEIPT_IMMUTABLE/);
   assert.deepEqual(s.prepare('PRAGMA foreign_key_check').all(),[]);assert.equal(s.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+  // #731 additive tournament schema must preserve the fully restored receipt
+  // state, including the real optional-receipt/finance/audit fixture above.
+  const {productionEntrySchemaPlan,verifyProductionEntrySchema,verifyProductionEntrySchemaBatch}=require('../scripts/app-native-production-entry-schema.cjs');
+  const {inspectEntryDeployment}=require('../scripts/tournament-entry-deployment-witness.cjs');
+  const entry=productionEntrySchemaPlan();
+  assert.equal(entry.remoteAuthorized,false);assert.equal(entry.deploymentAllowed,false);assert.equal(entry.retryAllowed,false);
+  assert.deepEqual(entry.before,plan.objects);
+  assert.equal(entry.added.length,75);assert.equal(entry.objects.length,253);assert.equal(entry.batch.length,78);
+  {
+   const ack=()=>({success:true,errors:[],result:entry.batch.map((_,i)=>({success:true,results:i===0||i===77?[{authorized:1}]:[],meta:{rows_read:1,rows_written:i===0||i===77?0:1}}))}),limits={rowsReadLimit:78,rowsWrittenLimit:76};
+   assert.deepEqual(verifyProductionEntrySchemaBatch(ack(),limits),{rowsRead:78,rowsWritten:76,ddlAcknowledged:true,final:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+   for(const mutate of [b=>b.success=false,b=>b.errors=[{code:1}],b=>b.result.pop(),b=>b.result[0].results=[{authorized:0}],b=>b.result[77].results=[],b=>b.result[1].results=[{}],b=>b.result[2].success=false,b=>delete b.result[3].meta.rows_read,b=>b.result[4].meta.rows_written=-1,b=>b.result[0].meta.rows_written=1,b=>b.result[5].meta.rows_read=100,b=>b.result[5].meta.rows_written=100]){
+    const b=ack();mutate(b);assert.throws(()=>verifyProductionEntrySchemaBatch(b,limits),/PRODUCTION_ENTRY_SCHEMA_NO_GO_DDL_/);
+   }
+   assert.throws(()=>verifyProductionEntrySchemaBatch(ack()),/DDL_BUDGET/);
+   assert.throws(()=>verifyProductionEntrySchemaBatch(ack(),{rowsReadLimit:50000,rowsWrittenLimit:2000}),/DDL_BUDGET/);
+  }
+
+  assert.equal(entry.objects.filter(o=>o.type==='table').length,87);
+  assert.ok(entry.batch.every(x=>!/^\s*(DROP|ALTER)\b/i.test(x.sql)));
+  assert.equal(entry.batch.filter(x=>/^INSERT INTO/i.test(x.sql)).length,1);
+  s.prepare("INSERT INTO app_entry_friendship(member_id,subject_hash,observed_ms,following,source) VALUES('M-SYN',?,1,1,'follow')").run(key);
+  const oldData=()=>JSON.stringify(entry.before.filter(o=>o.type==='table').map(o=>[o.name,s.prepare('SELECT * FROM '+ident(o.name)+' ORDER BY rowid').all()]));
+  const beforeEntry=oldData();
+  const actual=()=>s.prepare(entry.query.sql).all();
+  assert.throws(()=>verifyProductionEntrySchema(envelope(actual())));
+  // Roll back deliberately interrupted additive DDL and reject drift or
+  // partially installed entry schema before any new schema is committed.
+  const interrupted=[...entry.batch.slice(0,12),{sql:"SELECT json_extract('broken','$.x')",params:[]}];
+  assert.throws(()=>execute(s,interrupted));
+  assert.deepEqual(catalog(s),entry.before);assert.equal(oldData(),beforeEntry);
+  s.exec('CREATE TABLE app_entry_partial_fixture(x TEXT)');
+  assert.throws(()=>execute(s,entry.batch));
+  s.exec('DROP TABLE app_entry_partial_fixture');
+  assert.deepEqual(catalog(s),entry.before);assert.equal(oldData(),beforeEntry);
+  execute(s,entry.batch);
+  assert.deepEqual(catalog(s),entry.objects);assert.equal(oldData(),beforeEntry);
+  assert.equal(verifyProductionEntrySchema(envelope(actual())).catalogDigest,entry.afterDigest);
+  assert.equal(inspectEntryDeployment(sql=>s.prepare(sql).all(),{expect:'ready',version:'current'}),'ready');
+  assert.equal(s.prepare('SELECT COUNT(*) AS n FROM app_entry_friendship').get().n,1);
+  assert.deepEqual({...s.prepare('SELECT * FROM app_entry_menu_sync').get()},{singleton_key:'entry',generation:1,desired:0,lease_id:null,lease_until_ms:0,blocked_until_ms:0});
+  assert.throws(()=>execute(s,entry.batch));
+  assert.deepEqual(catalog(s),entry.objects);assert.equal(oldData(),beforeEntry);
+  assert.deepEqual(s.prepare('PRAGMA foreign_key_check').all(),[]);
+  assert.equal(s.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+  console.log('PRODUCTION_ENTRY_SCHEMA_OFFLINE_EVIDENCE '+JSON.stringify({planDigest:entry.digest,beforeDigest:entry.beforeDigest,afterDigest:entry.afterDigest,tablesBefore:61,tablesAfter:87,objectsBefore:178,objectsAfter:253,statements:78,remoteAuthorized:false,deploymentAllowed:false}));
   // Publish the immutable plan fingerprints only after the actual regression
   // succeeds. These are required to prepare a fixed, separately approved
   // single-use scope; they are neither authorization nor remote evidence.

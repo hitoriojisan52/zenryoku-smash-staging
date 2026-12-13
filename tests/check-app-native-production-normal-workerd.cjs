@@ -54,6 +54,32 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   assert.equal(release.assets,pack.assets);
   assert.equal(release.releaseAllowed,false);assert.equal(release.deploymentAllowed,false);
   assert.throws(()=>require('../scripts/app-native-production-normal-deployment.cjs').prepareOrdinaryClosedUpload({pack:release}),/PACKAGE/);
+  // #731 offline-only artifact through the actual pinned builder. Existing
+  // ordinary/initial/public executors must not accept its new module identity.
+  const entryTools=require('../scripts/app-native-production-normal-package.cjs'),entryDir=path.join(tmp,'entry-release');fs.mkdirSync(entryDir);
+  const entryPack=entryTools.materializeOfflineEntryReleaseBundle({input,root,dir:entryDir,runtimeDir:deps,builtAt:'2026-12-05T00:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST});
+  assert.equal(entryPack.main,entryTools.entryReleaseModuleName);
+  assert.notEqual(entryPack.main,release.main);assert.notEqual(entryPack.digest,release.digest);
+  assert.equal(entryPack.pdf.digest,release.pdf.digest);assert.equal(entryPack.assets,release.assets);
+  assert.equal(entryPack.releaseAllowed,false);assert.equal(entryPack.deploymentAllowed,false);
+  const existingExecutors=require('../scripts/app-native-production-normal-deployment.cjs');
+  for(const name of ['prepareOrdinaryClosedUpload','prepareInitialReleaseClosedUpload','preparePublicOrdinaryUpdate'])assert.throws(()=>existingExecutors[name]({pack:entryPack}),/PACKAGE/);
+  const entryFile=path.join(entryDir,entryPack.main);fs.mkdirSync(path.dirname(entryFile),{recursive:true});fs.writeFileSync(entryFile,entryPack.modules[entryPack.main]);
+  const entryActual=(await import(require('node:url').pathToFileURL(entryFile).href)).default;
+  const bot='U'+'c'.repeat(32),conn=entryTools.initialReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:bot}),entryConn=entryTools.offlineEntryReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:bot});
+  assert.equal(entryConn.remoteAuthorized,false);assert.equal(entryConn.deploymentAllowed,false);assert.equal(entryConn.publicationAllowed,false);assert.equal(entryConn.retryAllowed,false);
+  assert.deepEqual(entryConn.cron,[...conn.cron,'*/5 * * * *']);
+  assert.deepEqual(entryConn.entryFlags,{APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'false',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'});
+  assert.throws(()=>entryTools.offlineEntryReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:'U'+'d'.repeat(32)}),/FRIENDSHIP_LINK/);
+  let entryAssetCalls=0;
+  const fixtureEnv={...baseEnv,APP_NATIVE_PDF_ASSETS:{fetch:async()=>{entryAssetCalls++;return new Response('fixture-pdf')}},...Object.fromEntries(plan.bindings.filter(b=>b.type==='plain_text'||b.type==='secret_text').map(b=>[b.name,b.text])),...conn.desiredPlain,...entryConn.entryFlags,[closedFlag]:'true',APP_NATIVE_BFF_DB:{prepare(){throw Error('UNEXPECTED_D1')}},APP_NATIVE_MESSAGING_SECRET:'c'.repeat(32)};
+  for(const patch of [{[closedFlag]:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'},{APP_NATIVE_BFF_ORIGIN:'https://wrong.invalid'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{APP_NATIVE_PARTICIPANT_TALL_LIFF_ID:'9000000001-Tall1234'}]){
+   assert.equal((await entryActual.fetch(pdfRequest,{...fixtureEnv,...patch},{})).status,503);
+  }
+  assert.equal(entryAssetCalls,0);
+  assert.equal(await (await entryActual.fetch(pdfRequest,fixtureEnv,{})).text(),'fixture-pdf');assert.equal(entryAssetCalls,1);
+  console.log('PRODUCTION_ENTRY_BUNDLE_OFFLINE: real Wrangler artifact, PDF manifest preserved, strict activation gates, old upload contracts reject distinct module PASS');
+
   // Exercise the new closed-only contract with the actual Wrangler artifact,
   // not only the miniature source used in the inventory unit fixtures.
   const d=require('../scripts/app-native-production-normal-deployment.cjs'),{publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
