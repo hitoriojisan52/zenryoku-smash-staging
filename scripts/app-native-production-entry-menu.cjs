@@ -18,17 +18,7 @@ function prepareEntryCatalogSources(g,raw){
  let menus=g.menus;
  menus=replace(menus,'export function productionMenuDefinitions(){','export function productionMenuDefinitions(version=12){');
  menus=replace(menus,'tabbedDefinitions(TARGET.full,null,12)','tabbedDefinitions(TARGET.full,null,version)');
- return Object.freeze({tabs,menus});
-}
-function prepareOfflineEntryMenuSources(input,read){
- const g=prepareOfflineEntryCoreSources(input,read);
- const flags=['APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'];
- const pair="const productionEntryMenuPair=env=>"+JSON.stringify(flags)+".every(k=>env?.[k]==='true')&&env.ZS_APP_PRODUCTION_MENU_ENABLED==='true'&&env.ZS_APP_PRODUCTION_CRON_ENABLED==='true';\n";
- let runtimeIdentity=replace(g.runtimeIdentity,"||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||env[k]===undefined||env[k]==='false');","||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||productionEntryMenuPair(env)&&"+JSON.stringify(flags)+".includes(k)||env[k]===undefined||env[k]==='false');");
- runtimeIdentity+='\n'+pair+"export const productionEntryMenuReady=env=>productionEntryCoreReady(env)&&productionEntryMenuPair(env);\n";
- let {tabs,menus}=prepareEntryCatalogSources(g,read(base+'rich-menu-tabs.mjs'));
- menus=replace(menus,'import {productionEntryCoreReady} from','import {productionEntryCoreReady,productionEntryMenuReady} from');
- menus=replace(menus,"&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'&&","&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||productionEntryMenuReady(env))&&");
+ // Share exact V12/V14/V15 discovery with the recovery/registration runner.
  const discovery=[
   "export async function discoverProductionCatalog(token,fetcher=fetch,{rev4=false}={}){",
   " if(typeof rev4!=='boolean')fail();const versions=rev4?[12,14,15]:[12],defs=productionMenuDefinitions(12);",
@@ -44,6 +34,17 @@ function prepareOfflineEntryMenuSources(input,read){
   "}"
  ].join('\n')+'\n';
  menus=cut(menus,'export async function discoverProductionCatalog(','async function imageReady(',discovery);
+ return Object.freeze({tabs,menus});
+}
+function prepareOfflineEntryMenuSources(input,read){
+ const g=prepareOfflineEntryCoreSources(input,read);
+ const flags=['APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'];
+ const pair="const productionEntryMenuPair=env=>"+JSON.stringify(flags)+".every(k=>env?.[k]==='true')&&env.ZS_APP_PRODUCTION_MENU_ENABLED==='true'&&env.ZS_APP_PRODUCTION_CRON_ENABLED==='true';\n";
+ let runtimeIdentity=replace(g.runtimeIdentity,"||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||env[k]===undefined||env[k]==='false');","||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||productionEntryMenuPair(env)&&"+JSON.stringify(flags)+".includes(k)||env[k]===undefined||env[k]==='false');");
+ runtimeIdentity+='\n'+pair+"export const productionEntryMenuReady=env=>productionEntryCoreReady(env)&&productionEntryMenuPair(env);\n";
+ let {tabs,menus}=prepareEntryCatalogSources(g,read(base+'rich-menu-tabs.mjs'));
+ menus=replace(menus,'import {productionEntryCoreReady} from','import {productionEntryCoreReady,productionEntryMenuReady} from');
+ menus=replace(menus,"&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'&&","&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||productionEntryMenuReady(env))&&");
  const syncStart='export async function syncMenu(';
  if(menus.split(syncStart).length!==2||!menus.endsWith('}\n'))fail();
  const sync=[
