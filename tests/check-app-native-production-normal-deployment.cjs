@@ -342,6 +342,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const publicPins={...apacPins,targetHash:releaseTargetHash,priorTagPrefix:'zs-initial-release-'};
  const publicBefore={...apacBefore,accountId:input.accountId,database:{uuid:input.databaseId,name:spec.database+'-apac'},worker:{id:releaseWorker,name:spec.worker,deployed_on:new Date(deployedAt).toISOString(),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},domains:[],zones:[],pages:[],scripts:[{id:spec.worker}],schedules:[{cron:'0-9 3 * * *'},{cron:'0 15 * * *'}],schema:schemaEnvelope(require('../scripts/app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan().objects),activeVersion:apacBefore.version};
  const publicArgs={input:publicInput,workerId:releaseWorker,before:publicBefore,pack:apacPack,pins:publicPins};
+ {
  // #731 offline entry predecessor and rollback shape, reusing the complete
  // ordinary production fixture. No request/transport authority is returned.
  const {entryReleaseModuleName}=require('../scripts/app-native-production-normal-package.cjs');
@@ -368,6 +369,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  for(const patch of [{pack:apacPack},{schemaState:'unknown'},{pins:{...entryPins,nrRefreshTransition:'enable'}},{pins:{...entryPins,activeVersionHash:'0'.repeat(64)}},{pins:{...entryPins,assetDigest:'0'.repeat(64)}}])assert.throws(()=>pub.prepareOfflineEntryReleasePreflight({...entryArgs,...patch}));
  assert.throws(()=>pub.preparePublicOrdinaryUpdate(entryArgs),/PACKAGE/);
  console.log('PRODUCTION_ENTRY_PREFLIGHT_OFFLINE: exact old version/identity/bindings, additive schema predecessor, 4 flags+revision, old cron and rollback keep DB PASS');
+ }
 
  assert.throws(()=>pub.preparePublicOrdinaryUpdate({...publicArgs,before:{...publicBefore,schema:friendshipSchema}}));
  const publicCandidate=pub.preparePublicOrdinaryUpdate(publicArgs),publicMeta=JSON.parse(await publicCandidate.form.get('metadata').text());
