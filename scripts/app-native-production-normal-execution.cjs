@@ -1578,7 +1578,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    if(!validUuid(created?.id)||versionHash(created.id)!==pin.nrRecovery.versionHash)fail('PUBLIC_RECOVERY_VERSION');
    id=created.id;candidateId=id;
   }
-  const activeId=expectedPhase==='DEPLOYED'||entryMode&&expectedPhase==='CRON_WRITTEN'?id:prior.id;
+  const activeId=expectedPhase==='DEPLOYED'?id:prior.id;
   if(!validUuid(activeId)||expectedPhase!=='BEFORE'&&(!validUuid(id)||vs.find(v=>v.number===pin.activeNumber+1)?.id!==id))fail('PUBLIC_VERSION');
   const activeVersion=await read(sp+'/versions/'+activeId),version=await read(wp+'/versions/'+activeId+'?include=modules');
   const subdomain=await read(sp+'/subdomain'),domains=await read('workers/domains?service='+encodeURIComponent(spec.worker)),schedules=(await read(sp+'/schedules'))?.schedules,scripts=await read('workers/scripts');
@@ -1590,7 +1590,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    x.created=created;x.createdBindings=bindingVersion.resources?.bindings;x.runtimeVersions.push(created,bindingVersion);
   }
   x.schema=await schema();x.now=window();
-  phase=expectedPhase==='BEFORE'?'UPLOAD_READY':expectedPhase==='UPLOADED'?'DEPLOY_READY':expectedPhase==='CRON_WRITTEN'?'CRON_DONE':'DONE';
+  phase=expectedPhase==='BEFORE'?'UPLOAD_READY':expectedPhase==='UPLOADED'?'DEPLOY_READY':'DONE';
   return x;
  };
  const request=async(url,o,kind)=>{
@@ -1635,8 +1635,17 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    const body=await response.json();
    if(!okEnvelope(body)||!Array.isArray(body.result?.schedules)||JSON.stringify(body.result.schedules.map(x=>x?.cron).sort())!==JSON.stringify(expected.slice().sort()))fail('ENTRY_CRON_ACK');
    ack=true;report('ENTRY_CRON_ACK_NOT_FINAL',{cronCount:3});mutationRate(response.headers,pre,report,0);rate.afterMutation({headers:response.headers,status:response.status,globalName:pre.name});confirmBracket(pre,await fresh(),report);
-   const observed=await observe('CRON_WRITTEN',candidateId);
-   cronResult=verifyOfflineEntryCronTransition({plan,observation:observed});
+   // Reuse the unaffected route/zone/Page evidence from the just
+   // verified activation. Read back all changed or identity-related
+   // surfaces. This fits the unchanged 60-client / 100-total caps.
+   if(phase!=='CRON_WRITTEN'||await authorize()!==true)fail('ENTRY_CRON_READBACK');
+   const worker=verifyWorker(complete(await get({path:wl}),1)[0]),dbs=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(dbs);
+   const wp='workers/workers/'+workerId,versions=await get({path:wp+'/versions?page=1&per_page=100'}),deployments=await get({path:sp+'/deployments?page=1&per_page=100'});
+   const vs=complete(versions,pin.versionCount+1);
+   if(vs.find(v=>v.number===pin.activeNumber+1)?.id!==candidateId)fail('ENTRY_CRON_READBACK');
+   const activeVersion=await read(sp+'/versions/'+candidateId),version=await read(wp+'/versions/'+candidateId+'?include=modules'),settings=await read(sp+'/settings'),secrets=await read(sp+'/secrets'),subdomain=await read(sp+'/subdomain'),schedules=(await read(sp+'/schedules'))?.schedules;
+   const observed={...entryAfter,worker,database:dbs.result.find(d=>d.uuid===target.databaseId),versions,deployments,activeVersion,version,bindings:activeVersion?.resources?.bindings,runtimeVersions:[version,activeVersion],settings,secrets,subdomain,schedules,schema:await schema(),now:window()};
+   cronResult=verifyOfflineEntryCronTransition({plan,observation:observed});phase='CRON_DONE';
    verifyCombinedQuota(await measure(),window(),pin.readPolicy);
    if(phase!=='CRON_DONE'||await authorize()!==true)fail('ENTRY_CRON_FINAL');
   }catch(e){report('ENTRY_CRON_STOP_NO_RETRY',{state:sent?(ack?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',codeActivationVerified:true,retryAllowed:false});throw e;}
