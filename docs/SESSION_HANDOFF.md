@@ -2902,3 +2902,9 @@
 
 ## GEN129 本番最終アクセス用追加schema（2026-12-05）
 - 個別承認 [#517 7439858828](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7439858828)、通常版PR #958とは分離した [PR #959](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/959)。初期登録成功証跡を保護。既存59表/162定義から正本DDL 1空表のみ追加、前後照合と原子的ガード、単回許可、通常quota/NO_DATA停止/REST/排他。旧schema再実行・実業務書込・公開禁止。実行前は未配備。初回CIの架空fixture初期化順を既存成功順へ修正、回帰再検証。
+
+## #1091 対戦表の参加者別出場数（2026-12-14 JST）
+
+- 専用Codex Cloudの表示改修、基準 `ae2392af8d1fed3112d282a5263f0a168256cd1b`、専用 `task/1091-participant-match-count`、実装SHA `23ddd15358ebb8f8a23a75b125cbfb2d0cd7cbd1`、[ドラフトPR #1115](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1115)。
+- 選択日の保存済み完了ラウンドに記録された1〜2人側を参加者IDで集計。3人側の実出場者の記録がない場合は確定済み分を下限として表示。予定・進行・未実施は除外し、現在の参加／除外で過去の出場を変更しない。既存SKYテーマの生成済み対戦表でChromium架空回帰、既存#1078回帰を確認。
+- 親担当が最新main・並行#731・CI・独立評価・差分保全を確認し、既存の通常検証配備ゲートと実機受入を調整する。本番は個別承認。

@@ -134,10 +134,19 @@ let people=Array.from({length:4},(_,i)=>({participationId:'P'+(i+1),number:i+1,d
 const practice={practiceId:'PR-fictional-match',date:'2099-12-30',place:'架空会場',startTime:'09:00',endTime:'13:00'},otherPractice={...practice,practiceId:'PR-fictional-other',date:'2099-12-31'};let session=null;
 matchTest.failSingles=false;matchTest.setFinished=()=>{session.sessionState='finished';session.sessionVersion++;};
 const rounds=[{roundNumber:1,state:'planned',courts:[]},{roundNumber:2,state:'planned',courts:[]}];
-const view=()=>({practiceId:practice.practiceId,participants:people,session,visibleRounds:session?session.rounds:[]});
+matchTest.setAppearanceRounds=(states,regenerated=false)=>{
+ const singles={courtNumber:1,teamA:['P1'],teamB:['P2']};
+ const doubles={courtNumber:1,teamA:['P1','P3'],teamB:['P4','P5']};
+ const trio={courtNumber:1,teamA:['P3','P4','P6'],teamB:['P5','P7']};
+ session.rounds=states.map((state,i)=>({roundNumber:i+1,state,courts:[[singles],[doubles],[trio],[doubles],[regenerated?singles:trio]][i]}));
+ session.sessionState=states.includes('running')?'running':states.some(s=>s==='completed')?'finished':'ready';
+ session.currentRound=states.indexOf('running')+1;
+};
+const view=()=>({practiceId:practice.practiceId,participants:people,session,visibleRounds:session?session.rounds.filter(r=>r.state==='running'||r.state==='planned'):[]});
 window.SMD1Transport={call:async(path,body)=>{matchTest.calls.push([path,body]);if(path==='/api/session')return {role:'admin',matchAvailable:true,guestShareAvailable:true};
 if(path==='/api/match/practices')return {practices:[practice,otherPractice]};
 if(path==='/api/match/get')return body.practiceId===otherPractice.practiceId?{practiceId:otherPractice.practiceId,participants:people,session:null,visibleRounds:[]}:view();
+if(path==='/api/match/delete'){session=null;return view();}
 if(path==='/api/match/create'){matchTest.created=body;session={sessionState:'ready',sessionVersion:1,settingsVersion:1,settings:{enabledCourts:body.enabledCourts,lookaheadCount:body.lookaheadCount,excludedIds:body.excludedIds,fixedGroups:body.fixedGroups,...(body.singlesIds?{singlesIds:body.singlesIds}:{})},rounds:JSON.parse(JSON.stringify(rounds)),undoHistory:[]};if(body.singlesIds?.length>=2)session.rounds.forEach(r=>{r.courts=[{courtNumber:1,teamA:[body.singlesIds[0]],teamB:[body.singlesIds[1]]}];});return view();}
 if(path==='/api/match/change'){if(body.action==='groups'){if(body.fixedGroups.some(g=>g.participationIds.length===3)&&people.length===4)throw Object.assign(Error('private diagnostic'),{status:400,code:'invalid_input',detail:'MATCH_GROUP_INFEASIBLE',apiPath:path});session.settings.fixedGroups=body.fixedGroups;session.settingsVersion++;}else if(body.action==='singles'){if(matchTest.failSingles){matchTest.failSingles=false;throw Object.assign(Error('private diagnostic'),{status:409,code:'VERSION_CONFLICT',apiPath:path});}if(body.removeConflictingGroups||body.singlesIds.some(id=>session.settings.fixedGroups.some(g=>g.participationIds.includes(id))))throw Error('unexpected singles conflict');session.settings.singlesIds=body.singlesIds;session.settingsVersion++;}else if(body.action==='status'){session.settings.excludedIds=body.status==='exclude'?[...new Set([...session.settings.excludedIds,body.participationId])]:session.settings.excludedIds.filter(id=>id!==body.participationId);session.settingsVersion++;}else if(body.action==='courts'){session.settings.enabledCourts=body.enabledCourts;session.settingsVersion++;}else if(body.action==='start'){session.sessionState='running';session.currentRound=1;session.rounds[0].state='running';session.sessionVersion++;}else throw Error('unexpected action');return view();}
 throw Error('unexpected path '+path);}};`;
@@ -712,6 +721,46 @@ throw Error('unexpected path '+path);}};`;
   };
   await verifySinglesLayout(12,false);
   await verifyMatchViewport();
+  // #1091: normal match management entry, generated scripts and SKY theme.
+  await openMatchFixture();await refreshMatchFixture(8);await createMatchFixture();
+  await evalInPage('document.querySelector("#participantSettings summary").click()');
+  const appearances=()=>evalInPage('[...document.querySelectorAll("#matchPeople .match-person-appearances")].map(n=>n.textContent)');
+  const zero=Array(8).fill('出場 0試合');
+  assert.deepEqual(await appearances(),zero);
+  const applyRounds=async (states,regenerated=false)=>{
+   await evalInPage('matchTest.setAppearanceRounds('+JSON.stringify(states)+','+regenerated+');document.getElementById("refreshMatch").click()');
+   await until(()=>evalInPage('!document.querySelector("main").inert&&!document.getElementById("refreshMatch").disabled'));
+  };
+  await applyRounds(['running','planned','planned']);
+  assert.deepEqual(await appearances(),zero);
+  await applyRounds(['completed','running','planned']);
+  assert.deepEqual(await appearances(),['出場 1試合','出場 1試合',...zero.slice(2)]);
+  await applyRounds(['running','planned','planned']);
+  assert.deepEqual(await appearances(),zero);
+  await applyRounds(['completed','completed','completed','running','planned']);
+  const mixed=['出場 2試合','出場 1試合','出場 1試合以上','出場 1試合以上','出場 2試合','出場数未確定','出場 1試合','出場 0試合'];
+  assert.deepEqual(await appearances(),mixed);
+  assert.equal(await evalInPage('document.getElementById("matchAppearanceNote").hidden'),false);
+  await evalInPage('(()=>{const s=document.querySelector("#matchPeople .match-person select");s.value="exclude";s.dispatchEvent(new Event("change"));})()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelector("#matchPeople .match-person").dataset.status==="exclude"'));
+  assert.deepEqual(await appearances(),mixed);
+  await applyRounds(['completed','completed','completed','running','planned'],true);
+  assert.deepEqual(await appearances(),mixed);
+  await evalInPage('(()=>{const s=document.querySelector("#matchPeople .match-person select");s.value="include";s.dispatchEvent(new Event("change"));})()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelector("#matchPeople .match-person").dataset.status==="include"'));
+  assert.deepEqual(await appearances(),mixed);
+  await applyRounds(['completed','completed','completed','completed','not_played']);
+  assert.deepEqual(await appearances(),['出場 3試合','出場 1試合','出場 2試合以上','出場 2試合以上','出場 3試合','出場数未確定','出場 1試合','出場 0試合']);
+  await evalInPage('document.getElementById("deleteMatch").click()');
+  await until(()=>evalInPage('!document.getElementById("matchConfirmOverlay").hidden'));
+  await evalInPage('document.getElementById("matchConfirmOk").click()');
+  await until(()=>evalInPage('!document.querySelector("main").inert&&document.getElementById("mainMatchAction").dataset.command==="create"'));
+  assert.deepEqual(await appearances(),[]);
+  assert.equal(await evalInPage('document.getElementById("matchAppearanceNote").hidden'),true);
+  await createMatchFixture();
+  await until(()=>evalInPage('document.getElementById("matchHeader").textContent==="試合開始前"'));
+  assert.deepEqual(await appearances(),zero);
+  console.log('Actual Chromium #1091 completed singles/doubles, uncertain trio, zero, advance/undo/finish/regeneration snapshots, excluded and reset PASS');
   // #1078 registered fixed members cannot switch to singles; transient dropdown choices can.
   await openMatchFixture();await refreshMatchFixture(12);await createMatchFixture();
   await evalInPage('document.getElementById("fixedGroupSettings").open=true;document.getElementById("participantSettings").open=true;true');
