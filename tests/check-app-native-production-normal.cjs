@@ -715,6 +715,51 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
     const n=requests.length;await assert.rejects(run,/REPLAY/);assert.equal(requests.length,n);
    }
    console.log('PRODUCTION_ENTRY_ROLLBACK_OFFLINE: exact current link, current member role, one V12 write, unknown/default/webhook preserved, ambiguous/403/429/race stop PASS');
+   {
+    const {entryRollbackRosterDigest,createOfflineEntryRosterRollback,rosterSql}=require('../scripts/app-native-production-entry-menu-rollback.cjs');
+    const people=Array.from({length:6},(_,i)=>({member_id:'M-'+i,line_user_id:'U'+(i+20).toString(16).padStart(32,'0')}));
+    const t=1700000000000,rosterPin={...pin,activeDeploymentHash:'b'.repeat(64),rosterCount:people.length,rosterDigest:entryRollbackRosterDigest(people),quiescentSince:t-60001};
+    assert.throws(()=>entryRollbackRosterDigest([...people,people[0]]),/ROSTER/);
+    assert.throws(()=>entryRollbackRosterDigest(Array.from({length:101},(_,i)=>({member_id:'X'+i,line_user_id:'U'+i.toString(16).padStart(32,'0')}))),/ROSTER/);
+    for(const scenario of ['success','empty','roster-before','roster-after','not-quiescent','authority-denied','unknown-write','late-rev4','provider-stop','catalog-drift','role-race']){
+     const rows=scenario==='empty'?[]:people;
+     const current=new Map(people.map((r,i)=>[r.line_user_id,[ids4['14-'+menuKey],ids4['15-'+menuKey],ids4['12-'+menuKey],unknownId,null,regId][i]]));
+     let posts=0,calls=0,rosters=0,listReads=0,subjectReads=new Map(),roleReads=0;
+     const reports=[],db={prepare(sql){return {bind(...args){return {
+      async all(){assert.equal(sql,rosterSql);assert.equal(args.length,0);rosters++;return {success:true,results:scenario==='roster-before'||scenario==='roster-after'&&rosters===2?rows.slice(1):rows}},
+      async first(){const index=people.findIndex(p=>p.line_user_id===args.at(-1));assert.ok(index>=0);if(sql==='SELECT 1 AS ok FROM members WHERE member_id=? AND line_user_id=?'){assert.deepEqual(args,[people[index].member_id,people[index].line_user_id]);return {ok:1};}
+       assert.match(sql,/SELECT CASE WHEN m.active/);roleReads++;return {role:scenario==='role-race'&&roleReads>1?'member':index===1?'registration':'admin'};}
+     }}}}};
+     const provider=async(u,o)=>{
+      calls++;const p=new URL(u).pathname;
+      if(o.method==='GET'){
+       if(p==='/v2/bot/info')return Response.json({userId:bot,basicId:'@983lkprz'});
+       if(p==='/v2/bot/channel/webhook/endpoint')return Response.json({endpoint:input.origin+'/d1-app/v1/line/webhook',active:true});
+       if(p==='/v2/bot/richmenu/list'){listReads++;return Response.json({richmenus:scenario==='catalog-drift'&&listReads>1?records4.slice(1):records4});}
+       if(p==='/v2/bot/richmenu/alias/list')return Response.json({aliases:aliases4});
+       if(p==='/v2/bot/user/all/richmenu')return Response.json({richMenuId:regId});
+       if(p.endsWith('/content'))return new Response(png4);
+       const m=/^\/v2\/bot\/user\/(U[a-f0-9]{32})\/richmenu$/.exec(p);
+       if(m){const sub=m[1],n=(subjectReads.get(sub)||0)+1;subjectReads.set(sub,n);if(scenario==='provider-stop'&&sub===people[1].line_user_id)return new Response(null,{status:429,headers:{'retry-after':'60'}});
+        if(scenario==='late-rev4'&&sub===people[2].line_user_id&&n>1)return Response.json({richMenuId:ids4['14-'+menuKey]});
+        const value=current.get(sub);return value?Response.json({richMenuId:value}):new Response(null,{status:404});}
+      }
+      if(o.method==='POST'){
+       const m=/^\/v2\/bot\/user\/(U[a-f0-9]{32})\/richmenu\/(richmenu-[a-f0-9]{32})$/.exec(p);assert.ok(m);assert.ok([people[0].line_user_id,people[1].line_user_id].includes(m[1]));posts++;current.set(m[1],m[2]);if(scenario==='unknown-write'&&posts===2)throw Error('fixture unknown');return Response.json({});
+      }
+      throw Error('UNEXPECTED_ROSTER_PROVIDER');
+     };
+     const run=createOfflineEntryRosterRollback({input:menuInput,menus:rev4Menus,tabs:rev4Tabs,db,token:'t'.repeat(60),scope:{...rosterPin,rosterCount:rows.length,rosterDigest:entryRollbackRosterDigest(rows),quiescentSince:scenario==='not-quiescent'?t:rosterPin.quiescentSince},clock:()=>t,assertScope:async()=>scenario!=='authority-denied',fetcher:provider,report:x=>reports.push(x)});
+     if(['success','empty'].includes(scenario)){
+      const result=await run();assert.equal(result.rosterVerified,true);assert.equal(result.unregisteredSubjectsVerified,false);assert.equal(result.providerQuiescenceVerified,false);assert.equal(result.rosterCount,rows.length);assert.equal(result.lineCalls,calls);assert.ok(calls<=10+6*rows.length);assert.equal(listReads,2);assert.equal(rosters,2);
+      if(scenario==='success'){assert.deepEqual(result.counts,{restored:2,prior_link_preserved:2,unlinked:1,preserved_unknown:1});assert.equal(current.get(people[0].line_user_id),ids4['12-'+menuKey]);assert.equal(current.get(people[1].line_user_id),regId);assert.equal(current.get(people[3].line_user_id),unknownId);assert.equal(current.get(people[4].line_user_id),null);assert.equal(posts,2);}
+      else assert.equal(posts,0);
+     }else{await assert.rejects(run);assert.equal(reports.length,1);assert.equal(reports[0].retryAllowed,false);assert.equal(posts,['unknown-write','roster-after','late-rev4','catalog-drift'].includes(scenario)?2:scenario==='provider-stop'?1:0,scenario);}
+     assert.ok(!JSON.stringify(reports).includes(people[0].line_user_id));const n=calls;await assert.rejects(run,/ROSTER_REPLAY/);assert.equal(calls,n);
+    }
+    console.log('PRODUCTION_ENTRY_ROSTER_ROLLBACK_OFFLINE: complete fixed roster including withdrawn, shared catalog, full final link scan, no blind retry, drift/partial/429/authority refusal PASS');
+   }
+
   }
 
 
