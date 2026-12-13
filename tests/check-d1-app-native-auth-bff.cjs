@@ -1151,13 +1151,20 @@ const {DatabaseSync}=require('node:sqlite');
  let evidenceReads=0;
  const brokenTodoDb={...db,prepare(q){if(q.includes(' AS receipt_check_pending')){evidenceReads++;throw Error('synthetic optional audit SQL failure');}return db.prepare(q);}};
  const partial=(await readCollection({...day,db:brokenTodoDb,body:{practiceId,selectEligible:true}})).data;
- assert.equal(partial.ledger.todoEvidenceUnavailable,true);assert.equal(partial.ledger.expenseRecorded,null);assert.equal(partial.ledger.receiptCheckPending,null);assert.equal(partial.ledger.receiptCursor,null);
+ assert.equal(partial.ledger.todoEvidenceUnavailable,true);assert.equal(partial.ledger.expenseRecorded,false);assert.equal(partial.ledger.todoEvidenceDiagnostic,'receipt_prepare');assert.equal(partial.ledger.receiptCheckPending,null);assert.equal(partial.ledger.receiptCursor,null);
  assert.deepEqual(partial.participants,ov.participants);assert.deepEqual(partial.collectionAccess,ov.collectionAccess);assert.equal(partial.ledger.balance,ov.ledger.balance);assert.equal(partial.ledger.version,ov.ledger.version);assert.equal(partial.ledger.income,ov.ledger.income);
  assert.equal(evidenceReads,1);
  const deferred=(await readCollection({...day,db:brokenTodoDb,body:{practiceId,todoDeferEvidence:true}})).data;
  assert.equal(deferred.ledger.todoEvidenceUnavailable,true);assert.deepEqual(deferred.participants,ov.participants);assert.equal(evidenceReads,1);
  await assert.rejects(()=>readCollection({...bctx,db:brokenTodoDb,body:{practiceId}}),e=>e.code==='forbidden');assert.equal(evidenceReads,1);
  assert.equal((await readCollection({...day,body:{practiceId}})).data.ledger.todoEvidenceUnavailable,false);
+ // A cursor/anchor failure must not invalidate a successful independent receipt check.
+ const brokenAnchorDb={...db,prepare(q){if(q.includes('AS receipt_cursor_rowid'))throw Error('synthetic cursor read failure');return db.prepare(q);}};
+ const noAnchor=(await readCollection({...day,db:brokenAnchorDb,body:{practiceId}})).data.ledger;
+ assert.equal(noAnchor.todoEvidenceUnavailable,false);assert.equal(noAnchor.receiptCheckPending,false);assert.equal(noAnchor.receiptCursor,null);assert.equal(noAnchor.todoEvidenceDiagnostic,'anchor_prepare');
+ // Match D1's binary result without accepting arbitrary coercion.
+ const binaryDb={...db,prepare(q){const stmt=db.prepare(q);if(!q.includes(' AS receipt_check_pending'))return stmt;return {...stmt,bind(...v){const x=stmt.bind(...v);return {...x,async all(){const a=await x.all();return {...a,results:a.results.map(r=>({...r,receipt_check_pending:String(r.receipt_check_pending)}))};}};}};}};
+ assert.equal((await readCollection({...day,db:binaryDb,body:{practiceId}})).data.ledger.receiptCheckPending,false);
  // A formerly selected day can become ineligible, and selection may fall back.
  // Deferral must never transfer from the old practice to the new one.
  const missingId='PR-missing-fixture';
@@ -1171,7 +1178,7 @@ const {DatabaseSync}=require('node:sqlite');
  console.log('Duty TODO isolation: optional SQL failure, core snapshot intact, defer, role denial and recovery PASS');
  }
  const cachedTodo=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version,todoReceiptCursor:ov.ledger.receiptCursor}})).data;
- assert.equal(cachedTodo.ledger.expenseRecorded,null);assert.equal(cachedTodo.ledger.receiptCheckPending,null);
+ assert.equal(cachedTodo.ledger.expenseRecorded,false);assert.equal(cachedTodo.ledger.receiptCheckPending,null);
  assert.equal(cachedTodo.ledger.receiptCursor,ov.ledger.receiptCursor);
  // Receipt audit changes are independent of ledger version. A signed rowid
  // anchor must detect claim and terminal from another client, including abort/close.
@@ -1260,7 +1267,7 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal((await readCollection({...day,body:{practiceId}})).data.ledger.expenseRecorded,true);
  const zeroExpense=(await setExpense({...day,body:{operationId:'OP-SYN-TODO-EXP-ZERO',practiceId,value:0,expectedVersion:exp.ledgerVersion}})).data;
  const zeroTodo=(await readCollection({...day,body:{practiceId}})).data;
- assert.equal(zeroTodo.ledger.expense,0);assert.equal(zeroTodo.ledger.expenseRecorded,true);
+ assert.equal(zeroTodo.ledger.expense,0);assert.equal(zeroTodo.ledger.expenseRecorded,false);
  exp=(await setExpense({...day,body:{operationId:'OP-SYN-TODO-EXP-RESTORE',practiceId,value:200,expectedVersion:zeroExpense.ledgerVersion}})).data;
  // Migrate the populated fixture with the same atomic plan intended for the
  // dedicated validation database. No original migration is edited.

@@ -58,9 +58,9 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   l.status='confirmed';assert.deepEqual(states(),['na','done','na','done']);assert.equal(f(x).summary,'2/2 完了');assert.equal(f(x).cards[0].text,'11名中10名・対象外');
   l.status='open';assert.deepEqual(states(),['pending','done','pending','pending']);
   x.overview.participants[10].collectionCompleted=true;l.receiptFileId='attached';assert.equal(f(x).summary,'3/4 完了');l.status='confirmed';assert.equal(f(x).summary,'4/4 完了');
-  l.status='open';l.expense=0;l.expenseRecorded=false;assert.equal(states()[1],'pending');l.expenseRecorded=true;assert.equal(f(x).cards[1].text,'0円');
+  l.status='open';l.expense=0;for(const saved of [false,true,null,undefined]){l.expenseRecorded=saved;assert.equal(states()[1],'pending');assert.equal(f(x).cards[1].text,'0円');l.status='confirmed';assert.equal(states()[1],'na');l.status='open';}
   l.receiptFileId='';l.receiptCheckPending=true;l.status='confirmed';assert.equal(states()[2],'unknown');assert.equal(f(x).value,null);
-  l.receiptCheckPending=false;l.receiptFileId='attached';l.todoEvidenceUnavailable=true;assert.equal(states()[2],'unknown');assert.equal(states()[3],'done');assert.equal(f(x).value,null);l.todoEvidenceUnavailable=false;l.receiptFileId='';
+  l.receiptCheckPending=false;l.receiptFileId='attached';l.todoEvidenceUnavailable=true;assert.equal(states()[1],'na');assert.equal(states()[2],'unknown');assert.equal(states()[3],'done');assert.equal(f(x).value,null);l.todoEvidenceUnavailable=false;l.receiptFileId='';
   x.paymentNeedsRefresh=true;assert.ok(states().every(s=>s==='unknown'));x.paymentNeedsRefresh=false;x.homeReadFailed=true;assert.equal(f(x).summary,'要確認');x.homeReadFailed=false;
   x.pending.add('payment');assert.ok(states().every(s=>s==='processing'));x.pending.clear();
   x.overview.participants=[];assert.equal(states()[0],'na');
@@ -348,15 +348,13 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const sent=[],footer=[],ctx={S:state,$:id=>controls[id],uuid:()=> 'OP-fictional-amount',syncPaymentControls:()=>{},updateFooter:()=>footer.push(1),call:async(path,b)=>{sent.push([path,b]);if(b.value===77)throw Error('lost');const adjustment=path.endsWith('/adjustment')?b.value:account.adjustment,expense=path.endsWith('/expense')?b.value:account.expense;return {practiceId:b.practiceId,ledgerVersion:account.version+1,adjustment,expense,income:500+adjustment,balance:1000+adjustment-expense};},toast:()=>{throw Error('amount toast forbidden');},window:{SMStageUX:{showError:()=>{throw Error('amount popup forbidden');}}}};
  const start=home.indexOf('function adjustmentValue_(){'),end=home.indexOf('function ledgerLoadingRow_',start);assert.ok(start>=0&&end>start);
  vm.createContext(ctx);vm.runInContext(home.slice(start,end),ctx);
- assert.match(homeHtml,/<input id="expense"[^>]*placeholder="0"/);
- assert.ok(home.includes("ledger?.status==='open'&&ledger.expense===0&&ledger.expenseRecorded===false?'':ledger?.expense??0"));
- ctx.restoreAmount_('expense',0);assert.equal(controls.expense.value,'');
- controls.expense.value='0';await ctx.saveAmount('expense');assert.equal(sent.length,1);assert.equal(sent[0][0],'/api/expense');assert.equal(sent[0][1].value,0);assert.equal(account.expenseRecorded,true);assert.equal(account.balance,1000);
- // HTMLInputElement.value is always a string; the synthetic control is a plain object.
- controls.expense.value=String(controls.expense.value);await ctx.saveAmount('expense');assert.equal(sent.length,1,'already recorded zero must not resave');
+ // Initial zero is the ordinary existing amount, not a task-specific write.
+ ctx.restoreAmount_('expense',0);assert.equal(Number(controls.expense.value),0);
+ controls.expense.value='0';await ctx.saveAmount('expense');assert.equal(sent.length,0,'unchanged zero must not save');
  controls.adjustment.value='120';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,120);assert.equal(account.adjustment,120);assert.equal(controls.d1AmountNotice.hidden,true);
  controls.adjustment.value='80';controls.adjustmentDirection.value='expense';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-80);assert.equal(account.adjustment,-80);assert.equal(controls.adjustment.value,80);assert.equal(controls.adjustmentDirection.value,'expense');
  controls.expense.value='20';await ctx.saveAmount('expense');assert.equal(account.expense,20);assert.equal(controls.d1AmountNotice.hidden,true);
+ controls.expense.value='0';await ctx.saveAmount('expense');assert.equal(account.expense,0);assert.equal(sent.at(-1)[1].value,0);
  controls.adjustment.value='999';await ctx.saveAmount('adjustment');assert.equal(sent.at(-1)[1].value,-999);assert.equal(account.income,-499);assert.equal(controls.d1AmountNotice.hidden,true);const savedCount=sent.length;
  controls.expense.value='-1';await ctx.saveAmount('expense');assert.equal(sent.length,savedCount);assert.equal(controls.d1AmountNotice.textContent,'金額を確認してください');
  controls.expense.value='77';await ctx.saveAmount('expense');assert.equal(state.paymentNeedsRefresh,true);assert.match(controls.d1AmountNotice.className,/error/);

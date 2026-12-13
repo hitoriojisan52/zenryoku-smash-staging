@@ -406,7 +406,8 @@ function entryRev4MenuRequest(env,mode,commitText='',now=new Date()){
 // The next separately approved activation is bound to the successfully
 // completed preparation revision and run. No reusable dispatch or retry.
 const ENTRY_REV4_SYNC_MARKER='approved-entry-rev4-sync-20261213';
-const ENTRY_REV4_SYNC_PARENT='1f0f85694f4ccee23a0cfab34cea86ddb6b9d9f1';
+const ENTRY_REV4_SYNC_PARENT='b38b46b865c49ac55e6150aa1bc5e27ed9fcbb1d';
+const ENTRY_REV4_PREP_SHA='1f0f85694f4ccee23a0cfab34cea86ddb6b9d9f1';
 const ENTRY_REV4_SYNC_SUBJECT=ENTRY_REV4_SYNC_MARKER+': #731 stage menu synchronization only';
 const ENTRY_REV4_PREP_RUN=49069106516;
 const ENTRY_REV4_PREP_JOB=150938744042;
@@ -418,7 +419,7 @@ function entryRev4SyncRequest(env,mode,commitText='',now=new Date()){
  return true;
 }
 function verifyRev4PreparationOutcome(run,jobs){
- if(run?.id!==ENTRY_REV4_PREP_RUN||run.head_sha!==ENTRY_REV4_SYNC_PARENT||run.repository?.full_name!=='hitoriojisan52/zenryoku-smash-staging'||run.path!=='.github/workflows/app-native-business-stage.yml'||run.event!=='push'||run.head_branch!=='main'||run.run_attempt!==1||run.status!=='completed'||run.conclusion!=='success')noGo();
+ if(run?.id!==ENTRY_REV4_PREP_RUN||run.head_sha!==ENTRY_REV4_PREP_SHA||run.repository?.full_name!=='hitoriojisan52/zenryoku-smash-staging'||run.path!=='.github/workflows/app-native-business-stage.yml'||run.event!=='push'||run.head_branch!=='main'||run.run_attempt!==1||run.status!=='completed'||run.conclusion!=='success')noGo();
  const expected={'offline-safety':'success','shared-role-current-inspection':'skipped','quota-preflight':'skipped','receipt-discovery':'skipped','receipt-discovery-key':'skipped','manual-new-business-stage-only':'success'};
  if(!Array.isArray(jobs?.jobs)||jobs.total_count!==6||jobs.jobs.length!==6||new Set(jobs.jobs.map(j=>j.name)).size!==6||jobs.jobs.some(j=>j.run_id!==ENTRY_REV4_PREP_RUN||j.status!=='completed'||!Object.hasOwn(expected,j.name)||j.conclusion!==expected[j.name]))noGo();
  const job=jobs.jobs.find(j=>j.id===ENTRY_REV4_PREP_JOB&&j.name==='manual-new-business-stage-only');

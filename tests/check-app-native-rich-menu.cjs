@@ -305,14 +305,16 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.deepEqual(ready14,{created:48,images:12,linked:0,defaultSet:false});assert.equal(mainChecks,3);assert.equal(records.length,208);assert.equal(aliases.length,193);assert.deepEqual(aliases.slice(0,145),aliases14);assert.equal(JSON.stringify([...links]),links14);for(const [id,bytes] of images14)assert.deepEqual(images.get(id),bytes);
  const {entryRev4SyncRequest,ENTRY_REV4_SYNC_MARKER,verifyRev4PreparationOutcome,verifyRev4PreparationRun,verifyEntryRev4Prepared}=require('../scripts/app-native-rich-menu-deploy.cjs');
  const syncEnv={...rev4Env,ZS_APP_STAGE_ENTRY_REV4_MENU:'',ZS_APP_STAGE_ENTRY_REV4_SYNC:ENTRY_REV4_SYNC_MARKER};
- const syncText='tree '+ 'b'.repeat(40)+'\nparent 1f0f85694f4ccee23a0cfab34cea86ddb6b9d9f1\n\n'+ENTRY_REV4_SYNC_MARKER+': #731 stage menu synchronization only\n';
+ const syncText='tree '+ 'b'.repeat(40)+'\nparent b38b46b865c49ac55e6150aa1bc5e27ed9fcbb1d\n\n'+ENTRY_REV4_SYNC_MARKER+': #731 stage menu synchronization only\n';
  assert.equal(entryRev4SyncRequest({},'update-schedule'),false);
  assert.equal(entryRev4SyncRequest(syncEnv,'update-schedule',syncText,rev4Date),true);
  for(const extra of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_REF:'refs/heads/other'},{GITHUB_RUN_ID:'49069106516'},{ZS_APP_STAGE_ENTRY_REV4_MENU:ENTRY_REV4_MENU_MARKER},{ZS_APP_STAGE_NOTIFICATION_FOLLOW:'old'}])assert.throws(()=>entryRev4SyncRequest({...syncEnv,...extra},'update-schedule',syncText,rev4Date));
- assert.throws(()=>entryRev4SyncRequest(syncEnv,'update-schedule',syncText.replace('1f0f85694f4ccee23a0cfab34cea86ddb6b9d9f1','c'.repeat(40)),rev4Date));
+ assert.throws(()=>entryRev4SyncRequest(syncEnv,'update-schedule',syncText.replace('b38b46b865c49ac55e6150aa1bc5e27ed9fcbb1d','c'.repeat(40)),rev4Date));
  const prepRun={id:49069106516,head_sha:'1f0f85694f4ccee23a0cfab34cea86ddb6b9d9f1',repository:{full_name:recoveryRepo},path:recoveryWorkflow,event:'push',head_branch:'main',run_attempt:1,status:'completed',conclusion:'success'};
  const prepJobs={total_count:6,jobs:Object.entries({'offline-safety':'success','shared-role-current-inspection':'skipped','quota-preflight':'skipped','receipt-discovery':'skipped','receipt-discovery-key':'skipped','manual-new-business-stage-only':'success'}).map(([name,conclusion],i)=>({id:name==='manual-new-business-stage-only'?150938744042:i+1,name,run_id:prepRun.id,status:'completed',conclusion,steps:name==='manual-new-business-stage-only'?['Verify current main before any remote action','Verify current D1 daily reserve before ordinary stage update','Dedicated approved stage action'].map(name=>({name,status:'completed',conclusion:'success'})):[]}))};
  assert.equal(verifyRev4PreparationOutcome(prepRun,prepJobs),true);
+ assert.throws(()=>verifyRev4PreparationOutcome({...prepRun,head_sha:'b38b46b865c49ac55e6150aa1bc5e27ed9fcbb1d'},prepJobs));
+ assert.throws(()=>entryRev4SyncRequest(syncEnv,'update-schedule',syncText.replace('b38b46b865c49ac55e6150aa1bc5e27ed9fcbb1d','1f0f85694f4ccee23a0cfab34cea86ddb6b9d9f1'),rev4Date));
  assert.throws(()=>verifyRev4PreparationOutcome({...prepRun,conclusion:'failure'},prepJobs));
  assert.throws(()=>verifyRev4PreparationOutcome({...prepRun,status:'in_progress'},prepJobs));
  const damagedJobs=structuredClone(prepJobs);damagedJobs.jobs.at(-1).steps.at(-1).conclusion='skipped';assert.throws(()=>verifyRev4PreparationOutcome(prepRun,damagedJobs));

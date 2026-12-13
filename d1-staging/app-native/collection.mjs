@@ -1,5 +1,5 @@
 import {effectiveDutySql} from './effective-role.mjs';
-import {receiptRecoveryTerminalSql} from './receipt-recovery-policy.mjs';
+import {receiptRecoveryPendingFree} from './receipt-recovery-policy.mjs';
 /** Native collection and cash reconciliation. Candidate: routes not yet mounted.
  * Existing D1 schema, server-verified identity and session-fenced batch. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
@@ -76,29 +76,72 @@ export async function readCollection({db,verifiedLineSubject:sub,body:b,now,ledg
  // The core response is already authenticated, fenced and money-validated.
  // Supplemental read has its own authority/session fence and must match that
  // exact ledger snapshot. Its failure cannot erase the valid core snapshot.
- let evidence={expenseRecorded:null,receiptCheckPending:null,receiptCursor:null,todoEvidenceUnavailable:true};
- // Deferral belongs to the requested practice, not a newly selected fallback.
+ // Expense TODO depends only on the verified amount. Keep the old response
+ // field for cached clients, but it is no longer derived from an audit scan.
+ let evidence={receiptCheckPending:null,receiptCursor:null,todoEvidenceUnavailable:true,todoEvidenceDiagnostic:'deferred'};
  if(!b.todoDeferEvidence||selected!==p.practice_id){
+  // Read the existing receipt guard directly, not as a correlated expression
+  // over the ledger/expense query. The cursor is only a read optimization.
+  // Both batches are session/authority fenced and match the core snapshot.
+  const snapshot=()=>q(db,"SELECT l.row_id FROM ledger_rows l JOIN practices p ON "+validLedger+" WHERE p.enabled=1 AND p.practice_id=? AND l.version=? AND l.status=? AND l.expense_yen=? AND l.receipt_file_id=?",p.practice_id,l.version,l.status,l.expense_yen,l.receipt_file_id);
+  let diagnostic='anchor_prepare',head=null,canReuse=false,anchorIssue=null;
+  const scalarRowid=x=>typeof x==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(x)?Number(x):x;
   try{
- const expenseEvidence="CASE WHEN l.expense_yen>0 THEN 1 WHEN l.practice_id=? AND l.version=? THEN NULL ELSE EXISTS(SELECT 1 FROM operation_audit e WHERE e.operation='expense' AND e.target_id=p.practice_id) END";
- const receiptEvidence="CASE WHEN l.practice_id=? AND EXISTS(SELECT 1 FROM operation_audit WHERE rowid=?) AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE t.rowid>? AND t.target_id=l.row_id AND t.operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close')) THEN NULL ELSE EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=l.row_id AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=CASE WHEN json_valid(c.result_json) THEN json_extract(c.result_json,'$.terminalId') ELSE NULL END AND CASE WHEN json_valid(c.result_json) AND json_valid(a.result_json) THEN "+receiptRecoveryTerminalSql+" ELSE 0 END)) END";
-   const todoKnown=b.todoKnownVersion??-1;
-   const readEvidence=async anchor=>{
-    const [_,rows]=await batch(db,[authority(db,sub,m.member_id),q(db,"SELECT "+expenseEvidence+" AS expense_recorded,"+receiptEvidence+" AS receipt_check_pending,COALESCE((SELECT rowid FROM operation_audit ORDER BY rowid DESC LIMIT 1),0) AS receipt_cursor_rowid,(SELECT operation_id FROM operation_audit ORDER BY rowid DESC LIMIT 1) AS receipt_cursor_anchor,(SELECT operation_id FROM operation_audit WHERE rowid=?) AS receipt_hint_anchor FROM ledger_rows l JOIN practices p ON "+validLedger+" WHERE p.enabled=1 AND p.practice_id=? AND l.version=? AND l.status=? AND l.expense_yen=? AND l.receipt_file_id=?",selected,todoKnown,selected,anchor,anchor,anchor,p.practice_id,l.version,l.status,l.expense_yen,l.receipt_file_id)]);
-    if(rows.length!==1)fail('unavailable');
-    return rows[0];
-   };
-   let e=await readEvidence(cursor);
-   if(e.receipt_check_pending===null&&(!canSeal||!parsedCursor||typeof e.receipt_hint_anchor!=='string'||parsedCursor[2]!==await todoReceiptSeal(auditHmacKey,m.member_id,p.practice_id,cursor,e.receipt_hint_anchor)))e=await readEvidence(-1);
-   if(![null,0,1].includes(e.expense_recorded)||![null,0,1].includes(e.receipt_check_pending))fail('unavailable');
-   const receiptCursor=canSeal&&ver(e.receipt_cursor_rowid)&&e.receipt_cursor_rowid>0&&typeof e.receipt_cursor_anchor==='string'?e.receipt_cursor_rowid+':'+await todoReceiptSeal(auditHmacKey,m.member_id,p.practice_id,e.receipt_cursor_rowid,e.receipt_cursor_anchor):null;
-   evidence={expenseRecorded:e.expense_recorded===null?null:e.expense_recorded===1,receiptCheckPending:e.receipt_check_pending===null?null:e.receipt_check_pending===1,receiptCursor,todoEvidenceUnavailable:false};
-  }catch{ /* Only the optional evidence is unavailable; never fabricate completion or retry. */ }
+   const h=q(db,"SELECT rowid AS receipt_cursor_rowid,operation_id AS receipt_cursor_anchor FROM operation_audit ORDER BY rowid DESC LIMIT 1");
+   const hint=cursor>0&&selected===p.practice_id;
+   const stmts=[authority(db,sub,m.member_id),snapshot(),h];
+   if(hint)stmts.push(q(db,"SELECT operation_id AS receipt_hint_anchor FROM operation_audit WHERE rowid=?",cursor),q(db,"SELECT rowid AS receipt_tail_rowid FROM operation_audit WHERE rowid>? AND target_id=? AND operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close') LIMIT 1",cursor,l.row_id));
+   diagnostic='anchor_read';
+   const rows=await batch(db,stmts);
+   diagnostic='snapshot_changed';
+   if(rows[1]?.length!==1||rows[1][0].row_id!==l.row_id)fail('unavailable');
+   diagnostic='anchor_shape';
+   if(!Array.isArray(rows[2])||rows[2].length>1||hint&&(!Array.isArray(rows[3])||rows[3].length>1||!Array.isArray(rows[4])||rows[4].length>1))fail('unavailable');
+   if(rows[2].length){
+    const h=rows[2][0],n=scalarRowid(h.receipt_cursor_rowid);
+    if(!ver(n)||n===0||typeof h.receipt_cursor_anchor!=='string'||!h.receipt_cursor_anchor)fail('unavailable');
+    head={rowid:n,anchor:h.receipt_cursor_anchor};
+   }
+   if(hint&&head&&head.rowid>=cursor&&rows[3].length===1&&typeof rows[3][0].receipt_hint_anchor==='string'&&!rows[4].length){
+    diagnostic='cursor_verify';
+    canReuse=parsedCursor[2]===await todoReceiptSeal(auditHmacKey,m.member_id,p.practice_id,cursor,rows[3][0].receipt_hint_anchor);
+   }
+  }catch{anchorIssue=diagnostic;head=null;canReuse=false;}
+  // A validated current receipt state does not depend on generating a cursor.
+  // If the optimization fails, a single direct guard check is still useful.
+  try{
+   let pending=null;
+   if(!canReuse){
+    diagnostic='receipt_prepare';
+    const check=q(db,"SELECT CASE WHEN ("+receiptRecoveryPendingFree+") THEN 0 ELSE 1 END AS receipt_check_pending",l.row_id);
+    const stmts=[authority(db,sub,m.member_id),snapshot(),check];
+    diagnostic='receipt_read';
+    const rows=await batch(db,stmts);
+    diagnostic='snapshot_changed';
+    if(rows[1]?.length!==1||rows[1][0].row_id!==l.row_id)fail('unavailable');
+    diagnostic='receipt_shape';
+    if(rows[2]?.length!==1)fail('unavailable');
+    const flag=rows[2][0].receipt_check_pending;
+    // Accept only exact representations of SQLite's binary CASE result.
+    if(![0,1,'0','1'].includes(flag))fail('unavailable');
+    pending=flag===1||flag==='1';
+   }
+   let receiptCursor=null;
+   if(head&&canSeal){
+    try{
+     receiptCursor=canReuse&&head.rowid===cursor?b.todoReceiptCursor:head.rowid+':'+await todoReceiptSeal(auditHmacKey,m.member_id,p.practice_id,head.rowid,head.anchor);
+    }catch{anchorIssue='cursor_sign';}
+   }else if(head&&!canSeal)anchorIssue='cursor_unavailable';
+   // Never return a cache-only answer without a signed cursor for the next
+   // read. If signing failed, force the caller to treat the evidence as unknown.
+   if(canReuse&&!receiptCursor)fail('unavailable');
+   evidence={receiptCheckPending:pending,receiptCursor,todoEvidenceUnavailable:false,todoEvidenceDiagnostic:anchorIssue||'ok'};
+  }catch{evidence.todoEvidenceDiagnostic=diagnostic;}
  }
  const participants=roster.filter(a=>a.attending===1).map(a=>({participantId:a.participant_id,name:a.current_name,nameKana:a.current_kana,category:a.category,fee:a.fee,attending:true,memo:a.remark,collectionCompleted:a.completed===1,paymentVersion:a.payment_version??0,categoryVersion:a.version}));
  participants.sort(compareNativeParticipant);
  participants.forEach((a,i)=>a.number=i+1);
- return done({...result,practice:publicPractice(p),participants,ledger:{rowId:l.row_id,date:l.ledger_date,label:l.label,kind:l.kind,practiceId:l.practice_id,status:l.status,version:l.version,income:l.income_yen,expense:l.expense_yen,adjustment:l.adjustment_yen,balance:l.balance_yen,confirmedBy:l.confirmed_by,receiptFileId:l.receipt_file_id?'attached':'',...evidence,canConfirm:ledgerEnabled&&!future&&!confirmed&&l.prefix_confirmed===1,confirmationAvailable:ledgerEnabled},collectionAccess:{canCollect:!future&&!previousUnconfirmed&&!confirmed,canStart:!future&&!previousUnconfirmed&&!confirmed,future,previousUnconfirmed,confirmed,previousPracticeId:l.previous_id||'',reason:reasons.join('／')+(reasons.length?'のため集金できません':'')},expected:participants.reduce((n,a)=>n+a.fee,0),completedFee:collected(roster),completedCount:participants.filter(a=>a.collectionCompleted).length,attendingCount:participants.length});
+ return done({...result,practice:publicPractice(p),participants,ledger:{rowId:l.row_id,date:l.ledger_date,label:l.label,kind:l.kind,practiceId:l.practice_id,status:l.status,version:l.version,income:l.income_yen,expense:l.expense_yen,adjustment:l.adjustment_yen,balance:l.balance_yen,confirmedBy:l.confirmed_by,receiptFileId:l.receipt_file_id?'attached':'',expenseRecorded:l.expense_yen>0,...evidence,canConfirm:ledgerEnabled&&!future&&!confirmed&&l.prefix_confirmed===1,confirmationAvailable:ledgerEnabled},collectionAccess:{canCollect:!future&&!previousUnconfirmed&&!confirmed,canStart:!future&&!previousUnconfirmed&&!confirmed,future,previousUnconfirmed,confirmed,previousPracticeId:l.previous_id||'',reason:reasons.join('／')+(reasons.length?'のため集金できません':'')},expected:participants.reduce((n,a)=>n+a.fee,0),completedFee:collected(roster),completedCount:participants.filter(a=>a.collectionCompleted).length,attendingCount:participants.length});
 }
 export async function changeCollection({db,verifiedLineSubject:sub,body:b,now,auditHmacKey}={},mode){
  const payment=mode==='payment';if(!payment&&!['adjustment','expense'].includes(mode))fail('invalid_input');
