@@ -857,6 +857,89 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
  const count=calls.length;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls.length,count);
 }
 
+
+// Full shared production transport, fictional provider only. Replace the
+// fixed V13 predecessor solely inside an isolated test Module; no production
+// pin, CLI, permission or fallback changes are made.
+async function entryRecoveryRunnerFixture(fault,cronCount){
+ const {auth,authEnv,githubFetcher,proveMain,scope}=await ordinaryAuthFixture('public-runner');
+ const isolated=new Module(filename,module);isolated.filename=filename;isolated.paths=mod.paths;isolated.require=mod.require;
+ const priorPins={...Object.fromEntries(['priorRevision','priorVersionHash','priorDeploymentHash','priorPackageDigest','assetDigest','activeNumber','versionCount','deploymentCount','priorTagPrefix','previousProductionRevision'].map(k=>[k,scope[k]]))};
+ const raw=fs.readFileSync(filename,'utf8'),marker=/const entryPublicPrior=Object\.freeze\(\{[^\n]+\}\);/;
+ assert.equal((raw.match(new RegExp(marker.source,'g'))||[]).length,1);
+ isolated._compile(raw.replace(marker,'const entryPublicPrior=Object.freeze('+JSON.stringify(priorPins)+');')+'\nmodule.exports.fixtureRecoveryAuthority=(a,p,mutation)=>{let used=false;entryRecoveryAuthorizations.set(a,{claim:()=>{if(used)fail("ENTRY_RECOVERY_CONSUMED");used=true;return p},mutation})};',filename);
+ const oldBindings=[...publicOldBindings,{name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'}].sort((a,b)=>a.name.localeCompare(b.name));
+ const flags=require('../scripts/app-native-production-normal-package.cjs').offlineEntryReleaseConnectionPlan(publicTargetInput,{messagingBotId:subject,linkedBotId:subject}).entryFlags;
+ const newBindings=[...oldBindings.filter(b=>!Object.hasOwn(flags,b.name)).map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:revision}:b),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name));
+ const oldTag=scope.priorTagPrefix+hash(publicPriorDigest+'\n'+pack.pdf.digest+'\n'+bindingDigest(oldBindings)).slice(0,40),newTag='zs-entry-offline-'+hash(hash(source)+'\n'+pack.pdf.digest+'\n'+bindingDigest(newBindings)).slice(0,40);
+ const priorHash=versionHash(publicPriorId),activeHash=versionHash(publicNextId),depHash=deploymentCommitment(publicNewDeployment),rollbackId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1';
+ const witness={revision,packageDigest:hash(source),assetDigest:pack.pdf.digest,priorVersionHash:priorHash,priorDeploymentHash:scope.priorDeploymentHash,packageBytes:Buffer.byteLength(source),uploadIntentAt:now-1000,uploadAckHash:activeHash,deployIntentAt:now,deployAckHash:depHash,cronIntentAt:cronCount===3?now:null,historicalOwnerRecordsVerified:true,sourceIntentVerified:true,sourceJobVerified:true,sourceRunId:101,sourceJobId:102,sourceLogDigest:'1'.repeat(64),sourceOwnerRecordsDigest:'2'.repeat(64)};
+ const grant={revision,sourceRevision:revision,operation:'restore-v13-code-cron-known-roster',sourceRunId:101,sourceJobId:102,sourceLogDigest:witness.sourceLogDigest,sourceOwnerRecordsDigest:witness.sourceOwnerRecordsDigest,sourcePackageDigest:witness.packageDigest,priorVersionHash:priorHash,priorDeploymentHash:scope.priorDeploymentHash,activeVersionHash:activeHash,activeDeploymentHash:depHash,assetDigest:pack.pdf.digest,cronCount,catalogDigest:'3'.repeat(64),rosterDigest:'4'.repeat(64),rosterCount:42,witness};
+ const writes=[],calls=[],sqls=[],probes=[],phases=[],reports=[];
+ isolated.exports.fixtureRecoveryAuthority(auth,grant,async(phase,p)=>{phases.push(phase);assert.equal(p.activeVersionHash,activeHash);return !(fault==='deny-cron'&&phase==='CRON'||fault==='deny-rollback'&&phase==='ROLLBACK')});
+ let cron=cronCount===3,rolled=false;
+ const w={id:workerId,name:spec.worker,deployed_on:date,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false};
+ const schemaPlan=require('../scripts/app-native-production-entry-schema.cjs').productionEntrySchemaPlan();
+ const ver=next=>({id:next?publicNextId:publicPriorId,number:next?10:9,urls:[],created_on:next?date:new Date(now-2000).toISOString(),main_module:next?entryReleaseModuleName:initialReleaseModuleName,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':next?newTag:oldTag},modules:[{name:next?entryReleaseModuleName:initialReleaseModuleName,content_type:'application/javascript+module',content_base64:Buffer.from(next?(fault==='source-bytes'?source+' ':source):publicPriorCode).toString('base64')}],assets:{config:pdfConfig},resources:{bindings:next?newBindings:oldBindings}});
+ const vs=page([{id:publicNextId,number:10,urls:[]},...Array.from({length:8},(_,i)=>({id:id(9-i),number:9-i,urls:[]}))]);
+ const deployment=(id,version_id)=>({id,strategy:'percentage',versions:[{version_id,percentage:100}],created_on:date});
+ const ds=()=>envelope({deployments:[...(rolled?[deployment(rollbackId,publicPriorId)]:[]),deployment(publicNewDeployment,publicNextId),...publicHistory]});
+ const fetcher=async(url,o)=>{
+  calls.push(url);assert.equal(o.redirect,'manual');
+  if(url.startsWith(spec.origin+'/')){
+   assert.equal(o.method,'GET');assert.equal(o.headers.authorization,undefined);probes.push(url);
+   if(url.endsWith('/health'))return response({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:fault!=='health'});
+   assert.equal(url,spec.origin+'/d1-app/v1/auth/session');return response({ok:false,error:'unauthorized'},401);
+  }
+  if(url==='https://api.cloudflare.com/client/v4/graphql'){
+   assert.equal(o.headers.authorization,'Bearer '+authEnv.ZS_APP_PROD_ANALYTICS_TOKEN);assert.equal(o.method,'POST');
+   const q=JSON.parse(o.body).query;return response({data:{viewer:{accounts:[q.includes('EntryQuota')?{d1AnalyticsAdaptiveGroups:fault==='quota'?[]:[{dimensions:{date:day},sum:{rowsRead:2953,rowsWritten:37}}]}:{workersInvocationsAdaptive:[{sum:{requests:42}}]}]}}});
+  }
+  if(url.includes('/zones?')){assert.equal(o.method,'GET');assert.equal(o.headers.authorization,'Bearer '+authEnv.ZS_APP_PROD_ZONE_READ_TOKEN);return response(page([]))}
+  assert.ok(url.startsWith(root));assert.equal(o.headers.authorization,'Bearer '+authEnv.ZS_APP_PROD_BOOTSTRAP_TOKEN);
+  const p=url.slice(root.length);
+  if(o.method==='GET'){
+   if(p==='workers/workers?page=1&per_page=100')return response(page([w]));
+   if(p===wp)return response(envelope(w));
+   if(p==='d1/database?page=1&per_page=100')return response(page([{name:spec.database,uuid:apacFixturePins.sourceDb},{name:spec.database+'-apac',uuid:apacFixturePins.database}]));
+   if(p===wp+'/versions?page=1&per_page=100')return response(vs);
+   if(p===sp+'/deployments?page=1&per_page=100')return response(ds());
+   if(p===wp+'/versions/'+publicPriorId+'?include=modules'||p===sp+'/versions/'+publicPriorId)return response(envelope(ver(false)));
+   if(p===wp+'/versions/'+publicNextId+'?include=modules'||p===sp+'/versions/'+publicNextId)return response(envelope(ver(true)));
+   if(p===sp+'/subdomain')return response(envelope(w.subdomain));
+   if(p==='workers/domains?service='+spec.worker)return response(envelope([]));
+   if(p===sp+'/schedules')return response(envelope({schedules:[{cron:'0 15 * * *'},{cron:'0-9 3 * * *'},...(cron||fault==='cron-readback'&&writes.includes('cron')?[{cron:'*/5 * * * *'}]:[])]}));
+   if(p==='workers/scripts')return response(envelope([{id:spec.worker}]));
+   if(p==='pages/projects?page=1&per_page=10')return response(page([]));
+   if(p===sp+'/settings')return response(envelope({bindings:rolled&&fault!=='rollback-readback'?oldBindings:newBindings}));
+   if(p===sp+'/secrets')return response(envelope(oldBindings.filter(b=>b.type==='secret_text')));
+   throw Error('unexpected recovery GET '+p);
+  }
+  if(p===sp+'/schedules'){
+   assert.equal(o.method,'PUT');assert.equal(cron,true);assert.equal(rolled,false);writes.push('cron');
+   assert.deepEqual(JSON.parse(o.body),[{cron:'0 15 * * *'},{cron:'0-9 3 * * *'}]);cron=false;
+   if(fault==='unknown-cron')throw Error('fixture unknown');return response(envelope({schedules:JSON.parse(o.body)}));
+  }
+  assert.equal(o.method,'POST');
+  if(p==='d1/database/'+apacFixturePins.database+'/query'){
+   assert.deepEqual(JSON.parse(o.body),{batch:[schemaPlan.query]});sqls.push(p);
+   return response({success:true,errors:[],result:[{success:true,results:fault==='schema'?schemaPlan.before:schemaPlan.objects,meta:{rows_read:264,rows_written:0}}]});
+  }
+  if(p===sp+'/deployments'){
+   assert.equal(cron,false);assert.equal(rolled,false);writes.push('rollback');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:publicPriorId,percentage:100}]});rolled=true;
+   if(fault==='unknown-rollback')throw Error('fixture unknown');return response(envelope({id:rollbackId}),201);
+  }
+  throw Error('unexpected recovery mutation '+p);
+ };
+ const run=()=>isolated.exports.runAuthorizedEntryRecoveryCandidate({env:authEnv,authorize:auth,proveMain,fetcher,githubFetcher,clock:()=>now,report:(n,v)=>reports.push({n,v})});
+ if(!fault){
+  const r=await run();assert.equal(r.state,'entry-code-cron-recovery-verified-menu-pending');assert.equal(r.activeVersion,9);assert.equal(r.completeRecoveryVerified,false);assert.equal(r.providerQuiescenceVerified,false);assert.equal(r.rowsWritten,0);assert.equal(r.versionUploads,0);assert.equal(r.configurationWrites,cronCount===3?1:0);assert.equal(r.rowsRead,cronCount===3?792:528);assert.equal(r.apiCalls,calls.length-probes.length);assert.ok(r.apiCalls<=100);assert.equal(probes.length,2);
+ }else await assert.rejects(run);
+ const expected=['source-bytes','quota','schema','deny-cron'].includes(fault)?[]:cronCount===3?['unknown-cron','cron-readback','deny-rollback'].includes(fault)?['cron']:['cron','rollback']:fault==='deny-rollback'?[]:['rollback'];
+ assert.deepEqual(writes,expected,fault||'success');if(fault&&writes.length)assert.ok(reports.some(v=>v.n==='ENTRY_RECOVERY_STOP_NO_RETRY'));
+ const count=calls.length;await assert.rejects(run,/ENTRY_RECOVERY_CONSUMED/);assert.equal(calls.length,count);
+}
+
 // GEN45 exact successful source, immutable new approval and single-run permit.
 // All GitHub responses are fixtures; the source commitments are nonsecret.
 async function friendshipAuthorizationFixture(){
@@ -1679,6 +1762,11 @@ async function observeOrdinary(mode,initialRelease=false){
  await entryRecoveryEvidenceRegression();
  await entryPublicAuthRegression();
  for(const fault of [null,'quota','receipt-schema','drift','unknown-upload','unknown-deploy','deny-publication','health','deny-cron','unknown-cron','cron-ack','cron-drift'])await publicRunnerFixture(fault,false,true);
+ for(const cronCount of [2,3])for(const fault of [null,'quota','schema','source-bytes','deny-cron','deny-rollback','unknown-cron','unknown-rollback','cron-readback','rollback-readback','health']){
+  if(cronCount===2&&['deny-cron','unknown-cron','cron-readback'].includes(fault))continue;
+  await entryRecoveryRunnerFixture(fault,cronCount);
+ }
+ console.log('PRODUCTION_ENTRY_RECOVERY_RUNNER_FIXTURE: full bounded transport, exact source bytes, Cron/code readback, no retry and no D1 writes PASS');
  console.log('PRODUCTION_ENTRY_PUBLIC_RUNNER_FIXTURE: actual shared transport and fixed entry bundle/SQL, separate publication denial and unknown-stop PASS');
  console.log('Public ordinary scoped provider runner: success and five stop/no-retry cases; exact SQL/HTTP/immutable mutations PASS');
  console.log('Public ordinary owner authorization: exact public permit, separate mode/ref, replay and legacy exception rejection PASS');
