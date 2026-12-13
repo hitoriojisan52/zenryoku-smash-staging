@@ -738,6 +738,8 @@ const {DatabaseSync}=require('node:sqlite');
    for(const route of entryRoutes(P).values())assert.equal((await validationRequest(P+'tournament-entry/'+route.name,'POST',anonymous,{})).status,401,route.name);
    for(const name of ['d1-tournament-entry-documents.js','d1-tournament-entry-export.js']){const result=await validationRequest('/d1-app/liff/'+name);assert.equal(result.status,200);assert.equal(await result.text(),'fixture');}
    for(const flag of ['APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'])assert.equal((await validationRequest(P+'tournament-entry/list','POST',anonymous,{}, {...validationEnv,[flag]:'true'})).status,404,flag);
+   const menuPair={...validationEnv,APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'};
+   assert.equal((await validationRequest(P+'tournament-entry/list','POST',anonymous,{},menuPair)).status,404,'no separate build menu opt-in');
    const associationHttp=(head,fetcher)=>stageEntry('association-list',head,{},fetcher);
    const refusal=async(url,opt)=>{associationCalls.push(url);assert.equal(opt.redirect,'manual');assert.equal(opt.credentials,'omit');return new Response(null,{status:429});};
    assert.equal((await associationHttp(bh,refusal)).status,403);assert.equal(associationCalls.length,0);

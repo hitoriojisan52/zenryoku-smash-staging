@@ -61,6 +61,19 @@ assert.equal(policy.entryReleasePaused(stage,stageOpt),true,'build option alone 
 for(const [key,value] of Object.entries(stage)){assert.equal(policy.entryStageValidationAllowed({...stage,[key]:undefined},stageOpt,false,false),false,key);}
 for(const extra of [{ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_OTHER_ENABLED:'unexpected'},{APP_NATIVE_BFF_ORIGIN:'https://production.example.invalid'},{LINE_LOGIN_CHANNEL_ID:'wrong'}])assert.equal(policy.entryStageValidationAllowed({...stage,...extra},stageOpt,false,false),false,JSON.stringify(extra));
 assert.equal(policy.entryStageValidationAllowed(stage,{},false,false),false);assert.equal(policy.entryStageValidationAllowed(stage,stageOpt,true,false),false);assert.equal(policy.entryStageValidationAllowed(stage,stageOpt,false,true),false);
+// The independently approved menu pair does not weaken the old exception.
+const menuStage={...stage,ZS_APP_STAGE_MESSAGING_ENABLED:'true',ZS_APP_STAGE_CRON_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'};
+const menuOpt={...stageOpt,entryStageMenuValidation:true};
+assert.equal(policy.entryStageMenuValidationAllowed(menuStage,menuOpt,false),true);
+assert.equal(policy.entryStageValidationAllowed(menuStage,menuOpt,false,false),false);
+assert.equal(policy.entryReleasePaused(menuStage,menuOpt),true);
+assert.equal(policy.entryStageMenuValidationAllowed(menuStage,stageOpt,false),false);
+assert.equal(policy.entryStageMenuValidationAllowed(menuStage,menuOpt,true),false);
+for(const key of Object.keys(menuStage))assert.equal(policy.entryStageMenuValidationAllowed({...menuStage,[key]:undefined},menuOpt,false),false,key);
+for(const extra of [{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_OTHER_ENABLED:'true'},{ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'},{APP_NATIVE_MESSAGING_CHANNEL_ID:'2012602642'}])assert.equal(policy.entryStageMenuValidationAllowed({...menuStage,...extra},menuOpt,false),false,JSON.stringify(extra));
+const masked=policy.entryReleaseEnvironment(menuStage,true);assert.equal(masked.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED,'false');
+assert.equal(policy.entryStageMenuValidationAllowed(masked,menuOpt,false),false);
+console.log('PASS stage menu exception: separate opt-in, exact pair, production/send/reward refused, publication fence retained');
 const deploy=require('../scripts/app-native-business-stage.cjs');
 const legacy=deploy.expectedSchema(...Array(15).fill(true)),withEntry=deploy.expectedSchema(...Array(16).fill(true));
 const defs=w.expectedEntrySchema('current');

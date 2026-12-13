@@ -136,7 +136,7 @@ export async function linkedMenu(token,sub,fetcher=fetch){
 // No delete, default, bulk, broadcast, or unrelated menu replacement.
 // Read current role immediately before writing, then verify observed result.
 // An ambiguous write is never retried in the same invocation.
-export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false,entryMenuState=null,linkedOnly=false,requireEntryReady=false}={}){
+export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorityEnabled=false,tallId=null,{smashEnabled=false,smashMemberPublic=false,preserveTab=false,entryMenuState=null,linkedOnly=false,requireEntryReady=false,requireRev4Ready=false}={}){
  const catalog=await discoverCatalog(token,fetcher,{tallId});
  const ids=Object.keys(catalog.current).length===3?catalog.current:catalog.legacy;
  if(Object.keys(ids).length!==3||Object.values(ids).some(x=>!menuId(x))||(known&&!same(known,ids)))fail();
@@ -166,7 +166,7 @@ export async function syncMenu(token,db,sub,fetcher=fetch,known=null,pinAuthorit
  // and the existing entry feature supplies the explicit recruitment state.
  const rev4Ready=entryReady&&fullV14&&fullV15&&tabbedAliasMatches(catalog.tabbedV14,aliases,14)&&tabbedAliasMatches(catalog.tabbedV15,aliases,15);
  const currentRev4=Object.values(catalog.tabbedV14).includes(current)||Object.values(catalog.tabbedV15).includes(current);
- if(currentRev4&&entryMode!==null&&!rev4Ready)fail();
+ if(requireRev4Ready&&!rev4Ready||currentRev4&&entryMode!==null&&!rev4Ready)fail();
  const selectedTabs=rev4Ready?(entryMode===true?catalog.tabbedV15:catalog.tabbedV14):catalogReady?(entryMode===true?(bandReady?catalog.tabbedV13:catalog.tabbedV11):attendanceReady?catalog.tabbedV12:catalog.tabbedV10):fullV9&&tabbedAliasMatches(catalog.tabbedV9,aliases,9)?catalog.tabbedV9:fullV8&&tabbedAliasMatches(catalog.tabbedV8,aliases,8)?catalog.tabbedV8:fullV7&&tabbedAliasMatches(catalog.tabbed,aliases)?catalog.tabbed:null;
  const readyTabs=selectedTabs!==null;
  const resolve=role=>role!=='registration'&&Object.keys(catalog.expanded).length===3?catalog.expanded[role]:role!=='registration'&&Object.keys(catalog.tall).length===3?catalog.tall[role]:role!=='registration'&&Object.keys(catalog.direct).length===3?catalog.direct[role]:role==='admin'?(Object.keys(catalog.current).length===3&&catalog.admin?catalog.admin:ids.manager):ids[role];

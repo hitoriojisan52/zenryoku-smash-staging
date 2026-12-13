@@ -22,8 +22,9 @@ assert.equal(await run(),'linked');assert.equal(linked,target);
 console.log('PASS V13 synthetic sync: legacy, V13 selection, normal menu restore, role/tab preservation, no partial/invalid image/race write, idempotence, recovery');
 
  // A new catalog is never selected when its paired open/closed catalog is absent.
- addVersion(14);assert.equal(await run(),'unchanged');assert.equal(linked,target);
- addVersion(15);assert.equal(await run(),'linked');assert.equal(linked,ids[15]['admin-n-admin']);
+ const strictRev4={...options,requireRev4Ready:true};before=writes;await assert.rejects(run(strictRev4),/RICH_MENU_NO_GO/);assert.equal(writes,before);
+ addVersion(14);assert.equal(await run(),'unchanged');assert.equal(linked,target);await assert.rejects(run(strictRev4),/RICH_MENU_NO_GO/);assert.equal(writes,before);
+ addVersion(15);assert.equal(await run(strictRev4),'linked');assert.equal(linked,ids[15]['admin-n-admin']);
  assert.equal(await run(),'unchanged');opened=false;assert.equal(await run(),'linked');assert.equal(linked,ids[14]['admin-n-admin']);
  role='member';assert.equal(await run(),'linked');assert.equal(linked,ids[14]['member-n-member-0']);
  role='admin';opened=true;assert.equal(await run(),'linked');assert.equal(linked,ids[15]['admin-n-member-0']);
