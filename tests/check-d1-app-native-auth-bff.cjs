@@ -1131,6 +1131,16 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(deferred.ledger.todoEvidenceUnavailable,true);assert.deepEqual(deferred.participants,ov.participants);assert.equal(evidenceReads,1);
  await assert.rejects(()=>readCollection({...bctx,db:brokenTodoDb,body:{practiceId}}),e=>e.code==='forbidden');assert.equal(evidenceReads,1);
  assert.equal((await readCollection({...day,body:{practiceId}})).data.ledger.todoEvidenceUnavailable,false);
+ // A formerly selected day can become ineligible, and selection may fall back.
+ // Deferral must never transfer from the old practice to the new one.
+ const missingId='PR-missing-fixture';
+ const fallback=(await readCollection({...day,body:{practiceId:missingId,selectEligible:true,todoDeferEvidence:true}})).data;
+ assert.ok(fallback.practice);assert.notEqual(fallback.practice.practiceId,missingId);
+ assert.equal(fallback.ledger.todoEvidenceUnavailable,false);
+ assert.equal(typeof fallback.ledger.receiptCheckPending,'boolean');
+ const past=sql.prepare("SELECT p.practice_id FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.kind='practice' WHERE p.enabled=1 AND p.practice_date<'2026-12-01' AND l.status='confirmed' LIMIT 1").get();
+ if(past){const switched=(await readCollection({...day,body:{practiceId:past.practice_id,selectEligible:true,todoDeferEvidence:true}})).data;assert.ok(switched.practice);assert.notEqual(switched.practice.practiceId,past.practice_id);assert.equal(switched.ledger.todoEvidenceUnavailable,false);}
+
  console.log('Duty TODO isolation: optional SQL failure, core snapshot intact, defer, role denial and recovery PASS');
  }
  const cachedTodo=(await readCollection({...day,body:{practiceId,todoKnownVersion:ov.ledger.version,todoReceiptCursor:ov.ledger.receiptCursor}})).data;

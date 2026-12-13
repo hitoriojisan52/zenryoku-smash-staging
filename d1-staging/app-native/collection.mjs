@@ -77,7 +77,8 @@ export async function readCollection({db,verifiedLineSubject:sub,body:b,now,ledg
  // Supplemental read has its own authority/session fence and must match that
  // exact ledger snapshot. Its failure cannot erase the valid core snapshot.
  let evidence={expenseRecorded:null,receiptCheckPending:null,receiptCursor:null,todoEvidenceUnavailable:true};
- if(!b.todoDeferEvidence){
+ // Deferral belongs to the requested practice, not a newly selected fallback.
+ if(!b.todoDeferEvidence||selected!==p.practice_id){
   try{
  const expenseEvidence="CASE WHEN l.expense_yen>0 THEN 1 WHEN l.practice_id=? AND l.version=? THEN NULL ELSE EXISTS(SELECT 1 FROM operation_audit e WHERE e.operation='expense' AND e.target_id=p.practice_id) END";
  const receiptEvidence="CASE WHEN l.practice_id=? AND EXISTS(SELECT 1 FROM operation_audit WHERE rowid=?) AND NOT EXISTS(SELECT 1 FROM operation_audit t WHERE t.rowid>? AND t.target_id=l.row_id AND t.operation IN ('receipt.claim','receipt.attach','receipt.abort','receipt.close')) THEN NULL ELSE EXISTS(SELECT 1 FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id=l.row_id AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE a.operation_id=CASE WHEN json_valid(c.result_json) THEN json_extract(c.result_json,'$.terminalId') ELSE NULL END AND CASE WHEN json_valid(c.result_json) AND json_valid(a.result_json) THEN "+receiptRecoveryTerminalSql+" ELSE 0 END)) END";
