@@ -397,6 +397,27 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const cronAfter={...entryAfter,schedules:[...entryAfter.schedules,{cron:'*/5 * * * *'}],now:entryAt+100};
  const cronObserved=pub.verifyOfflineEntryCronTransition({plan:cronEnable,observation:cronAfter});
  assert.equal(cronObserved.cronCount,3);assert.equal(cronObserved.scheduledExecutionVerified,false);
+ // Subsequent ordinary updates must retain the exact post-entry shape.
+ // This preflight is offline and has no mutation authority or request.
+ const laterRevision=newRevision==='e'.repeat(40)?'d'.repeat(40):'e'.repeat(40);
+ const laterCode=entryCode+'\n// subsequent ordinary fixture',laterPack={...entryPack,modules:{[entryReleaseModuleName]:laterCode},bytes:Buffer.byteLength(laterCode),digest:hash(laterCode)};
+ const laterPins={...entryPins,entryReleaseTransition:'retain',sourceRevision:newRevision,priorTagPrefix:'zs-entry-offline-',activeNumber:21,
+  activeVersionHash:require('../scripts/app-native-production-version-reset.cjs').versionHash(entryNew.id),
+  activeDeploymentHash:require('../scripts/app-native-production-initialization-package.cjs').deploymentCommitment(entryHistory[0].id),
+  packageDigest:entryPack.digest,versionCount:cronAfter.versions.result.length,deploymentCount:cronAfter.deployments.result.deployments.length};
+ const laterArgs={...entryArgs,input:{...entryArgs.input,revision:laterRevision},before:cronAfter,pack:laterPack,pins:laterPins};
+ const later=pub.prepareOfflineEntryOrdinaryPreflight(laterArgs);
+ assert.equal(later.activeNumber,21);assert.equal(later.schemaDigest,schema.afterDigest);assert.equal(later.priorPackageDigest,entryPack.digest);
+ assert.equal(later.packageDigest,laterPack.digest);assert.deepEqual(later.changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
+ assert.deepEqual(later.cron,['0 15 * * *','0-9 3 * * *','*/5 * * * *']);
+ for(const k of ['remoteAuthorized','deploymentAllowed','publicationAllowed','retryAllowed'])assert.equal(later[k],false);
+ assert.ok(!['form','path','method','body'].some(k=>Object.hasOwn(later,k)));
+ for(const patch of [{schedules:entryAfter.schedules},{schema:publicBefore.schema},{bindings:nextEntryBindings.filter(b=>b.name!=='APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED')},{settings:{bindings:publicBefore.bindings}},{version:{...entryNew,main_module:initialReleaseModuleName}},{deployments:entryCreated.deployments}])
+  assert.throws(()=>pub.prepareOfflineEntryOrdinaryPreflight({...laterArgs,before:{...cronAfter,...patch}}));
+ for(const patch of [{pack:apacPack},{pins:{...laterPins,entryReleaseTransition:undefined}},{pins:{...laterPins,priorTagPrefix:'zs-public-update-'}},{pins:{...laterPins,activeVersionHash:'0'.repeat(64)}},{pins:{...laterPins,packageDigest:'0'.repeat(64)}},{input:{...laterArgs.input,revision:newRevision}}])
+  assert.throws(()=>pub.prepareOfflineEntryOrdinaryPreflight({...laterArgs,...patch}));
+ assert.throws(()=>pub.preparePublicOrdinaryUpdate(laterArgs),/PACKAGE/);
+ console.log('PRODUCTION_ENTRY_ORDINARY_PREFLIGHT_OFFLINE: retain exact module/schema/three cron/all entry flags, only revision changes, no authorization PASS');
  for(const patch of [{schedules:entryAfter.schedules},{schedules:[...cronAfter.schedules,{cron:'* * * * *'}]},{schema:publicBefore.schema},{version:publicBefore.version},{deployments:entryBefore.deployments}])assert.throws(()=>pub.verifyOfflineEntryCronTransition({plan:cronEnable,observation:{...cronAfter,...patch}}));
  assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:cronAfter,operation:'enable'}));
  assert.throws(()=>pub.prepareOfflineEntryCronTransition({activation:entryObserved,observation:entryAfter,operation:'restore'}));

@@ -804,6 +804,43 @@ function observeOfflineEntryRecovery({input,workerId,observation:x,pack,pins,wit
  const state=!created?'no-candidate-observed':!deployed?'candidate-observed-not-active':cron?'entry-code-and-cron-observed':'entry-code-observed-old-cron';
  return Object.freeze({state,revision:target.revision,schemaPreserved:true,versionHash:versionPin(v.id),deploymentHash:deploymentPin(ds[0].id),candidateVersionHash:created?versionPin(next.id):null,packageDigest:pack.digest,assetDigest:pack.pdf.digest,cronCount:cron?3:2,sourceIntentVerified:false,providerQuiescenceVerified:false,healthVerified:false,menuReconciliationRequired:deployed,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false,newApprovalRequired:true});
 }
+// #731 subsequent ordinary update: exact post-entry predecessor only.
+// This is a pure offline preflight; it returns no request or authorization.
+// Do not use the initial entry publication permit for a subsequent update.
+function prepareOfflineEntryOrdinaryPreflight({input,workerId,before:x,pack,pins}={}){
+ const {entryReleaseModuleName,offlineEntryReleaseConnectionPlan}=require('./app-native-production-normal-package.cjs');
+ verifyPack(pack,entryReleaseModuleName);
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
+ if(!pins||pins.entryReleaseTransition!=='retain'||!['disabled','retain'].includes(pins.nrRefreshTransition)||
+  pins.priorTagPrefix!=='zs-entry-offline-'||!['targetHash','activeVersionHash','activeDeploymentHash','packageDigest','assetDigest'].every(k=>hex(pins[k]))||
+  !/^[a-f0-9]{40}$/.test(pins.sourceRevision||'')||target.revision===pins.sourceRevision||
+  require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId})!==pins.targetHash||
+  pack.pdf.digest!==pins.assetDigest||pack.digest===pins.packageDigest||!Number.isSafeInteger(x?.now))fail('ENTRY_ORDINARY_SCOPE');
+ const old=normalizeBindings(x.bindings);
+ const bot=old.find(b=>b.name==='APP_NATIVE_MESSAGING_BOT_ID')?.text,linked=old.find(b=>b.name==='APP_NATIVE_LINE_FRIENDSHIP_BOT_ID')?.text;
+ const conn=offlineEntryReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:linked}),flags=conn.entryFlags;
+ // Verify the original complete public binding contract on a synthetic view,
+ // then compare the actual observed bindings to its exact entry counterpart.
+ const pause='APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED';
+ const baseline=sorted([...old.filter(b=>!Object.hasOwn(flags,b.name)),{name:pause,type:'plain_text',text:'true'}]);
+ const standard=publicBindingTransition(input,target,{...x,bindings:baseline},pins);
+ const retain=bindings=>sorted([...bindings.filter(b=>!Object.hasOwn(flags,b.name)),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text}))]);
+ const expectedOld=retain(standard.old),next=retain(standard.expected);
+ if(!eq(old,expectedOld)||next.length!==old.length||next.length>64||
+  !eq(next.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name),['ZS_APP_PRODUCTION_REVISION']))fail('ENTRY_ORDINARY_BINDINGS');
+ const schemaDigest=publicSnapshot({input,workerId,x,expected:old,entrySchemaPrepared:true,entryCronPrepared:true}),v=x.version;
+ if(schemaDigest!==require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan().afterDigest)fail('ENTRY_ORDINARY_SCHEMA');
+ const prior=verifyOrdinaryPrior({versions:x.versions,deployments:x.deployments,priorId:v?.id,priorRevision:pins.sourceRevision,now:x.now});
+ if(prior.priorNumber!==pins.activeNumber||v.number!==pins.activeNumber||versionPin(v.id)!==pins.activeVersionHash||
+  x.versions.result.length!==pins.versionCount||x.deployments.result.deployments.length!==pins.deploymentCount||
+  deploymentPin(x.deployments.result.deployments[0].id)!==pins.activeDeploymentHash)fail('ENTRY_ORDINARY_PRIOR');
+ publicActive(x,v,old);
+ const code=Buffer.from(v.modules?.find(m=>m.name===entryReleaseModuleName)?.content_base64||'','base64');
+ const tag=pins.priorTagPrefix+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
+ if(hash(code)!==pins.packageDigest)fail('ENTRY_ORDINARY_CODE');
+ publicVersion(v,old,code,tag,entryReleaseModuleName);
+ return Object.freeze({revision:target.revision,sourceRevision:pins.sourceRevision,activeNumber:prior.priorNumber,activeVersionHash:pins.activeVersionHash,activeDeploymentHash:pins.activeDeploymentHash,priorPackageDigest:pins.packageDigest,packageDigest:pack.digest,assetDigest:pack.pdf.digest,schemaDigest,oldBindingDigest:bindingHash(old),nextBindingDigest:bindingHash(next),changedBindingNames:Object.freeze(['ZS_APP_PRODUCTION_REVISION']),cron:conn.cron,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+}
 function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  verifyPack(pack,initialReleaseModuleName);
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
@@ -882,4 +919,4 @@ function verifyPublicOrdinaryActivation({plan,observation:x,notBefore}={}){
  return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={ordinarySettingsEvidence,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
