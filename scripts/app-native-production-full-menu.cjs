@@ -89,14 +89,21 @@ async function prepareProductionMenuCandidate(input,options){
 async function prepareProductionLineMenuCandidate(options){
  return prepareMenuCatalog(productionLineMenuTarget,options);
 }
-async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,fetcher,assertScope,renderMenu,inspectOnly=false,allowDefaultUnobservable=false,reportStage=()=>{}}={}){
+// Offline candidate only. No token acquisition, old 403 exception, or existing
+// live workflow entrypoint. Each version has its own fixed 24-item boundary.
+async function prepareOfflineEntryMenuRegistration(input,version,options){
+ if(![14,15].includes(version)||!options||options.connect!==undefined||options.inspectOnly!==undefined||options.allowDefaultUnobservable!==undefined)throw Error('PRODUCTION_ENTRY_MENU_PREPARATION_NO_GO');
+ return prepareMenuCatalog(require('./app-native-production-target.cjs').validateProductionTarget(input),options,version);
+}
+async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,fetcher,assertScope,renderMenu,inspectOnly=false,allowDefaultUnobservable=false,reportStage=()=>{}}={},version=12){
+ const rev4=version!==12,menuCount=rev4?24:25,imageCount=rev4?6:7;
  const fail=()=>{throw Error('PRODUCTION_MENU_PREPARATION_NO_GO')};
  if(!target.legacyLine||typeof fetcher!=='function'||typeof assertScope!=='function'||typeof reportStage!=='function'||typeof inspectOnly!=='boolean'||typeof allowDefaultUnobservable!=='boolean'||inspectOnly&&allowDefaultUnobservable||(connect!==undefined&&(typeof connect!=='function'||token!==undefined||linkedBotId!==undefined)))fail();
  reportStage('local_render');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  const {renderSky,checkPng}=require('./app-native-rich-menu-deploy.cjs'),sha=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
- const defs=menus.productionMenuDefinitions(),tiles=tabs.tabbedTiles(target.fullLiffId,null,12),entries=[['registration',defs.registration],...Object.entries(defs.tabs)],names=new Set(entries.map(([,v])=>v.name)),aliases=new Set(entries.map(([k])=>k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)));
- if(entries.length!==25||names.size!==25||aliases.size!==25||!names.has('ZS-D1-PRD-sky-registration')||!aliases.has('zs-prd-sky-registration')||entries.some(([k,d])=>k!=='registration'&&!d.name.startsWith('ZS-D1-PRD-v12-')||d.areas.some(a=>a.action.type==='uri'&&!a.action.uri.startsWith('https://liff.line.me/'+target.fullLiffId+'?entry=')))||[...aliases].some(x=>!/^zs-prd-[a-z0-9_-]{1,25}$/.test(x)))fail();
+ const defs=menus.productionMenuDefinitions(version),tiles=tabs.tabbedTiles(target.fullLiffId,null,version),entries=[...(rev4?[]:[['registration',defs.registration]]),...Object.entries(defs.tabs)],names=new Set(entries.map(([,v])=>v.name)),aliasFor=k=>k==='registration'?menus.registrationAlias:tabs.tabAlias(k,version),aliases=new Set(entries.map(([k])=>aliasFor(k)));
+ if(entries.length!==menuCount||names.size!==menuCount||aliases.size!==menuCount||!rev4&&(!names.has('ZS-D1-PRD-sky-registration')||!aliases.has('zs-prd-sky-registration'))||entries.some(([k,d])=>k!=='registration'&&!d.name.startsWith('ZS-D1-PRD-v'+version+'-')||d.areas.some(a=>a.action.type==='uri'&&!a.action.uri.startsWith('https://liff.line.me/'+target.fullLiffId+'?entry=')))||[...aliases].some(x=>!/^zs-prd-[a-z0-9_-]{1,25}$/.test(x)))fail();
  const images=new Map(),groups=new Map(),render=renderMenu??renderSky;
  for(const [k] of entries){
   const group=k==='registration'?'registration':tabs.tabbedImageKey(k);
@@ -104,13 +111,14 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
   groups.set(k,group);
   if(!images.has(group)){const b=render(k==='registration'?m.legacyTiles.registration.map(t=>({...t,action:defs.registration.areas[0].action})):tiles[k]);checkPng(b);images.set(group,Buffer.from(b));}
  }
- if(images.size!==7)fail();
+ if(images.size!==imageCount)fail();
  // All local artwork is verified before the production token or any LINE call.
  reportStage('connection');
  if(connect!==undefined){const c=await connect();token=c?.token;linkedBotId=c?.linkedBotId;}
  if(typeof token!=='string'||!/^\S{30,500}$/.test(token)||!/^U[0-9a-f]{32}$/i.test(linkedBotId||''))fail();
- const {createLineMenuTransport}=require('./app-native-production-line-menu-transport.cjs');
- const boundedFetch=createLineMenuTransport({fetcher,token,inspectOnly,allowDefaultUnobservable,entries:entries.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12)}))});
+ const {createLineMenuTransport,createOfflineEntryMenuTransport}=require('./app-native-production-line-menu-transport.cjs');
+ const transportOptions={fetcher,token,inspectOnly,allowDefaultUnobservable,entries:entries.map(([k,definition])=>({definition,alias:aliasFor(k)}))};
+ const boundedFetch=rev4?createOfflineEntryMenuTransport(transportOptions,version):createLineMenuTransport(transportOptions);
  let calls=0,mutationCount=0;
  const api=async(path,o={})=>{
   if(inspectOnly&&o.method!==undefined&&o.method!=='GET'||await assertScope()!==true||++calls>(inspectOnly?39:120))fail();
@@ -145,6 +153,28 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  };
  reportStage('initial_snapshot');
  const prior=await snapshot(),current=prior.records.filter(r=>names.has(r.name)),currentAliases=prior.links.filter(r=>aliases.has(r.richMenuAliasId)),created=new Map();
+ if(rev4){
+  // Existing production V12 and registration must be present and exact.
+  // The sibling may be absent or complete, never partially provisioned.
+  // Refuse unknown reserved names/aliases, foreign aliases into the target,
+  // and a target/sibling default. No old unobservable-403 permission is used.
+  const allNames=new Set(),allAliases=new Set();
+  for(const v of [12,14,15]){
+   const d=menus.productionMenuDefinitions(v),expected=[...(v===12?[['registration',d.registration]]:[]),...Object.entries(d.tabs)],pairs=expected.map(([k,definition])=>({definition,alias:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,v)}));
+   for(const x of pairs){if(allNames.has(x.definition.name)||allAliases.has(x.alias))fail();allNames.add(x.definition.name);allAliases.add(x.alias);}
+   const ns=new Set(pairs.map(x=>x.definition.name)),as=new Set(pairs.map(x=>x.alias)),rs=prior.records.filter(x=>ns.has(x.name)),ls=prior.links.filter(x=>as.has(x.richMenuAliasId));
+   if(v!==12&&!rs.length&&!ls.length)continue;
+   if(rs.length!==pairs.length||ls.length!==pairs.length)fail();
+   for(const x of pairs){
+    const records=rs.filter(a=>a.name===x.definition.name);
+    if(records.length!==1)fail();
+    const {richMenuId,...definition}=records[0];
+    if(!m.same(definition,x.definition)||!ls.some(a=>a.richMenuAliasId===x.alias&&a.richMenuId===richMenuId))fail();
+    if(v!==12&&(prior.defaultMenu?.richMenuId===richMenuId||prior.links.some(a=>a.richMenuId===richMenuId&&a.richMenuAliasId!==x.alias)))fail();
+   }
+  }
+  if(prior.records.some(x=>x.name.startsWith('ZS-D1-PRD-')&&!allNames.has(x.name))||prior.links.some(x=>x.richMenuAliasId.startsWith('zs-prd-')&&!allAliases.has(x.richMenuAliasId)))fail();
+ }
  if(inspectOnly){
   reportStage('inspect_existing');
   const reservedRecords=prior.records.filter(r=>r.name.startsWith('ZS-D1-PRD-')),reservedAliases=prior.links.filter(r=>r.richMenuAliasId.startsWith('zs-prd-')),candidateIds=new Set(reservedRecords.map(r=>r.richMenuId));
@@ -170,17 +200,17 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
   reportStage('reconcile_existing');
   // A complete matching catalog is reusable. Partial/colliding state is
   // evidence for reconciliation, not permission to retry creation.
-  if(current.length!==25||currentAliases.length!==25)fail();
+  if(current.length!==menuCount||currentAliases.length!==menuCount)fail();
   for(const [k,d] of entries){
-   const r=current.filter(x=>x.name===d.name),alias=k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12);
+   const r=current.filter(x=>x.name===d.name),alias=aliasFor(k);
    if(r.length!==1)fail();const {richMenuId,...body}=r[0];
    if(!m.same(body,d)||!currentAliases.some(a=>a.richMenuAliasId===alias&&a.richMenuId===richMenuId)||sha(await api('/richmenu/'+richMenuId+'/content'))!==sha(images.get(groups.get(k))))fail();
    created.set(k,richMenuId);
   }
   if(!m.same(prior,await snapshot()))fail();
-  return {created:0,reused:25,aliasesCreated:0,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
+  return {created:0,reused:menuCount,aliasesCreated:0,images:imageCount,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false};
  }
- if(prior.records.length+25>1000||prior.links.length+25>1000)fail();
+ if(prior.records.length+menuCount>1000||prior.links.length+menuCount>1000)fail();
  reportStage('create_and_image');
  for(const [k,d] of entries){
   const id=(await api('/richmenu',{method:'POST',body:d}))?.richMenuId;
@@ -192,12 +222,12 @@ async function prepareMenuCatalog(target,{menus,tabs,token,linkedBotId,connect,f
  reportStage('verify_created');
  const newRecords=entries.map(([k,d])=>({...d,richMenuId:created.get(k)}));
  if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId')},await snapshot()))fail();
- const newAliases=entries.map(([k])=>({richMenuAliasId:k==='registration'?menus.registrationAlias:tabs.tabAlias(k,12),richMenuId:created.get(k)}));
+ const newAliases=entries.map(([k])=>({richMenuAliasId:aliasFor(k),richMenuId:created.get(k)}));
  reportStage('create_aliases');
  for(const body of newAliases)await api('/richmenu/alias',{method:'POST',body});
  reportStage('verify_final');
  const final=await snapshot();
  if(!m.same({...prior,records:sort([...prior.records,...newRecords],'richMenuId'),links:sort([...prior.links,...newAliases],'richMenuAliasId')},final))fail();
- return {created:25,reused:0,aliasesCreated:25,images:7,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false,...(allowDefaultUnobservable?{defaultState:final.defaultState,defaultIdentityVerified:false,defaultWriteAttempts:0}: {})};
+ return {created:menuCount,reused:0,aliasesCreated:menuCount,images:imageCount,linked:0,defaultChanged:false,webhookChanged:false,calls,mutationCount,publicationAllowed:false,remoteAuthorized:false,...(allowDefaultUnobservable?{defaultState:final.defaultState,defaultIdentityVerified:false,defaultWriteAttempts:0}: {})};
 }
-module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareProductionLineMenuCandidate,productionLineMenuTarget};
+module.exports={prepareFullMenu,prepareProductionMenuCandidate,prepareProductionLineMenuCandidate,prepareOfflineEntryMenuRegistration,productionLineMenuTarget};
