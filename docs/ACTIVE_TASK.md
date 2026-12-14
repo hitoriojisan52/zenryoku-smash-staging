@@ -109,6 +109,9 @@ GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全�
 初期登録独立照合（#517 7439324403）。その他の検証実機済み履歴は固定版と該当Issueの受入証跡を参照し、完了済み作業を再実行しない。
 
 ## 未完了
+
+- **#1121 GEN3 一括改修（個別4項目承認済）**：[承認原文](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121#issuecomment-7710919287)、[統括Issue](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121)。基準 `ea28b3a7b450e32ddbf1c3e3cf0b881bf532873c`、作業枝 `task/1121-gen3-approved-ui`。現金確認・五十音/対戦表監査集約・大会同期状態・管理者新規ビジター削除廃止を候補実装、既存回帰を更新。#1122同期修正はCI4/4・[独立Codex指摘0](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1122#issuecomment-7710956752)、固定head `c8cc74037c9032a1be7f53143fc6f3bfec47c813`。UI候補は全回帰/独立評価/配備前。#1102等共通ファイルの未統合差分は別枝に保持し統合時照合。実環境7名/Cron未確認、本番・実データ変更なし。独立保全・再開条件は#1121最新コメントを参照。
+
 PR #958 通常稼働版の非公開配備機構・総合検証。PR #959の本番追加は完了、再実行不要。ユーザーの既存承認・個別承認条件を保持する。その他は上記名称索引から最新状態を照合。
 
 [active-before]: https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/2337e235dde3ced56a69436fd19f598013e12489/docs/ACTIVE_TASK.md
