@@ -1,0 +1,190 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),Module=require('node:module'),path=require('node:path');
+const {createHash}=require('node:crypto');
+const live=require('../scripts/app-native-production-normal-execution.cjs');
+const {versionHash,targetHash}=require('../scripts/app-native-production-version-reset.cjs');
+const {deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs');
+const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerId=357278270,repositoryId=1459765623,workflowId=442113753;
+const workflow='.github/workflows/app-native-production-normal-closed.yml';
+const v14={
+ applicationRevision:'b6ea18d1559bbc2f4342a0fa9e686947072fbb7c',previousProductionRevision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',
+ priorRevision:'7147b37f4ad6320e75c633fa38dbf4849846ea18',
+ priorVersionHash:'918663fb291fe7ee502bb6d0963f5b14022c03bd065e818c8702dbdc7ac24e8f',
+ priorDeploymentHash:'43c0771a728e71eccc3b5d1fa7cb2d4cecfdb3f0d015ed2aa89427eb6d867cc9',
+ priorPackageDigest:'bdecf8dd9d05d62e072b0e0a8e7bc3630a5bb48c17b0cb0bafc25741a0575e7b',
+ assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',
+ activeNumber:14,versionCount:13,deploymentCount:12,priorTagPrefix:'zs-entry-offline-'
+};
+function controls(scope,operation,clock,fault,source={},connected=false){
+ const {applicationRevision,previousProductionRevision}=scope,revision=scope.revision??applicationRevision,runId=90000101,runNumber=61,permitId=90000102,approvalId=90000103;
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repositoryId),GITHUB_REF:'refs/heads/main',
+  GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,
+  GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),
+  GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-github-token-only'};
+ const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),...(connected?{v14_match_operation:operation}:{ordinary_public_update:'true'})},ref:'main'};
+ const scopeFields={...scope,...source,revision,workflowId,runNumber:fault==='replayed-run'?runNumber-1:runNumber,targetHash:scope.targetHash??targetHash};
+ const kind=(connected?'zs-prod-1091-v14-':'zs-prod-1091-offline-v14-')+operation,at=clock(),iso=ms=>new Date(at+ms).toISOString();
+ const person={id:ownerId,login:owner,type:'User'};
+ const comment=(id,body,created_at)=>({id,body:JSON.stringify(body),created_at,updated_at:created_at,author_association:'OWNER',user:fault==='other-owner'?{...person,id:123}:person,issue_url:'https://api.github.com/repos/'+repo+'/issues/517'});
+ const run={id:runId,run_number:runNumber,run_attempt:1,workflow_id:workflowId,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:person,triggering_actor:fault==='other-executor'?{...person,id:123}:person,repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:iso(-100)};
+ const records={
+  ['/issues/comments/'+permitId]:comment(permitId,{...scopeFields,kind:kind+'-permit-v1',approvalRecord:approvalId,validUntil:iso(fault==='expired'?-1:600000)},iso(-200)),
+  ['/issues/comments/'+approvalId]:comment(approvalId,{...scopeFields,kind:kind+'-approval-v1'},iso(-300)),
+  ['/actions/runs/'+runId]:run,
+  '/branches/production':{protected:fault!=='unprotected',commit:{sha:fault==='ref-drift'?'e'.repeat(40):previousProductionRevision}}
+ };
+ if(operation==='rollback'){
+  records['/actions/runs/'+source.sourceRunId]={...run,id:source.sourceRunId,run_number:60,head_sha:source.sourceExecutionRevision??revision,created_at:iso(-900),updated_at:iso(-380),path:fault==='other-source-workflow'?workflow+'.other':workflow,status:'completed',conclusion:source.sourceConclusion};
+  records['/actions/jobs/'+source.sourceJobId]={id:source.sourceJobId,run_id:source.sourceRunId,run_attempt:1,name:'deploy_closed',status:'completed',
+   conclusion:fault==='failed-source'?'failure':source.sourceConclusion,head_sha:source.sourceExecutionRevision??revision,started_at:iso(-800),completed_at:iso(-400)};
+ }
+ if(connected){
+  const names=['offline','deploy_closed','deploy_production_candidate','prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'];
+  const name='app-native-business-production',environmentId=9199,reviewer={type:'User',reviewer:person};
+  records['/environments/'+name]={id:environmentId,name,can_admins_bypass:fault==='environment-bypass',deployment_branch_policy:{protected_branches:false,custom_branch_policies:true},
+   protection_rules:[{type:'branch_policy'},{type:'required_reviewers',prevent_self_review:false,reviewers:[reviewer]}]};
+  records['/environments/'+name+'/deployment-branch-policies']={total_count:2,branch_policies:['main','production'].map(name=>({type:'branch',name}))};
+  records['/actions/runs/'+runId+'/approvals']=fault==='no-review'?[]:[{user:person,state:'approved',environments:[{id:environmentId,name}]}];
+  records['/actions/runs/'+runId+'/jobs?per_page=100']={total_count:names.length,jobs:names.map(name=>({name,run_id:runId,run_attempt:1,head_sha:revision,
+   status:name==='deploy_closed'||fault==='parallel'&&name==='prepare_line_menu'?'in_progress':'completed',conclusion:name==='deploy_closed'?null:name==='offline'?'success':'skipped'}))};
+ }
+ let main=true;
+ return {options:{env,event,clock,proveMain:async sha=>main&&sha===revision,fetcher:async url=>{
+   if(connected&&operation==='rollback'){
+   if(url==='https://fixture.actions.githubusercontent.com/source')return new Response(fault==='no-intent'?'wrong source':
+    'PRODUCTION_NORMAL_EXECUTION_PHASE V14_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({
+     runId:source.sourceRunId,executionRevision:source.sourceExecutionRevision,applicationRevision,sourceVersionHash:scope.priorVersionHash,
+     sourceDeploymentHash:scope.priorDeploymentHash,createdVersionHash:source.sourceVersionHash,packageDigest:source.sourcePackageDigest,
+     assetDigest:scope.assetDigest,intentAt:at-700})+(fault==='wrong-ack'?'\nPRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:'0'.repeat(64)}):''));
+   if(url.endsWith('/actions/jobs/'+source.sourceJobId+'/logs'))return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/source'}});
+  }
+  const u=new URL(url),key=u.pathname.slice(('/repos/'+repo).length)+u.search;
+  assert.ok(Object.hasOwn(records,key),key);return Response.json(records[key]);
+ }}, mainChanged:()=>{main=false}};
+}
+function emulator(pins){
+ // The real fixed SHA/hash tests run against the unmodified production pins.
+ // Replace only target/pins to give the fixture verifiable hash preimages.
+ const filename=require.resolve('../scripts/app-native-production-normal-execution.cjs');
+ const code=fs.readFileSync(filename,'utf8'),pattern=/const offlineV14MatchPins=Object\.freeze\(\{[\s\S]*?\n\}\);/;
+ assert.match(code,pattern);
+ const mod=new Module(filename,module);mod.filename=filename;mod.paths=Module._nodeModulePaths(path.dirname(filename));
+ const load=mod.require.bind(mod);
+ mod.require=name=>name==='./app-native-production-version-reset.cjs'?{...load(name),targetHash:pins.targetHash}:load(name);
+ mod._compile(code.replace(pattern,'const offlineV14MatchPins=Object.freeze('+JSON.stringify(pins)+');'),filename);
+ return mod.exports;
+}
+module.exports=async function testV14MatchPreparation({input,workerId,pack,before,created,after,rolled,pins,vi,di,deps}){
+ const fixedClock=()=>Date.parse('2026-12-14T05:00:00Z');
+ const approval=controls(v14,'update',fixedClock);
+ const proven=await live.offlineV14MatchAuthorization(approval.options,'update');
+ assert.equal(await proven(),true);
+ assert.equal(proven.assertLocal(),true);
+ approval.mainChanged();await assert.rejects(proven,/MAIN_CHANGED/);await assert.rejects(proven,/TERMINAL/);
+ for(const fault of [null,'expired','replayed-run','other-owner','other-executor','ref-drift','unprotected','environment-bypass','no-review','parallel']){
+  const {options}=controls({...v14,revision:'f'.repeat(40)},'update',fixedClock,fault,{},true);
+  const authorize=await live.connectedV14MatchAuthorization(options);
+  if(fault)await assert.rejects(authorize);
+  else{
+   assert.equal(await authorize(),true);
+   await assert.rejects(()=>live.publicOrdinaryAuthorization(options),/ORDINARY_MODE/);
+  }
+ }
+ const disabled=await live.publicOrdinaryAuthorization(controls(v14,'update',fixedClock).options);
+ await assert.rejects(disabled,/PUBLIC_PERMIT_SCOPE/);
+ for(const fault of ['expired','replayed-run','other-owner','other-executor','ref-drift','unprotected']){
+  const off=await live.offlineV14MatchAuthorization(controls(v14,'update',fixedClock,fault).options,'update');
+  await assert.rejects(off);await assert.rejects(off,/TERMINAL/);
+ }
+ for(const k of ['previousProductionRevision','priorRevision','priorVersionHash','priorDeploymentHash','priorPackageDigest','assetDigest','activeNumber','versionCount','deploymentCount']){
+  const off=await live.offlineV14MatchAuthorization(controls({...v14,[k]:typeof v14[k]==='number'?v14[k]+1:'e'.repeat(v14[k].length)},'update',fixedClock).options,'update');
+  await assert.rejects(off,/ENTRY_V14_FIXED_SCOPE|PUBLIC_PERMIT_SCOPE/);
+ }
+ // Model a complete retained-enabled inventory and reproduce both tags.
+ const versionNumbers=Array.from({length:before.version.number-1},(_,i)=>before.version.number-i);
+ const history=versionNumbers.slice(0,-1).map((n,i)=>i===0?before.deployments.result.deployments[0]:di(n,before.now-200-i));
+ const nr={name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'};
+ const hash=v=>createHash('sha256').update(v).digest('hex');
+ const versionWithNr=(version,bindings,digest)=>{
+  const ordered=[...bindings].sort((a,b)=>a.name.localeCompare(b.name)).map(binding=>
+   Object.fromEntries(Object.entries(binding).sort(([a],[b])=>a<b?-1:a>b?1:0)));
+  const tag='zs-entry-offline-'+hash(digest+'\n'+pins.assetDigest+'\n'+hash(JSON.stringify(ordered))).slice(0,40);
+  return {...version,annotations:{'workers/tag':tag},resources:{bindings}};
+ };
+ const oldBindings=[...before.bindings,nr],candidateBindings=[...created.createdBindings,nr];
+ const old=versionWithNr(before.version,oldBindings,pins.packageDigest);
+ const candidate=versionWithNr(created.created,candidateBindings,pack.digest);
+ const withRuntime=(observation,version,bindings)=>({...observation,version,activeVersion:version,bindings,settings:{bindings}});
+ const newVersions=vi([candidate.number,...versionNumbers]),newHistory=[after.deployments.result.deployments[0],...history];
+ before={...withRuntime(before,old,oldBindings),versions:vi(versionNumbers),deployments:deps(history)};
+ created={...before,created:candidate,createdBindings:candidateBindings,versions:newVersions,now:created.now};
+ after={...created,...withRuntime(after,candidate,candidateBindings),versions:newVersions,deployments:deps(newHistory)};
+ rolled={...withRuntime(rolled,old,oldBindings),versions:newVersions,deployments:deps([rolled.deployments.result.deployments[0],...newHistory])};
+ const synthetic={targetHash:pins.targetHash,applicationRevision:input.revision,previousProductionRevision:v14.previousProductionRevision,priorRevision:pins.sourceRevision,
+  priorVersionHash:pins.activeVersionHash,priorDeploymentHash:pins.activeDeploymentHash,priorPackageDigest:pins.packageDigest,assetDigest:pins.assetDigest,
+  activeNumber:pins.activeNumber,versionCount:versionNumbers.length,deploymentCount:history.length,priorTagPrefix:pins.priorTagPrefix};
+ const api=emulator(synthetic);
+ const source={sourceRunId:90000201,sourceJobId:90000202,sourceConclusion:'success',sourceVersionHash:versionHash(created.created.id),
+  sourceDeploymentHash:deploymentCommitment(after.deployments.result.deployments[0].id),sourcePackageDigest:pack.digest};
+ const ok=result=>Response.json({success:true,errors:[],result});
+ const get=async(url,o)=>{
+  assert.equal(o?.method,'GET');
+  return url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}):
+   Response.json({ok:false,error:'unauthorized'},{status:401});
+ };
+ for(const operation of ['update','rollback'])for(const fault of [null,...(operation==='rollback'?['source-failed-after-activation']:[]),'quota','rest-reserve','exclusive','cron','current-version','current-deployment','unknown-result','readback']){
+  let tick=operation==='update'?before.now:after.now+500;
+  const clock=()=>tick,writes=[];
+  const {options}=controls(synthetic,operation,clock,fault,operation==='rollback'?{...source,...(fault==='source-failed-after-activation'?{sourceConclusion:'failure'}:{})}:{});
+  const authorize=await api.offlineV14MatchAuthorization(options,operation);
+  const measure=async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);
+   return {d1:{observedAt,day,rowsRead:fault==='quota'?3499999:200,rowsWritten:10,withinReserve:true},worker:{observedAt,day,requests:10,withinReserve:true}};};
+  const observe=x=>({...x,now:tick,...(fault==='cron'?{schedules:x.schedules.slice(0,2)}:
+   fault==='current-version'?{version:{...x.version,id:'f'.repeat(8)+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}}:
+   fault==='current-deployment'?{deployments:{...x.deployments,result:{deployments:[{...x.deployments.result.deployments[0],id:'f'.repeat(8)+'-aaaa-aaaa-aaaa-aaaaaaaaaaab'},...x.deployments.result.deployments.slice(1)]}}}:{})});
+  const common={input,workerId,pack,authorize,measure,clock,publicGet:get,fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:tick}),
+   reserve:()=>fault!=='rest-reserve',assertExclusive:async()=>fault!=='exclusive'};
+  const run=operation==='update'?()=>api.runOfflineV14MatchUpdate({...common,readBefore:async()=>observe(before),readCreated:async()=>created,
+   readAfter:async()=>fault==='readback'?created:after,request:async(url,o,kind)=>{
+    assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');
+    writes.push(kind);
+    if(kind==='PUBLIC_UPLOAD'){
+     assert.ok(url.endsWith('/versions?bindings_inherit=strict'));tick=created.now;
+     return ok({id:created.created.id,number:created.created.number});
+    }
+    assert.equal(kind,'PUBLIC_DEPLOY');assert.ok(url.endsWith('/deployments'));tick=after.now;
+    if(fault==='unknown-result')throw Error('simulated lost response');
+    return ok({id:after.deployments.result.deployments[0].id});
+   }}):()=>api.runOfflineV14MatchRollback({...common,before,created,readCurrent:async()=>observe(after),
+   readAfter:async()=>fault==='readback'?{...after,now:tick}:rolled,request:async request=>{
+    assert.match(request.path,/\/deployments$/);assert.equal(request.method,'POST');assert.equal(request.redirect,'manual');
+    assert.deepEqual(JSON.parse(request.body),{strategy:'percentage',versions:[{version_id:before.version.id,percentage:100}]});
+    writes.push('ROLLBACK');tick=rolled.now;
+    if(fault==='unknown-result')throw Error('simulated lost response');
+    return ok({id:rolled.deployments.result.deployments[0].id});
+   }});
+  const sent=operation==='update'?['PUBLIC_UPLOAD','PUBLIC_DEPLOY']:['ROLLBACK'];
+  const expectedSuccess=!fault||fault==='source-failed-after-activation';
+  if(expectedSuccess){
+   const result=await run();
+   assert.equal(result.activeVersion,operation==='update'?after.version.number:before.version.number);
+   assert.equal(result.configurationWrites,0);assert.equal(result.rowsWritten,0);assert.equal(result.remoteAuthorized,false);
+  }else await assert.rejects(run);
+  assert.deepEqual(writes,expectedSuccess||['unknown-result','readback'].includes(fault)?sent:[],operation+'/'+fault);
+  const count=writes.length;await assert.rejects(run);assert.equal(writes.length,count);
+ }
+ for(const fault of ['failed-source','other-source-workflow','other-owner','replayed-run']){
+  const {options}=controls(synthetic,'rollback',fixedClock,fault,source);
+  const authorize=await api.offlineV14MatchAuthorization(options,'rollback');
+  await assert.rejects(authorize);
+ }
+ for(const fault of [null,'failed-source','other-source-workflow','no-intent','wrong-ack']){
+  const {options}=controls({...synthetic,revision:'b'.repeat(40)},'rollback',fixedClock,fault,{...source,sourceExecutionRevision:'d'.repeat(40)},true);
+  const authorize=await api.connectedV14MatchAuthorization(options);
+  if(fault)await assert.rejects(authorize);
+  else assert.equal(await authorize(),true);
+ }
+ console.log('PRODUCTION_1091_V14_PREPARATION_OFFLINE: fixed V14 and protected V13, distinct owner/run, bounded code-only update and V14 restoration, quota/drift/no replay PASS');
+};
+
+module.exports.controls=controls;
