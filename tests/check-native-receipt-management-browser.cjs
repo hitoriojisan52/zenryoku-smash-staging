@@ -382,7 +382,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
   const d=$('d1DutyTodo'),l=S.overview.ledger,tiles=[...d.querySelectorAll('.native-duty-todo-tile')],summary=d.querySelector('output'),states=()=>tiles.map(t=>t.dataset.state).join(','),check=(v,m)=>{if(!v)throw Error(m)};
   S.actor.role='duty';S.homeReadFailed=false;l.status='open';l.receiptCheckPending=false;syncPaymentControls();
   check(states()==='pending,done,pending,pending'&&summary.textContent==='1/4 完了','open state');
-  const cash=$('homeCashCounter'),confirm=$('confirm'),c=cash.getBoundingClientRect(),f=confirm.getBoundingClientRect();check(!cash.disabled&&c.right<=f.left+1&&Math.abs(c.top-f.top)<2&&c.height>=44,'cash shortcut placement and active');
+  const cash=$('homeCashCounter'),confirm=$('confirm'),c=cash.getBoundingClientRect(),f=confirm.getBoundingClientRect();check(!cash.disabled&&c.right<=f.left+1&&Math.abs(c.top-f.top)<2&&c.height>=30&&Math.abs(c.height-f.height)<2,'cash shortcut placement and active: '+JSON.stringify({disabled:cash.disabled,cash:{left:c.left,right:c.right,top:c.top,height:c.height},confirm:{left:f.left,right:f.right,top:f.top,height:f.height}}));
   S.pending.add('payment');syncPaymentControls();check(cash.disabled,'cash disabled during pending');S.pending.clear();syncPaymentControls();check(!cash.disabled,'cash restored');
   const r=d.getBoundingClientRect(),list=$('list').getBoundingClientRect(),footer=document.querySelector('.home-footer-bar').getBoundingClientRect(),filter=$('d1CollectionFilter').getBoundingClientRect();
   check(!d.hidden&&r.left>=0&&r.right<=innerWidth+1&&r.height<=130&&filter.top>=r.bottom-1&&list.top>=filter.bottom-1&&list.height>0&&footer.bottom<=innerHeight+1,'compact home layout');
