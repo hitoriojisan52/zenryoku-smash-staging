@@ -3,6 +3,9 @@
 import {entryMenuVisible} from './tournament-entry-notice.mjs';
 const q=(db,sql,...v)=>db.prepare(sql).bind(...v);
 const subject=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
+// Exclude invalid subjects before the bounded roster selection. Keep the JS
+// identity fence below; do not write progress for or auto-link invalid IDs.
+const subjectSql="typeof(m.line_user_id)='text' AND length(m.line_user_id)=33 AND length(CAST(m.line_user_id AS BLOB))=33 AND substr(m.line_user_id,1,1) IN ('U','u') AND lower(substr(m.line_user_id,2)) NOT GLOB '*[^0-9a-f]*'";
 export const ENTRY_MENU_CRON='*/5 * * * *';
 export const entryMenuSyncEnabled=env=>env?.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED==='true';
 const valid=(r,n)=>{if(!Array.isArray(r)||r.length!==n||r.some(x=>x?.success!==true||!Array.isArray(x.results)))throw Error('ENTRY_MENU_SYNC_DB');return r.map(x=>x.results)};
@@ -38,7 +41,7 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
  const mode=Number(await entryMenuVisible(db,new Date(now)));
  // Idle runs are read-only. Newly registered users are picked up on a later
  // tick even if the global recruitment mode did not change.
- const [idle]=await batch(db,[q(db,`SELECT s.generation,s.desired,s.lease_until_ms,s.blocked_until_ms,EXISTS(SELECT 1 FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation WHERE m.active=1 AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2)) AS pending FROM app_entry_menu_sync s WHERE singleton_key='entry'`)]);
+ const [idle]=await batch(db,[q(db,`SELECT s.generation,s.desired,s.lease_until_ms,s.blocked_until_ms,EXISTS(SELECT 1 FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation WHERE m.active=1 AND ${subjectSql} AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2)) AS pending FROM app_entry_menu_sync s WHERE singleton_key='entry'`)]);
  if(idle[0]?.desired===mode&&!idle[0].pending)return {ok:true,processed:0,failed:0,unlinked:0,changed:0};
  // The lease is longer than the bounded external requests; a crashed invocation
  // cannot leave an indefinite lock. Generation changes only on desired-state transitions.
@@ -54,7 +57,7 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
   return r;
  };
  try{
-  const [people]=await batch(db,[q(db,`SELECT m.member_id,m.line_user_id FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=? WHERE m.active=1 AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2) ORDER BY COALESCE(p.attempts,0),m.member_id LIMIT ?`,job.generation,limit)]);
+  const [people]=await batch(db,[q(db,`SELECT m.member_id,m.line_user_id FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=? WHERE m.active=1 AND ${subjectSql} AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2) ORDER BY COALESCE(p.attempts,0),m.member_id LIMIT ?`,job.generation,limit)]);
   if(!people.length)return {ok:true,processed,failed,unlinked,changed};
   if(!await stillCurrent())return {ok:true,changedDuringSync:true};
   const token=await issueToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,bounded);

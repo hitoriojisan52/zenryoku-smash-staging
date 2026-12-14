@@ -10,6 +10,10 @@ window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith
  const draw={at,actor:'架空次郎',label:'ガチャ実行',details:['獲得：URカード'],groupKey:'MEM-2|smash.draw',counts:'UR'};
  if(b.scope==='system')return {version:2,entries:[{at,actor:'自動処理',label:'自動欠席処理',details:[],groupKey:null,counts:null}],next:null};
  if(b.group==='smash')return {version:2,entries:[draw],next:null};
+ if(b.group==='match'){
+  const m=(h,action,s,t,op='対戦表操作')=>({at:'2026-12-03T'+h+':00.000Z',actor:'架空太郎',label:op,details:['操作：'+action],groupKey:op==='対戦表操作'?'MEM-1|match.session|PR-1':null,counts:op==='対戦表操作'?action:null,...(op==='対戦表操作'?{match:{action,s,t}}:{})});
+  return {version:2,entries:[m('02:30','delete',0,0,'対戦表削除'),m('02:00','singles',3,2),m('01:30','advance',3,1),m('00:10','start',2,1),m('00:00','create',1,1)],next:null};
+ }
  return b.before?{version:2,entries:[check(51),check(52),draw],next:null}:{version:2,entries:Array.from({length:50},(_,i)=>check(i+1)),next:{at,source:'core',cursor:4}};}};
 `;
 const runner=String.raw`(async()=>{
@@ -20,12 +24,19 @@ const runner=String.raw`(async()=>{
  SMD1AuditUI.setup({developerAvailable:false});check($('d1AuditOpen').hidden,'hidden without developer');
  SMD1AuditUI.setup({developerAvailable:true});$('d1AuditOpen').click();await wait(()=>!!$('d1AuditMembers').querySelector('button'));
  check($('d1AuditMembers').textContent.includes('最終アクセス：')&&!$('d1AuditMembers').textContent.includes('最終操作：'),'latest label');
+ const kana=$('d1AuditKana');check(kana.children.length===12,'same kana groups');
+ [...kana.children].find(b=>b.textContent==='か').click();check($('d1AuditMembers').textContent.includes('架空太郎')&&!$('d1AuditMembers').textContent.includes('全利用者'),'kana row local filter');
+ $('d1AuditSearch').value='ｶｸｳ';$('d1AuditSearch').dispatchEvent(new Event('input'));check($('d1AuditSearchCount').textContent==='1 / 1名','half-width kana');
+ [...kana.children].find(b=>b.textContent==='あ').click();check($('d1AuditSearchCount').textContent==='0 / 1名','combined filter');check(calls.length===1,'no kana API');
+ $('d1AuditSearchClear').click();check($('d1AuditMembers').textContent.includes('全利用者')&&$('d1AuditSearch').value==='','clear resets both');
  pick('全利用者');await wait(()=>!!list.querySelector('details'));check($('d1AuditPeriod').value==='30'&&[...$('d1AuditPeriod').options].map(x=>x.value).join(',')==='1,7,30,all','period options/default');
  const first=()=>list.querySelector('details');check(!first().open&&first().querySelector('summary').textContent.includes('50件'),'initial collapsed 50');check(first().querySelector('summary').textContent.includes('2026/12/03'),'practice date');
  first().querySelector('summary').click();await wait(()=>first().querySelectorAll('article').length===50);check(calls.length===2,'no expansion API');
  $('d1AuditNext').click();await wait(()=>first().querySelector('summary').textContent.includes('52件'));check(first().open&&first().querySelectorAll('article').length===52,'cross page group and open state');check(list.textContent.includes('ガチャ実行')&&$('d1AuditNext').disabled,'next page');
  $('d1AuditRecordSearch').value='ガチャ';$('d1AuditRecordSearch').dispatchEvent(new Event('input'));check(!list.textContent.includes('集金チェック変更')&&list.textContent.includes('ガチャ実行'),'loaded-only search');check(calls.length===3,'no search API');
  $('d1AuditRecordSearch').value='';$('d1AuditRecordSearch').dispatchEvent(new Event('input'));
+ $('d1AuditGroup').value='match';$('d1AuditGroup').dispatchEvent(new Event('change'));await wait(()=>list.textContent.includes('対戦表削除')&&first()?.querySelector('summary').textContent.includes('4件'));
+ check(list.querySelectorAll('details').length===1,'match continuous version group');check(list.querySelector(':scope > article').textContent.includes('対戦表削除'),'delete standalone');
  $('d1AuditGroup').value='smash';$('d1AuditGroup').dispatchEvent(new Event('change'));await wait(()=>list.textContent.includes('ガチャ実行')&&!list.textContent.includes('集金チェック変更'));check(calls.at(-1)[1].group==='smash','filter');
  for(const period of ['1','7','30','all']){$('d1AuditPeriod').value=period;$('d1AuditPeriod').dispatchEvent(new Event('change'));await wait(()=>!$('d1AuditHistoryRefresh').disabled&&list.textContent.includes('ガチャ実行'));check(calls.at(-1)[1].period===period&&calls.at(-1)[1].before===null&&calls.at(-1)[1].group==='smash','period request/reset');}
  mode='fail';$('d1AuditHistoryRefresh').click();await wait(()=>$('d1AuditHistoryStatus').className.includes('--error'));check(!$('d1AuditHistoryRefresh').disabled,'error retry');

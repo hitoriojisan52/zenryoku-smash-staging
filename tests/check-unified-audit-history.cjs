@@ -235,6 +235,21 @@ const {DatabaseSync}=require('node:sqlite');
  assert.equal(group([payment(at),payment(at,'MEM-1|payment|PR-2')]).length,2);
  assert.equal(group([payment(at),payment('2026-12-02T23:54:59.000Z')]).length,2);
  assert.equal(group([payment('2026-12-03T15:00:00.000Z'),payment('2026-12-03T14:59:59.000Z')]).length,2);
+ // #1121: group only the exact contiguous version pair, same actor/practice/day.
+ const mk=(when,action,s,t,actor='MEM-1',id='PR-1')=>project('core','match.change',{response:{practiceId:id,action,sessionVersion:s,settingsVersion:t,revisionId:'secret-revision'}},actor,{target_id:id,timestamp_raw:when});
+ const create=mk('2026-12-03T00:00:00.000Z','create',1,1),start=mk('2026-12-03T00:01:00.000Z','start',2,1),next=mk('2026-12-03T00:30:00.000Z','advance',3,1),settings=mk('2026-12-03T00:40:00.000Z','singles',3,2),look=mk('2026-12-03T00:41:00.000Z','lookahead',4,3);
+ assert.equal(next.label,'対戦表操作');assert(next.details.includes('操作：次の試合'));assert.deepEqual(next.match,{action:'advance',s:3,t:1});assert(!JSON.stringify(next).includes('secret-revision'));
+ assert.equal(group([look,settings,next,start,create]).length,1);
+ assert.equal(group([look,next,start,create]).length,2); // hidden intervening setting
+ assert.equal(group([next,{...start,groupKey:'MEM-2|match.session|PR-1'},create]).length,3);
+ assert.equal(group([next,{...start,groupKey:'MEM-1|match.session|PR-2'}]).length,2);
+ const removed=mk('2026-12-03T01:00:00.000Z','delete',0,0),restored=mk('2026-12-03T01:01:00.000Z','restore',5,4),undone=mk('2026-12-03T01:02:00.000Z','undo',6,5);
+ assert.equal(removed.label,'対戦表削除');assert.equal(restored.label,'対戦表復旧');assert.equal(undone.label,'対戦表取り消し');assert([removed,restored,undone].every(x=>!x.match&&!x.groupKey));
+ assert.equal(group([undone,restored,removed,look,settings,next,start,create]).length,4);
+ const again=mk('2026-12-03T02:00:00.000Z','create',5,4);
+ assert.equal(group([again,look]).length,2);assert.equal(group([mk('2026-12-03T15:00:00.000Z','advance',3,1),start]).length,2);
+ assert.equal(mk(at,'advance',null,1).groupKey,null);assert.equal(mk(at,'roster',4,3).groupKey,null);
+ assert.equal(project('core','match.change',{cancelled:true,response:{practiceId:'PR-1',action:'advance',sessionVersion:3,settingsVersion:1}},'MEM-1',{target_id:'PR-1'}).groupKey,null);
  // #896: candidate list/receipt lookup are reads; add writes attendance.proxy
  // atomically with the actual developer actor and practice|participant target.
  insert.run('attendance.proxy','MEM-1',at,'PR-1|MEM-2',JSON.stringify({requestHash:'secret-hash',response:{practiceId:'PR-1',participantId:'MEM-2',actorMemberId:'MEM-1',attendanceStatus:'attend',attending:true,version:0,category:'member'}}));

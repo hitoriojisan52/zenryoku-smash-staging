@@ -2431,6 +2431,22 @@ const {DatabaseSync}=require('node:sqlite');
  console.log('Developer manual member registration: role/identity/input, optional kana, no approval row, HMAC audit, duplicate/replay, rollback and lookup PASS');
  }
  const deniedVisitor=await lc('visitor/modify',otherHead,{operationId:'OP-SYN-DEV-DENIED',requestId:'VR-TEST-12345678',expectedVersion:0,action:'adminDelete'},devEnv);assert.equal(deniedVisitor.status,403);
+ // Historical deletion receipts remain readable by the original authorized actor.
+ {const body={operationId:'OP-SYN-DEV-RETIRED',requestId:'VR-TEST-12345678',expectedVersion:0,action:'adminDelete'};
+  const retired=await lc('visitor/modify',th,body,devEnv);assert.equal(retired.status,403);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation_id=?").get(body.operationId).n,0);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_decision_archive WHERE operation_id=?").get(body.operationId).n,0);
+  const old={...body,operationId:'OP-SYN-DEV-HISTORICAL-DELETE'};
+  const {appNativeHashRequest:hashRequest}=await import('../d1-staging/app-native/schedule-add.mjs');
+  const hash=await hashRequest(devEnv.APP_NATIVE_AUDIT_HMAC_KEY,['visitor.modify',dev,old.requestId,undefined,undefined,old.action,old.expectedVersion,undefined,undefined,undefined,undefined,undefined]);
+  const response={operationId:old.operationId,requestId:old.requestId,practiceId:'PR-HISTORICAL',participantId:'PV-HISTORICAL',status:'withdrawn',version:1};
+  sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'visitor.modify',?,?,?,?)").run(old.operationId,dev,now.toISOString(),old.requestId,JSON.stringify({requestHash:hash,response}));
+  const replay=await lc('visitor/modify',th,old,devEnv);assert.equal(replay.status,200,await replay.clone().text());assert.deepEqual((await replay.json()).data,response);
+  assert.equal((await lc('visitor/modify',th,{...old,expectedVersion:1},devEnv)).status,409);
+  assert.equal((await lc('visitor/modify',otherHead,old,devEnv)).status,403);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM operation_audit WHERE operation_id=?").get(old.operationId).n,1);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM visitor_decision_archive WHERE operation_id=?").get(old.operationId).n,0);
+ }
  console.log('Native master passphrase candidate: fixed master, encrypted PIN reveal, fresh proof, no recovery reuse, shared lock and zero-admin recovery PASS (SQLite only)');
  now=originalNow;subject=originalSubject;liffSubject=originalLiffSubject;accessToken=originalAccess;
  console.log('Native long application session candidate: verified OIDC/LIFF, 7d idle, 30d absolute, re-exchange, account change/replay and transaction fence PASS (SQLite only)');

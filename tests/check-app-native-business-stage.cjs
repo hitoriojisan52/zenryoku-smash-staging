@@ -475,7 +475,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);const originalLive=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8');
  assert.doesNotMatch(assets['live.html'],/<a[^>]*>認証画面<\/a>/);assert.match(assets['live.html'],/収支の確定は、古い日付から順に行ってください。/);assert.match(assets['live.html'],/id="cashDisabledReason"/);assert.match(assets['live.html'],/id="d1ArchiveOpen"/);assert.match(assets['live.html'],/d1-archive-review.js/);assert.match(assets['d1-archive-review.js'],/SMD1ArchiveReview/);
- const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
+ const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
  const popupEdits=[
   ["     button.className='btn-green';button.textContent='確定解除';","     button.className='btn-outline';button.textContent='確定解除';"],
   [" $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';"," $('doConfirmAction').className=act==='delete'?'btn-danger':act==='unlock'?'btn-outline':'btn-green';\n $('confirmActionDialog').setAttribute('data-popup-kind',act==='delete'?'danger':'confirm');"],
@@ -483,7 +483,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  ];
  const {setupEntryPersonalInfo}=require('../scripts/tournament-entry-personal-info-ui.cjs');
  const entryPersonalInfoEdits=[['if(S.actor.developerFeaturesEnabled===true){','if(S.actor.developerFeaturesEnabled===true){('+setupEntryPersonalInfo.toString()+')(S.actor,(path,body)=>window.SMD1Transport.call(path,body));']];
- const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...usabilityUiEdits,...scheduleShareUiEdits,...multiuserUiEdits,...collectionUiEdits,...entryPersonalInfoEdits,...faultIsolationUiEdits,...receiptProgressUiEdits,...finalScreenUiEdits,...dutyTodoUiEdits];
+ const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...usabilityUiEdits,...scheduleShareUiEdits,...multiuserUiEdits,...collectionUiEdits,...entryPersonalInfoEdits,...faultIsolationUiEdits,...receiptProgressUiEdits,...finalScreenUiEdits,...dutyTodoUiEdits,...homeCashUiEdits];
  assert.match(assets['live.js'],/S.actor\?\.receiptAvailable/);assert.match(assets['live.js'],/RECEIPT_AFTER_LEDGER_UNKNOWN/);assert.match(assets['stage-ui.js'],/収支・領収書を再登録せず更新で確認/);
  let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to),'reverse native edit: '+to.slice(0,120));priorLive=priorLive.replace(to,from);}
  assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
@@ -493,9 +493,10 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   const vm=require('node:vm'),nodes=new Map(),calls=[],messages=[],file={name:'fictional.png'};
   const $=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,value:'',options:[{value:'PR-test'}],files:[],listeners:{},querySelectorAll(){return [];},addEventListener(k,fn){this.listeners[k]=fn;},click(){if(!this.disabled)calls.push(['picker']);}});return nodes.get(id);};
   const S={actor:{role:'admin',collectionAvailable:true,ledgerAvailable:true,receiptAvailable:true},pending:new Set(),overview:{ledger:{rowId:'P-PR-test',version:1,status:'open',receiptFileId:''},practice:{date:'2026-11-28'},collectionAccess:{canCollect:false}}};
-  const ctx=vm.createContext({$,S,today:()=> '2026-11-25',window:{SMStageUX:{isBusy:()=>false}},toast:x=>messages.push(x),guard:async fn=>fn(),gateEdit:()=>{},uploadReceipt_:async(f,r)=>calls.push(['upload',f.name,r.rowId,r.version]),reload:async()=>calls.push(['reload']),viewReceipt_:id=>calls.push(['view',id])});
+  const ctx=vm.createContext({$,S,CASH:{},today:()=> '2026-11-25',window:{SMStageUX:{isBusy:()=>false}},toast:x=>messages.push(x),guard:async fn=>fn(),gateEdit:()=>{},uploadReceipt_:async(f,r)=>calls.push(['upload',f.name,r.rowId,r.version]),reload:async()=>calls.push(['reload']),viewReceipt_:id=>calls.push(['view',id])});
   const src=assets['live.js'];
   vm.runInContext(src.slice(src.indexOf('function nativeHomeMenuAllowed_(){'),src.indexOf('function nativeHomeAuthorityError_(e){')),ctx);
+  vm.runInContext(src.slice(src.indexOf('function homeCashAvailable_(){'),src.indexOf('function openCash(){')),ctx);
   vm.runInContext(src.slice(src.indexOf('function syncPaymentControls(){'),src.indexOf('function drainPaymentQueue_(){')),ctx);
   vm.runInContext(src.slice(src.indexOf(' let homeReceiptTarget=null;'),src.indexOf(" $('ledgerViewReceipt').addEventListener('click'")),ctx);
   const sync=()=>vm.runInContext('syncPaymentControls()',ctx);
@@ -527,7 +528,14 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.match(assets['live.js'],/return '練習開催：'\+p.place\+'\('/);assert.match(assets['live.js'],/i===5&&r.receiptFileId/);
  assert.match(assets['live.html'],/id="participantTabs"/);assert.match(assets['live.html'],/id="participantAttendance"[^>]*><option value="attend">参加<\/option><option value="undecided">未定<\/option><option value="absent">欠席/);
  assert.match(assets['visitor-admin.html'],/id="visitorAdminTabs"/);assert.match(assets['live.html'],/id="visitorAdminTabs"/);
- assert.doesNotMatch(assets['live.html'],/id="d1AllVisitor(?:Open|Dialog|Search)"/);for(const vr of ['visitor-approval.js','d1-visitor-admin-review.js']){assert.match(assets[vr],/if\(admin&&actor\?\.developerAvailable===true\)/);assert.match(assets[vr],/current\.adminDelete\?'adminDelete':'delete'/);assert.match(assets[vr],/adminConfirmed\.has\(current\.practiceId\)/);}assert.match(assets['visitor-admin.html'],/id="visitorMineDeleteDialog"/);
+ assert.doesNotMatch(assets['live.html'],/id="d1AllVisitor(?:Open|Dialog|Search)"/);
+ for(const vr of ['visitor-approval.js','d1-visitor-admin-review.js']){assert.doesNotMatch(assets[vr],/adminDelete|openDelete\(data,true\)/);assert.match(assets[vr],/action:'delete'/);}
+ assert.match(assets['visitor-admin.html'],/id="visitorMineDeleteDialog"/);
+ assert.match(assets['live.html'],/class="home-footer-buttons"[^>]*><button[^>]*id="homeCashCounter"[^>]*disabled[^>]*>現金確認<\/button><button[^>]*id="confirm"/);
+ assert.match(assets['live.js'],/homeCashAvailable_\(\)\)openCash\(\)/);
+ {const guard=assets['live.js'].match(/function homeCashAvailable_\(\)\{[^\n]+\}/)[0];const S={actor:{role:'duty',collectionAvailable:true},practiceId:'PR-1',overview:{practice:{practiceId:'PR-1'},ledger:{status:'confirmed'}},pending:new Set()};const can=new Function('S','CASH','$',guard+';return homeCashAvailable_();');const cash={disabled:false};assert.equal(can(S,{},()=>cash),true);
+  for(const patch of [{homeReadFailed:true},{homeAccessDenied:true},{paymentNeedsRefresh:true},{pending:new Set(['payment'])},{practiceId:'PR-2'},{actor:{role:'member',collectionAvailable:true}},{actor:{role:'admin',collectionAvailable:false}}])assert.equal(can({...S,...patch},{},()=>cash),false);
+  assert.equal(can(S,null,()=>cash),false);assert.equal(can(S,{},()=>({disabled:true})),false);}
  assert.match(assets['participants-tall.html'],/id="participantViewTabs"/);assert.match(assets['participants-tall.html'],/d1-participant-tall\.js/);assert.doesNotMatch(assets['participants-tall.html'],/d1-live-transport\.js|sdk\.js" async/);
  assert.match(assets['participants.html'],/id="participantViewTabs"/);assert.doesNotMatch(assets['participants.html'],/登録日|更新日|participantEdit|participantDelete|src="live.js/);
  for(const name of ['d1-local-ui.js','d1-participant-view.js','d1-audit-ui.js','visitor-approval.js','d1-visitor-admin-review.js','live.js'])new(require('node:vm').Script)(assets[name],{filename:name});
@@ -659,8 +667,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  for(const name of ['d1-visitor.js','d1-visitor-review.js'])new (require('node:vm').Script)(assets[name],{filename:name});
  assert.match(assets['visitor-admin.html'],/id="visitorAdminCards"/);assert.match(assets['visitor-admin.html'],/id="visitorDecisionDialog"/);
  assert.match(assets['visitor-admin.html'],/id="visitorMineEditForm"/);assert.match(assets['visitor-admin.html'],/id="visitorAdminPageClose"/);
- // The former all-visitor screen is gone, but both administrator routes reuse
- // the existing confirmation dialog for developer-only pending withdrawal.
+ // Administrator routes never offer developer-only withdrawal.
  assert.doesNotMatch(assets['visitor-admin.html'],/src="live\.js|id="manageDialog"|id="visitorForm"/);
  for(const [page,script] of [['live.html','visitor-approval.js'],['visitor-admin.html','d1-visitor-admin-review.js']]){
   const html=assets[page],ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
@@ -680,13 +687,13 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
   const deletes=()=>$('visitorAdminCards').children.map(c=>flatten(c).filter(x=>x.textContent==='削除'));
   const writes=()=>calls.filter(x=>x.path.endsWith('/modify'));
   setup(false);await window.SMVisitor.loadAdmin();assert.equal(deletes().flat().length,0,page+' ordinary admin');
-  setup(true);await window.SMVisitor.loadAdmin();assert.equal(deletes()[0][0].disabled,false);assert.equal(deletes()[1][0].disabled,true);assert.equal(deletes()[2][0].disabled,true);assert.equal(deletes()[1][0].handlers.click,undefined);assert.equal(deletes()[2][0].handlers.click,undefined);
-  $('visitorAdminPractice').value='OLD';$('visitorAdminPractice').handlers.change();assert.equal(deletes()[0][0].disabled,true);assert.equal(deletes()[0][0].handlers.click,undefined);
+  setup(true);await window.SMVisitor.loadAdmin();assert.equal(deletes().flat().length,0,page+' developer admin');
+  $('visitorAdminPractice').value='OLD';$('visitorAdminPractice').handlers.change();assert.equal(deletes().flat().length,0,page+' past');
   $('visitorAdminPractice').value='P';$('visitorAdminPractice').handlers.change();
-  confirmed=['P'];await window.SMVisitor.loadAdmin();assert.equal(deletes()[0][0].disabled,true);assert.equal(deletes()[0][0].handlers.click,undefined);
-  confirmed=[];await window.SMVisitor.loadAdmin();deletes()[0][0].handlers.click();assert.equal($('visitorMineDeleteDialog').open,true);$('visitorMineDeleteCancel').handlers.click();await $('visitorMineDeleteSave').handlers.click();assert.equal(writes().length,0,page+' cancellation');
-  deletes()[0][0].handlers.click();setup(false);await $('visitorMineDeleteSave').handlers.click();assert.equal(writes().length,0,page+' revoked authority');
-  setup(true);await window.SMVisitor.loadAdmin();deletes()[0][0].handlers.click();await $('visitorMineDeleteSave').handlers.click();await $('visitorMineDeleteSave').handlers.click();assert.equal(writes().length,1,page+' no duplicate confirmation');assert.equal(writes()[0].body.action,'adminDelete');assert.equal(writes()[0].body.requestId,'VR-pending');assert.equal(writes()[0].body.expectedVersion,2);assert.equal(writes()[0].body.operationId,'fictional-op');assert.equal(errors.length,0);
+  confirmed=['P'];await window.SMVisitor.loadAdmin();assert.equal(deletes().flat().length,0,page+' confirmed');
+  confirmed=[];await window.SMVisitor.loadAdmin();
+  assert.ok($('visitorAdminCards').children.some(card=>flatten(card).some(x=>x.textContent==='却下')),page+' rejection retained');
+  await $('visitorMineDeleteSave').handlers.click();assert.equal(writes().length,0,page+' no unbound deletion');assert.equal(errors.length,0);
  }
  for(const name of ['d1-visitor-admin.js','d1-visitor-admin-review.js'])new (require('node:vm').Script)(assets[name],{filename:name});
  assert.match(assets['schedule-master.html'],/id="scheduleMonth"/);assert.match(assets['schedule-master.html'],/id="scheduleEditForm"/);assert.match(assets['schedule-master.html'],/id="scheduleActionDialog"/);assert.match(assets['schedule-master.html'],/id="schedulePageClose"/);

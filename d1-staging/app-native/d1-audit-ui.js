@@ -16,21 +16,41 @@
   }
   group.value='all';detail.showModal();void history(false);
  }
+ const normalize=x=>String(x??'').normalize('NFKC').replace(/\s/g,'').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+ const kanaGroups=[['あ','あいうえおぁぃぅぇぉゔ'],['か','かきくけこがぎぐげごゕゖ'],['さ','さしすせそざじずぜぞ'],['た','たちつてとだぢづでどっ'],['な','なにぬねの'],['は','はひふへほばびぶべぼぱぴぷぺぽ'],['ま','まみむめも'],['や','やゆよゃゅょ'],['ら','らりるれろ'],['わ','わをんゎ']];
+ const kanaGroup=k=>kanaGroups.find(([,chars])=>normalize(k)&&chars.includes(normalize(k)[0]))?.[0]??'他';
+ let kana='全';const kanaButtons=new Map();
+ for(const key of ['全',...kanaGroups.map(([k])=>k),'他']){
+  const b=el('button',key,'btn-outline');b.type='button';b.setAttribute('aria-label',key==='全'?'全件':key==='他'?'カナ未登録・その他':key+'行');
+  b.addEventListener('click',()=>{if(!allowed||membersLoading||!dlg.open)return;kana=key;renderMembers();});$('d1AuditKana').append(b);kanaButtons.set(key,b);
+ }
+ $('d1AuditSearchClear').addEventListener('click',()=>{if(!allowed||membersLoading||!dlg.open)return;$('d1AuditSearch').value='';kana='全';renderMembers();});
  function renderMembers(){
-  const list=$('d1AuditMembers'),norm=value=>String(value??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');const term=norm($('d1AuditSearch').value);list.replaceChildren();
+  const list=$('d1AuditMembers'),term=normalize($('d1AuditSearch').value);list.replaceChildren();
+  for(const [k,b] of kanaButtons){b.setAttribute('aria-pressed',String(kana===k));b.disabled=membersLoading;}
+  $('d1AuditSearch').disabled=$('d1AuditSearchClear').disabled=membersLoading;
+  const visible=members.filter(m=>(kana==='全'||kanaGroup(m.nameKana)===kana)&&[m.name,m.nameKana].some(v=>normalize(v).includes(term)));
+  $('d1AuditSearchCount').textContent=membersLoading?'':visible.length+' / '+members.length+'名';
+  $('d1AuditRosterTools').style.setProperty('--member-roster-top',(dlg.querySelector('.stage-dialog-toolbar')?.getBoundingClientRect().height??0)+'px');
   const add=(m,description)=>{const b=el('button','','native-audit-card');b.type='button';b.append(el('strong',m.name),el('p',description));b.addEventListener('click',()=>pick(m));list.append(b);};
-  if(!term&&!membersLoading){add({scope:'all',name:'全利用者'},'利用者・登録前の申請者の操作');add({scope:'system',name:'自動処理'},'定時処理・通知・自動付与');}
-  for(const m of members.filter(m=>[m.name,m.nameKana].some(v=>norm(v).includes(term))))add({...m,scope:'member'},(roles[m.role]||'利用者')+(Object.hasOwn(m,'lastAccessAt')?'　最終アクセス：'+(m.lastAccessAt?fmt(m.lastAccessAt):'記録なし'):'　最終操作：'+fmt(m.lastAt)));
+  if(!term&&kana==='全'&&!membersLoading){add({scope:'all',name:'全利用者'},'利用者・登録前の申請者の操作');add({scope:'system',name:'自動処理'},'定時処理・通知・自動付与');}
+  for(const m of visible)add({...m,scope:'member'},(roles[m.role]||'利用者')+(Object.hasOwn(m,'lastAccessAt')?'　最終アクセス：'+(m.lastAccessAt?fmt(m.lastAccessAt):'記録なし'):'　最終操作：'+fmt(m.lastAt)));
   if(!list.childNodes.length&&!membersLoading)list.append(el('p','該当する利用者はいません。'));
  }
  function jstDay(at){return new Date(Date.parse(at)+9*3600000).toISOString().slice(0,10);}
- // Only consecutive records are collapsed. Never merge across an intervening
- // important operation, a different actor/practice, JST day or five-minute gap.
+ // Only consecutive records are collapsed. Match actions can span five minutes
+ // only when the exact version transition proves adjacency in the same session.
+ function continuousMatch(previous,x){
+  const increments={start:[1,0],advance:[1,0],next:[1,0],finish:[1,0],regenerate:[1,0],lookahead:[1,1],status:[0,1],courts:[0,1],groups:[0,1],singles:[0,1]};
+  const p=previous.match,m=x.match;
+  if(!p||!m||!Object.hasOwn(increments,p.action)||!(m.action==='create'||Object.hasOwn(increments,m.action))||![p.s,p.t,m.s,m.t].every(v=>Number.isSafeInteger(v)&&v>0))return false;
+  const [s,t]=increments[p.action];return p.s-m.s===s&&p.t-m.t===t;
+ }
  function groupRecords(items){
   const groups=[];
   for(const x of items){
    const last=groups.at(-1),previous=last?.at(-1);
-   if(previous&&x.groupKey&&previous.groupKey===x.groupKey&&previous.label===x.label&&jstDay(previous.at)===jstDay(x.at)&&Date.parse(previous.at)-Date.parse(x.at)>=0&&Date.parse(previous.at)-Date.parse(x.at)<=300000)last.push(x);
+   if(previous&&x.groupKey&&previous.groupKey===x.groupKey&&previous.label===x.label&&jstDay(previous.at)===jstDay(x.at)&&Date.parse(previous.at)-Date.parse(x.at)>=0&&(previous.match||x.match?continuousMatch(previous,x):Date.parse(previous.at)-Date.parse(x.at)<=300000))last.push(x);
    else groups.push([x]);
   }
   return groups;
@@ -65,7 +85,7 @@
  async function load(){
   if(!allowed||!dlg.open||membersLoading)return;membersLoading=true;refresh.disabled=true;const n=++membersEpoch;members=[];renderMembers();status('d1AuditStatus','processing','利用者一覧を読み込んでいます…');
   try{const v=await w.SMD1Transport.call('/api/developer/audit-members',{});if(n!==membersEpoch||!dlg.open||!allowed)return;if(!Array.isArray(v?.members))throw Error();members=v.members;membersLoading=false;renderMembers();status('d1AuditStatus','neutral','');}
-  catch{if(n===membersEpoch&&dlg.open)status('d1AuditStatus','error','操作履歴の利用者一覧を取得できませんでした。');}
+  catch{if(n===membersEpoch&&dlg.open){status('d1AuditStatus','error','操作履歴の利用者一覧を取得できませんでした。');$('d1AuditSearchCount').textContent='';}}
   finally{if(n===membersEpoch){membersLoading=false;refresh.disabled=false;}}
  }
  async function history(append){
@@ -84,9 +104,9 @@
  }
  function clearHistory(){historyEpoch++;loading=false;historyRefresh.disabled=false;member=null;cursor=null;records=[];expandedGroups.clear();entryHistoryAvailable=null;entryHistoryPartial=false;$('d1AuditRecords').replaceChildren();}
  function closeHistory(){clearHistory();if(detail.open)detail.close();}
- function clearMembers(){membersEpoch++;membersLoading=false;refresh.disabled=false;members=[];$('d1AuditMembers').replaceChildren();}
+ function clearMembers(){membersEpoch++;membersLoading=false;refresh.disabled=false;members=[];kana='全';$('d1AuditSearch').value='';$('d1AuditSearchCount').textContent='';$('d1AuditMembers').replaceChildren();}
  function closeMembers(){closeHistory();clearMembers();if(dlg.open)dlg.close();}
- open.addEventListener('click',()=>{if(!allowed)return;$('d1AuditSearch').value='';dlg.showModal();void load();});$('d1AuditClose').addEventListener('click',closeMembers);$('d1AuditSearch').addEventListener('input',renderMembers);refresh.addEventListener('click',()=>void load());
+ open.addEventListener('click',()=>{if(!allowed)return;$('d1AuditSearch').value='';kana='全';dlg.showModal();void load();});$('d1AuditClose').addEventListener('click',closeMembers);$('d1AuditSearch').addEventListener('input',renderMembers);refresh.addEventListener('click',()=>void load());
  $('d1AuditHistoryClose').addEventListener('click',closeHistory);$('d1AuditPeriod').addEventListener('change',()=>history(false));$('d1AuditGroup').addEventListener('change',()=>history(false));$('d1AuditNext').addEventListener('click',()=>history(true));historyRefresh.addEventListener('click',()=>history(false));$('d1AuditRecordSearch').addEventListener('input',()=>{if(member&&detail.open&&allowed)renderHistory();});
  detail.addEventListener('close',()=>{if(!detail.open)clearHistory();});dlg.addEventListener('close',()=>{if(!dlg.open){closeHistory();clearMembers();}});
  w.SMD1AuditUI=Object.freeze({setup(actor){allowed=actor?.developerAvailable===true;open.hidden=!allowed;open.disabled=!allowed;if(!allowed)closeMembers();}});
@@ -149,7 +169,7 @@
     const group=el('details','','native-audit-card native-system-group'),summary=el('summary','');
     const level=entries.some(x=>x.state==='error')?'error':entries.some(attention)?'warning':entries.some(x=>x.state==='stopped')?'stopped':'configured';
     summary.append(el('strong',name),el('span',level==='stopped'?'停止あり':level==='configured'?'有効':labels[level],'native-system-state is-'+level));group.append(summary);
-    for(const x of entries){const card=el('article','','native-system-item'),row=el('div','','native-system-status-row');row.append(el('strong',x.label),el('span',labels[x.state],'native-system-state is-'+x.state));card.append(row,el('p',x.reason));group.append(card);}
+    for(const x of entries){const card=el('article','','native-system-item'),row=el('div','','native-system-status-row');row.append(el('strong',x.label),el('span',labels[x.state],'native-system-state is-'+x.state));card.append(row,el('p',x.reason));if(x.key==='entryMenu')card.dataset.entryMenu='';group.append(card);}
     list.append(group);
    }
    checked.textContent='確認日時：'+w.SMDate.dateTimeJst(v.checkedAt);
