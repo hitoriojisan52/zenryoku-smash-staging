@@ -64,7 +64,13 @@ mod.require=p=>{
  if(p==='node:child_process')return {...r,execFileSync:(cmd,args,o)=>{
   // Only the credential-free compiler boundary is replaced; the complete
   // provider/authorization sequence is the actual production implementation.
-  if(cmd==='git'){assert.deepEqual(args.slice(2),['status','--porcelain','--untracked-files=all','--','d1-staging','scripts']);return ''}
+  if(cmd==='git'){
+   if(args[1].endsWith('/v14-match-accepted-source')){
+    if(args[2]==='rev-parse'){assert.deepEqual(args.slice(2),['rev-parse','HEAD']);return revision}
+    assert.deepEqual(args.slice(2),['status','--porcelain','--untracked-files=all']);return '';
+   }
+   assert.deepEqual(args.slice(2),['status','--porcelain','--untracked-files=all','--','d1-staging','scripts']);return '';
+  }
   assert.equal(cmd,process.execPath);assert.equal(args[0],'-e');
   assert.ok(!Object.keys(o.env).some(k=>k.startsWith('ZS_APP_PROD_')||k==='GITHUB_TOKEN'));
   assert.deepEqual(JSON.parse(o.input).options.input,publicTargetInput);
@@ -80,7 +86,7 @@ mod.require=p=>{
  }};
  if(p==='./app-native-production-metadata.cjs')return {...r,supplyVersionInputs:async({env:metaEnv,fetcher,state})=>{
   for(const p of ['workers/workers?page=1&per_page=100','d1/database?page=1&per_page=100',wp])await fetcher(root+p,o);
-  return {privateTarget:state==='public-apac-pair'?{...input,databaseId:apacFixturePins.sourceDb}:metaEnv.GITHUB_SHA===revision?input:{...input,revision:metaEnv.GITHUB_SHA},expectedTarget:state==='public-apac-pair'?publicSourceTarget:target,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false}}};
+  return {privateTarget:state==='public-apac-pair'?{...input,revision:metaEnv.GITHUB_SHA,databaseId:apacFixturePins.sourceDb}:metaEnv.GITHUB_SHA===revision?input:{...input,revision:metaEnv.GITHUB_SHA},expectedTarget:state==='public-apac-pair'?publicSourceTarget:target,receiptMetadataVerified:true,receiptHistoryVerified:true,receiptLiveProbePerformed:false,lineConsoleEvidenceVerified:true,lineAuthenticationVerified:false}}};
  if(p==='./app-native-production-normal-package.cjs')return {...r,materializeBundle:()=>({...pack,assets:187}),materializeInitialReleaseBundle:()=>({...pack,main:r.initialReleaseModuleName,modules:{[r.initialReleaseModuleName]:source},assets:187})};
  if(p==='./native-receipt-pdf-assets.cjs')return {...r,loadPdfAssets:()=>assets};
  return r;
@@ -911,8 +917,27 @@ async function entryResume57AuthRegression(){
  console.log('PRODUCTION_ENTRY_RESUME57_AUTH_FIXTURE: exact historical masked ACK and owner provenance, same prepared revision, fresh #58 deploy/Cron-only permit, combined rollback witness PASS');
 }
 async function publicRunnerFixture(fault,recovering=false,entryMode=false){
- const retaining=entryMode==='retain',resume=entryMode==='resume',initial=entryMode===true||resume;
- const {auth,authEnv,githubFetcher,proveMain,scope}=await ordinaryAuthFixture(retaining?'public-entry-retain':'public-runner');
+ const connected=entryMode==='v14-update'||entryMode==='v14-rollback',rollback=entryMode==='v14-rollback';
+ const retaining=entryMode==='retain'||connected,resume=entryMode==='resume',initial=entryMode===true||resume;
+ const fixture=await ordinaryAuthFixture(retaining?'public-entry-retain':'public-runner');
+ let {auth,authEnv,githubFetcher,proveMain}=fixture;
+ const {scope}=fixture;
+ let api=mod.exports;
+ if(connected){
+  const appPins={applicationRevision:revision,...Object.fromEntries(['priorRevision','priorVersionHash','priorDeploymentHash','priorPackageDigest','assetDigest','activeNumber','versionCount','deploymentCount','priorTagPrefix'].map(k=>[k,scope[k]])),previousProductionRevision:'a'.repeat(40)};
+  const executor='f'.repeat(40),rollbackSource={sourceRunId:90000201,sourceJobId:90000202,sourceConclusion:fault==='source-failed'?'failure':'success',sourceExecutionRevision:'e'.repeat(40),
+   sourceVersionHash:versionHash(publicNextId),sourceDeploymentHash:deploymentCommitment(publicNewDeployment),sourcePackageDigest:entryFixturePack.digest};
+  const isolated=new Module(filename,module);isolated.filename=filename;isolated.paths=mod.paths;isolated.require=mod.require;
+  const original=fs.readFileSync(filename,'utf8'),pinPattern=/const offlineV14MatchPins=Object\.freeze\(\{[\s\S]*?\n\}\);/;
+  assert.match(original,pinPattern);
+  isolated._compile(original.replace(pinPattern,'const offlineV14MatchPins=Object.freeze('+JSON.stringify(appPins)+');'),filename);
+  api=isolated.exports;
+  const controls=require('./fixture-production-v14-match-preparation.cjs').controls;
+  const {options}=controls({...appPins,revision:executor},rollback?'rollback':'update',()=>now,fault,rollback?rollbackSource:{},true);
+  proveMain=options.proveMain;githubFetcher=options.fetcher;
+  authEnv={...authEnv,...options.env};
+  auth=await api.connectedV14MatchAuthorization({...options,env:authEnv});
+ }
  const recoveryRevision='e'.repeat(40),baseline=entryMode?[...publicOldBindings,{name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'}].sort((a,b)=>a.name.localeCompare(b.name)):publicOldBindings;
  const flags=require('../scripts/app-native-production-normal-package.cjs').offlineEntryReleaseConnectionPlan(publicTargetInput,{messagingBotId:subject,linkedBotId:subject}).entryFlags;
  const oldBindings=retaining?[...baseline.filter(b=>!Object.hasOwn(flags,b.name)),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name)):baseline;
@@ -921,16 +946,17 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
  const resumeWitness={revision:recoveryRevision,packageDigest:entryFixturePack.digest,assetDigest:entryFixturePack.pdf.digest,priorVersionHash:scope.priorVersionHash,priorDeploymentHash:scope.priorDeploymentHash,uploadIntentAt:now-1000,uploadAckHash:versionHash(publicNextId),deployIntentAt:null,deployAckHash:null,cronIntentAt:null,packageBytes:entryFixturePack.bytes,historicalOwnerRecordsVerified:true,sourceIntentVerified:true,sourceJobVerified:true,sourceConclusion:'failure',sourceRunEndedAt:now,sourceRunId:101,sourceJobId:102,sourceLogDigest:'1'.repeat(64),sourceOwnerRecordsDigest:'2'.repeat(64)};
  const resumeScope={sourceRevision:recoveryRevision,sourcePackageDigest:entryFixturePack.digest,sourcePackageBytes:entryFixturePack.bytes,createdVersionHash:resumeWitness.uploadAckHash,operation:'activate-acknowledged-entry-version-only',sourceRunId:101,sourceJobId:102,sourceLogDigest:resumeWitness.sourceLogDigest,sourceOwnerRecordsDigest:resumeWitness.sourceOwnerRecordsDigest,resume57:resumeWitness};
  const phases=[];if(initial)mod.exports.fixtureEntryPublicAuthority(auth,{...scope,nrRefreshTransition:'retain',...(resume?resumeScope:{})},async(phase,w)=>{phases.push(phase);assert.equal(w.packageDigest,entryFixturePack.digest);if(resume){assert.notEqual(phase,'UPLOAD');assert.equal(w.revision,recoveryRevision)}return !(fault==='deny-publication'&&phase==='DEPLOY'||fault==='deny-cron'&&phase==='CRON')});
- let uploaded=recovering||resume,deployed=false,cronAdded=retaining,nextTag=resume?'zs-entry-offline-'+hash(entryFixturePack.digest+'\n'+pack.pdf.digest+'\n'+bindingDigest(newBindings)).slice(0,40):recovering?'zs-public-update-'+hash(hash(source)+'\n'+pack.pdf.digest+'\n'+bindingDigest(newBindings)).slice(0,40):null;const writes=[],sqls=[],probes=[],calls=[];
+ let uploaded=recovering||resume||rollback,deployed=rollback,restored=false,cronAdded=retaining,nextTag=resume||rollback?'zs-entry-offline-'+hash(entryFixturePack.digest+'\n'+pack.pdf.digest+'\n'+bindingDigest(newBindings)).slice(0,40):recovering?'zs-public-update-'+hash(hash(source)+'\n'+pack.pdf.digest+'\n'+bindingDigest(newBindings)).slice(0,40):null;const writes=[],sqls=[],probes=[],calls=[];
  const w={id:workerId,name:spec.worker,deployed_on:date,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false};
  const schemaPlan=entryMode?require('../scripts/app-native-production-entry-schema.cjs').productionEntrySchemaPlan():require('../scripts/app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan();
  const nextModule=entryMode?entryReleaseModuleName:initialReleaseModuleName,priorTag=entryMode?(retaining?'zs-entry-offline-':'zs-apac-title-')+hash(publicPriorDigest+'\n'+pack.pdf.digest+'\n'+bindingDigest(oldBindings)).slice(0,40):publicPriorTag;
  const priorNumber=retaining?14:9,nextNumber=priorNumber+1,priorModule=retaining?entryReleaseModuleName:initialReleaseModuleName;
  const earlierId=i=>i===0?publicPriorId:retaining?(200+i).toString(16).padStart(8,'0')+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa':id(9-i);
  const history=retaining?[publicHistory[0],...Array.from({length:11},(_,i)=>({id:(300+i).toString(16).padStart(8,'0')+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa',strategy:'percentage',versions:[{version_id:earlierId(i+1),percentage:100}],created_on:new Date(now-(i+2)*1000).toISOString()}))]:publicHistory;
- const ver=(isNext)=>({id:isNext?publicNextId:publicPriorId,number:isNext?nextNumber:priorNumber,urls:[],created_on:isNext?date:new Date(now-2000).toISOString(),main_module:isNext?nextModule:priorModule,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':isNext?nextTag:priorTag},modules:[{name:isNext?nextModule:priorModule,content_type:'application/javascript+module',content_base64:Buffer.from(isNext?(resume&&fault==='resume-digest'?source+' altered':source):publicPriorCode).toString('base64')}],assets:{config:pdfConfig},resources:{bindings:isNext?newBindings:oldBindings}});
+ const sourceDate=new Date(now-650).toISOString(),createdDate=new Date(now-750).toISOString(),rollbackId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1';
+ const ver=(isNext)=>({id:isNext?publicNextId:publicPriorId,number:isNext?nextNumber:priorNumber,urls:[],created_on:isNext?(rollback?createdDate:date):new Date(now-2000).toISOString(),main_module:isNext?nextModule:priorModule,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':isNext?nextTag:priorTag},modules:[{name:isNext?nextModule:priorModule,content_type:'application/javascript+module',content_base64:Buffer.from(isNext?(resume&&fault==='resume-digest'?source+' altered':source):publicPriorCode).toString('base64')}],assets:{config:pdfConfig},resources:{bindings:isNext?newBindings:oldBindings}});
  const vs=()=>page([...(uploaded?[{id:publicNextId,number:nextNumber,urls:[]}]:[]),...Array.from({length:priorNumber-1},(_,i)=>({id:earlierId(i),number:priorNumber-i,urls:[]}))]);
- const ds=()=>envelope({deployments:[...(deployed?[{id:publicNewDeployment,strategy:'percentage',versions:[{version_id:publicNextId,percentage:100}],created_on:date}]:[]),...history]});
+ const ds=()=>envelope({deployments:[...(restored&&fault!=='rollback-readback'?[{id:rollbackId,strategy:'percentage',versions:[{version_id:publicPriorId,percentage:100}],created_on:date}]:[]),...(deployed?[{id:publicNewDeployment,strategy:'percentage',versions:[{version_id:publicNextId,percentage:100}],created_on:rollback?sourceDate:date}]:[]),...history]});
  const fetcher=async(url,o)=>{
   calls.push(url);assert.equal(o.redirect,'manual');
   if(url.startsWith(spec.origin+'/')){
@@ -959,7 +985,7 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
    if(p===sp+'/schedules')return response(envelope({schedules:fault==='drift'&&uploaded?[]:[{cron:'0 15 * * *'},{cron:'0-9 3 * * *'},...(cronAdded?[{cron:fault==='cron-drift'?'* * * * *':'*/5 * * * *'}]:[])]}));
    if(p==='workers/scripts')return response(envelope([{id:spec.worker}]));
    if(p==='pages/projects?page=1&per_page=10')return response(page([]));
-   if(p===sp+'/settings')return response(envelope({bindings:uploaded?newBindings:oldBindings}));
+   if(p===sp+'/settings')return response(envelope({bindings:uploaded&&!restored?newBindings:oldBindings}));
    if(p===sp+'/secrets')return response(envelope(oldBindings.filter(b=>b.type==='secret_text')));
    throw Error('unexpected GET '+p);
   }
@@ -980,13 +1006,33 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
    return response(envelope({id:publicNextId,number:nextNumber}),201);
   }
   if(p===sp+'/deployments'){
+   if(rollback){
+    assert.equal(restored,false);assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:publicPriorId,percentage:100}]});
+    restored=true;writes.push('rollback');
+    if(fault==='unknown-rollback')throw Error('fixture unknown');
+    return response(envelope({id:rollbackId}),201);
+   }
    assert.equal(uploaded,true);assert.equal(deployed,false);writes.push('deploy');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:publicNextId,percentage:100}]});deployed=true;
    if(fault==='unknown-deploy')throw Error('fixture unknown');
    return response(envelope({id:publicNewDeployment}),201);
   }
   throw Error('unexpected mutation '+p);
  };
- const run=()=>(initial?mod.exports.runAuthorizedEntryPublicCandidate:mod.exports.runAuthorizedPublicOrdinaryCandidate)({env:fault==='receipt-protocol'?{...authEnv,ZS_APP_PROD_KEY_SEED:'x'.repeat(64)}:authEnv,authorize:auth,proveMain,fetcher,githubFetcher,clock:()=>now});
+ const run=()=>(initial?api.runAuthorizedEntryPublicCandidate:api.runAuthorizedPublicOrdinaryCandidate)({env:fault==='receipt-protocol'?{...authEnv,ZS_APP_PROD_KEY_SEED:'x'.repeat(64)}:authEnv,authorize:auth,proveMain,fetcher,githubFetcher,clock:()=>now});
+ if(connected){
+  if(!fault||fault==='source-failed'){
+   const r=await run();
+   assert.equal(r.activeVersion,rollback?14:15);
+   assert.equal(r.healthVerified,true);assert.equal(r.configurationWrites,0);assert.equal(r.rowsWritten,0);
+   assert.equal(r.cronCount,3);assert.equal(r.versionUploads,rollback?0:1);assert.equal(r.deploymentPosts,1);
+   assert.equal(r.executionRevision,authEnv.GITHUB_SHA);
+  }else await assert.rejects(run);
+  const expected=rollback?(!fault||['source-failed','unknown-rollback','rollback-readback'].includes(fault)?['rollback']:[]):
+   (!fault||fault==='unknown-deploy'?['upload','deploy']:fault==='unknown-upload'?['upload']:[]);
+  assert.deepEqual(writes,expected,entryMode+'/'+fault);
+  const count=calls.length;await assert.rejects(run);assert.equal(calls.length,count);
+  return;
+ }
  if(fault==='receipt-protocol')await assert.rejects(run,/FIXTURE_RECEIPT_PROTOCOL_UNAVAILABLE/);else if(fault)await assert.rejects(run);else{
   const r=await run();assert.equal(r.state,retaining?'entry-ordinary-code-update-verified':initial?'entry-code-and-cron-update-verified':'public-code-update-verified');if(initial){assert.equal(r.cronConfigured,true);assert.equal(r.scheduledExecutionVerified,false);assert.equal(r.activationEvidence,undefined);assert.deepEqual(phases,resume?['DEPLOY','CRON']:['UPLOAD','DEPLOY','CRON']);assert.ok(r.apiCalls<=100);}assert.equal(r.activeVersion,nextNumber);if(retaining){assert.equal(r.cronCount,3);assert.equal(r.nrRefreshEnabled,true);assert.equal(r.cronConfigured,true);}assert.equal(r.healthVerified,true);assert.equal(r.rowsWritten,0);assert.equal(r.configurationWrites,initial?1:0);assert.equal(r.rowsRead,resume?792:initial?1056:recovering?528:792);assert.equal(r.versionUploads,recovering||resume?0:1);if(resume){assert.equal(r.revision,recoveryRevision);assert.equal(r.executionRevision,revision);assert.equal(r.recoveredExistingVersion,true);}if(recovering){assert.equal(r.nrRefreshEnabled,true);assert.equal(r.revision,recoveryRevision);assert.equal(r.executionRevision,revision);}assert.equal(r.apiCalls,calls.length-probes.length);assert.equal(probes.length,4);assert.equal(sqls.length,resume?3:initial?4:recovering?2:3);
  }
@@ -1979,6 +2025,9 @@ async function observeOrdinary(mode,initialRelease=false){
  await entryMenuRecoveryRunnerFixture();
  for(const mode of ['public-entry-retain-old-number','public-entry-retain-ref','public-entry-retain-tag','public-entry-retain-mixed','public-entry-retain-unprotected'])await ordinaryAuthFixture(mode);
  for(const fault of [null,'quota','receipt-schema','drift','unknown-upload','unknown-deploy','health'])await publicRunnerFixture(fault,false,'retain');
+ for(const fault of [null,'quota','unknown-upload','unknown-deploy'])await publicRunnerFixture(fault,false,'v14-update');
+ for(const fault of [null,'source-failed','quota','cron-drift','unknown-rollback','rollback-readback'])await publicRunnerFixture(fault,false,'v14-rollback');
+ console.log('PRODUCTION_1091_V14_CONNECTED_RUNNER: protected dispatch and actual scoped runner with fictional provider, separate V14 rollback, no retry/configuration writes PASS');
  console.log('PRODUCTION_ENTRY_ORDINARY_RUNNER_FIXTURE: ordinary protected ref/permit, fixed retained entry bindings and Cron, no configuration writes PASS');
  console.log('PRODUCTION_ENTRY_RECOVERY_RUNNER_FIXTURE: full bounded transport, exact source bytes, Cron/code readback, no retry and no D1 writes PASS');
  console.log('PRODUCTION_ENTRY_PUBLIC_RUNNER_FIXTURE: actual shared transport and fixed entry bundle/SQL, separate publication denial and unknown-stop PASS');

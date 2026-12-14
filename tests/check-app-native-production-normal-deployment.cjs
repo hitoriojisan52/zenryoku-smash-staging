@@ -460,6 +460,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   await assert.rejects(run,/REPEAT_NO_RETRY/);
  }
  await require('./fixture-production-v14-match-preparation.cjs')({...laterArgs,created:laterCreated,after:laterAfter,rolled:laterRolled,vi,di,deps});
+ require('./check-production-v14-match-workflow.cjs');
  console.log('PRODUCTION_ENTRY_ORDINARY_UPDATE_OFFLINE: shared bounded code-only update, exact retained entry module/schema/Cron, rollback, distinct mode, no configuration/DB writes PASS');
 
  for(const patch of [{schedules:entryAfter.schedules},{schedules:[...cronAfter.schedules,{cron:'* * * * *'}]},{schema:publicBefore.schema},{version:publicBefore.version},{deployments:entryBefore.deployments}])assert.throws(()=>pub.verifyOfflineEntryCronTransition({plan:cronEnable,observation:{...cronAfter,...patch}}));

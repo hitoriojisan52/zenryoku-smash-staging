@@ -1,6 +1,6 @@
-# #1091 V14更新・復帰のオフライン候補
+# #1091 V14更新・復帰の既存Workflow接続候補
 
-2026-12-14 13:50 JSTの本人選択に基づく手順の整備・検証。Owner操作・時限許可・本番作業は今回の対象外。既存Workflow、稼働版、保護済み管理参照、切戻し用ブランチを維持する。
+2026-12-14 13:50 JSTのオフライン整備と、14:21 JSTの「接続・検証と条件付き統合を進める」承認に基づく。今回の実施範囲は接続定義と非本番検証。統括による統合判定と、本番を起動しないことの証明を分ける。Production ref、切戻し用ブランチ、LINE、DB、Cron、設定、課金を動かす承認は含まれない。
 
 | 照合対象 | 固定証跡 |
 | --- | --- |
@@ -11,14 +11,17 @@
 | V14コードと共通アセット | `bdecf8dd9d05d62e072b0e0a8e7bc3630a5bb48c17b0cb0bafc25741a0575e7b`、`4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99` |
 | V14の稼働状態 | 13 versions、12 deployments。Cron `0 15 * * *`、`0-9 3 * * *`、`*/5 * * * *` |
 
-## 更新と復帰
+## 既存Workflowの入口
 
-- 更新入口 `runOfflineV14MatchUpdate` は専用の許可を要求する。保護済みV13参照、稼働V14のソース・版・配備・コード・アセット、設定・スキーマ・Cronの完全一致をそれぞれ照合する。既存の限定シーケンスで code-only upload 1回、作成版照合、100% deployment 1回を行い、稼働版・設定・3 Cron・ヘルス・匿名拒否を読戻す。
-- 復帰入口 `runOfflineV14MatchRollback` は完了した更新runとjobの結論、作成版・配備・パッケージを新しいオーナー許可に結びつける。更新前・作成時・現在のスナップショットを既存の照合処理に渡し、V14へ100%戻す既存の復帰計画を再導出する。更新jobが失敗でも、独立した読戻しで対象版の稼働・配備を完全照合できた場合に限り復帰を許可する。単一の deployment POST 後にV14版と復帰配備、設定・スキーマ・3 Cron・ヘルス・匿名拒否を照合する。新規アップロード、Cron PUT、メニュー、LINE、DB書込は発生しない。
-- 両方で実行者・実行番号・有効期限・単回性、mainと保護済み管理参照、共有排他、公式の実測無料枠とREST予算を照合する。不一致、期限切れ、競合、予算不足は停止する。送信後の結果不明、応答異常、読戻し不一致は実行停止と状態照合へ進める。再送用の経路は設けない。
+[Production normal candidate (closed deployment)](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/workflows/app-native-production-normal-closed.yml) の `workflow_dispatch` で `v14_match_operation=update` または `rollback` を明示する。既定値は `none`。他の操作は既定値を使う。既存の owner/main/attempt 1、保護Environment、共有の `app-native-business-production` concurrency を経由する。追加選択があると全ての本番ジョブをスキップする。PR、main push、連鎖イベントは新入口を選べず、既存のproduction push経路は従来の制限を維持する。
 
-## 検証と次のゲート
+- 実行SHAとアプリSHAを別に記録する。実行SHAはWorkflowとcheckoutと最新mainの完全一致。アプリは受入済みSHAから固定時刻・既存固定依存で作成し、アセットを継承する。使用したアプリSHAとパッケージのハッシュをログに残す。
+- 更新はV14を固定した上で version POST 1回、作成版照合、100% deployment POST 1回を行う。他の設定と3 Cronを維持し、Workerのヘルスと匿名拒否を読戻す。
+- 復帰は完了した更新run/job、実行SHA・結論・ログの単一の配備intent、対象版・配備・パッケージを別のオーナー許可に結びつける。更新jobが失敗でも、対象版の稼働と配備を完全照合できた場合に限り復帰できる。現在の完全な履歴とV14の不変情報から復帰計画を検証し、V14への100% deployment POSTを1回だけ送る。新しいversion、設定、Cron、LINE、DBの書込を行う経路はない。
+- 結果不明時は再送を停止する。更新結果が未確定の場合、独立した状態照合で稼働版と配備を確認するまで復帰を始めない。ACK後の読戻し不一致でも同様。期限切れ・再利用・別実行者・競合・対象相違・予算不足は停止。
 
-`node tests/check-app-native-production-normal-deployment.cjs` が両入口を検証する。実際の固定値で承認契約を検証し、別の架空版・履歴を使うテストで認可から更新・復帰・故障までを再現する。実サービス接続、実行時の共有排他・provider観測、GitHub環境の保護承認、実機確認は未実施。
+## 統括の確認と実操作
 
-現行の [Production normal candidate](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/workflows/app-native-production-normal-closed.yml) は owner の `workflow_dispatch` と保護環境を使用する。現行 ordinary retain の管理参照と実稼働ソースの同一条件では上記の固定ペアを通せない。`entry_recovery` は #731 当時のV13・2 Cron復帰用であり、今回の入口はこの候補のオフライン関数に限られる。将来、本番で使うには、統括が実稼働と管理参照の再照合、別途承認のもとでの入口接続と固定runner/sourceの検証、現行規定に沿うGitHubオーナーの個別承認・単回許可・手動起動と保護環境承認の要否確認を行う。更新と復帰はそれぞれ個別承認が必要。切戻しブランチと既存管理参照の移動は不要。
+この候補は本番未実行。接続・統合の承認は本番の許可にならない。統合直前に対象head、必須CIと独立レビュー、最新main、並行担当と共有排他、保護済み管理refを確認する。CIは `node tests/check-app-native-production-normal-deployment.cjs`（Workflowイベント表を含む）と `node tests/check-app-native-production-normal-execution.cjs`（承認・模擬プロバイダを使用）。Cloudflare、LINE、業務DB、実機を使用しない。
+
+実行は後日の個別承認の範囲。オーナーの `#517` で各操作に対応する承認と時限許可、owner本人の手動起動・保護Environment承認を既存手順で行う。承認/許可の種類は `zs-prod-1091-v14-update-approval-v1` / `zs-prod-1091-v14-update-permit-v1`、復帰には別の `rollback` 種類を使う。許可は `expected_sha` と `permit_record`、当該run番号、固定対象にだけ適用する。復帰用の追加固定値は `sourceRunId`、`sourceJobId`、`sourceExecutionRevision`、`sourceConclusion`、`sourceVersionHash`、`sourceDeploymentHash`、`sourcePackageDigest`。最新の実稼働版・配備の完全照合、予算の実測、排他を当日確認する。旧 `entry_recovery` は別件のV13・2 Cron向けである。
