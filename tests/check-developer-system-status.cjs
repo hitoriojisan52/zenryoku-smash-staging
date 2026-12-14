@@ -16,7 +16,7 @@ module.exports=async function(){
  sql.exec(`CREATE TABLE app_entry_notice_settings(target TEXT PRIMARY KEY,enabled INTEGER NOT NULL);
  CREATE TABLE app_entry_notice_delivery(kind TEXT,status TEXT,at_raw TEXT);
  CREATE TABLE app_entry_menu_sync(singleton_key TEXT PRIMARY KEY,generation INTEGER,desired INTEGER,blocked_until_ms INTEGER);
- CREATE TABLE app_entry_menu_progress(member_id TEXT PRIMARY KEY,generation INTEGER,status TEXT);
+ CREATE TABLE app_entry_menu_progress(member_id TEXT PRIMARY KEY,generation INTEGER,status TEXT,attempts INTEGER);
  CREATE TABLE app_entry_reward_receipts(awarded_at TEXT);`);
  sql.prepare("INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES('M-TEST','SECRET-TEST','SECRET-KANA',?,1,1)").run('U'+'1'.repeat(32));
  let dbFail=false;const seen=[];
@@ -54,7 +54,16 @@ module.exports=async function(){
  assert.equal(beforeDue.items.find(x=>x.key==='noticeRun').state,'unknown');assert.equal(afterDue.items.find(x=>x.key==='noticeRun').state,'warning');assert.match(afterDue.items.find(x=>x.key==='noticeRun').reason,/本日の配信予定時間/);
  sql.exec("INSERT INTO app_entry_notice_settings VALUES('admin:M-TEST',1); INSERT INTO app_entry_menu_sync VALUES('entry',1,1,0); INSERT INTO app_entry_notice_delivery VALUES('decision','unknown','2026-11-29T12:00:00.000Z'); INSERT INTO app_entry_reward_receipts VALUES('2026-11-29T12:00:00.000Z'); UPDATE app_notification_settings SET group_enabled=1; INSERT INTO app_notification_runs VALUES('2026-11-29','2026-11-29T03:00:00.000Z','done','[]');");
  const full={...env,APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true'};
- s=await get(full);assert.equal(s.entryApplication.state,'configured');assert.match(s.entryApplication.reason,/個別ON 1名/);assert.equal(s.entryDecision.state,'warning');assert.equal(s.entryMenu.state,'warning');assert.match(s.entryMenu.reason,/1名/);assert.equal(s.entryRewards.state,'configured');assert.match(s.entryRewards.reason,/最終付与/);assert.equal(s.noticeRun.state,'healthy');assert.match(s.noticeRun.reason,/LINE到達は未確認/);assert.equal(s.group.state,'configured');assert.match(s.group.reason,/2026\/12\/25.*12:00:00/);
+ s=await get(full);assert.equal(s.entryApplication.state,'configured');assert.match(s.entryApplication.reason,/個別ON 1名/);assert.equal(s.entryDecision.state,'warning');assert.equal(s.entryMenu.state,'configured');assert.match(s.entryMenu.reason,/処理待ち 1名/);assert.equal(s.entryRewards.state,'configured');assert.match(s.entryRewards.reason,/最終付与/);assert.equal(s.noticeRun.state,'healthy');assert.match(s.noticeRun.reason,/LINE到達は未確認/);assert.equal(s.group.state,'configured');assert.match(s.group.reason,/2026\/12\/25.*12:00:00/);
+ // Eight mutually exclusive states, stale generation and inactive roster.
+ const menuMembers=sql.prepare("INSERT INTO members(member_id,display_name,name_kana,line_user_id,active,is_admin) VALUES(?,?, '',?,?,0)");
+ for(const [i,status,attempts] of [[2,'linked',1],[3,'unknown',1],[4,'unlinked',1],[5,'preserved_unknown',1],[6,'invalid',0],[7,'unknown',2],[8,'broken',1],[9,'linked',1],[10,'linked',1]]){
+  const id='M-FIX-'+i;menuMembers.run(id,'架空',i===6?'bad-id':'U'+i.toString(16).repeat(32),i===10?0:1);
+  if(i!==6)sql.prepare('INSERT INTO app_entry_menu_progress VALUES(?,?,?,?)').run(id,i===9?0:1,status,attempts);
+ }
+ const menuBefore=sql.prepare('SELECT total_changes() n').get().n;s=await get(full);assert.equal(s.entryMenu.state,'warning');for(const expected of ['同期記録あり 1名','処理待ち 2名','再試行待ち 1名','未リンク 1名','保護による保留 1名','無効ID 1名','再試行上限 1名','状態不明 1名','実Cron起動・実LINE表示：未確認'])assert.ok(s.entryMenu.reason.includes(expected),expected);assert.equal(sql.prepare('SELECT total_changes() n').get().n,menuBefore);
+ sql.exec("UPDATE app_entry_menu_sync SET generation=2,blocked_until_ms=9007199254740991");s=await get(full);assert.match(s.entryMenu.reason,/処理待ち 8名/);assert.match(s.entryMenu.reason,/制限による待機中/);
+ sql.exec("DELETE FROM app_entry_menu_progress; DELETE FROM members WHERE member_id LIKE 'M-FIX-%'; UPDATE app_entry_menu_sync SET generation=1,blocked_until_ms=0");
  sql.exec("UPDATE app_notification_runs SET entries_json='[{\"status\":\"unknown\",\"names\":[\"SECRET-TEST\"]}]'; UPDATE app_smash_ticket_program SET state='active'; UPDATE app_smash_draw_control SET reason='manual';");
  sql.exec("UPDATE app_notification_runs SET run_date='2026-11-28',entries_json='[]';");s=await get(full);assert.equal(s.noticeRun.state,'warning');assert.match(s.noticeRun.reason,/直近予定日/);
  sql.exec("UPDATE app_notification_runs SET run_date='2026-11-29',entries_json='[{\"status\":\"unknown\"}]';");
