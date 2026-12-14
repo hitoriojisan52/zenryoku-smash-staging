@@ -13,7 +13,7 @@ const labels=Object.freeze({
  'payment':'集金チェック変更','category':'集金区分変更','adjustment':'当日補正','expense':'当日支出','cash.save':'現金確認保存','ledger.change':'全体収支管理','finance.close':'会計操作の復旧終了','receipt.optional.stage':'任意領収書の保存準備','receipt.optional.ready':'任意領収書の保存準備完了（未添付）','receipt.claim':'領収書登録準備','receipt.attach':'領収書添付','receipt.abort':'領収書未保存確定','receipt.close':'領収書復旧処理終了','receipt.trash.claim':'旧領収書の削除準備','receipt.trash.done':'旧領収書の削除確認','match.change':'対戦表操作','match.share.issue':'閲覧リンク発行','match.share.revoke':'閲覧リンク解除',
  'member.apply':'利用申請','member.manage.decide':'利用申請審査','member.manage.manual_register':'本番環境移行ツール・利用者登録','member.manage.edit':'利用者修正','member.manage.role':'利用者権限変更','member.manage.withdraw':'退会処理','developer.enroll':'開発者初回登録','developer.self_role':'自身の権限切替','developer.pin_change':'パスフレーズ変更','notification.setting':'LINE通知設定変更'
 });
-const actionLabels=Object.freeze({add:'追加',create:'作成',edit:'修正',delete:'削除',confirm:'確定',unlock:'確定解除',approve:'承認',reject:'却下',restore:'復旧',start:'試合開始',next:'次の試合',undo:'取り消し',finish:'終了',groups:'固定グループ変更',courts:'コート変更',regenerate:'再作成',pending:'承認待ち',approved:'承認済み',rejected:'却下済み',withdrawn:'申請取消',attend:'参加',undecided:'未定',absent:'欠席',member:'メンバー',student:'学生',visitor:'ビジター',shuttle:'シャトル担当',duty:'当番担当',admin:'管理者',developer:'開発者'});
+const actionLabels=Object.freeze({add:'追加',create:'作成',edit:'修正',delete:'削除',confirm:'確定',unlock:'確定解除',approve:'承認',reject:'却下',restore:'復旧',start:'試合開始',next:'次の試合',advance:'次の試合',lookahead:'先読み試合数変更',status:'参加者状態変更',singles:'シングルス設定変更',undo:'取り消し',finish:'終了',groups:'固定グループ変更',courts:'コート変更',regenerate:'再作成',pending:'承認待ち',approved:'承認済み',rejected:'却下済み',withdrawn:'申請取消',attend:'参加',undecided:'未定',absent:'欠席',member:'メンバー',student:'学生',visitor:'ビジター',shuttle:'シャトル担当',duty:'当番担当',admin:'管理者',developer:'開発者'});
 const text=v=>typeof v==='string'&&v.length<=120&&!/[\u0000-\u001f\u007f]/.test(v)?v:'';
 const date=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)?v:'';
 const time=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(v)&&Number.isFinite(Date.parse(v))?v:'';
@@ -216,7 +216,7 @@ export function projectAuditV2(x){
  const source=x.source,op=x.operation,a=v?.response||{},details=[];
  const push=(k,val)=>{if(val!==''&&val!==undefined&&val!==null)details.push(k+'：'+val);};
  const status=k=>Object.hasOwn(statusV2,k)?statusV2[k]:'状態未確認';
- let label,groupKey=null,counts=null;
+ let label,groupKey=null,counts=null,match=null;
  const actorKey=idOk(x.actor_member_id)?x.actor_member_id:null;
  const grouping=(key)=>{if(actorKey)groupKey=actorKey+'|'+key;};
  if(source==='core'){
@@ -225,8 +225,15 @@ export function projectAuditV2(x){
   else if(op==='payment'&&idOk(a.practiceId)){grouping('payment|'+a.practiceId);counts=a.completed===true?'完了':a.completed===false?'解除':null;}
   else if(op==='attendance.submit')grouping('attendance.submit');
   else if(op==='participant.change'&&a.action==='edit'&&idOk(a.practiceId))grouping('participant.change|'+a.practiceId);
-  else if(op==='match.change'&&a.action==='next'&&idOk(a.practiceId))grouping('match.next|'+a.practiceId);
-  if(op==='match.change'&&a.action==='restore')label='対戦表復旧';
+  else if(op==='match.change'&&idOk(a.practiceId)&&a.practiceId===x.target_id&&['create','start','advance','next','finish','regenerate','lookahead','status','courts','groups','singles'].includes(a.action)&&Number.isSafeInteger(a.sessionVersion)&&a.sessionVersion>0&&Number.isSafeInteger(a.settingsVersion)&&a.settingsVersion>0){
+   // Version pair is display-only; the immutable audit and permissions are unchanged.
+   // 'next' is the legacy audit label, 'advance' is the actual current API action.
+   grouping('match.session|'+a.practiceId);
+   if(groupKey){match={action:a.action,s:a.sessionVersion,t:a.settingsVersion};counts=category(a.action)||null;}
+  }
+  if(op==='match.change'&&Object.hasOwn({restore:1,delete:1,undo:1},a.action)){
+   label=({restore:'対戦表復旧',delete:'対戦表削除',undo:'対戦表取り消し'})[a.action]+(v?.cancelled===true||a.cancelled===true?'（取消）':'');
+  }
   if(op==='attendance.auto_absent')push('出欠','欠席');
   if(op==='receipt.claim'||op==='receipt.trash.claim'){const states={unknown:'完了記録なし・結果未確定',recorded:'完了記録あり',not_saved:'未保存終了記録あり',closed_unknown:'保存結果不明のまま復旧終了記録あり',inconsistent:'完了記録の照合が必要'};const state=receiptAuditState(x,v);push('状態',Object.hasOwn(states,state)?states[state]:'完了状態未確認');}
   if(op==='ledger.change'){const ledgerLabels={confirm:'全体収支確定',unlock:'全体収支確定解除',add:'全体収支追加',edit:'全体収支修正',delete:'全体収支削除'};if(Object.hasOwn(ledgerLabels,a.action))label=ledgerLabels[a.action];}
@@ -270,7 +277,7 @@ export function projectAuditV2(x){
   label=source==='entryDelivery'?'大会申請・審査通知':'大会日程変更通知';push('送信状態',status(v?.status));
   if(Number.isSafeInteger(v?.count)&&v.count>=0)push('対象',v.count+'名');
  }else fail('unavailable');
- return {at:time(x.timestamp_raw),actor,label,details,groupKey,counts};
+ return {at:time(x.timestamp_raw),actor,label,details,groupKey,counts,...(match?{match}:{})};
 }
 async function readAuditHistoryV2({db,sub,b,now}){
  if(!validV2(b))fail('invalid_input');
