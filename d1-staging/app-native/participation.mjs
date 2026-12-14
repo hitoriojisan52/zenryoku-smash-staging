@@ -332,6 +332,9 @@ export async function changeVisitor({db,verifiedLineSubject:sub,body:b,auditHmac
  const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.participantId,b.practiceId,b.action,b.expectedVersion,b.name,b.nameKana,b.memo,b.attending,b.category,...(hasNote?[b.contactNote]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(a.response);}
+ // #1121: allow only the exact authorized receipt of an existing admin
+ // deletion. Never start a new admin deletion, including from stale clients.
+ if(adminDelete)fail('forbidden');
  const v=await q(db,'SELECT * FROM visitor_requests WHERE request_id=?',target).first();
  if(request&&v)fail('conflict','VISITOR_STATE');if(!request&&!v)fail('not_found');
  if(v&&(modify&&!adminEdit&&!adminDelete&&v.requested_by_member_id!==m.member_id||decide&&v.practice_id!==b.practiceId))fail('forbidden');
