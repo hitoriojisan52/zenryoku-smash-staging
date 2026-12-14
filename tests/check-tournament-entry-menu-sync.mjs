@@ -10,8 +10,20 @@ raw.exec("INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue,
 let ms=Date.parse('2026-11-29T00:00:00Z'),clock=()=>new Date(ms),calls=[],tokens=0;
 const env={APP_NATIVE_BFF_DB:db,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true'};
 const args={env,clock,menuReady:()=>true,issueToken:async()=>{tokens++;return 'test'},syncUser:async(t,d,sub,f,state)=>{calls.push([sub,await state()]);return sub===users[1]?'unlinked':'linked'}};
+// Invalid subjects sort before the valid roster; they must not consume the
+// three-member limit or be retried/written as successful links.
+const malformed=[null,'invalid','U'+'a'.repeat(31)+'!','U'+'a'.repeat(31)+'\0','U'+'Ａ'.repeat(32),'U'+'b'.repeat(32)+'\n'];
+for(const [i,id] of malformed.entries())raw.prepare('INSERT INTO members VALUES(?,?,1,0)').run('a-invalid-'+i,id);
 assert(!entryMenuSyncEnabled({...env,APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'false'}));assert.deepEqual(await reconcileEntryMenus({...args,env:{}}),{ok:true,skipped:true});assert.equal(tokens,0);
 assert.equal((await reconcileEntryMenus(args)).processed,3);assert.equal((await reconcileEntryMenus(args)).processed,2);assert.equal((await reconcileEntryMenus(args)).processed,0);assert.equal(tokens,2);assert.equal(calls.length,5);assert(calls.every(x=>x[1]===true));
+assert.equal(raw.prepare("SELECT COUNT(*) n FROM app_entry_menu_progress WHERE member_id LIKE 'a-invalid-%'").get().n,0);
+const changesBeforeIdle=raw.prepare('SELECT total_changes() n').get().n;
+assert.equal((await reconcileEntryMenus(args)).processed,0);assert.equal(tokens,2);assert.equal(raw.prepare('SELECT total_changes() n').get().n,changesBeforeIdle);
+const corrected='u'+'A'.repeat(32),correctedCalls=[];
+raw.prepare("UPDATE members SET line_user_id=? WHERE member_id='a-invalid-0'").run(corrected);
+assert.equal((await reconcileEntryMenus({...args,issueToken:async()=>'test',syncUser:async(t,d,sub,f,state)=>{correctedCalls.push([sub,await state()]);return 'linked'}})).processed,1);
+assert.deepEqual(correctedCalls,[[corrected,true]]);
+raw.exec("DELETE FROM members WHERE member_id LIKE 'a-invalid-%'");
 // Neither deadline nor manual closure changes the visible generation.
 ms=Date.parse('2026-11-30T00:00:00.000Z');calls=[];assert.equal((await reconcileEntryMenus(args)).processed,0);
 raw.exec("UPDATE app_entry_tournaments SET recruitment_open=0");assert.equal((await reconcileEntryMenus(args)).processed,0);assert.equal(calls.length,0);assert.equal(tokens,2);
