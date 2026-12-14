@@ -92,7 +92,9 @@ export async function readSystemStatus({db,env,features,now,buildInfo}){
  if(!menu)add('entryMenu','大会リッチメニュー自動同期','stopped','自動同期設定が無効です。');
  else try{
   // One read-only aggregate of the current generation; no member IDs or provider calls.
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
   const r=await first(db,`SELECT s.desired,s.blocked_until_ms,
+   EXISTS(SELECT 1 FROM app_entry_tournaments t JOIN app_entry_schedule_options o USING(tournament_id) WHERE t.published=1 AND o.event_date>?) AS expected,
    (SELECT json_group_object(state,n) FROM (
     SELECT CASE
      WHEN NOT (typeof(m.line_user_id)='text' AND length(m.line_user_id)=33 AND length(CAST(m.line_user_id AS BLOB))=33 AND substr(m.line_user_id,1,1) IN ('U','u') AND lower(substr(m.line_user_id,2)) NOT GLOB '*[^0-9a-f]*') THEN 'invalid_subject'
@@ -105,21 +107,22 @@ export async function readSystemStatus({db,env,features,now,buildInfo}){
      ELSE 'unclassified' END AS state,COUNT(*) AS n
     FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation
     WHERE m.active=1 GROUP BY state
-   )) AS counts FROM app_entry_menu_sync s WHERE s.singleton_key='entry'`);
-  if(!bool(r.desired)||!count(r.blocked_until_ms))throw Error();
+   )) AS counts FROM app_entry_menu_sync s WHERE s.singleton_key='entry'`,today);
+  if(!bool(r.desired)||!bool(r.expected)||!count(r.blocked_until_ms))throw Error();
   const counts=JSON.parse(r.counts),keys=['recorded_sync','pending','retry_pending','unlinked','preserved_unknown','invalid_subject','retry_exhausted','unclassified'];
   if(!counts||typeof counts!=='object'||Array.isArray(counts)||Object.entries(counts).some(([k,n])=>!keys.includes(k)||!count(n)))throw Error();
   const n=k=>counts[k]??0,blocked=r.blocked_until_ms>now.getTime();
   const attention=n('preserved_unknown')+n('invalid_subject')+n('retry_exhausted')+n('unclassified');
   const waiting=n('pending')+n('retry_pending');
-  const reasons=['5分間隔の予定／期待：'+(r.desired?'大会メニュー':'通常メニュー'),
+  const reasons=['5分間隔の予定／期待：'+(r.expected?'大会メニュー':'通常メニュー'),
+   '記録上の同期先：'+(r.desired?'大会メニュー':'通常メニュー')+(r.expected!==r.desired?'（切替待ち）':'')+'。人数は記録上の同期世代。',
    '同期記録あり '+n('recorded_sync')+'名 ／ 処理待ち '+n('pending')+'名',
    '再試行待ち '+n('retry_pending')+'名 ／ 未リンク '+n('unlinked')+'名',
    '保護による保留 '+n('preserved_unknown')+'名 ／ 無効ID '+n('invalid_subject')+'名',
    '再試行上限 '+n('retry_exhausted')+'名 ／ 状態不明 '+n('unclassified')+'名',
    '最終実行・成功：確認できる記録なし','実Cron起動・実LINE表示：未確認'];
   if(blocked)reasons.push('制限による待機中。無条件再試行は行いません。');
-  reasons.push(attention||blocked?'対応：保留・無効ID・上限等の理由を確認。':waiting?'対応：処理待ち。次回の同期記録を確認。':'対応：同期記録上の要確認項目なし。');
+  reasons.push(attention||blocked?'対応：保留・無効ID・上限等の理由を確認。':waiting||r.expected!==r.desired?'対応：処理待ち。次回の同期記録を確認。':'対応：同期記録上の要確認項目なし。');
   add('entryMenu','大会リッチメニュー自動同期',attention||blocked?'warning':'configured',reasons.join('\n'));
  }catch{add('entryMenu','大会リッチメニュー自動同期','unknown','同期記録を確認できません。');}
  const rewards=entry&&cron&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&features.smash&&features.smashStore;
