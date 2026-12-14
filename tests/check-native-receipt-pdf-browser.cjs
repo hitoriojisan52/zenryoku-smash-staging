@@ -698,17 +698,31 @@ throw Error('unexpected path '+path);}};`;
    await evalInPage('document.getElementById("participantSettings").open=true;true');
    const originalNames=await evalInPage('[...document.querySelectorAll("#matchPeople .match-person-name")].map(n=>n.textContent)');
    assert.equal(originalNames.length,expectedRows);
-   await evalInPage('(()=>{const names=[...document.querySelectorAll("#matchPeople .match-person-name")];names.forEach((n,i)=>n.textContent=i%2===0?"1 林健":"2 架空の非常に長い氏名長谷川健太郎長谷川健太郎");return true})()');
+   await evalInPage('(()=>{const names=[...document.querySelectorAll("#matchPeople .match-person-name")];names.forEach((n,i)=>n.textContent=i%2===0?"1 架空1":"2 架空の非常に長い氏名長谷川健太郎長谷川健太郎");return true})()');
    for(const width of [320,360,400]){
     const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
     const layout=await evalInPage(`(()=>{const rows=[...document.querySelectorAll("#matchPeople .match-person")];return rows.map(r=>{const n=r.querySelector(".match-person-name"),s=r.querySelector("select"),l=r.querySelector(".match-singles-label"),c=r.querySelector(".match-singles-check"),a=n.getBoundingClientRect(),b=s.getBoundingClientRect(),d=l.getBoundingClientRect(),e=c.getBoundingClientRect(),f=r.getBoundingClientRect();return {selectX:b.left,checkX:e.left,selectWidth:b.width,disabled:s.disabled,selectHeight:b.height,checkWidth:e.width,gap:d.left-b.right,rowWidth:f.width,rowScroll:r.scrollWidth,rowClient:r.clientWidth,fit:b.width>=83&&b.height===28&&e.width>=18&&a.right<=b.left+1&&b.right<=d.left+1&&d.left-b.right<=8&&d.right<=f.right+1&&f.right<=innerWidth+1&&Math.abs((b.top+b.bottom-e.top-e.bottom)/2)<=2&&r.scrollWidth<=r.clientWidth+1};})})()`);
     assert.equal(layout.length,expectedRows);assert.ok(layout.every(x=>x.fit&&x.disabled===locked&&Math.abs(x.selectX-layout[0].selectX)<=1&&Math.abs(x.checkX-layout[0].checkX)<=1),'Aligned match controls at '+width+'px: '+JSON.stringify(layout));
-    const countsFit=await evalInPage(`Array.from(document.querySelectorAll('#matchPeople .match-person')).every(row=>{
-     const bounds=selector=>row.querySelector(selector).getBoundingClientRect();
-     const name=bounds('.match-person-name'),count=bounds('.match-person-appearances'),control=bounds('select');
-     return count.left>=name.right&&count.right<control.left&&count.top<name.top+20&&count.width>0;
-    })`);
-    assert.ok(countsFit,'Match counts stay beside the names and clear of controls at '+width+'px');
+    const badges=await evalInPage(`(()=>{
+     const rows=[...document.querySelectorAll('#matchPeople .match-person')];
+     const luminance=rgb=>rgb.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>v/255)
+      .map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4)
+      .reduce((total,v,i)=>total+v*[0.2126,0.7152,0.0722][i],0);
+     return rows.map((row,i)=>{
+      const badge=row.querySelector('.match-person-appearances');
+      const nameNode=row.querySelector('.match-person-name'),name=nameNode.getBoundingClientRect();
+      const text=document.createRange();text.selectNodeContents(nameNode);
+      const count=badge.getBoundingClientRect(),select=row.querySelector('select').getBoundingClientRect();
+      const {color,backgroundColor}=getComputedStyle(badge);
+      const [dark,light]=[luminance(color),luminance(backgroundColor)].sort((a,b)=>a-b);
+      return {left:count.left,right:count.right,contrast:(light+0.05)/(dark+0.05),
+       fits:(i%2===1||text.getClientRects().length===1)&&count.left>=name.right&&select.left-count.right>0&&select.left-count.right<=8&&
+        Math.abs((count.top+count.bottom-select.top-select.bottom)/2)<=1&&badge.scrollWidth<=badge.clientWidth+1,
+       passive:badge.tagName==='SPAN'&&badge.tabIndex===-1&&!badge.hasAttribute('role')&&backgroundColor.startsWith('rgb(')};
+     });
+    })()`);
+    assert.ok(badges.every(b=>b.fits&&b.passive&&b.contrast>=4.5&&Math.abs(b.left-badges[0].left)<=1&&Math.abs(b.right-badges[0].right)<=1),
+     'Aligned passive match badges with readable contrast at '+width+'px: '+JSON.stringify(badges));
    }
    await evalInPage('(()=>{const names='+JSON.stringify(originalNames)+';document.querySelectorAll("#matchPeople .match-person-name").forEach((n,i)=>n.textContent=names[i]);return true})()');
   };
@@ -761,6 +775,7 @@ throw Error('unexpected path '+path);}};`;
   await expectCounts(1,[1,1,0,0,0,0,0,0]);
   await progress('advance','mainMatchAction',['completed','running','planned']);
   await expectCounts(2,[2,1,1,1,1,0,0,0]);
+  await verifySinglesLayout(8,false);
   await progress('undo','undoMatch',['running','planned','planned']);
   await expectCounts(1,[1,1,0,0,0,0,0,0]);
   await applyRounds(['completed','completed','running','planned']);
@@ -775,6 +790,7 @@ throw Error('unexpected path '+path);}};`;
   await evalInPage('(()=>{const s=document.querySelector("#matchPeople .match-person select");s.value="exclude";s.dispatchEvent(new Event("change"));})()');
   await until(()=>evalInPage('!document.querySelector("main").inert&&document.querySelector("#matchPeople .match-person").dataset.status==="exclude"'));
   await expectCounts(4,mixed);
+  await verifySinglesLayout(8,false);
   await progress('regenerate','regenerateMatch',['completed','completed','completed','running','planned'],{confirm:true,regenerated:true});
   await expectCounts(4,mixed);
   await evalInPage('(()=>{const s=document.querySelector("#matchPeople .match-person select");s.value="include";s.dispatchEvent(new Event("change"));})()');

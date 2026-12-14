@@ -934,13 +934,13 @@ function legacyAssets(root){
 }
 function filterMatchPeople_(){`);
  replaceAsset('match.js',"people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');row.append(el('span','match-person-name',`${p.number} ${p.displayName}`));",`const {counts,total}=matchAppearances_(s?.rounds);
+ people.style.setProperty('--match-count-number-width', (2*String(total).length+1)+'ch');
  people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');
- const identity=el('div','match-person-identity');
  const count=counts.get(p.participationId)||0;
- const appearance=el('span','muted match-person-appearances',\`\${count}/\${total}試合\`);
- identity.append(el('span','match-person-name',\`\${p.number} \${p.displayName}\`),appearance);
- row.append(identity);`);
- assets['match.css']+='\n.match-person-identity{display:flex;align-items:baseline;gap:4px;min-width:0}.match-person-appearances{flex:none;white-space:nowrap;font-size:12px}';
+ const appearance=el('span','match-person-appearances',\`\${count}/\${total}試合\`);
+ row.append(el('span','match-person-name',\`\${p.number} \${p.displayName}\`),appearance);`);
+ // Reuse the Sky palette and flat treatment of the passive labels in court cards.
+ assets['match.css']+='\n.match-person-appearances{box-sizing:content-box;min-inline-size:calc(2em + var(--match-count-number-width,3ch));padding:2px 3px;border-radius:5px;background:var(--sky-air,#eaf8ff);color:var(--sky-ink,#173452);text-align:center;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}';
 
  // Local read-only filter requires no API or storage; later status changes
  // reuse the same helper.
@@ -1027,7 +1027,7 @@ function filterMatchPeople_(){`);
  replaceAsset("match.html","<p id=\"matchAvailabilityMessage\"","<p id=\"matchSinglesWarning\" class=\"stage-system-message stage-system-message--warning\" role=\"status\" aria-live=\"polite\" hidden></p><p id=\"matchAvailabilityMessage\"");
  replaceAsset("match.js","function render(){const availability=$('matchAvailabilityMessage');","function render(){const singlesWarning=$('matchSinglesWarning');singlesWarning.textContent='';singlesWarning.hidden=true;const availability=$('matchAvailabilityMessage');");
  replaceAsset("match.js","function matchNoUpcoming_(){clearNativeCourtWarning_();","function matchNoUpcoming_(){const singlesWarning=$('matchSinglesWarning');singlesWarning.textContent='';singlesWarning.hidden=true;clearNativeCourtWarning_();");
- assets['match.css']+='\n.match-person .match-singles-label{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px;flex:none}.match-singles-check{width:18px;height:18px;flex:none}.match-person{display:grid;grid-template-columns:minmax(0,1fr) 83px max-content;justify-content:normal}.match-person-name{min-width:0;overflow-wrap:anywhere}.match-person select{width:83px;min-width:83px;box-sizing:border-box;flex:none}';
+ assets['match.css']+='\n.match-person .match-singles-label{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px;flex:none}.match-singles-check{width:18px;height:18px;flex:none}.match-person{display:grid;grid-template-columns:minmax(0,1fr) max-content 83px max-content;column-gap:4px;justify-content:normal}.match-person-name{min-width:0;overflow-wrap:anywhere}.match-person select{width:83px;min-width:83px;box-sizing:border-box;flex:none}';
  // #1078: preserve action/settings DOM order, constrain only native management viewport.
  assets['match.css']+="\nbody[data-match-mode=\"management\"] > main.match-container{height:100dvh;max-height:100dvh;min-height:0;margin-block:0;padding-bottom:max(8px,env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] > main.match-container > :not(.match-body):not(.match-controls){flex-shrink:0}body[data-match-mode=\"management\"] .match-body{flex:1 1 0;min-height:64px;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] .match-controls:not([hidden]){display:flex;flex-direction:column;flex:0 1 auto;min-height:0}body[data-match-mode=\"management\"] .match-controls > :not(.match-settings-panels){flex-shrink:0}body[data-match-mode=\"management\"] .match-settings-panels{flex:0 1 auto;min-height:0;max-height:47dvh;overflow-y:auto;overscroll-behavior-y:contain}body[data-match-mode=\"management\"] .match-settings-panels:not(:has(details[open])){flex-shrink:0} @media(max-height:400px){body[data-match-mode=\"management\"] > main.match-container{height:auto;min-height:100dvh;max-height:none;overflow:visible}body[data-match-mode=\"management\"] .match-body{flex:0 0 auto;max-height:40dvh;min-height:80px}body[data-match-mode=\"management\"] .match-controls:not([hidden]){flex:none}}";
 
