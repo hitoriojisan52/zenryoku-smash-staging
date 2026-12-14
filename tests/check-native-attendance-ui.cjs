@@ -365,11 +365,11 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  // Actual generated functions: a failed home read never unlocks stale finance,
  // but must not prevent an authenticated manager reaching an independent screen.
  const section=(from,to)=>{const a=home.indexOf(from),b=home.indexOf(to,a+1);assert.ok(a>=0&&b>a,from);return home.slice(a,b);};
- const unavailableSource=section('function nativeHomeMenuAllowed_(){','async function reload(refreshDates)')+section('function syncPaymentControls(){','function drainPaymentQueue_(){');
+ const unavailableSource=section('function nativeHomeMenuAllowed_(){','async function reload(refreshDates)')+section('function homeCashAvailable_(){','function openCash(){')+section('function syncPaymentControls(){','function drainPaymentQueue_(){');
  const scenario=(role,error,alreadyDenied=false)=>{
   const fields=new Map(),get=id=>{if(!fields.has(id))fields.set(id,{disabled:false,hidden:false,options:[{value:'PR-fixture'}],querySelectorAll:()=>[],replaceChildren:()=>{},open:false});return fields.get(id);};
   const state={actor:{role,receiptAvailable:true,collectionAvailable:true,ledgerAvailable:true},pending:new Set(),overview:{ledger:{status:'open',canConfirm:true,receiptFileId:'file-fixture'},collectionAccess:{canCollect:true}},homeReadFailed:false,homeAccessDenied:alreadyDenied};
-  const c={S:state,$:get,today:()=> '2026-12-03',close:id=>{get(id).open=false;}};
+  const c={S:state,$:get,CASH:{},today:()=> '2026-12-03',close:id=>{get(id).open=false;}};
   c.reload=async()=>{state.homeReadFailed=true;c.showHomeReadError_(error);c.syncPaymentControls();throw error;};
   vm.createContext(c);vm.runInContext(unavailableSource,c);
   return {c,state,get,result:c.nativeInitialHomeRead_()};
@@ -377,7 +377,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  for(const role of ['admin','duty']){
   for(const e of [{code:'D1_OPERATION_UNKNOWN'},{name:'TimeoutError'},{code:'unavailable',status:503}]){
    const x=scenario(role,e);await x.result;assert.equal(x.get('manageBtn').disabled,false);assert.equal(x.get('refresh').disabled,false);
-   for(const id of ['date','receiptBtn','homeReceipt','confirm','adjustment','expense','cashCounter','reimbursementBtn'])assert.equal(x.get(id).disabled,true,id);
+   for(const id of ['date','receiptBtn','homeReceipt','confirm','adjustment','expense','cashCounter','homeCashCounter','reimbursementBtn'])assert.equal(x.get(id).disabled,true,id);
    assert.equal(x.get('d1HomeUnavailableNotice').hidden,false);assert.equal(x.state.homeReadFailed,true);
    assert.equal(x.get('balance').textContent,'残金：--');assert.equal(x.get('adjustment').value,'');
    assert.equal(x.get('d1ReceiptReviewOpen').disabled,false);
