@@ -550,6 +550,6 @@ body[data-sky-theme] .native-duty-todo-tile[data-state=processing]{background:#e
 /* #1121 collection footer and audit controls: use existing button palette. */
 body.stage-ui[data-sky-theme] .home-footer-action:has(.home-footer-buttons){flex-wrap:wrap;}
 body.stage-ui[data-sky-theme] .home-footer-buttons{display:flex;justify-content:flex-end;gap:4px;flex-shrink:0;margin-left:auto;max-width:100%;}
-body.stage-ui[data-sky-theme] .home-footer-buttons button{white-space:nowrap;min-width:0;min-height:44px;}
+body.stage-ui[data-sky-theme] .home-footer-buttons button{white-space:nowrap;min-width:0;}
 body[data-sky-theme] #d1AuditDialog .member-roster-kana button[aria-pressed=true]:not(:disabled):not([aria-disabled=true]){background:#1765a0;background-image:none;color:#fff;border-color:#1765a0;font-weight:700;}
 #d1SystemStatusList .native-system-item[data-entry-menu] p{white-space:pre-line;overflow-wrap:anywhere;}
