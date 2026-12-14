@@ -49,6 +49,8 @@
 
 - **詳細な固定履歴（旧索引の全内容）**：[GEN62統合済 mainのACTIVE_TASK](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/44406cde7395c996e7df5db1b834a913c26c6b8f/docs/ACTIVE_TASK.md)。GEN62以前の全行、D方式GEN1〜38、旧PROD-RESUME/WORKFLOW-QUOTA-RECOVERYの完了・未統合/停止・基準SHA・承認・証跡をここから復元できる。履歴の状態を現在地と扱わない。タスク名と関連語句は下記索引および固定版で検索する。
 
+- **#914 小規模A試行**：補足文言のみ。専用 [#1120](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1120) で検証。#1091との排他、本番個別承認を維持。
+
 ## 作業再開・索引の利用
 GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全を照合。状態は固定版時点であり完了扱いしない。肥大化した旧索引（全33,161文字・全作業の詳細・GEN24〜128等）は[変更前mainの固定版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/60aec42399da0e7cbf5dd19047f96561f3885519/docs/ACTIVE_TASK.md)に完全保持。以下は再開用の名称/関連番号索引のみ。各案件の詳細は固定版から復元し、最新承認を確認。
 
