@@ -37,7 +37,7 @@ on:
         required: false
         type: choice
         default: 'none'
-        options: ['none', 'update', 'rollback', 'v16_update', 'v16_rollback']
+        options: ['none', 'update', 'rollback', 'v16_update', 'v16_rollback', 'v16_recover']
       ordinary_public_update:
         description: 'One separately approved ordinary public code update; existing public URL, Cron, D1 and LINE settings unchanged.'
         required: false
@@ -161,7 +161,7 @@ jobs:
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
       (inputs.v14_match_operation == 'none' ||
-        ((inputs.v14_match_operation == 'update' || inputs.v14_match_operation == 'rollback' || inputs.v14_match_operation == 'v16_update' || inputs.v14_match_operation == 'v16_rollback') &&
+        ((inputs.v14_match_operation == 'update' || inputs.v14_match_operation == 'rollback' || inputs.v14_match_operation == 'v16_update' || inputs.v14_match_operation == 'v16_rollback' || inputs.v14_match_operation == 'v16_recover') &&
          inputs.entry_menu_recovery == 'none' && inputs.entry_line_catalog == 'none' &&
          !inputs.entry_recovery && !inputs.entry_public_update &&
          !inputs.ordinary_public_update && !inputs.ordinary_closed_update &&
@@ -204,7 +204,7 @@ jobs:
         with:
           node-version: '22'
       - name: Prepare pinned offline build dependencies (no production credentials)
-        if: ${{ !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy }}
+        if: ${{ !inputs.initial_release_version_upload && !inputs.initial_release_existing_version_deploy && inputs.v14_match_operation != 'v16_recover' }}
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
           "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
@@ -213,7 +213,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
           npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: Reuse existing read-only GAS metadata tool for version upload
-        if: ${{ inputs.initial_release_version_upload || inputs.initial_release_existing_version_deploy }}
+        if: ${{ inputs.initial_release_version_upload || inputs.initial_release_existing_version_deploy || inputs.v14_match_operation == 'v16_recover' }}
         run: npm install --global --no-fund --no-audit --ignore-scripts @google/clasp@3.4.1
       - name: One approved normal deployment with exact pre/post witnesses
         env:
