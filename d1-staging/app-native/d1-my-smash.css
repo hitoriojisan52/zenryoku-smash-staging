@@ -298,6 +298,7 @@ body[data-sky-theme] #smashManagedUr details{background:transparent;border-color
 #smashTitlesRows .smash-title-row small{grid-column:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#526475;opacity:1}
 #smashTitlesRows .smash-title-owners{font-size:11px;white-space:nowrap;color:#526475}
 #smashTitlesRows .smash-title-progress{display:flex;align-items:center;justify-content:flex-end;gap:4px;white-space:nowrap;font-size:11px;color:#526475}
+#smashTitlesRows .smash-title-progress>span.smash-title-pct{flex:0 0 5ch;text-align:right;font-size:inherit;font-variant-numeric:tabular-nums}
 #smashTitlesRows progress{width:clamp(34px,13vw,60px);height:6px;accent-color:var(--meter,#1976d2);border:0}
 #smashTitlesRows .smash-title-earned{--meter:#278b53}#smashTitlesRows .smash-title-earned strong{color:#278b53}
 #smashTitlesRows .smash-title-next{--meter:#1976d2}#smashTitlesRows .smash-title-other{--meter:#d49628}

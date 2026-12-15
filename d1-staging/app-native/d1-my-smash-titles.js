@@ -22,7 +22,7 @@
   });
   for(const {x,v,earned} of items)if(v!==null&&!earned&&(!next.has(x.metric)||x.threshold<next.get(x.metric)))next.set(x.metric,x.threshold);
   const buckets={earned:[],next:[],other:[]};
-  for(const item of items){const {x,v,earned}=item;buckets[earned?'earned':v!==null&&next.get(x.metric)===x.threshold?'next':'other'].push(item);}
+  for(const item of items){const {x,v,earned}=item;buckets[earned?'earned':v!==null&&next.get(x.metric)===x.threshold&&Math.floor(v/x.threshold*100)>=1?'next':'other'].push(item);}
   for(const [kind,rowId,countId] of groups){
    const parent=$(rowId);$(countId).textContent=buckets[kind].length+'種類';
    for(const {x,v,wait} of buckets[kind]){
@@ -34,7 +34,7 @@
     const progress=el('div');progress.className='smash-title-progress';
     if(v!==null){
      const pct=Math.min(100,Math.floor(v/x.threshold*100)),meter=el('progress');meter.max=100;meter.value=pct;meter.setAttribute('aria-label',x.name+'の達成度');
-     progress.append(meter,el('span',pct+'%'));
+     const label=el('span',pct+'%');label.className='smash-title-pct';progress.append(meter,label);
     }else progress.append(el('span','未集計'));
     r.append(name,owners,amount,progress);parent.append(r);
    }
