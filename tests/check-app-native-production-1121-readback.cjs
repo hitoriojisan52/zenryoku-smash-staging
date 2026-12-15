@@ -1,0 +1,84 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const w=require('../scripts/app-native-production-1121-readback.cjs'),{verify1121Readback}=require('../scripts/app-native-production-normal-deployment.cjs');
+const {entryReleaseModuleName,entry1121ModuleName,pdfConfig}=require('../scripts/app-native-production-normal-package.cjs');
+const {proposeV16BindingDelta}=require('../scripts/app-native-production-1121.cjs');
+const {versionHash}=require('../scripts/app-native-production-version-reset.cjs'),{deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs');
+const {spec}=require('../scripts/app-native-production-target.cjs');
+const sha=x=>crypto.createHash('sha256').update(x).digest('hex'),same=x=>JSON.parse(JSON.stringify(x));
+const id=n=>String(n).padStart(8,'0')+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa',old=id(15),next=id(16),db=id(101);
+const sort=b=>b.slice().sort((a,b)=>a.name.localeCompare(b.name)),canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+const priorBindings=sort([{name:'ZS_APP_PRODUCTION_REVISION',type:'plain_text',text:w.pins.priorRevision},{name:'APP_NATIVE_BFF_DB',type:'d1',id:db},{name:'TEST_SECRET',type:'secret_text'}]),delta=proposeV16BindingDelta(priorBindings,w.pins.priorRevision,w.pins.applicationRevision,w.pins.activationAt),newBindings=sort([...priorBindings.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION'),...delta.changes]);
+const pins={...w.pins,priorVersionHash:versionHash(old),createdVersionHash:versionHash(next),priorDeploymentHash:deploymentCommitment(id(215)),priorPackageDigest:sha('old fixture'),packageDigest:sha('next fixture'),packageBytes:12};
+const ver=(n,main,code,bindings,at)=>({id:id(n),number:n,created_on:new Date(at).toISOString(),urls:[],main_module:main,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},annotations:{'workers/tag':'zs-entry-offline-'+sha(sha(code)+'\n'+pins.assetDigest+'\n'+sha(JSON.stringify(canonical(bindings)))).slice(0,40)},modules:[{name:main,content_type:'application/javascript+module',content_base64:Buffer.from(code).toString('base64')}],assets:{config:pdfConfig}});
+const priorVersion=ver(15,entryReleaseModuleName,'old fixture',priorBindings,pins.uploadIntentAt-100000),candidateVersion=ver(16,entry1121ModuleName,'next fixture',newBindings,pins.uploadIntentAt+1000);
+const envelope=(result,n)=>({success:true,errors:[],result,result_info:{page:1,count:n,total_count:n,total_pages:1}});
+const vs=Array.from({length:15},(_,i)=>({id:id(16-i),number:16-i,urls:[]}));
+const dep=n=>({id:id(200+n),strategy:'percentage',created_on:new Date(n===16?pins.deployIntentAt+1000:pins.uploadIntentAt-100000-(15-n)*1000).toISOString(),versions:[{version_id:id(n),percentage:100}]});
+const ds=Array.from({length:14},(_,i)=>dep(16-i));
+const make=switched=>({versions:envelope(vs,15),deployments:{success:true,errors:[],result:{deployments:switched?ds:ds.slice(1)}},priorVersion,priorView:{id:old,number:15,resources:{bindings:priorBindings}},candidateVersion,candidateView:{id:next,number:16,resources:{bindings:newBindings}},settings:{bindings:switched?newBindings:priorBindings,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false}},secrets:[{name:'TEST_SECRET',type:'secret_text'}],worker:{subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},schedules:['*/5 * * * *','0 15 * * *','0-9 3 * * *'].map(cron=>({cron})),domains:[],zones:[],pages:[],scripts:[{id:spec.worker,routes:[]}],databaseId:db,now:pins.deployIntentAt+120000,pins});
+assert.equal(verify1121Readback(make(false)).state,'v15-active-v16-retained-observed');
+assert.equal(verify1121Readback(make(true)).state,'v16-active-observed');
+for(const fault of [x=>x.deployments.result.deployments[0].versions[0].percentage=50,x=>x.candidateView.resources.bindings.pop(),x=>x.settings.bindings=[],x=>x.versions.result_info.total_count=16,x=>x.schedules.pop(),x=>x.candidateVersion.modules[0].content_base64='YQ==',x=>x.now=pins.deployIntentAt+1000,x=>x.deployments.result.deployments[1].id=id(999)]){const x=same(make(true));fault(x);assert.throws(()=>verify1121Readback(x));}
+const late=same(make(true));late.now=Date.parse(pins.activationAt)+120000;late.deployments.result.deployments[0].created_on=pins.activationAt;assert.equal(verify1121Readback(late).state,'v16-late-active-observed');
+assert.equal(w.selected({inputs:{v16_result_readback:'true'}}),true);assert.equal(w.selected({inputs:{ordinary_readback:'true'}}),false);assert.throws(()=>w.selected({inputs:{v16_result_readback:'true',entry_menu_inspect:'true'}}));
+const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ',p=w.pins,base={sourceVersionHash:p.priorVersionHash,sourceDeploymentHash:p.priorDeploymentHash,packageDigest:p.packageDigest,assetDigest:p.assetDigest,activationAt:p.activationAt};
+const log=[prefix+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({...base,intentAt:p.uploadIntentAt}),prefix+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:p.createdVersionHash}),prefix+'PUBLIC_DEPLOY_INTENT '+JSON.stringify({...base,intentAt:p.deployIntentAt}),prefix+'V16_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({...base,runId:49612317696,executionRevision:p.revision,applicationRevision:p.applicationRevision,createdVersionHash:p.createdVersionHash,intentAt:p.deployIntentAt}),prefix+'PUBLIC_STOP_NO_RETRY '+JSON.stringify({phase:'DEPLOY',mutationAttempts:2,retryAllowed:false}),'PRODUCTION_NORMAL_EXECUTION_NO_GO_PUBLIC_DEPLOY_RESULT_UNKNOWN_NO_RETRY'];
+assert.equal(w.verifySourceLog(log.join('\n')),true);
+for(const bad of [log.slice(1),[...log,log[0]],[...log,prefix+'PUBLIC_DEPLOY_ACK_NOT_FINAL {}']])assert.throws(()=>w.verifySourceLog(bad.join('\n')));
+const yaml=fs.readFileSync(path.join(__dirname,'../.github/workflows/app-native-production-normal-readback.yml'),'utf8');assert.match(yaml,/!\(inputs\.v16_result_readback && \(inputs\.entry_menu_inspect \|\| inputs\.ordinary_readback \|\| inputs\.initial_release_readback\)\)/);
+// Exercise the actual credentialed authorization against fixed source
+// identifiers and an owner/environment fixture, never live credentials.
+function fixture(fault){
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner={id:357278270,login:'hitoriojisan52',type:'User'},repoId=1459765623,rev='a'.repeat(40),runId=90000001,runNumber=90,permitId=90000002,clock=()=>Date.parse('2026-12-15T19:00:00Z'),at=clock();
+ const wf='.github/workflows/app-native-production-normal-readback.yml',sourceWf='.github/workflows/app-native-production-normal-closed.yml',envName='app-native-business-production',envId=90001;
+ const iso=n=>new Date(n).toISOString();
+ const comment=(id,body,issue,created)=>({id,body:typeof body==='string'?body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/'+issue,author_association:'OWNER',user:owner,created_at:iso(created),updated_at:iso(created)});
+ const run=(id,workflow_id,run_number,head_sha,file,created,updated,status,conclusion)=>({id,workflow_id,run_number,head_sha,head_branch:'main',run_attempt:1,event:'workflow_dispatch',path:file,actor:owner,triggering_actor:owner,repository:{id:repoId},head_repository:{id:repoId},created_at:iso(created),updated_at:iso(updated),status,conclusion});
+ const srcScope=Object.fromEntries(Object.entries(p).filter(([k])=>!['createdVersionHash','packageDigest','packageBytes','uploadIntentAt','deployIntentAt'].includes(k)));
+ const permit=w.permitExpected(rev,runNumber,iso(at+(fault==='expired'?-1:1800000)));
+ const records={
+ '/issues/comments/7745270586':comment(7745270586,'本番書込・再配備・LINE通信・切戻しは禁止として、後続を自律継続してください。',1121,p.deployIntentAt+60000),
+ ['/issues/comments/'+permitId]:comment(permitId,permit,517,at-30000),
+ ['/issues/comments/7745051678']:comment(7745051678,{kind:'zs-prod-1121-v16-update-approval-v1',...srcScope},517,p.uploadIntentAt-302843),
+ ['/issues/comments/7745053241']:comment(7745053241,{kind:'zs-prod-1121-v16-update-permit-v1',approvalRecord:7745051678,...srcScope,validUntil:'2026-12-15T19:00:00.000Z'},517,p.uploadIntentAt-299843),
+ ['/actions/runs/'+runId]:run(runId,442284342,runNumber,rev,wf,at-20000,at,'in_progress',null),
+ '/actions/runs/49612317696':run(49612317696,442113753,60,p.revision,sourceWf,p.uploadIntentAt-240000,p.deployIntentAt+3000,'completed','failure'),
+ '/actions/jobs/152786136675':{id:152786136675,run_id:49612317696,run_attempt:1,head_sha:p.revision,name:'deploy_closed',status:'completed',conclusion:'failure',started_at:iso(p.uploadIntentAt-30000),completed_at:iso(p.deployIntentAt+3000)},
+ '/branches/production':{protected:true,commit:{sha:p.previousProductionRevision}},
+ ['/environments/'+envName]:{name:envName,id:envId,can_admins_bypass:false,deployment_branch_policy:{protected_branches:false,custom_branch_policies:true},protection_rules:[{type:'branch_policy'},{type:'required_reviewers',prevent_self_review:false,reviewers:[{type:'User',reviewer:owner}]}]},
+ ['/environments/'+envName+'/deployment-branch-policies']:{total_count:2,branch_policies:['main','production'].map(name=>({name,type:'branch'}))},
+ ['/actions/runs/'+runId+'/approvals']:[{state:'approved',user:owner,environments:[{id:envId,name:envName}]}],
+ ['/actions/runs/'+runId+'/jobs?per_page=100']:{total_count:2,jobs:['offline','diagnose'].map(name=>({name,run_id:runId,run_attempt:1,head_sha:rev,status:name==='offline'?'completed':'in_progress',conclusion:name==='offline'?'success':null}))}
+ };
+ if(fault==='owner')records['/issues/comments/'+permitId].user={...owner,id:1};
+ if(fault==='old-permit')records['/issues/comments/'+permitId].body=records['/issues/comments/7745053241'].body;
+ if(fault==='source-job')records['/actions/jobs/152786136675'].run_id=1;
+ if(fault==='source-permit')records['/issues/comments/7745053241'].body='{}';
+ if(fault==='environment')records['/environments/'+envName].can_admins_bypass=true;
+ if(fault==='parallel')records['/actions/runs/'+runId+'/jobs?per_page=100'].total_count=3;
+ if(fault==='no-review')records['/actions/runs/'+runId+'/approvals']=[];
+ if(fault==='production')records['/branches/production'].commit.sha='b'.repeat(40);
+ let main=true,githubCalls=0,cloudCalls=0;
+ const options={env:{GITHUB_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR_ID:String(owner.id),GITHUB_ACTOR:owner.login,GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fictional-github-token-for-fixture'},event:{repository:{id:repoId},sender:owner,ref:'main',inputs:{expected_sha:rev,permit_record:String(permitId),v16_result_readback:'true'}},proveMain:async v=>main&&v===rev,clock,fetcher:async(url,o)=>{
+   githubCalls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+   if(url==='https://fixture.actions.githubusercontent.com/source'){assert.equal(o.headers,undefined);return new Response((fault==='source-log'?log.slice(1):log).join('\n'));}
+   if(url.endsWith('/actions/jobs/152786136675/logs'))return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/source'}});
+   const u=new URL(url),key=u.pathname.slice(('/repos/'+repo).length)+u.search;assert.ok(Object.hasOwn(records,key),key);
+   return Response.json(records[key]);
+ }};
+ return {options,changeMain:()=>{main=false},changePermit:()=>{records['/issues/comments/'+permitId].body='{}'},calls:()=>githubCalls,cloud:()=>cloudCalls};
+}
+(async()=>{
+ await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);
+ await assert.rejects(w.run({env:{},authorize:async()=>true}),/AUTH/);
+ for(const fault of [null,'expired','owner','old-permit','source-job','source-permit','source-log','environment','parallel','no-review','production']){
+  const f=fixture(fault),authorize=await w.authorization(f.options);
+  if(fault){await assert.rejects(authorize);await assert.rejects(authorize,/AUTH_TERMINAL/);}
+  else{assert.equal(await authorize(),true);assert.equal(await authorize(),true);f.changePermit();await assert.rejects(authorize);}
+  assert.equal(f.cloud(),0);
+ }
+ const f=fixture(null),auth=await w.authorization(f.options);assert.equal(await auth(),true);f.changeMain();await assert.rejects(auth,/MAIN/);
+ console.log('PASS #60 fixed readback: active V15/V16/late, immutable code and bindings, inventory, source log, owner/single-use scope/environment/source provenance and terminal failure (no credentials)');
+})().catch(e=>{console.error(e);process.exitCode=1});
+

@@ -184,6 +184,13 @@ async function main(){
  const env=process.env,{execFileSync}=require('node:child_process');
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain=createMainProof(execFileSync);
+ const v16=require('./app-native-production-1121-readback.cjs');
+ if(v16.selected(event)){
+  const report=(n,d)=>console.log('PRODUCTION_1121_READBACK_PHASE '+n+' '+JSON.stringify(d));
+  const authorize=await v16.authorization({env,event,proveMain});
+  const result=await v16.run({env,authorize,report});
+  console.log('PRODUCTION_1121_READBACK_RESULT '+JSON.stringify(result));return;
+ }
  const inspect=require('./app-native-production-entry-menu-inspect.cjs');
  if(inspect.selected(event)){
   const report=(n,d)=>console.log('PRODUCTION_ENTRY_INSPECT_PHASE '+n+' '+JSON.stringify(d));
