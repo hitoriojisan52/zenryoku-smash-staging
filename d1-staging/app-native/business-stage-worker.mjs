@@ -176,7 +176,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  }catch{failed=true;}
  if(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'){try{absence=await runAttendanceAutoAbsent({db,auditHmacKey,now});}catch{failed=true;}}
  let entryRewards=null;
- if(controller.cron===BUSINESS_STAGE_CRON&&env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'){try{entryRewards=await settleEntryRewards(db,now);}catch{failed=true;}}
+ if(controller.cron===BUSINESS_STAGE_CRON&&env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'){try{entryRewards=await settleEntryRewards(db,now,env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM);}catch{failed=true;}}
  if(failed||schedule?.unknown||absence?.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
  return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{}),...(entryRewards?{entryRewards}:{})};
 }
