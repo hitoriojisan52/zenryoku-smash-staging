@@ -36,7 +36,7 @@ function prepareOfflineEntryCoreSources(input,read){
  auth=replace(auth,"if(entryRoute&&!entryEnabled(env,c))deny(404,'not_found');","if(entryRoute&&(!entryEnabled(env,c)||!['list','profiles','profile','rank','tournament','application','lookup','export','document-read','document-save','association-list','association-detail'].includes(entryRoute.name)))deny(404,'not_found');");
  auth=replace(auth,"if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind))","if(entryRoute?.name==='lookup'&&!['profile','tournament','application','rank','document'].includes(body.kind))deny(body.kind==='notice'?404:400,body.kind==='notice'?'not_found':'invalid_input');\n  if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind))");
  auth=replace(auth,"entryTitlesEnabled:entryEnabled(env,c)","entryTitlesEnabled:false");
- auth=replace(auth,"entryDutyEnabled:entryEnabled(env,c)&&tournamentEnabled(env,c),retireLegacyTournamentWrites:entryEnabled(env,c)&&tournamentEnabled(env,c)","entryDutyEnabled:false,retireLegacyTournamentWrites:false");
+ auth=replace(auth,"const entryDutyIntegrated=(env,c)=>entryEnabled(env,c)&&tournamentEnabled(env,c);","const entryDutyIntegrated=()=>false;");
  // Old authenticated history URLs remain usable as navigation, not history
  // access. Canonicalize only the previously valid history selector, preserving
  // returnTo=smash and the existing session/active-member checks.
