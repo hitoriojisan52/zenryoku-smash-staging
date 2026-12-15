@@ -14,9 +14,9 @@ module.exports=async function(assets){
   throw Error('unexpected API');
  }}};
  vm.runInNewContext(assets['d1-my-smash.js'],{window,document:{getElementById:id=>nodes[id],createElement:elem}});
- const flush=()=>new Promise(r=>setImmediate(r));await flush();assert.equal($('smashContent').hidden,false);assert.match($('smashMatchTotal').textContent,/集計途中：1試合/);
- await $('smashMoreMatches').handlers.click();assert.match($('smashMatchTotal').textContent,/^3試合 \/ ペア 1人 \/ 対戦相手 0人/);assert.equal($('smashPeers').children.length,1);assert.equal($('smashMoreMatches').hidden,true);
- denied=true;await $('smashReload').handlers.click();assert.equal($('smashContent').hidden,true);assert.equal($('smashPeers').children.length,0);
+ const flush=()=>new Promise(r=>setImmediate(r));await flush();assert.equal($('smashContent').hidden,false);assert.equal($('smashMatchPending').hidden,false);assert.deepEqual($('smashMatchTotal').children.map(x=>x.children[1].textContent),['1試合','1人','0人']);
+ await $('smashMoreMatches').handlers.click();assert.deepEqual($('smashMatchTotal').children.map(x=>x.children[1].textContent),['3試合','1人','0人']);assert.equal($('smashMatchPending').hidden,true);assert.equal($('smashPeers'),undefined);assert.equal($('smashMoreMatches').hidden,true);
+ denied=true;await $('smashReload').handlers.click();assert.equal($('smashContent').hidden,true);assert.equal($('smashMatchTotal').children.length,0);
  denied=false;let finish;gate=new Promise(r=>finish=r);const pending=$('smashReload').handlers.click();assert.equal($('smashReload').disabled,true);$('smashClose').handlers.click();finish();await pending;assert.equal(closed,1);assert.equal($('smashContent').hidden,true);
  assert.equal(calls.length,7);
  await require('./check-my-smash-titles-ui.cjs')(assets);
