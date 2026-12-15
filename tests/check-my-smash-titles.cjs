@@ -13,7 +13,10 @@ module.exports=async function(){
  assert.equal((await read('M-A',a)).find(x=>x.name==='幸運の持ち主').earned,true);assert.equal((await read('M-A',a)).find(x=>x.metric==='catalogOwned').progress,1);assert.equal((await read('M-B',b)).find(x=>x.name==='幸運の持ち主').earned,false);
  assert.equal((await read('M-A',a,false)).find(x=>x.metric==='draws').progress,null);
  assert.equal((await read('M-A',a)).find(x=>x.metric==='practices'&&x.threshold===1).earnedMembers,0);
- const complete=(await readMySmashTitles(ctx('M-A',a))).data;assert.equal(complete.matchTitlesComplete,true);assert.equal(complete.titles.find(x=>x.metric==='matches').earnedMembers,0);assert.equal(complete.titles.find(x=>x.metric==='matches').progress,0);
+ const initial=(await readMySmashTitles(ctx('M-A',a))).data;assert.equal(initial.matchTitlesComplete,false);assert.equal(initial.matchTitleCursor,'start');assert.equal(initial.titles.find(x=>x.metric==='matches').progress,null);
+ const complete=(await readMySmashTitles({...ctx('M-A',a),body:{matchTitleCursor:'start'}})).data;assert.equal(complete.matchTitlesComplete,true);assert.equal(complete.matchTitles.find(x=>x.id==='matches-1').earnedMembers,0);assert.equal(complete.matchTitles.find(x=>x.id==='matches-1').progress,0);assert.equal(Object.hasOwn(complete,'titles'),false);
+ await assert.rejects(readMySmashTitles({...ctx('M-A',a),body:{matchTitleCursor:'start',memberId:'M-B'}}),/invalid_input/);
+ await assert.rejects(readMySmashTitles({...ctx('M-A',b),body:{matchTitleCursor:'start'}}),/forbidden/);
  await assert.rejects(read('M-A',b),/forbidden/);await assert.rejects(readMySmashTitles({...ctx('M-A',a),body:{memberId:'M-B'}}),/invalid_input/);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n,1);
  // #1121: the per-rarity counts are distinct cards, not quantities or another member's inventory.

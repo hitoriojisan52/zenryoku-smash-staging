@@ -12,7 +12,7 @@
  function clear(){serial++;enabled=false;busy=false;data=null;cursor=null;groupCursor=null;revision=null;matches=0;peers=new Set();opponents=new Set();complete=false;clearRows();status('neutral','');controls();}
  function ready(){enabled=true;controls();if([details,$('smashTitlesEarned'),$('smashTitlesOther')].some(d=>d.open)&&!data)load();}
  const validGroupCursor=x=>typeof x==='string'&&x.length<=16000&&/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(x);
- function valid(v){return v&&Array.isArray(v.titles)&&v.titles.length===(v.entryTitlesAvailable===true?128:97)&&new Set(v.titles.map(x=>x.id)).size===v.titles.length&&(v.matchTitlesComplete===undefined||typeof v.matchTitlesComplete==='boolean')&&(v.matchTitleCursor===undefined||v.matchTitleCursor===null||v.matchTitlesComplete===false&&validGroupCursor(v.matchTitleCursor))&&v.titles.every(x=>typeof x.name==='string'&&typeof x.category==='string'&&typeof x.condition==='string'&&typeof x.metric==='string'&&num(x.threshold)&&x.threshold>0&&(x.progress===null?x.earned===null:num(x.progress)&&x.earned===(x.progress>=x.threshold))&&(!Object.hasOwn(x,'earnedMembers')||num(x.earnedMembers))&&(v.matchTitlesComplete!==true||!['matches','pairs','opponents'].includes(x.metric)||num(x.progress)&&num(x.earnedMembers)));}
+ function valid(v){return v&&Array.isArray(v.titles)&&v.titles.length===(v.entryTitlesAvailable===true?128:97)&&new Set(v.titles.map(x=>x.id)).size===v.titles.length&&(v.matchTitlesComplete===undefined||typeof v.matchTitlesComplete==='boolean')&&(v.matchTitleCursor===undefined||v.matchTitleCursor===null||v.matchTitlesComplete===false&&(v.matchTitleCursor==='start'||validGroupCursor(v.matchTitleCursor)))&&v.titles.every(x=>typeof x.name==='string'&&typeof x.category==='string'&&typeof x.condition==='string'&&typeof x.metric==='string'&&num(x.threshold)&&x.threshold>0&&(x.progress===null?x.earned===null:num(x.progress)&&x.earned===(x.progress>=x.threshold))&&(!Object.hasOwn(x,'earnedMembers')||num(x.earnedMembers))&&(v.matchTitlesComplete!==true||!['matches','pairs','opponents'].includes(x.metric)||num(x.progress)&&num(x.earnedMembers)));}
  function render(){
   clearRows();
   const next=new Map(),items=data.titles.map(x=>{
@@ -50,6 +50,7 @@
      for(const x of v.matchTitles){const target=local.find(t=>t.id===x.id);if(!target||!num(x.progress)||!num(x.earnedMembers)||x.earned!==(x.progress>=target.threshold))throw Error();Object.assign(target,{progress:x.progress,earned:x.earned,earnedMembers:x.earnedMembers});}
      data.matchTitlesComplete=true;groupCursor=null;complete=true;render();continue;
     }
+    if(v?.matchTitlesComplete===false&&v.matchTitlesLimited===true&&v.matchTitleCursor===null&&!Object.hasOwn(v,'matchTitles')){data.matchTitlesLimited=true;groupCursor=null;continue;}
     if(v?.matchTitlesComplete!==false||!validGroupCursor(v.matchTitleCursor)||v.matchTitleCursor===old||Object.hasOwn(v,'matchTitles'))throw Error();groupCursor=v.matchTitleCursor;continue;
    }
 const old=cursor,v=await call('matches',{year:null,before:old,...(old===null?{}:{peerRevision:revision})});if(g!==serial||!enabled)return;
