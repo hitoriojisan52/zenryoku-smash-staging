@@ -2,6 +2,8 @@
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
+- **#1121 GEN52**：#25 run49622452740で固定V15稼働・V16保持の暫定観測、33/34一致、唯一共通settingsが非稼働V16の完全集合と一致。GEN51 [診断・限定案](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121#issuecomment-7746519626)、[本人限定承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121#issuecomment-7746551691)。#60固定読取専用の純粋検証のみ、両不変版・delta・全履歴・他ゲート一致を条件にV15 active時共通settings V15/V16完全一致を区別、V16 active時はV16必須。混在/欠落/第三版/他不一致拒否。settingsVersion/activeVersion区別、既存後置照合/認可/REST・quota/非再送維持。providerResultFinal=false/schemaRechecked=false/retryAllowed=false/deploymentAllowed=false。実本番変異/SQL/LINE/再配備/切戻しなし。CI/独立評価/保全後統合、別単回本人操作後の読取まで稼働未確定。
+
 - **#1121 GEN47**：#22 run49618927538、offline/認可/実測quota/REST前置/固定V15/V16識別・全GET完了、VERIFY_OBSERVATIONでENTRY_1121_READBACK。稼働版未確定、#60/#19/#22再送禁止。安全判定・API順序/上限・権限は不変、取得済情報の各固定条件を匿名MATCH/MISMATCHに分離し、暫定inventoryと完全合格を明確に区別する候補。設定が非稼働版と一致する場合も合格に変更しない。別単回許可/本人操作確認後のみ読取。承認7745270586、実本番変異/SQL/LINE/再配備/切戻し禁止。
 
 - **#1121 GEN45**：読取専用復旧 #19 run49617425453 failure、offline成功・D1/Worker実測PASS後にUNKNOWN停止。稼働版未確定、#60/#19再送禁止。#1121数字入り固定エラーコードのログ欠落を修正、静的工程名のみ追加（安全判定・API・権限・再送条件不変）。専用PR #1136、既存読取承認7745270586維持。CI/独立評価/独立保全後に統合、実行は別の単回許可・本人操作可否確認後。実本番書込/LINE/SQL/再配備/切戻し禁止。

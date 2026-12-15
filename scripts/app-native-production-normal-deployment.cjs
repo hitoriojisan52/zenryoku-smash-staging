@@ -1141,13 +1141,23 @@ function verify1121Readback({versions,deployments,priorVersion,priorView,candida
  verify('candidate',candidateVersion,candidateView,nextBindings,pins.packageDigest,entry1121ModuleName,pins.packageBytes);
  const bindings=switched?nextBindings:old,empty=v=>Array.isArray(v)&&v.length===0;
  check('databaseBinding',()=>{const db=old.filter(b=>b.type==='d1');return db.length===1&&db[0].name==='APP_NATIVE_BFF_DB'&&db[0].id===databaseId});
- let live;
- check('settingsBindings',()=>{live=normalizeBindings(settings?.bindings);return eq(live,bindings)});
- // Distinguish latest-upload settings from active bindings without accepting
- // an inactive-version match as a successful active configuration check.
- let settingsView='UNAVAILABLE';
- if(live&&old&&nextBindings)settingsView=eq(live,bindings)?'ACTIVE':eq(live,switched?old:nextBindings)?'INACTIVE':'NEITHER';
- report('SETTINGS_BINDING_VIEW',{match:settingsView});
+ // GEN51/52 owner approval: only this fixed #60 read-only observation
+ // may accept the fully verified retained V16 settings while V15 is
+ // deployed. A script-level settings view is not a deployment witness.
+ // V16 deployed still requires V16 settings; never accept a third or
+ // mixed binding set, missing values, or a failed immutable-version check.
+ let live,settingsView='UNAVAILABLE',settingsVersion=null;
+ check('settingsBindings',()=>{
+  live=normalizeBindings(settings?.bindings);
+  if(!old||!nextBindings)return false;
+  if(eq(live,bindings)){settingsView='ACTIVE';settingsVersion=active.number;return true}
+  if(eq(live,switched?old:nextBindings)){
+   settingsView='INACTIVE';settingsVersion=switched?prior.number:next.number;
+   return !switched&&Object.entries(fields).every(([key,value])=>key==='settingsBindings'||value==='MATCH');
+  }
+  settingsView='NEITHER';return false;
+ });
+ report('SETTINGS_BINDING_VIEW',{match:settingsView,settingsVersion,activeVersion:active.number});
  check('secretMetadata',()=>Array.isArray(secrets)&&!secrets.some(b=>b?.type!=='secret_text')&&eq(secrets.map(b=>b.name).sort(),bindings.filter(b=>b.type==='secret_text').map(b=>b.name).sort()));
  check('runtimeSettings',()=>{const evidence=ordinarySettingsEvidence(settings,worker,[priorVersion,priorView,candidateVersion,candidateView]);report('RUNTIME_SETTING_FIELDS',evidence.shape);return evidence.valid});
  check('workerSubdomain',()=>worker?.subdomain?.enabled===true&&worker.subdomain.previews_enabled===false);
@@ -1162,6 +1172,6 @@ function verify1121Readback({versions,deployments,priorVersion,priorView,candida
  return Object.freeze({state:switched?(deployedAt<Date.parse(pins.activationAt)?'v16-active-observed':'v16-late-active-observed'):'v15-active-v16-retained-observed',
   activeVersion:active.number,activeVersionHash:versionPin(active.id),activeDeploymentHash:deploymentPin(dep.id),createdVersionHash:pins.createdVersionHash,
   deployedAt:new Date(deployedAt).toISOString(),observedAt:new Date(now).toISOString(),versionCount:vs.length,deploymentCount:ds.length,
-  immutableCodeVerified:true,bindingDeltaVerified:true,settingsVerified:true,cronCount:3,schemaRechecked:false,providerResultFinal:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+  immutableCodeVerified:true,bindingDeltaVerified:true,settingsVerified:true,settingsVersion,settingsMatch:settingsView,cronCount:3,schemaRechecked:false,providerResultFinal:false,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
 }
 module.exports={verify1121Readback,prepareOffline1121RollbackFromObservation,prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

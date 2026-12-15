@@ -17,8 +17,44 @@ const vs=Array.from({length:15},(_,i)=>({id:id(16-i),number:16-i,urls:[]}));
 const dep=n=>({id:id(200+n),strategy:'percentage',created_on:new Date(n===16?pins.deployIntentAt+1000:pins.uploadIntentAt-100000-(15-n)*1000).toISOString(),versions:[{version_id:id(n),percentage:100}]});
 const ds=Array.from({length:14},(_,i)=>dep(16-i));
 const make=switched=>({versions:envelope(vs,15),deployments:{success:true,errors:[],result:{deployments:switched?ds:ds.slice(1)}},priorVersion,priorView:{id:old,number:15,resources:{bindings:priorBindings}},candidateVersion,candidateView:{id:next,number:16,resources:{bindings:newBindings}},settings:{bindings:switched?newBindings:priorBindings,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false}},secrets:[{name:'TEST_SECRET',type:'secret_text'}],worker:{subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false},subdomain:{enabled:true,previews_enabled:false},schedules:['*/5 * * * *','0 15 * * *','0-9 3 * * *'].map(cron=>({cron})),domains:[],zones:[],pages:[],scripts:[{id:spec.worker,routes:[]}],databaseId:db,now:pins.deployIntentAt+120000,pins});
-assert.equal(verify1121Readback(make(false)).state,'v15-active-v16-retained-observed');
-assert.equal(verify1121Readback(make(true)).state,'v16-active-observed');
+const retainedActiveSettings=verify1121Readback(make(false));
+assert.equal(retainedActiveSettings.state,'v15-active-v16-retained-observed');
+assert.equal(retainedActiveSettings.settingsVersion,15);
+assert.equal(retainedActiveSettings.settingsMatch,'ACTIVE');
+const deployed=verify1121Readback(make(true));
+assert.equal(deployed.state,'v16-active-observed');
+assert.equal(deployed.settingsVersion,16);
+assert.equal(deployed.settingsMatch,'ACTIVE');
+// Real #25 shape: the settings endpoint matches the retained candidate,
+// not the active deployment. No mutation, finality or schema authority.
+{
+ const x=same(make(false)),events=[];x.settings.bindings=same(newBindings);
+ const result=verify1121Readback(x,(name,data)=>events.push({name,data}));
+ assert.equal(result.state,'v15-active-v16-retained-observed');
+ assert.equal(result.activeVersion,15);assert.equal(result.settingsVersion,16);
+ assert.equal(result.settingsMatch,'INACTIVE');assert.equal(result.settingsVerified,true);
+ for(const key of ['providerResultFinal','schemaRechecked','remoteAuthorized','deploymentAllowed','retryAllowed'])assert.equal(result[key],false,key);
+ assert.deepEqual(events.find(e=>e.name==='SETTINGS_BINDING_VIEW').data,{match:'INACTIVE',settingsVersion:16,activeVersion:15});
+ assert.ok(Object.values(events.find(e=>e.name==='OBSERVATION_FIELDS').data.fields).every(v=>v==='MATCH'));
+}
+for(const fault of [
+ x=>{x.settings.bindings=same(newBindings);x.settings.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION').text=pins.priorRevision},
+ x=>{x.settings.bindings=same(newBindings);x.settings.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION').text='f'.repeat(40)},
+ x=>{x.settings.bindings=same(newBindings);x.settings.bindings.pop()},
+ x=>{x.settings.bindings=same(newBindings);x.settings.bindings.push(same(newBindings[0]))},
+ x=>{delete x.settings.bindings},
+ x=>{x.settings.bindings=same(newBindings);x.candidateView.resources.bindings.pop()},
+ x=>{x.settings.bindings=same(newBindings);x.candidateVersion.modules[0].content_base64='YQ=='},
+ x=>{x.settings.bindings=same(newBindings);x.priorVersion.modules[0].content_base64='YQ=='},
+ x=>{x.settings.bindings=same(newBindings);x.schedules.pop()},
+ x=>{x.settings.bindings=same(newBindings);x.secrets=[]},
+ x=>{x.settings.bindings=same(newBindings);x.settings.compatibility_date='2026-01-01'},
+ x=>{x.settings.bindings=same(newBindings);x.deployments.result.deployments[0].versions[0].percentage=50}
+]){const x=same(make(false));fault(x);assert.throws(()=>verify1121Readback(x),/ENTRY_1121_READBACK/);}
+{
+ const x=same(make(true));x.settings.bindings=same(priorBindings);
+ assert.throws(()=>verify1121Readback(x),/ENTRY_1121_READBACK/);
+}
 for(const fault of [x=>x.deployments.result.deployments[0].versions[0].percentage=50,x=>x.candidateView.resources.bindings.pop(),x=>x.settings.bindings=[],x=>x.versions.result_info.total_count=16,x=>x.schedules.pop(),x=>x.candidateVersion.modules[0].content_base64='YQ==',x=>x.now=pins.deployIntentAt+1000,x=>x.deployments.result.deployments[1].id=id(999)]){const x=same(make(true));fault(x);assert.throws(()=>verify1121Readback(x));}
 // All independent mismatch verdicts are emitted together; the successful
 // inventory snapshot alone cannot turn a failed observation into a pass.
