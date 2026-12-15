@@ -89,6 +89,10 @@ async function changeTournamentInternal({db,verifiedLineSubject:sub,body:b,now=n
   let snapshot;try{snapshot=await batch(db,[authority(db,sub,actor),opQuery(db,opId),eventQuery(db,id),duplicateQuery,q(db,"SELECT COUNT(*) AS n FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=j.value AND m.active=1)",jsAdded)]);}catch{fail('result_unknown');}
   const [,committed,current,duplicate,missing]=snapshot;
   if(committed.length)return replay(committed[0],actor,hash,id);
+  if(linkedDuty){
+   let latest;try{[,latest]=await batch(db,[authority(db,sub,actor),q(db,"SELECT t.version,"+dutyRevisionSql('t.tournament_id')+" AS duty_revision,"+lastDaySql('t.tournament_id')+" AS last_day,t.published FROM app_entry_tournaments t WHERE t.tournament_id=? AND "+liveEntry('t.tournament_id'),linkedDuty.tournamentId)]);}catch{fail('result_unknown');}
+   if(latest.length!==1||latest[0].version!==linkedDuty.tournamentVersion||latest[0].duty_revision!==linkedDuty.previousRevision||latest[0].last_day!==linkedDuty.lastDay||latest[0].published!==1)fail('conflict','TOURNAMENT_STALE');
+  }
   if(!deleting&&duplicate.length)fail('conflict','TOURNAMENT_DUPLICATE');
   if(old?(current[0]?.version!==b.expectedVersion||current[0]?.deleted!==0):current.length)fail('conflict','TOURNAMENT_STALE');
   if(missing[0]?.n>0)fail('conflict','TOURNAMENT_MEMBER_CHANGED');
