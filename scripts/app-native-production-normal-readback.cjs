@@ -184,6 +184,13 @@ async function main(){
  const env=process.env,{execFileSync}=require('node:child_process');
  if(!env.GITHUB_EVENT_PATH||fs.statSync(env.GITHUB_EVENT_PATH).size>1048576)fail('EVENT');
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),proveMain=createMainProof(execFileSync);
+ const inspect=require('./app-native-production-entry-menu-inspect.cjs');
+ if(inspect.selected(event)){
+  const report=(n,d)=>console.log('PRODUCTION_ENTRY_INSPECT_PHASE '+n+' '+JSON.stringify(d));
+  const authorize=await inspect.authorization({env,event,proveMain});
+  const result=await inspect.run({env,authorize,report});
+  console.log('PRODUCTION_ENTRY_INSPECT_RESULT '+JSON.stringify(result));return;
+ }
  const candidate=require('./app-native-production-normal-execution.cjs'),mode=candidate.normalReadbackMode(event);
  const report=(n,d)=>console.log('PRODUCTION_NORMAL_READBACK_PHASE '+n+' '+JSON.stringify(d));
  const [authorizeFor,runFor]=mode==='initial-release'?[candidate.initialReleaseReadbackAuthorization,candidate.runAuthorizedInitialReleaseReadback]:mode==='ordinary'?[candidate.ordinaryReadbackAuthorization,candidate.runAuthorizedOrdinaryReadback]:[authorization,run];
