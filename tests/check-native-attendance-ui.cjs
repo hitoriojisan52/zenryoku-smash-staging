@@ -287,7 +287,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.match(assets['attendance.html'],/id="attendanceReload"[^>]*>🔄 更新<\/button><button[^>]*id="attendanceClose"/);
  assert.doesNotMatch(assets['live.html'],/class="member-pending-heading"/);
  assert.match(assets['dialog-close.js'],/memberAccessDialog:\['memberAccessRefresh'\]/);
- assert.match(assets['my-smash.html'],/class="d1-section-actions"><button id="smashTitlesRefresh"/);
+ assert.match(assets['my-smash.html'],/class="d1-section-heading smash-title-heading"><h2>称号<\/h2><button id="smashTitlesRefresh"/);
  assert.match(assets['my-smash-gacha.html'],/class="smash-managed-filter-row"><select id="smashAuditTarget"[\s\S]*?<button id="smashAuditRefresh"/);
  assert.match(assets['d1-live-transport.js'],/notification\/follow-plan/);new vm.Script(assets['d1-notification-ui.js']);
  // Group only equivalent follow records in the actual generated history UI.
