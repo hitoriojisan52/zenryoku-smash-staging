@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/app-native-production-normal-readback.yml'
       - 'scripts/app-native-production-normal-readback.cjs'
+      - 'scripts/app-native-production-entry-menu-inspect.cjs'
+      - 'tests/check-app-native-production-entry-menu-inspect.cjs'
       - 'tests/check-app-native-production-normal-readback.cjs'
   workflow_dispatch:
     inputs:
@@ -16,6 +18,11 @@ on:
         type: string
       ordinary_readback:
         description: 'Separately approved read-only reconciliation of a terminal ordinary update.'
+        required: false
+        type: boolean
+        default: false
+      entry_menu_inspect:
+        description: 'One owner-approved anonymous V14 entry menu and Cron read-only inspection.'
         required: false
         type: boolean
         default: false
@@ -46,6 +53,7 @@ jobs:
       - name: Exact version field diagnostics and existing protection regressions
         run: |
           node tests/check-app-native-production-normal-readback.cjs
+          node tests/check-app-native-production-entry-menu-inspect.cjs
           node tests/check-app-native-production-last-access-schema.cjs
           node tests/check-app-native-production-registration-evidence.cjs
           node tests/check-app-native-production-closure-diagnostic.cjs
@@ -62,7 +70,8 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
-      !(inputs.ordinary_readback && inputs.initial_release_readback)
+      !(inputs.ordinary_readback && inputs.initial_release_readback) &&
+      !(inputs.entry_menu_inspect && (inputs.ordinary_readback || inputs.initial_release_readback))
     runs-on: ubuntu-latest
     environment: app-native-business-production
     timeout-minutes: 5
