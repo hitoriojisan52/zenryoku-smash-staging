@@ -8,7 +8,8 @@ module.exports=async function(){
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
  for(const [id,s] of [['M-A',sub],['M-B',other],['M-C','U'+'c'.repeat(32)],['M-D','U'+'d'.repeat(32)]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,'現'+id,s);
  sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-A','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
- const db={prepare(s){const bind=(...v)=>({first:async()=>sql.prepare(s).get(...v)||null,all:async()=>({success:true,results:sql.prepare(s).all(...v)})});return {...bind(),bind};},async batch(stmts){return Promise.all(stmts.map(s=>s.all()));}};
+ const manifestReads=[];
+ const db={prepare(s){const bind=(...v)=>({first:async()=>sql.prepare(s).get(...v)||null,all:async()=>{if(s.includes(' AS revision_sha'))manifestReads.push(v.at(-1));return {success:true,results:sql.prepare(s).all(...v)};}});return {...bind(),bind};},async batch(stmts){return Promise.all(stmts.map(s=>s.all()));}};
  const person=(id,category='member')=>({participationId:id,name:'古い名前'+id,nameKana:'テスト',category,attending:true,memo:'非公開'});
  const people=[person('M-A'),person('M-B'),person('M-C'),person('M-D'),person('V-1','visitor'),person('V-2','visitor')];
  const court={courtNumber:1,teamA:['M-A','M-B'],teamB:['M-C','V-1'],fixedPairIds:[]};
@@ -48,9 +49,13 @@ module.exports=async function(){
  await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor.slice(0,-10)+'AAAAAAAAAA'}),/invalid_input/);
  await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor,now:new Date(titleCtx.now.getTime()+16*60000)}),/conflict/);
  async function allPages(){let x=await readMatchTitlePage(titleCtx),i=0;while(x.cursor){assert.equal(x.rows,null);assert.ok(++i<20);x=await readMatchTitlePage({...titleCtx,cursor:x.cursor});}return x.rows;}
- const all=await allPages();
+ manifestReads.length=0;const all=await allPages();assert.equal(manifestReads.filter(n=>n===1001).length,2);assert.equal(manifestReads.filter(n=>n===4).length,4);
  assert.deepEqual(all.find(x=>x.member_id==='M-A'),{member_id:'M-A',matches:9,pairs:3,opponents:3});
  assert.deepEqual(all.find(x=>x.member_id==='M-B'),{member_id:'M-B',matches:0,pairs:0,opponents:0});
+ // A change on an already processed page cannot silently affect the final count.
+ sql.exec("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES('PR-MATCH-5','M-B','架空','member',1,'M-B')");
+ const mid=await readMatchTitlePage({...titleCtx,cursor:first.cursor});assert.equal(mid.rows,null);await assert.rejects(readMatchTitlePage({...titleCtx,cursor:mid.cursor}),/conflict/);
+ sql.exec("DELETE FROM attendances WHERE practice_id='PR-MATCH-5' AND participant_id='M-B'");
  sql.exec("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES('PR-MATCH-1','M-B','架空','member',1,'M-B')");
  await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor}),/conflict/);
  const more=await allPages();
