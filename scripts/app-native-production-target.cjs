@@ -70,7 +70,7 @@ function prepareProductionSources(input,sources){
  worker=replaceExact(worker,"import {menuReady,participantTallId} from './rich-menu.mjs';","");
  worker=replaceExact(worker,"const stageMenu=liffOnly&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);","const stageMenu=false;");
  worker=replaceExact(worker,"const stageMenu=controller?.cron===ENTRY_MENU_CRON&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);","const stageMenu=false;");
- worker=replaceExact(worker,"  if(liffOnly&&u.pathname!==LINE_WEBHOOK_PATH&&entryStageBenefitsValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&messagingReady(env)&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||stageMenu))options={...options,entryReleasePaused:false};","");
+ worker=replaceExact(worker,"  if(liffOnly&&u.pathname!==LINE_WEBHOOK_PATH&&entryStageBenefitsValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||stageMenu))options={...options,entryReleasePaused:false};","");
  worker=replaceExact(worker," if(controller?.cron===BUSINESS_STAGE_CRON&&entryStageBenefitsValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME))options={...options,entryReleasePaused:false};","");
  worker=replaceExact(worker,"if(entryReleasePaused(env,options)){","{");
  worker=replaceExact(worker,"if(!(req.method==='POST'&&u.pathname===P+'tournament-entry/lookup'&&!u.search))env=entryReleaseEnvironment(env,true);","env=entryReleaseEnvironment(env);");
