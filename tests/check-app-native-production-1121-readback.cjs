@@ -27,4 +27,58 @@ const log=[prefix+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({...base,intentAt:p.upl
 assert.equal(w.verifySourceLog(log.join('\n')),true);
 for(const bad of [log.slice(1),[...log,log[0]],[...log,prefix+'PUBLIC_DEPLOY_ACK_NOT_FINAL {}']])assert.throws(()=>w.verifySourceLog(bad.join('\n')));
 const yaml=fs.readFileSync(path.join(__dirname,'../.github/workflows/app-native-production-normal-readback.yml'),'utf8');assert.match(yaml,/!\(inputs\.v16_result_readback && \(inputs\.entry_menu_inspect \|\| inputs\.ordinary_readback \|\| inputs\.initial_release_readback\)\)/);
-(async()=>{await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);await assert.rejects(w.run({env:{},authorize:async()=>true}),/AUTH/);console.log('PASS #60 fixed readback: active V15/V16/late, immutable code and bindings, inventory, source log, no unauthorized runner')})().catch(e=>{console.error(e);process.exitCode=1});
+// Exercise the actual credentialed authorization against fixed source
+// identifiers and an owner/environment fixture, never live credentials.
+function fixture(fault){
+ const repo='hitoriojisan52/zenryoku-smash-staging',owner={id:357278270,login:'hitoriojisan52',type:'User'},repoId=1459765623,rev='a'.repeat(40),runId=90000001,runNumber=90,permitId=90000002,clock=()=>Date.parse('2026-12-15T19:00:00Z'),at=clock();
+ const wf='.github/workflows/app-native-production-normal-readback.yml',sourceWf='.github/workflows/app-native-production-normal-closed.yml',envName='app-native-business-production',envId=90001;
+ const iso=n=>new Date(n).toISOString();
+ const comment=(id,body,issue,created)=>({id,body:typeof body==='string'?body:JSON.stringify(body),issue_url:'https://api.github.com/repos/'+repo+'/issues/'+issue,author_association:'OWNER',user:owner,created_at:iso(created),updated_at:iso(created)});
+ const run=(id,workflow_id,run_number,head_sha,file,created,updated,status,conclusion)=>({id,workflow_id,run_number,head_sha,head_branch:'main',run_attempt:1,event:'workflow_dispatch',path:file,actor:owner,triggering_actor:owner,repository:{id:repoId},head_repository:{id:repoId},created_at:iso(created),updated_at:iso(updated),status,conclusion});
+ const srcScope=Object.fromEntries(Object.entries(p).filter(([k])=>!['createdVersionHash','packageDigest','packageBytes','uploadIntentAt','deployIntentAt'].includes(k)));
+ const permit=w.permitExpected(rev,runNumber,iso(at+(fault==='expired'?-1:1800000)));
+ const records={
+ '/issues/comments/7745270586':comment(7745270586,'本番書込・再配備・LINE通信・切戻しは禁止として、後続を自律継続してください。',1121,p.deployIntentAt+60000),
+ ['/issues/comments/'+permitId]:comment(permitId,permit,517,at-30000),
+ ['/issues/comments/7745051678']:comment(7745051678,{kind:'zs-prod-1121-v16-update-approval-v1',...srcScope},517,p.uploadIntentAt-302843),
+ ['/issues/comments/7745053241']:comment(7745053241,{kind:'zs-prod-1121-v16-update-permit-v1',approvalRecord:7745051678,...srcScope,validUntil:'2026-12-15T19:00:00.000Z'},517,p.uploadIntentAt-299843),
+ ['/actions/runs/'+runId]:run(runId,442284342,runNumber,rev,wf,at-20000,at,'in_progress',null),
+ '/actions/runs/49612317696':run(49612317696,442113753,60,p.revision,sourceWf,p.uploadIntentAt-240000,p.deployIntentAt+3000,'completed','failure'),
+ '/actions/jobs/152786136675':{id:152786136675,run_id:49612317696,run_attempt:1,head_sha:p.revision,name:'deploy_closed',status:'completed',conclusion:'failure',started_at:iso(p.uploadIntentAt-30000),completed_at:iso(p.deployIntentAt+3000)},
+ '/branches/production':{protected:true,commit:{sha:p.previousProductionRevision}},
+ ['/environments/'+envName]:{name:envName,id:envId,can_admins_bypass:false,deployment_branch_policy:{protected_branches:false,custom_branch_policies:true},protection_rules:[{type:'branch_policy'},{type:'required_reviewers',prevent_self_review:false,reviewers:[{type:'User',reviewer:owner}]}]},
+ ['/environments/'+envName+'/deployment-branch-policies']:{total_count:2,branch_policies:['main','production'].map(name=>({name,type:'branch'}))},
+ ['/actions/runs/'+runId+'/approvals']:[{state:'approved',user:owner,environments:[{id:envId,name:envName}]}],
+ ['/actions/runs/'+runId+'/jobs?per_page=100']:{total_count:2,jobs:['offline','diagnose'].map(name=>({name,run_id:runId,run_attempt:1,head_sha:rev,status:name==='offline'?'completed':'in_progress',conclusion:name==='offline'?'success':null}))}
+ };
+ if(fault==='owner')records['/issues/comments/'+permitId].user={...owner,id:1};
+ if(fault==='old-permit')records['/issues/comments/'+permitId].body=records['/issues/comments/7745053241'].body;
+ if(fault==='source-job')records['/actions/jobs/152786136675'].run_id=1;
+ if(fault==='source-permit')records['/issues/comments/7745053241'].body='{}';
+ if(fault==='environment')records['/environments/'+envName].can_admins_bypass=true;
+ if(fault==='parallel')records['/actions/runs/'+runId+'/jobs?per_page=100'].total_count=3;
+ if(fault==='no-review')records['/actions/runs/'+runId+'/approvals']=[];
+ if(fault==='production')records['/branches/production'].commit.sha='b'.repeat(40);
+ let main=true,githubCalls=0,cloudCalls=0;
+ const options={env:{GITHUB_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR_ID:String(owner.id),GITHUB_ACTOR:owner.login,GITHUB_WORKFLOW_REF:repo+'/'+wf+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,ZS_APP_PROD_EXPECTED_SHA:rev,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fictional-github-token-for-fixture'},event:{repository:{id:repoId},sender:owner,ref:'main',inputs:{expected_sha:rev,permit_record:String(permitId),v16_result_readback:'true'}},proveMain:async v=>main&&v===rev,clock,fetcher:async(url,o)=>{
+   githubCalls++;assert.equal(o.method,'GET');assert.equal(o.redirect,'manual');
+   if(url==='https://fixture.actions.githubusercontent.com/source'){assert.equal(o.headers,undefined);return new Response((fault==='source-log'?log.slice(1):log).join('\n'));}
+   if(url.endsWith('/actions/jobs/152786136675/logs'))return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/source'}});
+   const u=new URL(url),key=u.pathname.slice(('/repos/'+repo).length)+u.search;assert.ok(Object.hasOwn(records,key),key);
+   return Response.json(records[key]);
+ }};
+ return {options,changeMain:()=>{main=false},changePermit:()=>{records['/issues/comments/'+permitId].body='{}'},calls:()=>githubCalls,cloud:()=>cloudCalls};
+}
+(async()=>{
+ await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);
+ await assert.rejects(w.run({env:{},authorize:async()=>true}),/AUTH/);
+ for(const fault of [null,'expired','owner','old-permit','source-job','source-permit','source-log','environment','parallel','no-review','production']){
+  const f=fixture(fault),authorize=await w.authorization(f.options);
+  if(fault){await assert.rejects(authorize);await assert.rejects(authorize,/AUTH_TERMINAL/);}
+  else{assert.equal(await authorize(),true);assert.equal(await authorize(),true);f.changePermit();await assert.rejects(authorize);}
+  assert.equal(f.cloud(),0);
+ }
+ const f=fixture(null),auth=await w.authorization(f.options);assert.equal(await auth(),true);f.changeMain();await assert.rejects(auth,/MAIN/);
+ console.log('PASS #60 fixed readback: active V15/V16/late, immutable code and bindings, inventory, source log, owner/single-use scope/environment/source provenance and terminal failure (no credentials)');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
