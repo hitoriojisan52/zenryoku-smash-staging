@@ -2,6 +2,8 @@
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
+- **#1121 GEN45**：読取専用復旧 #19 run49617425453 failure、offline成功・D1/Worker実測PASS後にUNKNOWN停止。稼働版未確定、#60/#19再送禁止。#1121数字入り固定エラーコードのログ欠落を修正、静的工程名のみ追加（安全判定・API・権限・再送条件不変）。専用PR #1136、既存読取承認7745270586維持。CI/独立評価/独立保全後に統合、実行は別の単回許可・本人操作可否確認後。実本番書込/LINE/SQL/再配備/切戻し禁止。
+
 - **#1121 GEN41**：#60 upload ACK後deploy結果不明、再送禁止（7745245847）。読取専用復旧承認7745270586、専用branch task/1121-v16-result-readback。既存readback限定モードで固定source run/job/owner記録/ログ/稼働V15・V16の履歴・不変コード・bindings・設定/3CronをGET照合、既存quota/REST/Environment/単回/排他維持、SQL0/LINE0/変異0。独立評価/CI/保全後統合、本人操作可否確認まで継続。実稼働未確定。
 
 - **#1121 GEN36**：GEN35 `8ba56194bc7d87e05bd2fb8e836c44bb78d9de25` CI2/2・独立評価0・8/8復元合格。固定V15 #59証跡と上記app SHAを基準に、既存production-normal-closedの排他的選択肢 v16_update/v16_rollback、別kind/構造化本人承認/permit/Environment/旧全権限・quota・REST・排他、別run sourceログからの復旧、匿名sample catalog前提（raw履歴1001件未満、24初期slot、選択可1以上、実画像bytes非取得）を接続する候補。build日時は固定app SHAのcommitter時刻、更新/復帰の専用許可・旧許可拒否を模擬回帰。旧#1091経路保持、実本番操作/permit発行なし。最新版CI/独立評価/保全未完。本番開始境界・実素材未確認・別承認必須。
