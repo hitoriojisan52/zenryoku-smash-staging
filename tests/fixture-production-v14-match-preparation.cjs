@@ -23,7 +23,7 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-github-token-only'};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),...(connected?{v14_match_operation:operation}:{ordinary_public_update:'true'})},ref:'main'};
  const scopeFields={...scope,...source,revision,workflowId,runNumber:fault==='replayed-run'?runNumber-1:runNumber,targetHash:scope.targetHash??targetHash};
- const kind=(connected?'zs-prod-1091-v14-':'zs-prod-1091-offline-v14-')+operation,at=clock(),iso=ms=>new Date(at+ms).toISOString();
+ const kind=operation.startsWith('v16_')?'zs-prod-1121-v16-'+operation.slice(4):(connected?'zs-prod-1091-v14-':'zs-prod-1091-offline-v14-')+operation,at=clock(),iso=ms=>new Date(at+ms).toISOString();
  const person={id:ownerId,login:owner,type:'User'};
  const comment=(id,body,created_at)=>({id,body:JSON.stringify(body),created_at,updated_at:created_at,author_association:'OWNER',user:fault==='other-owner'?{...person,id:123}:person,issue_url:'https://api.github.com/repos/'+repo+'/issues/517'});
  const run={id:runId,run_number:runNumber,run_attempt:1,workflow_id:workflowId,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:person,triggering_actor:fault==='other-executor'?{...person,id:123}:person,repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:iso(-100)};
@@ -33,7 +33,7 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   ['/actions/runs/'+runId]:run,
   '/branches/production':{protected:fault!=='unprotected',commit:{sha:fault==='ref-drift'?'e'.repeat(40):previousProductionRevision}}
  };
- if(operation==='rollback'){
+ if(['rollback','v16_rollback'].includes(operation)){
   records['/actions/runs/'+source.sourceRunId]={...run,id:source.sourceRunId,run_number:60,head_sha:source.sourceExecutionRevision??revision,created_at:iso(-900),updated_at:iso(-380),path:fault==='other-source-workflow'?workflow+'.other':workflow,status:'completed',conclusion:source.sourceConclusion};
   records['/actions/jobs/'+source.sourceJobId]={id:source.sourceJobId,run_id:source.sourceRunId,run_attempt:1,name:'deploy_closed',status:'completed',
    conclusion:fault==='failed-source'?'failure':source.sourceConclusion,head_sha:source.sourceExecutionRevision??revision,started_at:iso(-800),completed_at:iso(-400)};
@@ -50,6 +50,15 @@ function controls(scope,operation,clock,fault,source={},connected=false){
  }
  let main=true;
  return {options:{env,event,clock,proveMain:async sha=>main&&sha===revision,fetcher:async url=>{
+   if(connected&&operation==='v16_rollback'){
+    if(url==='https://fixture.actions.githubusercontent.com/source'){
+     const base={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:source.sourcePackageDigest,assetDigest:scope.assetDigest};
+     const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ';
+     const lines=[prefix+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({...base,intentAt:at-760,activationAt:scope.activationAt}),prefix+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:source.sourceVersionHash}),prefix+'V16_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({runId:source.sourceRunId,executionRevision:source.sourceExecutionRevision,applicationRevision,...base,createdVersionHash:source.sourceVersionHash,activationAt:scope.activationAt,intentAt:at-700}),prefix+'PUBLIC_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:fault==='wrong-ack'?'0'.repeat(64):source.sourceDeploymentHash})];
+     return new Response(fault==='no-intent'?'wrong source':lines.join('\n'));
+    }
+    if(url.endsWith('/actions/jobs/'+source.sourceJobId+'/logs'))return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/source'}});
+   }
    if(connected&&operation==='rollback'){
    if(url==='https://fixture.actions.githubusercontent.com/source')return new Response(fault==='no-intent'?'wrong source':
     'PRODUCTION_NORMAL_EXECUTION_PHASE V14_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({
@@ -89,6 +98,39 @@ module.exports=async function testV14MatchPreparation({input,workerId,pack,befor
    assert.equal(await authorize(),true);
    await assert.rejects(()=>live.publicOrdinaryAuthorization(options),/ORDINARY_MODE/);
   }
+ }
+ // Exact #1121 V15/accepted app pins and separate structured permit.
+ const v16={...v14,applicationRevision:'8ba56194bc7d87e05bd2fb8e836c44bb78d9de25',priorRevision:v14.applicationRevision,
+  priorVersionHash:'25e4635b053f15a5b3f9eccf5c67c7b05ac066037530080007fbfbdc8186afc6',
+  priorDeploymentHash:'7e0353d1641e57c563295e426563aa7b3c0ebfb8e56dec64f2a4384c099bb4f5',
+  priorPackageDigest:'38b8a9e886a86126585a0b75162f5bf52425d716c15bc76c8fb9622ae8a0061a',
+  activeNumber:15,versionCount:14,deploymentCount:13,activationAt:'2026-12-14T15:00:00.000Z'};
+ for(const fault of [null,'expired','replayed-run','other-owner','other-executor','ref-drift','unprotected','environment-bypass','no-review','parallel']){
+  const {options}=controls({...v16,revision:'f'.repeat(40)},'v16_update',fixedClock,fault,{},true);
+  const authorize=await live.connectedV14MatchAuthorization(options);
+  if(fault)await assert.rejects(authorize);else assert.equal(await authorize(),true);
+ }
+ for(const patch of [{activationAt:'2026-12-13T15:00:00.000Z'},{applicationRevision:v14.applicationRevision},{priorVersionHash:v14.priorVersionHash}]){
+  const {options}=controls({...v16,...patch,revision:'f'.repeat(40)},'v16_update',fixedClock,null,{},true);
+  await assert.rejects(await live.connectedV14MatchAuthorization(options));
+ }
+ const source16={runId:90000100,executionRevision:'d'.repeat(40),applicationRevision:v16.applicationRevision,sourceVersionHash:v16.priorVersionHash,sourceDeploymentHash:v16.priorDeploymentHash,createdVersionHash:'1'.repeat(64),packageDigest:'2'.repeat(64),assetDigest:v16.assetDigest,activationAt:v16.activationAt};
+ const start16=fixedClock(),up16=start16+100,dep16=start16+200,end16=start16+300,ack16='3'.repeat(64),prefix16='PRODUCTION_NORMAL_EXECUTION_PHASE ';
+ const log16=[prefix16+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({sourceVersionHash:source16.sourceVersionHash,sourceDeploymentHash:source16.sourceDeploymentHash,packageDigest:source16.packageDigest,assetDigest:source16.assetDigest,intentAt:up16,activationAt:source16.activationAt}),prefix16+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:source16.createdVersionHash}),prefix16+'V16_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({...source16,intentAt:dep16}),prefix16+'PUBLIC_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:ack16})];
+ const logScope={start:start16,end:end16,deploymentHash:ack16};
+ assert.deepEqual(live.verify1121SourceLog(log16.join('\n'),source16,logScope),{uploadIntentAt:up16,deployIntentAt:dep16});
+ for(const bad of [log16.slice(1),[...log16,log16[2]],log16.map(x=>x.replace(source16.createdVersionHash,'0'.repeat(64)))])assert.throws(()=>live.verify1121SourceLog(bad.join('\n'),source16,logScope));
+ const rollbackSource16={sourceRunId:90000201,sourceJobId:90000202,sourceConclusion:'success',sourceExecutionRevision:'d'.repeat(40),sourceVersionHash:source16.createdVersionHash,sourceDeploymentHash:ack16,sourcePackageDigest:source16.packageDigest};
+ for(const fault of [null,'failed-source','other-source-workflow','no-intent','wrong-ack','expired','no-review','parallel']){
+  const {options}=controls({...v16,revision:'f'.repeat(40)},'v16_rollback',fixedClock,fault,rollbackSource16,true);
+  const authorize=await live.connectedV14MatchAuthorization(options);
+  if(fault)await assert.rejects(authorize);else assert.equal(await authorize(),true);
+ }
+ // A valid old permit cannot be reinterpreted as a V16 operation.
+ {
+  const {options}=controls({...v14,revision:'f'.repeat(40)},'update',fixedClock,null,{},true);
+  options.event.inputs.v14_match_operation='v16_update';
+  await assert.rejects(await live.connectedV14MatchAuthorization(options));
  }
  const disabled=await live.publicOrdinaryAuthorization(controls(v14,'update',fixedClock).options);
  await assert.rejects(disabled,/PUBLIC_PERMIT_SCOPE/);

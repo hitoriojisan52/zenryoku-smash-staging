@@ -553,6 +553,36 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   }
   assert.equal((await rev4Worker.default.fetch(req('/d1-app/'),rev4Env)).status,503);
   assert.throws(()=>rev4Worker.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
+  // #1121 isolated production generation candidate; legacy generator remains unchanged.
+  const v16=require('../scripts/app-native-production-1121.cjs'),boundary='2030-01-01T15:00:00.000Z';
+  const v16Src=v16.prepareOffline1121Sources(input,read,boundary),v16Dir=path.join(dir,'entry-1121-fixture');
+  fs.cpSync(path.join(root,'d1-staging'),path.join(v16Dir,'d1-staging'),{recursive:true});
+  const v16Files={...rev4Files,'production-normal.generated.mjs':v16Src.worker,'production-auth.generated.mjs':v16Src.auth,'runtime-identity.mjs':v16Src.runtimeIdentity,'tournament-entry-navigation.mjs':v16Src.navigation,'tournament-entry-native.mjs':v16Src.entryNative};
+  for(const [p,src] of Object.entries(v16Files))fs.writeFileSync(path.join(v16Dir,base,p),src);
+  const loadV16=p=>import(pathToFileURL(path.join(v16Dir,base,p)).href);
+  const v16Worker=await loadV16('production-normal.generated.mjs'),v16Identity=await loadV16('runtime-identity.mjs');
+  const v16Env={...rev4Env,...v16.proposedBindings(boundary),...Object.fromEntries(['ENABLED','STORE_ENABLED','MANAGED_ENABLED','IMAGE_ENABLED','MUTATIONS_ENABLED'].map(k=>['APP_NATIVE_MY_SMASH_'+k,'true']))};
+  assert.equal(v16Worker.initialReleaseReady(v16Env),true);
+  assert.equal(v16Identity.productionEntryMenuReady(v16Env),true);
+  assert.equal(v16Worker.initialReleaseReady(rev4Env),false);
+  assert.equal(rev4Worker.initialReleaseReady(v16Env),false);
+  for(const patch of [{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:undefined},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:'2030-01-02T15:00:00.000Z'},{APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:'false'},{APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_UNKNOWN_ENABLED:'true'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{ZS_APP_STAGE_CRON_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'false'}]){
+   const wrong={...v16Env,...patch};assert.equal(v16Worker.initialReleaseReady(wrong),false);
+  }
+  assert.equal(v16Src.releaseAllowed,false);assert.equal(v16Src.deploymentAllowed,false);
+  assert.equal((await v16Worker.default.fetch(req('/d1-app/'),v16Env)).status,503);
+  assert.throws(()=>v16Worker.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
+  assert.match(v16Src.auth,/entryTitlesEnabled:entryEnabled\(env,c\)/);
+  assert.equal(v16Src.navigation,read(base+'tournament-entry-navigation.mjs'));
+  assert.equal(v16Src.entryNative,read(base+'tournament-entry-native.mjs'));
+  const prior=[{name:'ZS_APP_PRODUCTION_REVISION',type:'plain_text',text:'a'.repeat(40)},{name:'KEEP',type:'secret_text'}];
+  const delta=v16.proposeV16BindingDelta(prior,'a'.repeat(40),'b'.repeat(40),boundary);
+  assert.deepEqual(delta.changes.map(x=>x.name),['ZS_APP_PRODUCTION_REVISION',...Object.keys(v16.proposedBindings(boundary))]);
+  assert.equal(delta.deploymentAllowed,false);assert.equal(prior.length,2);
+  assert.throws(()=>v16.proposeV16BindingDelta([...prior,{name:'APP_NATIVE_MY_SMASH_SAMPLES_ENABLED',type:'plain_text',text:'false'}],'a'.repeat(40),'b'.repeat(40),boundary));
+  assert.throws(()=>v16.proposeV16BindingDelta(prior,'c'.repeat(40),'b'.repeat(40),boundary));
+  assert.throws(()=>v16.proposedBindings('2030-01-01T00:00:00.000Z'));
+  console.log('PRODUCTION_1121_OFFLINE: exact candidate binding group, closed default and old mode regression PASS');
   assert.deepEqual(rev4Menus.productionMenuDefinitions(12),menus.productionMenuDefinitions());
   assert.throws(()=>rev4Menus.productionMenuDefinitions(13),/RICH_MENU_NO_GO/);
   const rev4Definitions={};

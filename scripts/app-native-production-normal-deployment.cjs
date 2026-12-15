@@ -886,9 +886,17 @@ function verifyOfflineEntryRecoveryRollback({recovery,plan,observation,notBefore
 // #731 subsequent ordinary update: exact post-entry predecessor only.
 // This is a pure offline preflight; it returns no request or authorization.
 // Do not use the initial entry publication permit for a subsequent update.
-function prepareOfflineEntryOrdinaryPreflight({input,workerId,before:x,pack,pins}={}){
- const {entryReleaseModuleName,offlineEntryReleaseConnectionPlan}=require('./app-native-production-normal-package.cjs');
- verifyPack(pack,entryReleaseModuleName);
+function prepareOfflineEntryOrdinaryPreflight(options){return prepareOfflineEntryOrdinaryPreflightFor(options,false)}
+// #1121: separate offline contract, not selected by any live executor.
+function prepareOffline1121Preflight(options){return prepareOfflineEntryOrdinaryPreflightFor(options,true)}
+function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,pins,activationAt}={},entry1121){
+ const {entryReleaseModuleName,entry1121ModuleName,offlineEntryReleaseConnectionPlan}=require('./app-native-production-normal-package.cjs');
+ verifyPack(pack,entry1121?entry1121ModuleName:entryReleaseModuleName);
+ if(entry1121){
+  const {proposedBindings}=require('./app-native-production-1121.cjs');
+  proposedBindings(activationAt);
+  if(pack.activationAt!==activationAt||!Number.isSafeInteger(x?.now)||Date.parse(activationAt)<=x.now)fail('ENTRY_1121_BOUNDARY');
+ }
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
  if(!pins||pins.entryReleaseTransition!=='retain'||!['disabled','retain'].includes(pins.nrRefreshTransition)||
   pins.priorTagPrefix!=='zs-entry-offline-'||!['targetHash','activeVersionHash','activeDeploymentHash','packageDigest','assetDigest'].every(k=>hex(pins[k]))||
@@ -904,9 +912,14 @@ function prepareOfflineEntryOrdinaryPreflight({input,workerId,before:x,pack,pins
  const baseline=sorted([...old.filter(b=>!Object.hasOwn(flags,b.name)),{name:pause,type:'plain_text',text:'true'}]);
  const standard=publicBindingTransition(input,target,{...x,bindings:baseline},pins);
  const retain=bindings=>sorted([...bindings.filter(b=>!Object.hasOwn(flags,b.name)),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text}))]);
- const expectedOld=retain(standard.old),next=retain(standard.expected);
- if(!eq(old,expectedOld)||next.length!==old.length||next.length>64||
-  !eq(next.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name),['ZS_APP_PRODUCTION_REVISION']))fail('ENTRY_ORDINARY_BINDINGS');
+ const expectedOld=retain(standard.old);
+ const baseNext=retain(standard.expected);
+ if(!eq(old,expectedOld)||baseNext.length!==old.length||baseNext.length>64||
+  !eq(baseNext.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name),['ZS_APP_PRODUCTION_REVISION']))fail('ENTRY_ORDINARY_BINDINGS');
+ const delta=entry1121?require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.sourceRevision,target.revision,activationAt):null;
+ const next=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):baseNext;
+ const changed=next.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name);
+ if(entry1121&&(next.length!==old.length+4||next.length>64||!eq([...changed].sort(),delta.changes.map(b=>b.name).sort())))fail('ENTRY_1121_BINDINGS');
  const schemaDigest=publicSnapshot({input,workerId,x,expected:old,entrySchemaPrepared:true,entryCronPrepared:true}),v=x.version;
  if(schemaDigest!==require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan().afterDigest)fail('ENTRY_ORDINARY_SCHEMA');
  const prior=verifyOrdinaryPrior({versions:x.versions,deployments:x.deployments,priorId:v?.id,priorRevision:pins.sourceRevision,now:x.now});
@@ -918,28 +931,74 @@ function prepareOfflineEntryOrdinaryPreflight({input,workerId,before:x,pack,pins
  const tag=pins.priorTagPrefix+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
  if(hash(code)!==pins.packageDigest)fail('ENTRY_ORDINARY_CODE');
  publicVersion(v,old,code,tag,entryReleaseModuleName);
- return Object.freeze({revision:target.revision,sourceRevision:pins.sourceRevision,activeNumber:prior.priorNumber,activeVersionHash:pins.activeVersionHash,activeDeploymentHash:pins.activeDeploymentHash,priorPackageDigest:pins.packageDigest,packageDigest:pack.digest,assetDigest:pack.pdf.digest,schemaDigest,oldBindingDigest:bindingHash(old),nextBindingDigest:bindingHash(next),changedBindingNames:Object.freeze(['ZS_APP_PRODUCTION_REVISION']),cron:conn.cron,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+ return Object.freeze({revision:target.revision,sourceRevision:pins.sourceRevision,activeNumber:prior.priorNumber,activeVersionHash:pins.activeVersionHash,activeDeploymentHash:pins.activeDeploymentHash,priorPackageDigest:pins.packageDigest,packageDigest:pack.digest,assetDigest:pack.pdf.digest,schemaDigest,oldBindingDigest:bindingHash(old),nextBindingDigest:bindingHash(next),changedBindingNames:Object.freeze(changed),...(entry1121?{activationAt}:{}),cron:conn.cron,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
 }
 // #731 subsequent ordinary code-only update. Exact three-Cron/entry
 // predecessor contract, with no live authority and no configuration writes.
 // Keep the same module/tag family for repeated ordinary updates.
-function prepareOfflineEntryOrdinaryUpload({input,workerId,before:x,pack,pins}={}){
- const proof=prepareOfflineEntryOrdinaryPreflight({input,workerId,before:x,pack,pins});
- const {entryReleaseModuleName:main}=require('./app-native-production-normal-package.cjs');
- const old=normalizeBindings(x.bindings),expected=old.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:proof.revision}:b),v=x.version;
+function prepareOfflineEntryOrdinaryUpload(options){return prepareOfflineEntryOrdinaryUploadFor(options,false)}
+function prepareOffline1121Upload(options){return prepareOfflineEntryOrdinaryUploadFor(options,true)}
+function prepareOfflineEntryOrdinaryUploadFor({input,workerId,before:x,pack,pins,activationAt}={},entry1121){
+ const proof=prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,pins,activationAt},entry1121);
+ const {entryReleaseModuleName:priorMain,entry1121ModuleName}=require('./app-native-production-normal-package.cjs');
+ const main=entry1121?entry1121ModuleName:priorMain,old=normalizeBindings(x.bindings),baseNext=old.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:proof.revision}:b),v=x.version;
+ const delta=entry1121?require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.sourceRevision,proof.revision,activationAt):null;
+ const expected=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):baseNext;
  if(bindingHash(old)!==proof.oldBindingDigest||bindingHash(expected)!==proof.nextBindingDigest)fail('ENTRY_ORDINARY_DELTA');
- const priorCode=Buffer.from(v.modules.find(m=>m.name===main).content_base64,'base64'),priorTag=v.annotations['workers/tag'];
+ const priorCode=Buffer.from(v.modules.find(m=>m.name===priorMain).content_base64,'base64'),priorTag=v.annotations['workers/tag'];
  const code=Buffer.from(pack.modules[main]),tag='zs-entry-offline-'+hash(pack.digest+'\n'+pack.pdf.digest+'\n'+bindingHash(expected)).slice(0,40);
  const metadata={main_module:main,compatibility_date:'2026-11-24',compatibility_flags:[],cache_options:{enabled:false},bindings:expected.map(b=>b.type==='secret_text'?{name:b.name,type:'inherit',old_name:b.name}:b),keep_assets:true,assets:{config:pdfConfig},annotations:{'workers/tag':tag}};
  const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.append(main,new Blob([code],{type:'application/javascript+module'}),main);
  const candidate=Object.freeze({method:'POST',path:'workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict',form,sourceVersion:proof.activeNumber,sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest,tag,assetReuseRequested:true,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
  releaseVersionCandidates.set(candidate,{main,closed:{activeVersion:proof.activeNumber,deploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest},code,expected,old,versions:JSON.parse(JSON.stringify(x.versions)),deployments:JSON.parse(JSON.stringify(x.deployments)),at:x.now});
- publicUpdates.set(candidate,{retainEntry:true,main,input:JSON.parse(JSON.stringify(input)),workerId,old,expected,priorId:v.id,priorNumber:v.number,priorCode,priorTag,code,tag,schemaDigest:proof.schemaDigest,pins:Object.freeze({...pins})});
+ publicUpdates.set(candidate,{retainEntry:true,main,...(entry1121?{entry1121:true,activationAt,priorMain}:{}),input:JSON.parse(JSON.stringify(input)),workerId,old,expected,priorId:v.id,priorNumber:v.number,priorCode,priorTag,code,tag,schemaDigest:proof.schemaDigest,pins:Object.freeze({...pins})});
  return candidate;
 }
 function verifyOfflineEntryOrdinaryCreated(options){return verifyPublicOrdinaryCreatedFor(options,true)}
 function prepareOfflineEntryOrdinaryActivation(options){return preparePublicOrdinaryActivationFor(options,true)}
 function verifyOfflineEntryOrdinaryActivation(options){return verifyPublicOrdinaryActivationFor(options,true)}
+function verifyOffline1121Created(options){return verifyPublicOrdinaryCreatedFor(options,true,true)}
+function prepareOffline1121Activation(options){return preparePublicOrdinaryActivationFor(options,true,true)}
+function verifyOffline1121Activation(options){return verifyPublicOrdinaryActivationFor(options,true,true)}
+// Reconstruct the immutable forward transition from a separately verified
+// source run, current inventory, and the two complete version views. This
+// helper deliberately has no live authority or transport; caller-provided
+// evidence does not establish owner authorization. Never replay an upload.
+// A known late forward activation is not a success, but recovery must still
+// be possible once its exact identity and history have been established.
+function prepareOffline1121RollbackFromObservation({input,workerId,pack,pins,activationAt,observation:x,priorVersion,priorActiveVersion,source}={}){
+ const ds=x?.deployments?.result?.deployments,vs=x?.versions?.result,active=ds?.[0];
+ const createdAt=Date.parse(x?.version?.created_on),deployedAt=Date.parse(active?.created_on),boundary=Date.parse(activationAt);
+ const expected={runId:source?.runId,jobId:source?.jobId,revision:input?.revision,activationAt,
+  priorVersionHash:pins?.activeVersionHash,priorDeploymentHash:pins?.activeDeploymentHash,
+  createdVersionHash:source?.createdVersionHash,deploymentHash:source?.deploymentHash,
+  packageDigest:pack?.digest,assetDigest:pack?.pdf?.digest,startedAt:source?.startedAt,uploadIntentAt:source?.uploadIntentAt,deployIntentAt:source?.deployIntentAt,endedAt:source?.endedAt};
+ if(!plainObject(source)||!eq(Object.keys(source).sort(),Object.keys(expected).sort())||!Object.entries(expected).every(([k,v])=>source[k]===v)||
+  ![source.runId,source.jobId].every(n=>Number.isSafeInteger(n)&&n>0)||
+  ![source.createdVersionHash,source.deploymentHash].every(hex)||!uuid(x?.version?.id)||!uuid(active?.id)||
+  versionPin(x.version.id)!==source.createdVersionHash||deploymentPin(active.id)!==source.deploymentHash||
+  ![source.startedAt,source.uploadIntentAt,createdAt,source.deployIntentAt,deployedAt,source.endedAt,x?.now,boundary].every(Number.isSafeInteger)||
+  !(source.startedAt<=source.uploadIntentAt&&source.uploadIntentAt<=createdAt&&createdAt<=source.deployIntentAt&&source.deployIntentAt<=deployedAt&&deployedAt<=source.endedAt&&source.endedAt<=x.now)||
+  source.deployIntentAt+60000>=boundary||source.deployIntentAt-createdAt>300000||
+  !Array.isArray(ds)||ds.length!==pins.deploymentCount+1||!Array.isArray(vs)||vs.length!==pins.versionCount+1||
+  x.version.number!==pins.activeNumber+1||!uuid(priorVersion?.id)||priorVersion.id!==priorActiveVersion?.id||priorVersion.number!==pins.activeNumber||priorActiveVersion.number!==pins.activeNumber||versionPin(priorVersion.id)!==pins.activeVersionHash)fail('ENTRY_1121_ROLLBACK_SCOPE');
+ const historicalVersions={...x.versions,result:vs.filter(v=>v.id!==x.version.id),result_info:{page:1,count:pins.versionCount,total_count:pins.versionCount,total_pages:1}};
+ const historicalDeployments={...x.deployments,result:{...x.deployments.result,deployments:ds.slice(1)}};
+ if(historicalDeployments.result_info!==undefined)historicalDeployments.result_info={page:1,count:pins.deploymentCount,total_count:pins.deploymentCount,total_pages:1};
+ const bindings=priorActiveVersion.resources?.bindings;
+ const before={...x,versions:historicalVersions,deployments:historicalDeployments,version:priorVersion,activeVersion:priorActiveVersion,
+  runtimeVersions:[priorVersion,priorActiveVersion],created:undefined,bindings,settings:{...x.settings,bindings},now:createdAt};
+ const created={...before,versions:x.versions,created:x.version,createdBindings:x.bindings};
+ const candidate=prepareOffline1121Upload({input,workerId,pack,pins,activationAt,before});
+ const activation=prepareOffline1121Activation({candidate,observation:created});
+ // Only this private recovery invocation may reconstruct a late switch.
+ // Its output is solely an offline rollback plan, never a forward success.
+ const observed=verifyPublicOrdinaryActivationFor({plan:activation,observation:x,notBefore:source.deployIntentAt},true,true,true);
+ if(observed.versionHash!==source.createdVersionHash||observed.deploymentHash!==source.deploymentHash)fail('ENTRY_1121_ROLLBACK_SCOPE');
+ return Object.freeze({state:'entry-1121-rollback-prepared-offline',plan:observed.rollbackPlan,restoreVersionHash:pins.activeVersionHash,
+  currentVersionHash:source.createdVersionHash,currentDeploymentHash:source.deploymentHash,lateActivation:deployedAt>=boundary,
+  remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false,newApprovalRequired:true});
+}
 function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  verifyPack(pack,initialReleaseModuleName);
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
@@ -966,16 +1025,16 @@ function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  return candidate;
 }
 function verifyPublicOrdinaryCreated(options){return verifyPublicOrdinaryCreatedFor(options,false)}
-function verifyPublicOrdinaryCreatedFor({candidate,observation:x}={},retainEntry){
+function verifyPublicOrdinaryCreatedFor({candidate,observation:x}={},retainEntry,entry1121=false){
  const p=publicUpdates.get(candidate);
- if(!p||Boolean(p.retainEntry)!==retainEntry||publicSnapshot({...p,x,expected:p.old,alternate:p.expected,entrySchemaPrepared:retainEntry,entryCronPrepared:retainEntry})!==p.schemaDigest||x.version?.id!==p.priorId||x.version.number!==p.priorNumber)fail('PUBLIC_CREATED_SCOPE');
- publicActive(x,x.version,p.old);publicVersion(x.version,p.old,p.priorCode,p.priorTag,p.main);
+ if(!p||Boolean(p.retainEntry)!==retainEntry||Boolean(p.entry1121)!==entry1121||entry1121&&(!Number.isSafeInteger(x?.now)||x.now>=Date.parse(p.activationAt))||publicSnapshot({...p,x,expected:p.old,alternate:p.expected,entrySchemaPrepared:retainEntry,entryCronPrepared:retainEntry})!==p.schemaDigest||x.version?.id!==p.priorId||x.version.number!==p.priorNumber)fail('PUBLIC_CREATED_SCOPE');
+ publicActive(x,x.version,p.old);publicVersion(x.version,p.old,p.priorCode,p.priorTag,p.priorMain||p.main);
  publicVersion(x.created,p.expected,p.code,p.tag,p.main);
  return verifyInitialReleaseVersionCreated({candidate,versions:x.versions,deployments:x.deployments,version:x.created,bindings:x.createdBindings,activeVersion:x.activeVersion,latestSecrets:x.secrets,now:x.now});
 }
 function preparePublicOrdinaryActivation(options){return preparePublicOrdinaryActivationFor(options,false)}
-function preparePublicOrdinaryActivationFor({candidate,observation:x}={},retainEntry){
- const verified=verifyPublicOrdinaryCreatedFor({candidate,observation:x},retainEntry),p=publicUpdates.get(candidate);
+function preparePublicOrdinaryActivationFor({candidate,observation:x}={},retainEntry,entry1121=false){
+ const verified=verifyPublicOrdinaryCreatedFor({candidate,observation:x},retainEntry,entry1121),p=publicUpdates.get(candidate);
  const plan=prepareExistingVersionDeployment({versions:x.versions,deployments:x.deployments,now:x.now,activeNumber:p.priorNumber,createdNumber:verified.createdVersion,activeVersionHash:p.pins.activeVersionHash,createdVersionHash:verified.createdVersionHash,activeDeploymentHash:p.pins.activeDeploymentHash,versionCount:x.versions.result.length,deploymentCount:x.deployments.result.deployments.length});
  publicActivations.set(plan,{p,id:x.created.id,rollback:false});
  return plan;
@@ -1009,16 +1068,26 @@ function preparePublicOrdinaryRecovery({input,workerId,observation:x,pins,recove
  return plan;
 }
 function verifyPublicOrdinaryActivation(options){return verifyPublicOrdinaryActivationFor(options,false)}
-function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},retainEntry){
+function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},retainEntry,entry1121=false,recoverLate1121=false){
  const a=publicActivations.get(plan);
- if(!a||Boolean(a.p.retainEntry)!==retainEntry)fail('PUBLIC_ACTIVATION_SCOPE');
+ if(!a||Boolean(a.p.retainEntry)!==retainEntry||Boolean(a.p.entry1121)!==entry1121)fail('PUBLIC_ACTIVATION_SCOPE');
  const {p,rollback}=a,expected=rollback?p.old:p.expected,v=x?.version;
  if(publicSnapshot({...p,x,expected,entrySchemaPrepared:retainEntry,entryCronPrepared:retainEntry})!==p.schemaDigest||v?.id!==(rollback?p.priorId:a.id)||v.number!==(rollback?p.priorNumber:p.priorNumber+1))fail('PUBLIC_ACTIVATION_SCOPE');
- publicActive(x,v,expected);publicVersion(v,expected,rollback?p.priorCode:p.code,rollback?p.priorTag:p.tag,p.main);
+ publicActive(x,v,expected);publicVersion(v,expected,rollback?p.priorCode:p.code,rollback?p.priorTag:p.tag,rollback?(p.priorMain||p.main):p.main);
+ // #1121: the provider's deployment time, not readback time, is the
+ // forward cutoff. A verified on-time switch can be read later; rollback
+ // remains possible after the reward boundary.
+ let late1121=false;
+ if(entry1121&&!rollback){
+  const deployedAt=Date.parse(x.deployments?.result?.deployments?.[0]?.created_on),boundary=Date.parse(p.activationAt);
+  if(!Number.isFinite(deployedAt)||!Number.isFinite(boundary))fail('ENTRY_1121_DEPLOYMENT_BOUNDARY');
+  late1121=deployedAt>=boundary;
+  if(late1121&&!recoverLate1121)fail('ENTRY_1121_DEPLOYMENT_BOUNDARY');
+ }
  const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore,now:x.now});
  if(rollback){const {rollbackPlan,...safe}=transition;return Object.freeze({...safe,state:'public-code-rollback-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false});}
  publicActivations.set(transition.rollbackPlan,{...a,rollback:true});
- return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
+ return Object.freeze({...transition,state:late1121?'entry-1121-late-deployment-recovery-only':'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={prepareOffline1121RollbackFromObservation,prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};

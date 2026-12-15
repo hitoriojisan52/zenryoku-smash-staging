@@ -33,11 +33,11 @@ on:
         required: true
         type: string
       v14_match_operation:
-        description: 'Separately approved #1091 code-only update from V14 or restore V14. No configuration writes.'
+        description: 'Fixed separately approved #1091 V14 update/rollback or #1121 V16 update/rollback. No D1 writes.'
         required: false
         type: choice
         default: 'none'
-        options: ['none', 'update', 'rollback']
+        options: ['none', 'update', 'rollback', 'v16_update', 'v16_rollback']
       ordinary_public_update:
         description: 'One separately approved ordinary public code update; existing public URL, Cron, D1 and LINE settings unchanged.'
         required: false
@@ -160,7 +160,7 @@ jobs:
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
       (inputs.v14_match_operation == 'none' ||
-        ((inputs.v14_match_operation == 'update' || inputs.v14_match_operation == 'rollback') &&
+        ((inputs.v14_match_operation == 'update' || inputs.v14_match_operation == 'rollback' || inputs.v14_match_operation == 'v16_update' || inputs.v14_match_operation == 'v16_rollback') &&
          inputs.entry_menu_recovery == 'none' && inputs.entry_line_catalog == 'none' &&
          !inputs.entry_recovery && !inputs.entry_public_update &&
          !inputs.ordinary_public_update && !inputs.ordinary_closed_update &&
@@ -191,6 +191,13 @@ jobs:
         with:
           ref: b6ea18d1559bbc2f4342a0fa9e686947072fbb7c
           path: v14-match-accepted-source
+          persist-credentials: false
+      - name: Check out the accepted #1121 application source
+        if: ${{ inputs.v14_match_operation == 'v16_update' }}
+        uses: actions/checkout@v4
+        with:
+          ref: 8ba56194bc7d87e05bd2fb8e836c44bb78d9de25
+          path: v16-accepted-source
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

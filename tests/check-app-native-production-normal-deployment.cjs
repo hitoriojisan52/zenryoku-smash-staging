@@ -442,6 +442,121 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const laterRollbackAt=laterDeployAt+1000,laterRolled={...cronAfter,versions:laterCreated.versions,deployments:deps([di(21,laterRollbackAt,781),...laterHistory]),now:laterRollbackAt};
  const laterRollback=pub.verifyOfflineEntryOrdinaryActivation({plan:laterObserved.rollbackPlan,observation:laterRolled,notBefore:laterDeployAt});
  assert.equal(laterRollback.activeVersion,21);assert.equal(laterRollback.schemaPreserved,true);assert.equal(laterRollback.state,'public-code-rollback-observed');
+ // #1121 distinct offline upload, activation and exact prior-version rollback.
+ const tools1121=require('../scripts/app-native-production-1121.cjs'),module1121=require('../scripts/app-native-production-normal-package.cjs').entry1121ModuleName,boundary1121='2030-01-01T15:00:00.000Z';
+ const {DatabaseSync}=require('node:sqlite');
+ const sampleDb1121=new DatabaseSync(':memory:');
+ try{
+  sampleDb1121.exec(require('node:fs').readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/my-smash-sample-candidate.sql'),'utf8'));
+  const sampleResult={...sampleDb1121.prepare(tools1121.sampleCatalogQuery.sql).get()};
+  assert.deepEqual(sampleResult,{scanned:24,slots:24,staticSlots:24,selectable:24});
+  const body={success:true,result:[{}, {success:true,results:[sampleResult],meta:{rows_read:48,rows_written:0}}]};
+  assert.equal(tools1121.verifySampleCatalog(body).staticSlots,24);
+  for(const x of [{scanned:1001},{scanned:23},{slots:101},{staticSlots:23},{selectable:0}])assert.throws(()=>tools1121.verifySampleCatalog({...body,result:[{}, {...body.result[1],results:[{...sampleResult,...x}]}]}));
+ }finally{sampleDb1121.close()}
+ const code1121=laterCode+'\n// isolated 1121 fixture',pack1121={...laterPack,main:module1121,modules:{[module1121]:code1121},bytes:Buffer.byteLength(code1121),digest:hash(code1121),activationAt:boundary1121};
+ const args1121={...laterArgs,pack:pack1121,activationAt:boundary1121};
+ const pre1121=pub.prepareOffline1121Preflight(args1121),upload1121=pub.prepareOffline1121Upload(args1121),meta1121=JSON.parse(await upload1121.form.get('metadata').text());
+ const bindings1121=[...laterBindings,...Object.entries(tools1121.proposedBindings(boundary1121)).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name));
+ assert.deepEqual([...pre1121.changedBindingNames].sort(),['ZS_APP_PRODUCTION_REVISION',...Object.keys(tools1121.proposedBindings(boundary1121))].sort());
+ assert.equal(meta1121.keep_assets,true);assert.equal(meta1121.main_module,module1121);assert.equal(meta1121.bindings.filter(b=>b.type==='inherit').length,7);
+ assert.deepEqual(meta1121.bindings.filter(b=>b.type!=='inherit'),bindings1121.filter(b=>b.type!=='secret_text'));
+ assert.equal(await upload1121.form.get(module1121).text(),code1121);
+ assert.equal(pre1121.remoteAuthorized,false);assert.equal(upload1121.deploymentAllowed,false);
+ assert.throws(()=>pub.prepareOfflineEntryOrdinaryUpload(args1121),/PACKAGE/);
+ assert.throws(()=>pub.prepareOffline1121Upload(laterArgs),/PACKAGE/);
+ assert.throws(()=>pub.prepareOffline1121Preflight({...args1121,activationAt:'2030-01-02T15:00:00.000Z'}));
+ const version1121={...laterVersion,main_module:module1121,annotations:{'workers/tag':upload1121.tag},modules:[{...laterVersion.modules[0],name:module1121,content_base64:Buffer.from(code1121).toString('base64')}],resources:{bindings:bindings1121}};
+ const created1121={...laterCreated,created:version1121,createdBindings:bindings1121};
+ const after1121={...laterAfter,created:version1121,createdBindings:bindings1121,version:version1121,activeVersion:version1121,bindings:bindings1121,settings:{bindings:bindings1121}};
+ assert.equal(pub.verifyOffline1121Created({candidate:upload1121,observation:created1121}).createdVersion,22);
+ assert.throws(()=>pub.verifyOfflineEntryOrdinaryCreated({candidate:upload1121,observation:created1121}));
+ assert.throws(()=>pub.prepareOffline1121Activation({candidate:laterUpload,observation:laterCreated}));
+ assert.throws(()=>pub.prepareOffline1121Activation({candidate:upload1121,observation:{...created1121,createdBindings:laterBindings}}));
+ assert.throws(()=>pub.prepareOffline1121Activation({candidate:upload1121,observation:{...created1121,now:Date.parse(boundary1121)}}));
+ const activation1121=pub.prepareOffline1121Activation({candidate:upload1121,observation:created1121});
+ assert.deepEqual(JSON.parse(activation1121.body),JSON.parse(laterActivation.body));
+ assert.throws(()=>pub.verifyOfflineEntryOrdinaryActivation({plan:activation1121,observation:after1121,notBefore:laterCreatedAt}));
+ const observed1121=pub.verifyOffline1121Activation({plan:activation1121,observation:after1121,notBefore:laterCreatedAt});
+ assert.equal(observed1121.activeVersion,22);assert.equal(observed1121.schemaPreserved,true);
+ assert.throws(()=>pub.verifyOffline1121Activation({plan:observed1121.rollbackPlan,observation:{...laterRolled,bindings:bindings1121},notBefore:laterDeployAt}));
+ const rolled1121=pub.verifyOffline1121Activation({plan:observed1121.rollbackPlan,observation:laterRolled,notBefore:laterDeployAt});
+ assert.equal(rolled1121.activeVersion,21);assert.equal(rolled1121.schemaPreserved,true);assert.equal(rolled1121.remoteAuthorized,false);
+ // P2: compare real deployment time, not observation time. Equality is rejected.
+ const cutoff1121=Date.parse(boundary1121);
+ for(const at of [cutoff1121,cutoff1121+1000]){
+  const late={...after1121,deployments:deps([di(22,at,780),...entryHistory]),now:at+1000};
+  assert.throws(()=>pub.verifyOffline1121Activation({plan:activation1121,observation:late,notBefore:laterCreatedAt}),/ENTRY_1121_DEPLOYMENT_BOUNDARY/);
+ }
+ const delayed=pub.verifyOffline1121Activation({plan:activation1121,observation:{...after1121,now:cutoff1121+1000},notBefore:laterCreatedAt});
+ assert.equal(delayed.activeVersion,22);
+ const rollbackLateAt=cutoff1121+2000;
+ const rollbackLate={...laterRolled,deployments:deps([di(21,rollbackLateAt,781),...laterHistory]),now:rollbackLateAt};
+ assert.equal(pub.verifyOffline1121Activation({plan:delayed.rollbackPlan,observation:rollbackLate,notBefore:cutoff1121+1000}).activeVersion,21);
+ // Reconstruct in a fresh run without an opaque saved plan. Historical
+ // version/inventory views are rechecked against the actual active snapshot.
+ const source1121={runId:100,jobId:101,revision:laterRevision,activationAt:boundary1121,priorVersionHash:laterPins.activeVersionHash,priorDeploymentHash:laterPins.activeDeploymentHash,
+  createdVersionHash:observed1121.versionHash,deploymentHash:observed1121.deploymentHash,packageDigest:pack1121.digest,assetDigest:pack1121.pdf.digest,
+  startedAt:cronAfter.now,uploadIntentAt:cronAfter.now,deployIntentAt:laterCreatedAt,endedAt:laterDeployAt};
+ const recovery1121={...args1121,observation:{...after1121,now:cutoff1121+1000},priorVersion:cronAfter.version,priorActiveVersion:cronAfter.activeVersion,source:source1121};
+ const reconstructed1121=pub.prepareOffline1121RollbackFromObservation(recovery1121);
+ assert.equal(reconstructed1121.lateActivation,false);assert.equal(reconstructed1121.newApprovalRequired,true);assert.equal(reconstructed1121.remoteAuthorized,false);
+ assert.deepEqual(JSON.parse(reconstructed1121.plan.body),JSON.parse(delayed.rollbackPlan.body));
+ assert.equal(pub.verifyOffline1121Activation({plan:reconstructed1121.plan,observation:rollbackLate,notBefore:cutoff1121+1000}).activeVersion,21);
+ for(const patch of [{source:{...source1121,deploymentHash:'0'.repeat(64)}},{source:{...source1121,deployIntentAt:laterDeployAt+1}},{source:{...source1121,packageDigest:'0'.repeat(64)}},{priorVersion:laterVersion},{priorActiveVersion:laterVersion},{observation:{...recovery1121.observation,bindings:laterBindings}},{observation:{...recovery1121.observation,schedules:entryAfter.schedules}}])assert.throws(()=>pub.prepareOffline1121RollbackFromObservation({...recovery1121,...patch}));
+ // Known provider activation at/after cutoff remains a failure for normal
+ // verification, but can be rolled back from exact, independent history.
+ {
+  const boundary='2026-12-05T15:00:00.000Z',cutoff=Date.parse(boundary),start=cutoff-120000,createdAt=start+1000,intent=start+2000,deployedAt=cutoff+1000;
+  const pack={...pack1121,activationAt:boundary},args={...args1121,pack,activationAt:boundary,before:{...cronAfter,now:start}};
+  const upload=pub.prepareOffline1121Upload(args),bindings=[...laterBindings,...Object.entries(tools1121.proposedBindings(boundary)).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name));
+  const v={...version1121,created_on:new Date(createdAt).toISOString(),annotations:{'workers/tag':upload.tag},resources:{bindings}};
+  const created={...args.before,versions:laterCreated.versions,created:v,createdBindings:bindings,now:createdAt};
+  const history=[di(22,deployedAt,780),...entryHistory];
+  const current={...after1121,created:v,createdBindings:bindings,version:v,activeVersion:v,bindings,settings:{bindings},deployments:deps(history),now:deployedAt+1000};
+  const activation=pub.prepareOffline1121Activation({candidate:upload,observation:created});
+  assert.throws(()=>pub.verifyOffline1121Activation({plan:activation,observation:current,notBefore:intent}),/ENTRY_1121_DEPLOYMENT_BOUNDARY/);
+  const source={...source1121,activationAt:boundary,startedAt:start,uploadIntentAt:start,deployIntentAt:intent,endedAt:deployedAt+500};
+  const restore=pub.prepareOffline1121RollbackFromObservation({...args,observation:current,priorVersion:cronAfter.version,priorActiveVersion:cronAfter.activeVersion,source});
+  assert.equal(restore.lateActivation,true);assert.equal(restore.newApprovalRequired,true);
+  const rolled={...laterRolled,deployments:deps([di(21,deployedAt+2000,781),...history]),now:deployedAt+2000};
+  assert.equal(pub.verifyOffline1121Activation({plan:restore.plan,observation:rolled,notBefore:current.now}).activeVersion,21);
+ }
+ console.log('PRODUCTION_1121_OFFLINE_ROLLBACK_RECONSTRUCTED: exact historical versions, source commitments, late switch recovery-only, new approval required PASS');
+ console.log('PRODUCTION_1121_OFFLINE_TRANSITION: exact predecessor, four additions, inherited secrets, immutable version rollback, cutoff and old mode isolation PASS');
+ // Same two-mutation bounded executor, with entirely fake I/O, no credentialed CLI path.
+ const {createOffline1121UpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+ for(const scenario of ['success','deny-upload','deny-deploy','unknown-upload','unknown-deploy','cron-drift','quota-denied','reserve-denied','deadline']){
+  let tick=cronAfter.now;const writes=[],permits=[],reports=[];
+  const isDeadline=scenario==='deadline',boundary=isDeadline?'2026-12-05T15:00:00.000Z':boundary1121;
+  const selectedPack=isDeadline?{...pack1121,activationAt:boundary}:pack1121;
+  const selectedArgs={...args1121,pack:selectedPack,activationAt:boundary};
+  const start1121=isDeadline?Date.parse(boundary)-90000:cronAfter.now;
+  tick=start1121;
+  const before1121={...cronAfter,now:start1121};
+  const testUpload=pub.prepareOffline1121Upload({...selectedArgs,before:before1121}),testMeta=JSON.parse(await testUpload.form.get('metadata').text());
+  const selectedBindings=[...laterBindings,...Object.entries(tools1121.proposedBindings(boundary)).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name));
+  const createdAt1121=isDeadline?start1121+1000:laterCreatedAt,deployAt1121=isDeadline?start1121+2000:laterDeployAt;
+  const selectedVersion={...version1121,created_on:new Date(createdAt1121).toISOString(),annotations:{'workers/tag':testUpload.tag},resources:{bindings:selectedBindings}};
+  const selectedCreated={...created1121,now:createdAt1121,created:selectedVersion,createdBindings:selectedBindings};
+  const selectedAfter={...after1121,now:deployAt1121,created:selectedVersion,createdBindings:selectedBindings,version:selectedVersion,activeVersion:selectedVersion,bindings:selectedBindings,settings:{bindings:selectedBindings},deployments:deps([di(22,deployAt1121,780),...entryHistory])};
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const measure=async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:scenario==='quota-denied'?5000000:200,rowsWritten:10,withinReserve:scenario!=='quota-denied'},worker:{observedAt,day,requests:10,withinReserve:true}};};
+  const run=createOffline1121UpdateSequence({...selectedArgs,authorize,measure,clock:()=>tick,report:(phase,data)=>reports.push({phase,data}),
+   authorizeEntryMutation:async(phase,w)=>{permits.push(phase);assert.equal(w.packageDigest,selectedPack.digest);assert.equal(w.revision,laterRevision);assert.equal(w.activationAt,boundary);return !(scenario==='deny-upload'&&phase==='UPLOAD'||scenario==='deny-deploy'&&phase==='DEPLOY')},
+   readBefore:async()=>before1121,readCreated:async()=>scenario==='cron-drift'?{...selectedCreated,schedules:entryAfter.schedules}:selectedCreated,readAfter:async()=>selectedAfter,
+   request:async(url,o,kind)=>{assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');if(kind==='PUBLIC_UPLOAD'){assert.ok(url.endsWith('/versions?bindings_inherit=strict'));writes.push('UPLOAD');assert.deepEqual(JSON.parse(await o.body.get('metadata').text()),testMeta);tick=createdAt1121;if(scenario==='unknown-upload')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:vId(22),number:22}});}
+    assert.equal(kind,'PUBLIC_DEPLOY');assert.ok(url.endsWith('/deployments'));writes.push('DEPLOY');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(22),percentage:100}]});tick=deployAt1121;if(scenario==='unknown-deploy')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:laterHistory[0].id}});},
+   publicGet:async(url,o)=>{assert.equal(o.method,'GET');return url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}):Response.json({ok:false,error:'unauthorized'},{status:401});},
+   fresh:async()=>{if(isDeadline&&permits.includes('DEPLOY'))tick=Date.parse(boundary)-59000;return {name:'fixture',remaining:100,seconds:60,at:tick}},reserve:()=>scenario!=='reserve-denied'});
+  if(scenario==='success'){const v=await run();assert.equal(v.state,'entry-1121-update-offline-verified');assert.equal(v.configurationWrites,0);assert.equal(v.versionBindingAdditions,4);assert.equal(v.rowsWritten,0);assert.equal(v.remoteAuthorized,false);assert.deepEqual(permits,['UPLOAD','DEPLOY']);}
+  else if(isDeadline)await assert.rejects(run,/ENTRY_1121_MUTATION_BOUNDARY/);
+  else await assert.rejects(run);
+  assert.deepEqual(writes,['deny-upload','quota-denied','reserve-denied'].includes(scenario)?[]:['deny-deploy','cron-drift','unknown-upload','deadline'].includes(scenario)?['UPLOAD']:['UPLOAD','DEPLOY'],scenario);
+  if(scenario!=='success'&&writes.length)assert.ok(reports.some(x=>x.phase==='PUBLIC_STOP_NO_RETRY'&&x.data.retryAllowed===false));
+  await assert.rejects(run,/REPEAT_NO_RETRY/);
+ }
+ console.log('PRODUCTION_1121_OFFLINE_EXECUTION: shared strict quota and REST, per-phase authority, deadline, no resend and two bounded mock mutations PASS');
  // Run the same bounded sequence with mocked quota/transport, never live.
  const {createOfflineEntryOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
  for(const scenario of ['success','deny-upload','deny-deploy','unknown-deploy','cron-drift']){

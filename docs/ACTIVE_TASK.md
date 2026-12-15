@@ -2,6 +2,12 @@
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
+- **#1121 GEN36**：GEN35 `8ba56194bc7d87e05bd2fb8e836c44bb78d9de25` CI2/2・独立評価0・8/8復元合格。固定V15 #59証跡と上記app SHAを基準に、既存production-normal-closedの排他的選択肢 v16_update/v16_rollback、別kind/構造化本人承認/permit/Environment/旧全権限・quota・REST・排他、別run sourceログからの復旧、匿名sample catalog前提（raw履歴1001件未満、24初期slot、選択可1以上、実画像bytes非取得）を接続する候補。build日時は固定app SHAのcommitter時刻、更新/復帰の専用許可・旧許可拒否を模擬回帰。旧#1091経路保持、実本番操作/permit発行なし。最新版CI/独立評価/保全未完。本番開始境界・実素材未確認・別承認必須。
+
+- **#1121 GEN35**：#1134 c15ca57f のCI2/2成功（49600100248/49600100237）・独立保全7/7復元一致。Codex P2 4933650185：開始境界以降の配備結果が合格し得る。実配備created_on厳密未満を要求し、遅延読戻しと期限後の旧版復帰を保持。既存共有実行sequenceへの明示1121オフライン接続、60秒request窓と固定開始境界、各phase認可・70%/reserve・REST・非再送を維持。架空成功・拒否・未知・期限の回帰を追加。CLI/live権限未接続。d1d268c4 は独立再評価0・source/UI回帰成功、全CI終結待ち。別runで現行版/旧版・履歴・source intent/ACK commitmentsから不変版復帰planを再構築するoffline契約を追加、期限後に実際に切替が起きた場合も通常成功と区別し復帰のみ可能。再upload禁止・別承認必須、実行器のsource run/job/本人承認実照合は後続。最新CI・独立再評価・保全・限定接続は未完。実本番操作なし。
+
+- **#1121 GEN34 V16候補（未統合）**：[本人承認7743231108](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121#issuecomment-7743231108)、具体案7743123776、GEN32 #16本番匿名読取成功7741497982（39同期記録・7未リンク・Cron6/6、再送禁止）。main `a09fcc915fd044384dc7c36a277610f2a4553067`、実本番V15 b6ea18d1 / #59、production管理ref ff560791維持。専用枝 `task/1121-v16-production-offline`・draft #1134：旧本番生成を不変とし、承認済大会当番/履歴/通知/ランク/称号の新しい限定生成候補、4設定＋revisionの差分、固定JST境界、別module名の実bundle候補と架空回帰。旧実行器は新module拒否。実行器への接続・V15厳密前提・素材前提・独立評価・復帰契約・保全・全CI未完。本番反映/実読取/設定変更は別承認、既存安全条件維持、正式開始日未確定。
+
 - **#1121 GEN29**：v5本人4/4実機合格7740547867、#1091実本番run49239302010 / job151483135118 success 12/14 17:04 JST、実V15 b6ea18d1・14 versions/13 deployments・3Cron・本人合格7692185538（production ref ff560791不変）。旧V14診断の固定前提は陳腐化、#13の停止詳細は未確定。専用枝 `task/1121-entry-inspect-v15` で現行証跡pinのみ更新、旧permit不可。V14→V15の実同期コード/DB/設定変更なし、SQL/Cron/権限/70%/reserve/排他は維持。CI/独立評価/保全・再調査未完。実本番書込/LINE/配備禁止。
 - **#1121 GEN27 読取診断**：#13 run49571869493 terminal failure、共用INVENTORYエラーでDB/版一覧を区別できない（実SQL/Cron未実施）。既存固定件数・対象・認可・quota不変、匿名件数/ページ情報・段階別エラーのみ改善。旧permit消費済・再送禁止。候補枝 `task/1121-entry-inspect-inventory`、CI/評価/保全/新規実行未完。v5 #1131 CI4/4、main adb67dc6、検証配備49572551481進行。
 - **#1121 GEN26 v5**：本人承認 [7739327144](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121#issuecomment-7739327144)、本番読取 #13 許可7739351952（本番変異なし）。専用枝 `task/1121-my-smash-v5` の承認済みUI差分：固定%幅、初期全折畳み/遅延取得、次段階1%以上のみ挑戦中、上位/0%/未集計はその他、対戦実績と月別活動入替。既存128称号/権限/集計維持。CI/独立保全/検証配備未完、読取終結前main統合禁止。
