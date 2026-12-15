@@ -4,6 +4,7 @@ import {messagingReady} from './line-messaging.mjs';
 import {runtimeStatusEnvironment,runtimeStatusCronEnabled} from './runtime-identity.mjs';
 import {mySmashPoolReady,mySmashPoolQuery} from './my-smash-store.mjs';
 import {autoMemberPendingSql} from './my-smash-member-init.mjs';
+import {entryRewardActivationAt} from './tournament-entry-rewards.mjs';
 const first=async(db,sql,...args)=>{const q=db.prepare(sql);const r=await (args.length?q.bind(...args):q).first();if(!r)throw Error('unavailable');return r;};
 const bool=v=>v===0||v===1;
 const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -127,7 +128,9 @@ export async function readSystemStatus({db,env,features,now,buildInfo}){
  }catch{add('entryMenu','大会リッチメニュー自動同期','unknown','同期記録を確認できません。');}
  const rewards=entry&&cron&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&features.smash&&features.smashStore;
  if(!rewards)add('entryRewards','大会出場チケット自動付与','stopped','自動付与設定が無効です。');
- else try{const r=await first(db,'SELECT MAX(awarded_at) AS at FROM app_entry_reward_receipts');add('entryRewards','大会出場チケット自動付与','configured','次回 '+nextSlot(now,0)+'。'+(stamp(r.at)?'最終付与 '+stamp(r.at)+'。':'付与記録なし。')+'実行自体は未確認。');}catch{add('entryRewards','大会出場チケット自動付与','unknown','付与記録を確認できません。');}
+ else if(!entryRewardActivationAt(env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM))add('entryRewards','大会出場チケット自動付与','warning','正式開始日時が未設定または不正のため付与を停止します。');
+ else if(now.toISOString()<env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM)add('entryRewards','大会出場チケット自動付与','configured','開始予定 '+stamp(env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM)+'。開始前は付与しません。');
+ else try{const r=await first(db,'SELECT MAX(awarded_at) AS at FROM app_entry_reward_receipts');add('entryRewards','大会出場チケット自動付与','configured','対象：'+stamp(env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM)+' 以降に開催日終了。過去分遡及なし。次回 '+nextSlot(now,0)+'。'+(stamp(r.at)?'最終付与 '+stamp(r.at)+'。':'付与記録なし。')+'実行自体は未確認。');}catch{add('entryRewards','大会出場チケット自動付与','unknown','付与記録を確認できません。');}
  configured('smash','マイ☆スマッシュ',features.smash,features.smashPublic?'登録済み現役会員に公開。':'利用範囲はサーバーの公開条件に従います。');
  if(!features.smash||!features.smashStore||!features.smashWrites){
   add('gacha','ガチャ','stopped','ガチャの書込機能が無効です。');add('tickets','チケット新規獲得','stopped','チケットの書込機能が無効です。');
