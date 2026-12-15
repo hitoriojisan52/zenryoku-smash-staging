@@ -472,7 +472,51 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>pub.verifyOffline1121Activation({plan:observed1121.rollbackPlan,observation:{...laterRolled,bindings:bindings1121},notBefore:laterDeployAt}));
  const rolled1121=pub.verifyOffline1121Activation({plan:observed1121.rollbackPlan,observation:laterRolled,notBefore:laterDeployAt});
  assert.equal(rolled1121.activeVersion,21);assert.equal(rolled1121.schemaPreserved,true);assert.equal(rolled1121.remoteAuthorized,false);
- console.log('PRODUCTION_1121_OFFLINE_TRANSITION: exact predecessor, four additions, inherited secrets, immutable version rollback and old mode isolation PASS');
+ // P2: compare real deployment time, not observation time. Equality is rejected.
+ const cutoff1121=Date.parse(boundary1121);
+ for(const at of [cutoff1121,cutoff1121+1000]){
+  const late={...after1121,deployments:deps([di(22,at,780),...entryHistory]),now:at+1000};
+  assert.throws(()=>pub.verifyOffline1121Activation({plan:activation1121,observation:late,notBefore:laterCreatedAt}),/ENTRY_1121_DEPLOYMENT_BOUNDARY/);
+ }
+ const delayed=pub.verifyOffline1121Activation({plan:activation1121,observation:{...after1121,now:cutoff1121+1000},notBefore:laterCreatedAt});
+ assert.equal(delayed.activeVersion,22);
+ const rollbackLateAt=cutoff1121+2000;
+ const rollbackLate={...laterRolled,deployments:deps([di(21,rollbackLateAt,781),...laterHistory]),now:rollbackLateAt};
+ assert.equal(pub.verifyOffline1121Activation({plan:delayed.rollbackPlan,observation:rollbackLate,notBefore:cutoff1121+1000}).activeVersion,21);
+ console.log('PRODUCTION_1121_OFFLINE_TRANSITION: exact predecessor, four additions, inherited secrets, immutable version rollback, cutoff and old mode isolation PASS');
+ // Same two-mutation bounded executor, with entirely fake I/O, no credentialed CLI path.
+ const {createOffline1121UpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+ for(const scenario of ['success','deny-upload','deny-deploy','unknown-upload','unknown-deploy','cron-drift','quota-denied','reserve-denied','deadline']){
+  let tick=cronAfter.now;const writes=[],permits=[],reports=[];
+  const isDeadline=scenario==='deadline',boundary=isDeadline?'2026-12-05T15:00:00.000Z':boundary1121;
+  const selectedPack=isDeadline?{...pack1121,activationAt:boundary}:pack1121;
+  const selectedArgs={...args1121,pack:selectedPack,activationAt:boundary};
+  const start1121=isDeadline?Date.parse(boundary)-90000:cronAfter.now;
+  tick=start1121;
+  const before1121={...cronAfter,now:start1121};
+  const testUpload=pub.prepareOffline1121Upload({...selectedArgs,before:before1121}),testMeta=JSON.parse(await testUpload.form.get('metadata').text());
+  const selectedBindings=[...laterBindings,...Object.entries(tools1121.proposedBindings(boundary)).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name));
+  const createdAt1121=isDeadline?start1121+1000:laterCreatedAt,deployAt1121=isDeadline?start1121+2000:laterDeployAt;
+  const selectedVersion={...version1121,created_on:new Date(createdAt1121).toISOString(),annotations:{'workers/tag':testUpload.tag},resources:{bindings:selectedBindings}};
+  const selectedCreated={...created1121,now:createdAt1121,created:selectedVersion,createdBindings:selectedBindings};
+  const selectedAfter={...after1121,now:deployAt1121,created:selectedVersion,createdBindings:selectedBindings,version:selectedVersion,activeVersion:selectedVersion,bindings:selectedBindings,settings:{bindings:selectedBindings},deployments:deps([di(22,deployAt1121,780),...entryHistory])};
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const measure=async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:scenario==='quota-denied'?5000000:200,rowsWritten:10,withinReserve:scenario!=='quota-denied'},worker:{observedAt,day,requests:10,withinReserve:true}};};
+  const run=createOffline1121UpdateSequence({...selectedArgs,authorize,measure,clock:()=>tick,report:(phase,data)=>reports.push({phase,data}),
+   authorizeEntryMutation:async(phase,w)=>{permits.push(phase);assert.equal(w.packageDigest,selectedPack.digest);assert.equal(w.revision,laterRevision);assert.equal(w.activationAt,boundary);return !(scenario==='deny-upload'&&phase==='UPLOAD'||scenario==='deny-deploy'&&phase==='DEPLOY')},
+   readBefore:async()=>before1121,readCreated:async()=>scenario==='cron-drift'?{...selectedCreated,schedules:entryAfter.schedules}:selectedCreated,readAfter:async()=>selectedAfter,
+   request:async(url,o,kind)=>{assert.equal(o.method,'POST');assert.equal(o.redirect,'manual');if(kind==='PUBLIC_UPLOAD'){assert.ok(url.endsWith('/versions?bindings_inherit=strict'));writes.push('UPLOAD');assert.deepEqual(JSON.parse(await o.body.get('metadata').text()),testMeta);tick=createdAt1121;if(scenario==='unknown-upload')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:vId(22),number:22}});}
+    assert.equal(kind,'PUBLIC_DEPLOY');assert.ok(url.endsWith('/deployments'));writes.push('DEPLOY');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(22),percentage:100}]});tick=deployAt1121;if(scenario==='unknown-deploy')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:laterHistory[0].id}});},
+   publicGet:async(url,o)=>{assert.equal(o.method,'GET');return url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}):Response.json({ok:false,error:'unauthorized'},{status:401});},
+   fresh:async()=>{if(isDeadline&&permits.includes('DEPLOY'))tick=Date.parse(boundary)-59000;return {name:'fixture',remaining:100,seconds:60,at:tick}},reserve:()=>scenario!=='reserve-denied'});
+  if(scenario==='success'){const v=await run();assert.equal(v.state,'entry-1121-update-offline-verified');assert.equal(v.configurationWrites,0);assert.equal(v.versionBindingAdditions,4);assert.equal(v.rowsWritten,0);assert.equal(v.remoteAuthorized,false);assert.deepEqual(permits,['UPLOAD','DEPLOY']);}
+  else if(isDeadline)await assert.rejects(run,/ENTRY_1121_MUTATION_BOUNDARY/);
+  else await assert.rejects(run);
+  assert.deepEqual(writes,['deny-upload','quota-denied','reserve-denied'].includes(scenario)?[]:['deny-deploy','cron-drift','unknown-upload','deadline'].includes(scenario)?['UPLOAD']:['UPLOAD','DEPLOY'],scenario);
+  if(scenario!=='success'&&writes.length)assert.ok(reports.some(x=>x.phase==='PUBLIC_STOP_NO_RETRY'&&x.data.retryAllowed===false));
+  await assert.rejects(run,/REPEAT_NO_RETRY/);
+ }
+ console.log('PRODUCTION_1121_OFFLINE_EXECUTION: shared strict quota and REST, per-phase authority, deadline, no resend and two bounded mock mutations PASS');
  // Run the same bounded sequence with mocked quota/transport, never live.
  const {createOfflineEntryOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
  for(const scenario of ['success','deny-upload','deny-deploy','unknown-deploy','cron-drift']){

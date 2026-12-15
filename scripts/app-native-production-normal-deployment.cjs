@@ -1035,6 +1035,13 @@ function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},ret
  const {p,rollback}=a,expected=rollback?p.old:p.expected,v=x?.version;
  if(publicSnapshot({...p,x,expected,entrySchemaPrepared:retainEntry,entryCronPrepared:retainEntry})!==p.schemaDigest||v?.id!==(rollback?p.priorId:a.id)||v.number!==(rollback?p.priorNumber:p.priorNumber+1))fail('PUBLIC_ACTIVATION_SCOPE');
  publicActive(x,v,expected);publicVersion(v,expected,rollback?p.priorCode:p.code,rollback?p.priorTag:p.tag,rollback?(p.priorMain||p.main):p.main);
+ // #1121: the provider's deployment time, not readback time, is the
+ // forward cutoff. A verified on-time switch can be read later; rollback
+ // remains possible after the reward boundary.
+ if(entry1121&&!rollback){
+  const deployedAt=Date.parse(x.deployments?.result?.deployments?.[0]?.created_on),boundary=Date.parse(p.activationAt);
+  if(!Number.isFinite(deployedAt)||!Number.isFinite(boundary)||deployedAt>=boundary)fail('ENTRY_1121_DEPLOYMENT_BOUNDARY');
+ }
  const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore,now:x.now});
  if(rollback){const {rollbackPlan,...safe}=transition;return Object.freeze({...safe,state:'public-code-rollback-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false});}
  publicActivations.set(transition.rollbackPlan,{...a,rollback:true});

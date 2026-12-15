@@ -1021,6 +1021,9 @@ function createPublicOrdinaryUpdateSequence(options){return createPublicUpdateSe
 function createOfflineEntryPublicUpdateSequence(options){return createPublicUpdateSequence(options,true)}
 // Subsequent updates reuse the same bounded offline sequence, never the initial publication grant.
 function createOfflineEntryOrdinaryUpdateSequence(options){return createPublicUpdateSequence(options,'retain')}
+// #1121 offline fixture-only sequence. No CLI selection or new authority.
+// All existing quota, REST, per-phase approval and no-retry gates are reused.
+function createOffline1121UpdateSequence(options){return createPublicUpdateSequence(options,'entry1121')}
 function v14MatchRuntimePins(w,targetHash=w.targetHash){
  return {targetHash,sourceRevision:w.priorRevision,activeVersionHash:w.priorVersionHash,activeDeploymentHash:w.priorDeploymentHash,
   packageDigest:w.priorPackageDigest,assetDigest:w.assetDigest,activeNumber:w.activeNumber,versionCount:w.versionCount,deploymentCount:w.deploymentCount,
@@ -1112,10 +1115,15 @@ async function readPublicUpdateHealth({origin,authorize,publicGet,window}){
  const denied=await read('/d1-app/v1/auth/session',401);
  if(denied?.ok!==false||denied.error!=='unauthorized')fail('PUBLIC_ANONYMOUS');
 }
-function createPublicUpdateSequence({input,workerId,pack,pins,recovery,entryResume,readPolicy,authorize,authorizeEntryMutation,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={},entryMode){
+function createPublicUpdateSequence({input,workerId,pack,pins,activationAt,recovery,entryResume,readPolicy,authorize,authorizeEntryMutation,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={},entryMode){
  if(entryMode&&(recovery!==undefined||typeof authorizeEntryMutation!=='function')||entryResume!==undefined&&(entryMode!==true||recovery!==undefined))fail('ENTRY_SEQUENCE_SCOPE');
- const retain=entryMode==='retain';
- const prepare=retain?prepareOfflineEntryOrdinaryUpload:entryMode?prepareOfflineEntryReleaseUpload:preparePublicOrdinaryUpdate,verifyCreated=retain?verifyOfflineEntryOrdinaryCreated:entryMode?verifyOfflineEntryReleaseCreated:verifyPublicOrdinaryCreated,prepareActivation=retain?prepareOfflineEntryOrdinaryActivation:entryMode?prepareOfflineEntryReleaseActivation:preparePublicOrdinaryActivation,verifyActivation=retain?verifyOfflineEntryOrdinaryActivation:entryMode?verifyOfflineEntryReleaseActivation:verifyPublicOrdinaryActivation;
+ const retain=entryMode==='retain',entry1121=entryMode==='entry1121';
+ const v16=entry1121?require('./app-native-production-normal-deployment.cjs'):null;
+ if(entry1121){
+  require('./app-native-production-1121.cjs').proposedBindings(activationAt);
+  if(pack?.activationAt!==activationAt||recovery!==undefined||entryResume!==undefined||readPolicy!==undefined)fail('ENTRY_1121_SEQUENCE_SCOPE');
+ }
+ const prepare=entry1121?v16.prepareOffline1121Upload:retain?prepareOfflineEntryOrdinaryUpload:entryMode?prepareOfflineEntryReleaseUpload:preparePublicOrdinaryUpdate,verifyCreated=entry1121?v16.verifyOffline1121Created:retain?verifyOfflineEntryOrdinaryCreated:entryMode?verifyOfflineEntryReleaseCreated:verifyPublicOrdinaryCreated,prepareActivation=entry1121?v16.prepareOffline1121Activation:retain?prepareOfflineEntryOrdinaryActivation:entryMode?prepareOfflineEntryReleaseActivation:preparePublicOrdinaryActivation,verifyActivation=entry1121?v16.verifyOffline1121Activation:retain?verifyOfflineEntryOrdinaryActivation:entryMode?verifyOfflineEntryReleaseActivation:verifyPublicOrdinaryActivation;
  if([authorize,authorize?.assertLocal,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock,report].some(v=>typeof v!=='function'))fail('PUBLIC_SEQUENCE_SCOPE');
  const target=validateProductionTarget(input),prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/';
  let attempted=false;
@@ -1130,7 +1138,7 @@ function createPublicUpdateSequence({input,workerId,pack,pins,recovery,entryResu
   const initial=await strictQuota();await auth();verifyCombinedQuota(initial,window(),readPolicy);
   await health();
   const before=snapshot(await readBefore()),recovering=recovery!==undefined||entryResume!==undefined,retained=entryResume?.witness??recovery;
-  const candidate=recovering?{sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:retained.packageDigest,assetDigest:retained.assetDigest}:prepare({input,workerId,before,pack,pins});
+  const candidate=recovering?{sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:retained.packageDigest,assetDigest:retained.assetDigest}:prepare({input,workerId,before,pack,pins,...(entry1121?{activationAt}:{})});
   // Mutation calls are fixed to these two exact paths; never retry, issue
   // setup/configuration changes, or automatically roll back a live system.
   let phase=recovering?'CREATED_READBACK':'UPLOAD',sent=0;
@@ -1139,10 +1147,13 @@ function createPublicUpdateSequence({input,workerId,pack,pins,recovery,entryResu
    if(plan?.path!==path||plan.method!=='POST'||(upload?!(plan.form instanceof FormData):typeof plan.body!=='string'))fail('PUBLIC_REQUEST_SCOPE');
    await auth();
    const q=await strictQuota();await auth();
-   if(entryMode&&await authorizeEntryMutation(phase,Object.freeze({revision:target.revision,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest}))!==true)fail('ENTRY_MUTATION_AUTHORITY');
+   if(entryMode&&await authorizeEntryMutation(phase,Object.freeze({revision:target.revision,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,...(entry1121?{activationAt}:{})}))!==true)fail('ENTRY_MUTATION_AUTHORITY');
    if(reserve(remaining+1,upload?36:18)!==true)fail('PUBLIC_BUDGET');
    const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window(),readPolicy);authorize.assertLocal();
    const at=window();
+   // Reserve the entire existing 60s request window before the fixed cutoff.
+   // A late provider switch is independently rejected on readback; no retry.
+   if(entry1121&&at+60000>=Date.parse(activationAt))fail('ENTRY_1121_MUTATION_BOUNDARY');
    report('PUBLIC_'+phase+'_INTENT',{sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,...(entryMode?{intentAt:at}:{})});
    sent++;
    let response,body;
@@ -1182,7 +1193,7 @@ function createPublicUpdateSequence({input,workerId,pack,pins,recovery,entryResu
    phase='HEALTH';await auth();await health();
    phase='FINAL_QUOTA';await strictQuota();await auth();
    const {rollbackPlan,...safe}=observed;
-   return Object.freeze({...safe,...(entryMode===true?{activationEvidence:observed}:{}),state:retain?'entry-ordinary-code-update-offline-verified':entryMode?'entry-code-update-offline-verified':'public-code-update-verified',healthVerified:true,unauthenticatedRefused:true,versionUploads:recovering?0:1,deploymentPosts:1,configurationWrites:0,rowsWritten:0,realDeviceVerified:false,remoteAuthorized:false,retryAllowed:false});
+   return Object.freeze({...safe,...(entryMode===true?{activationEvidence:observed}:{}),state:entry1121?'entry-1121-update-offline-verified':retain?'entry-ordinary-code-update-offline-verified':entryMode?'entry-code-update-offline-verified':'public-code-update-verified',healthVerified:true,unauthenticatedRefused:true,versionUploads:recovering?0:1,deploymentPosts:1,configurationWrites:0,...(entry1121?{versionBindingAdditions:4,activationAt}:{}),rowsWritten:0,realDeviceVerified:false,remoteAuthorized:false,retryAllowed:false});
   }catch(e){
    if(sent)report('PUBLIC_STOP_NO_RETRY',{phase,mutationAttempts:sent,retryAllowed:false});
    throw e;
@@ -2881,5 +2892,5 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
 Object.assign(module.exports,{v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
