@@ -55,6 +55,18 @@ module.exports=async function(){
  const beforeDue=await readSystemStatus({db,env,features,now:new Date('2026-11-30T03:09:59.999Z')}),afterDue=await readSystemStatus({db,env,features,now:new Date('2026-11-30T03:10:00Z')});
  assert.equal(beforeDue.items.find(x=>x.key==='noticeRun').state,'unknown');assert.equal(afterDue.items.find(x=>x.key==='noticeRun').state,'warning');assert.match(afterDue.items.find(x=>x.key==='noticeRun').reason,/本日の配信予定時間/);
  sql.exec("INSERT INTO app_entry_notice_settings VALUES('admin:M-TEST',1); INSERT INTO app_entry_menu_sync VALUES('entry',1,1,0); INSERT INTO app_entry_tournaments VALUES('T-FIX',1); INSERT INTO app_entry_schedule_options VALUES('T-FIX','2026-12-01'); INSERT INTO app_entry_notice_delivery VALUES('decision','unknown','2026-11-29T12:00:00.000Z'); INSERT INTO app_entry_reward_receipts VALUES('2026-11-29T12:00:00.000Z'); UPDATE app_notification_settings SET group_enabled=1; INSERT INTO app_notification_runs VALUES('2026-11-29','2026-11-29T03:00:00.000Z','done','[]');");
+ // Actual developer-only recipient: same predicate as sendCommittedBusinessNotice.
+ const {adminRecipientEligibleSql}=await import('../d1-staging/app-native/notifications.mjs');
+ const eligible=()=>sql.prepare('SELECT COUNT(*) n FROM members m WHERE '+adminRecipientEligibleSql('application')).get().n;
+ // The fixture already has exactly one active admin. Elevation does not
+ // create a recipient exemption or require a second admin.
+ assert.equal(eligible(),1);assert.equal((await get(env)).application.state,'configured');
+ const pref=sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'notification.setting','M-TEST','2026-11-29T10:00:00.000Z','notifications:admin:application:M-TEST',?)");
+ pref.run('OP-NOTICE-OFF',JSON.stringify({response:{kind:'adminApplication',memberId:'M-TEST',enabled:false,version:1}}));
+ assert.equal(eligible(),0);assert.equal((await get(env)).application.state,'stopped');
+ pref.run('OP-NOTICE-ON',JSON.stringify({response:{kind:'adminApplication',memberId:'M-TEST',enabled:true,version:2}}));
+ assert.equal(eligible(),1);assert.equal((await get(env)).application.state,'configured');
+ sql.exec("DELETE FROM operation_audit WHERE operation_id IN ('OP-NOTICE-OFF','OP-NOTICE-ON')");
  const full={...env,APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:'2026-11-29T15:00:00.000Z'};
  s=await get(full);assert.equal(s.entryApplication.state,'configured');assert.match(s.entryApplication.reason,/個別ON 1名/);assert.equal(s.entryDecision.state,'warning');assert.equal(s.entryMenu.state,'configured');assert.match(s.entryMenu.reason,/処理待ち 1名/);assert.match(s.entryMenu.reason,/期待：大会メニュー/);assert.match(s.entryMenu.reason,/記録上の同期先：大会メニュー。/);assert.equal(s.entryRewards.state,'configured');assert.match(s.entryRewards.reason,/最終付与/);assert.match(s.entryRewards.reason,/過去分遡及なし/);assert.equal(s.noticeRun.state,'healthy');assert.match(s.noticeRun.reason,/LINE到達は未確認/);assert.equal(s.group.state,'configured');assert.match(s.group.reason,/2026\/12\/25.*12:00:00/);
  sql.exec("UPDATE app_entry_schedule_options SET event_date='2026-11-30'");s=await get(full);assert.match(s.entryMenu.reason,/期待：通常メニュー/);assert.match(s.entryMenu.reason,/記録上の同期先：大会メニュー（切替待ち）/);sql.exec("UPDATE app_entry_schedule_options SET event_date='2026-12-01'");
