@@ -54,14 +54,48 @@ export async function readMyMatches({db,verifiedLineSubject:sub,body:b,now=new D
  return {activeDigest,year:b.year,matches,anonymousPairs,anonymousOpponents,peers:[...peers.values()].sort((a,b)=>b.pairs-a.pairs||b.opponents-a.opponents||a.memberId.localeCompare(b.memberId)),sessions,nextBefore:refs.length>4?refs[3].practice_date:null};
 }
 
-/** All active-member achievements, read-only. One verified revision per
- * practice, not one lifetime history per member. Bound the work per call;
- * exceeding the ceiling is explicitly unavailable, never a partial count. */
-const titlePracticeLimit=48,titleBytesLimit=2*1024*1024;
-const titleManifest="SELECT p.practice_id,p.practice_date,s.active_revision_id,s.session_version,s.settings_version,(SELECT json_group_array(participant_id) FROM (SELECT a.participant_id FROM attendances a JOIN members m ON m.member_id=a.participant_id AND m.active=1 WHERE a.practice_id=p.practice_id AND a.category<>'visitor' AND a.attending=1 ORDER BY a.participant_id)) AS eligible,(SELECT COUNT(*) FROM match_delete_archive_chunks a WHERE a.practice_id=p.practice_id AND a.status<>'completed') AS pending FROM practices p JOIN match_sessions s ON s.practice_id=p.practice_id WHERE p.enabled=1 AND p.practice_date BETWEEN '2000-01-01' AND ? AND datetime(p.practice_date||' '||p.end_time,'-9 hours')<=datetime(?) AND EXISTS(SELECT 1 FROM attendances a JOIN members m ON m.member_id=a.participant_id AND m.active=1 WHERE a.practice_id=p.practice_id AND a.category<>'visitor' AND a.attending=1) ORDER BY p.practice_date DESC,p.practice_id LIMIT "+(titlePracticeLimit+1);
-export async function readMatchTitleRows({db,memberId:id,verifiedLineSubject:sub,now=new Date()}={}){
- if(!safeId(id)||typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub))fail('forbidden');
- const args=[appNativeNowJst(now),now.toISOString()];
+/** All active-member achievements, read-only. Each practice is verified once
+ * across the bounded pages. Only an encrypted, actor-bound cursor leaves the
+ * server until a complete, consistent snapshot is available. No DB writes. */
+const titlePracticeLimit=1000,titleMemberLimit=128,titlePageSize=4,titleCursorLimit=16000,titleCursorMs=15*60*1000;
+const titleManifest="SELECT p.practice_id,p.practice_date,s.active_revision_id,s.session_version,s.settings_version,(SELECT c.sha256 FROM match_revision_chunks c WHERE c.practice_id=p.practice_id AND c.revision_id=s.active_revision_id AND c.chunk_index=1) AS revision_sha,(SELECT json_group_array(participant_id) FROM (SELECT a.participant_id FROM attendances a JOIN members m ON m.member_id=a.participant_id AND m.active=1 WHERE a.practice_id=p.practice_id AND a.category<>'visitor' AND a.attending=1 ORDER BY a.participant_id)) AS eligible,(SELECT COUNT(*) FROM match_delete_archive_chunks a WHERE a.practice_id=p.practice_id AND a.status<>'completed') AS pending FROM practices p JOIN match_sessions s ON s.practice_id=p.practice_id WHERE p.enabled=1 AND p.practice_date BETWEEN '2000-01-01' AND ? AND datetime(p.practice_date||' '||p.end_time,'-9 hours')<=datetime(?) AND EXISTS(SELECT 1 FROM attendances a JOIN members m ON m.member_id=a.participant_id AND m.active=1 WHERE a.practice_id=p.practice_id AND a.category<>'visitor' AND a.attending=1) ORDER BY p.practice_date DESC,p.practice_id LIMIT "+(titlePracticeLimit+1);
+const TE=new TextEncoder(),TD=new TextDecoder();
+const cursorPattern=/^[A-Za-z0-9_-]+$/;
+const b64=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function unb64(s){
+ if(typeof s!=='string'||!cursorPattern.test(s)||s.length%4===1)throw Error('cursor');
+ return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+}
+const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+const titleHash=(refs,active)=>crypto.subtle.digest('SHA-256',TE.encode(JSON.stringify([refs.map(x=>[x.practice_id,x.practice_date,x.active_revision_id,x.session_version,x.settings_version,x.revision_sha,x.eligible,x.pending]),active.map(x=>[x.member_id,x.display_name])]))).then(hex);
+async function cursorKey(secret){
+ if(typeof secret!=='string'||secret.length<32)fail('unavailable');
+ const h=await crypto.subtle.importKey('raw',TE.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return crypto.subtle.importKey('raw',await crypto.subtle.sign('HMAC',h,TE.encode('my-smash-match-title-cursor-v1')),'AES-GCM',false,['encrypt','decrypt']);
+}
+const cursorAad=(id,sub,tag)=>TE.encode(JSON.stringify(['my-smash-match-title-cursor-v1',id,sub,tag]));
+async function sealTitleCursor(state,secret,aad){
+ const iv=crypto.getRandomValues(new Uint8Array(12)),key=await cursorKey(secret);
+ const body=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,TE.encode(JSON.stringify(state))));
+ const token=b64(iv)+'.'+b64(body);if(token.length>titleCursorLimit)fail('unavailable');return token;
+}
+async function openTitleCursor(token,secret,aad){
+ if(typeof token!=='string'||token.length>titleCursorLimit||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))fail('invalid_input');
+ const key=await cursorKey(secret);
+ try{
+  const [a,b]=token.split('.'),iv=unb64(a),cipher=unb64(b);
+  if(iv.length!==12||b64(iv)!==a||b64(cipher)!==b)throw Error('cursor');
+  return JSON.parse(TD.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},key,cipher)));
+ }catch{fail('invalid_input');}
+}
+const mark=(bits,n,x,y)=>{const k=x*n+y;bits[k>>3]|=1<<(k&7);};
+const count=(bits,n,x)=>{let s=0;for(let y=0;y<n;y++){const k=x*n+y;if(bits[k>>3]&(1<<(k&7)))s++;}return s;};
+export async function readMatchTitlePage({db,memberId:id,verifiedLineSubject:sub,now=new Date(),cursor=null,auditHmacKey,sessionTag=''}={}){
+ if(!safeId(id)||typeof sub!=='string'||!/^U[0-9a-f]{32}$/i.test(sub)||typeof sessionTag!=='string')fail('forbidden');
+ const at=now.getTime(),args=[appNativeNowJst(now),now.toISOString()],aad=cursorAad(id,sub,sessionTag);
+ // Decode and authenticate before making any additional history reads.
+ const prior=cursor===null?null:await openTitleCursor(cursor,auditHmacKey,aad);
+ if(prior&&(!Number.isSafeInteger(prior.expires)||prior.expires<=at||prior.expires>at+titleCursorMs||typeof prior.hash!=='string'||!Number.isSafeInteger(prior.offset)||prior.offset<1||prior.offset%titlePageSize!==0))fail('conflict');
  const gate=q(db,"SELECT CASE WHEN EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1) AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) THEN 1 ELSE json_extract('MY_MATCH_TITLE_GUARD','$.ok') END AS authorized",id,sub);
  async function batch(ss){
   let r;try{r=await db.batch(ss);}catch{fail('unavailable');}
@@ -69,34 +103,42 @@ export async function readMatchTitleRows({db,memberId:id,verifiedLineSubject:sub
   return r.slice(1).map(x=>x.results);
  }
  const snapshot=()=>batch([gate,q(db,titleManifest,...args),q(db,activeQuery)]);
- const [refs,active]=await snapshot();
- if(active.length>1000||new Set(active.map(x=>x.member_id)).size!==active.length||!active.some(x=>x.member_id===id))fail('unavailable');
- if(refs.length>titlePracticeLimit)return null;
- if(new Set(refs.map(x=>x.practice_date)).size!==refs.length||refs.some(x=>!safeId(x.practice_id)||!validDate(x.practice_date)||x.pending!==0))fail('conflict');
- const rows=new Map(active.map(x=>[x.member_id,{member_id:x.member_id,matches:0,pairs:new Set(),opponents:new Set()}]));
- const names=new Map(active.map(x=>[x.member_id,x.display_name]));let size=0;
- for(let i=0;i<refs.length;i+=4){
-  const group=refs.slice(i,i+4),ids=group.map(x=>x.practice_id),ph=ids.map(()=>'?').join(',');
-  // Read only current revision chunks for these exact practice IDs. If any
-  // revision changes during the read, the existing verifier or final manifest
-  // comparison refuses the entire aggregate.
+ const [refs,active]=await snapshot(),n=active.length;
+ if(new Set(active.map(x=>x.member_id)).size!==n||!active.some(x=>x.member_id===id)||active.some(x=>!safeId(x.member_id)||typeof x.display_name!=='string'))fail('unavailable');
+ if(refs.length>titlePracticeLimit||n>titleMemberLimit){if(prior)fail('conflict');return {rows:null,cursor:null,limited:true};}
+ if(new Set(refs.map(x=>x.practice_date)).size!==refs.length||refs.some(x=>!safeId(x.practice_id)||!validDate(x.practice_date)||x.pending!==0||! /^[a-f0-9]{64}$/.test(x.revision_sha||'')))fail('conflict');
+ const hash=await titleHash(refs,active),bytes=Math.ceil(n*n/8),index=new Map(active.map((x,i)=>[x.member_id,i])),names=new Map(active.map(x=>[x.member_id,x.display_name]));
+ let offset=0,matches=Array(n).fill(0),pairs=new Uint8Array(bytes),opponents=new Uint8Array(bytes);
+ if(prior){
+  if(prior.hash!==hash||prior.offset>=refs.length||!Array.isArray(prior.matches)||prior.matches.length!==n||prior.matches.some(x=>!Number.isSafeInteger(x)||x<0))fail('conflict');
+  try{pairs=unb64(prior.pairs);opponents=unb64(prior.opponents);}catch{fail('conflict');}
+  if(pairs.length!==bytes||opponents.length!==bytes)fail('conflict');
+  offset=prior.offset;matches=prior.matches;
+ }
+ const group=refs.slice(offset,offset+titlePageSize);
+ if(group.length){
+  const ids=group.map(x=>x.practice_id),ph=ids.map(()=>'?').join(',');
   const [chunks]=await batch([gate,q(db,"SELECT c.* FROM match_revision_chunks c JOIN match_sessions s ON s.practice_id=c.practice_id AND s.active_revision_id=c.revision_id WHERE c.practice_id IN ("+ph+") ORDER BY c.practice_id,c.chunk_index LIMIT 193",...ids)]);
   if(chunks.length>192||chunks.some(x=>typeof x.state_json_chunk!=='string'))fail('conflict');
-  size+=chunks.reduce((n,x)=>n+new TextEncoder().encode(x.state_json_chunk).byteLength,0);if(size>titleBytesLimit)return null;
   for(const ref of group){
    let eligible;try{eligible=JSON.parse(ref.eligible);}catch{fail('conflict');}
-   if(!Array.isArray(eligible)||eligible.length>1000||new Set(eligible).size!==eligible.length||eligible.some(x=>!rows.has(x)))fail('conflict');
-   const state=await revision(chunks.filter(x=>x.practice_id===ref.practice_id),ref,ref.practice_id),roster=new Map(state.people.map(x=>[x.participationId,x])),allowed=new Set(eligible);
-   const peerOk=x=>roster.get(x).category!=='visitor'&&typeof names.get(x)==='string'&&!!names.get(x);
+   if(!Array.isArray(eligible)||eligible.length>n||new Set(eligible).size!==eligible.length||eligible.some(x=>!index.has(x)))fail('conflict');
+   const cs=chunks.filter(x=>x.practice_id===ref.practice_id);if(cs[0]?.sha256!==ref.revision_sha)fail('conflict');
+   const state=await revision(cs,ref,ref.practice_id),roster=new Map(state.people.map(x=>[x.participationId,x])),allowed=new Set(eligible);
+   const peerOk=x=>roster.get(x).category!=='visitor'&&index.has(x)&&!!names.get(x);
    for(const c of completedCourts(state,roster))for(const [team,other] of [[c.teamA,c.teamB],[c.teamB,c.teamA]])for(const x of team){
     if(!allowed.has(x)||roster.get(x).category==='visitor')continue;
-    const v=rows.get(x);v.matches++;
-    for(const y of team)if(y!==x&&peerOk(y))v.pairs.add(y);
-    for(const y of other)if(peerOk(y))v.opponents.add(y);
+    const xi=index.get(x);matches[xi]++;if(!Number.isSafeInteger(matches[xi]))fail('unavailable');
+    for(const y of team)if(y!==x&&peerOk(y))mark(pairs,n,xi,index.get(y));
+    for(const y of other)if(peerOk(y))mark(opponents,n,xi,index.get(y));
    }
   }
  }
- const [latest,current]=await snapshot();
- if(JSON.stringify(latest)!==JSON.stringify(refs)||await digest(current)!==await digest(active))fail('conflict');
- return [...rows.values()].map(x=>({member_id:x.member_id,matches:x.matches,pairs:x.pairs.size,opponents:x.opponents.size}));
+ const [latest,current]=await snapshot();if(await titleHash(latest,current)!==hash)fail('conflict');
+ const next=offset+group.length;
+ if(next<refs.length){
+  const state={hash,offset:next,expires:prior?.expires??at+titleCursorMs,matches,pairs:b64(pairs),opponents:b64(opponents)};
+  return {rows:null,cursor:await sealTitleCursor(state,auditHmacKey,aad),limited:false};
+ }
+ return {rows:active.map((x,i)=>({member_id:x.member_id,matches:matches[i],pairs:count(pairs,n,i),opponents:count(opponents,n,i)})),cursor:null,limited:false};
 }

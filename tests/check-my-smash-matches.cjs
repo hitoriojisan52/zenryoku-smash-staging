@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
- const {readMyMatches,readMatchTitleRows}=await import('../d1-staging/app-native/my-smash-matches.mjs');
+ const {readMyMatches,readMatchTitlePage}=await import('../d1-staging/app-native/my-smash-matches.mjs');
  const sql=new DatabaseSync(':memory:');
  try{
  for(const f of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',f),'utf8'));
@@ -41,18 +41,25 @@ module.exports=async function(){
  assert.doesNotMatch(JSON.stringify(mixed),/古い名前|非公開|V-1|V-2/);
  // The group aggregate agrees with individual lifetime pages and attendance
  // gates; a peer without current attendance still counts as a known peer.
- const titleCtx={db,memberId:'M-A',verifiedLineSubject:sub,now:ctx().now};
- const all=await readMatchTitleRows(titleCtx);
+ const titleCtx={db,memberId:'M-A',verifiedLineSubject:sub,now:ctx().now,auditHmacKey:'fixture-secret-'.repeat(4),sessionTag:'fixture-session'};
+ const first=await readMatchTitlePage(titleCtx);assert.equal(first.rows,null);assert.match(first.cursor,/^[\w-]+\.[\w-]+$/);assert.doesNotMatch(first.cursor,/M-A|M-B/);
+ await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor,sessionTag:'different'}),/invalid_input/);
+ await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor,memberId:'M-B',verifiedLineSubject:other}),/invalid_input/);
+ await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor.slice(0,-10)+'AAAAAAAAAA'}),/invalid_input/);
+ await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor,now:new Date(titleCtx.now.getTime()+16*60000)}),/conflict/);
+ async function allPages(){let x=await readMatchTitlePage(titleCtx),i=0;while(x.cursor){assert.equal(x.rows,null);assert.ok(++i<20);x=await readMatchTitlePage({...titleCtx,cursor:x.cursor});}return x.rows;}
+ const all=await allPages();
  assert.deepEqual(all.find(x=>x.member_id==='M-A'),{member_id:'M-A',matches:9,pairs:3,opponents:3});
  assert.deepEqual(all.find(x=>x.member_id==='M-B'),{member_id:'M-B',matches:0,pairs:0,opponents:0});
  sql.exec("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES('PR-MATCH-1','M-B','架空','member',1,'M-B')");
- const more=await readMatchTitleRows(titleCtx);
+ await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor}),/conflict/);
+ const more=await allPages();
  assert.deepEqual(more.find(x=>x.member_id==='M-B'),{member_id:'M-B',matches:1,pairs:1,opponents:1});
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");
- const retired=await readMatchTitleRows(titleCtx);assert.equal(retired.some(x=>x.member_id==='M-B'),false);assert.deepEqual(retired.find(x=>x.member_id==='M-A'),{member_id:'M-A',matches:9,pairs:2,opponents:2});
+ const retired=await allPages();assert.equal(retired.some(x=>x.member_id==='M-B'),false);assert.deepEqual(retired.find(x=>x.member_id==='M-A'),{member_id:'M-A',matches:9,pairs:2,opponents:2});
  sql.exec("UPDATE members SET active=1 WHERE member_id='M-B'");
  make(11,'2024-12-01',format(['M-A'],['M-B','M-C']));
- await assert.rejects(readMatchTitleRows(titleCtx),/unavailable/);
+ await assert.rejects(allPages(),/unavailable/);
  await assert.rejects(readMyMatches({...ctx(),body:{year:2024,before:null}}),/unavailable/);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");
  v=await readMyMatches(ctx());assert.equal(v.anonymousPairs,4);assert.equal(v.peers.length,1);assert.doesNotMatch(JSON.stringify(v),/M-B/);

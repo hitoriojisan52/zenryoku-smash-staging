@@ -1,6 +1,6 @@
 /** Lifetime read-only achievement projection; no grant ledger or ticket writes. */
 import {readActivityTitleRows} from './my-smash-activity.mjs';
-import {readMatchTitleRows} from './my-smash-matches.mjs';
+import {readMatchTitlePage} from './my-smash-matches.mjs';
 import {readEntryTitleSummary,entryTitleGroups} from './tournament-entry-rewards.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 import {nrCatalogVersionSql,nrExpected} from './my-smash-nr-catalog-state.mjs';
@@ -66,9 +66,20 @@ export async function readMySmashGameRows(db,id){
  if(rs.length!==1||rs[0]?.success!==true||!Array.isArray(rows)||rows.length>1000||new Set(rows.map(x=>x.member_id)).size!==rows.length||rows.some(x=>typeof x.member_id!=='string')||!rows.some(x=>x.member_id===id))fail('unavailable');
  return rows.map(x=>checkedGame(x));
 }
-export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStoreEnabled=false,entryTitlesEnabled=false}){
- if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
+function matchProjection(rows,id){
+ const own=rows?.find(x=>x.member_id===id)??{},earned={};
+ if(rows)for(const [,metric,,items] of groups)if(Object.hasOwn(own,metric))for(const [,threshold] of items)earned[metric+'-'+threshold]=rows.filter(x=>x[metric]>=threshold).length;
+ return {own,earned};
+}
+export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStoreEnabled=false,entryTitlesEnabled=false,auditHmacKey}){
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length&&!(Object.keys(b).length===1&&typeof b.matchTitleCursor==='string'&&b.matchTitleCursor.length<=16000))fail('invalid_input');
  await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding;
+ const matchArgs={db,memberId:id,verifiedLineSubject:s.sub,now,auditHmacKey,sessionTag:s.sh??''};
+ if(Object.hasOwn(b,'matchTitleCursor')){
+  const p=await readMatchTitlePage({...matchArgs,cursor:b.matchTitleCursor}),m=matchProjection(p.rows,id);
+  await assertMySmashAccess(raw,s);
+  return {ok:true,data:{matchTitlesComplete:p.rows!==null,matchTitleCursor:p.cursor,...(p.rows?{matchTitles:mySmashTitles(m.own).filter(t=>Object.hasOwn(m.earned,t.id)).map(t=>({id:t.id,progress:t.progress,earned:t.earned,earnedMembers:m.earned[t.id]}))}:{})}};
+ }
  const activityRows=await readActivityTitleRows({db,verifiedLineSubject:s.sub,now}),activity=activityRows.find(x=>x.member_id===id);
  if(!activity)fail('forbidden');
  const activityEarned={};for(const [,metric,,items] of groups)if(Object.hasOwn(activity,metric))for(const [,threshold] of items)activityEarned[metric+'-'+threshold]=activityRows.filter(x=>x[metric]>=threshold).length;
@@ -77,10 +88,8 @@ export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStor
   const rows=await readMySmashGameRows(db,id);game=rows.find(x=>x.member_id===id);
   for(const title of mySmashTitles(game))if(Object.hasOwn(game,title.metric)&&title.progress!==null)gameEarned[title.id]=rows.filter(x=>x[title.metric]>=title.threshold).length;
  }
- const matchRows=await readMatchTitleRows({db,memberId:id,verifiedLineSubject:s.sub,now});
- const match=matchRows?.find(x=>x.member_id===id)??{},matchEarned={};
- if(matchRows)for(const [,metric,,items] of groups)if(Object.hasOwn(match,metric))for(const [,threshold] of items)matchEarned[metric+'-'+threshold]=matchRows.filter(x=>x[metric]>=threshold).length;
+ const matchPage=await readMatchTitlePage(matchArgs),{own:match,earned:matchEarned}=matchProjection(matchPage.rows,id);
  const entry=entryTitlesEnabled?await readEntryTitleSummary(db,id,now):{metrics:{},earnedMembers:{}};
  await assertMySmashAccess(raw,s);
- return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity,...game,...match,...entry.metrics},entryTitlesEnabled).map(t=>({...t,...(Object.hasOwn(entry.earnedMembers,t.id)?{earnedMembers:entry.earnedMembers[t.id]}:Object.hasOwn(activityEarned,t.id)?{earnedMembers:activityEarned[t.id]}:Object.hasOwn(gameEarned,t.id)?{earnedMembers:gameEarned[t.id]}:Object.hasOwn(matchEarned,t.id)?{earnedMembers:matchEarned[t.id]}:{})})),gameAvailable:mySmashStoreEnabled,matchTitlesComplete:matchRows!==null}};
+ return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity,...game,...match,...entry.metrics},entryTitlesEnabled).map(t=>({...t,...(Object.hasOwn(entry.earnedMembers,t.id)?{earnedMembers:entry.earnedMembers[t.id]}:Object.hasOwn(activityEarned,t.id)?{earnedMembers:activityEarned[t.id]}:Object.hasOwn(gameEarned,t.id)?{earnedMembers:gameEarned[t.id]}:Object.hasOwn(matchEarned,t.id)?{earnedMembers:matchEarned[t.id]}:{})})),gameAvailable:mySmashStoreEnabled,matchTitlesComplete:matchPage.rows!==null,matchTitleCursor:matchPage.cursor,matchTitlesLimited:matchPage.limited}};
 }
