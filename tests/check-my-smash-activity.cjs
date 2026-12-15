@@ -43,6 +43,11 @@ module.exports=async function(){
  assert.equal((await readMyActivity(ctx({year:null,before:null}))).totals.practices,3);
  assert.equal((await readMyActivity(ctx(year,other))).totals.practices,1);
  assert.equal((await readMyActivity(ctx(year,sub,'2026-11-26T02:00:00.000Z'))).totals.practices,3);
+ const ex=await readMyActivity({...ctx({year:2025,before:null}),includeExtras:true,storeEnabled:true});assert.equal(ex.nextPractice.date,'2026-11-26');assert.equal(ex.nextPractice.startTime,'09:00');assert.equal(ex.ticketBalance,0);
+ const after=await readMyActivity({...ctx(year,sub,'2026-11-26T02:00:00.000Z'),includeExtras:true});assert.equal(after.nextPractice.date,'2026-11-27');assert.equal(Object.hasOwn(after,'ticketBalance'),false);
+ const otherEx=await readMyActivity({...ctx(year,other),includeExtras:true});assert.equal(otherEx.nextPractice,null);
+ const page=await readMyActivity({...ctx({year:2026,before:'2026-11-02'}),includeExtras:true});assert.equal(Object.hasOwn(page,'nextPractice'),false);
+ await assert.rejects(readMyActivity({...ctx({...year,tournamentBefore:['2026-11-01','APP-1']}),includeExtras:true}),/invalid_input/);
  assert.equal((await readMyActivity(ctx({year:2026,before:'2026-11-02'}))).history.length,1);
  await assert.rejects(readMyActivity(ctx({...year,memberId:'M-B'})),/invalid_input/);
  await assert.rejects(readMyActivity(ctx(year,'U'+'c'.repeat(32))),/forbidden/);

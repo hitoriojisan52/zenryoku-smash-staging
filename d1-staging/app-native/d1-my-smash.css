@@ -304,3 +304,12 @@ body[data-sky-theme] #smashManagedUr details{background:transparent;border-color
 #smashTitlesRows .smash-title-row progress::-webkit-progress-bar{background:#e1e9ef;border-radius:8px}
 #smashTitlesRows .smash-title-row progress::-webkit-progress-value{background:var(--meter);border-radius:8px}
 #smashTitlesRows .smash-title-row progress::-moz-progress-bar{background:var(--meter);border-radius:8px}
+
+#smashContent .smash-next{background:linear-gradient(145deg,#e9f8ff,#fff);border-color:var(--sky-border,#b9ddeb)}
+#smashContent .smash-next-date{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 0 4px;border-bottom:1px solid var(--sky-border,#b9ddeb);padding-bottom:4px;color:#125484}
+#smashContent .smash-next-date strong{font-size:clamp(17px,5vw,24px);font-style:italic;font-weight:900;white-space:nowrap}#smashContent .smash-next-date span{font-size:13px;white-space:nowrap;font-weight:700}
+#smashContent .smash-next .attendance-calendar-final-row{align-items:center;gap:4px}#smashContent .smash-next .attendance-calendar-link{margin:0;width:auto}
+#smashContent #smashTournamentHistory .smash-line span:last-child{flex:0 1 auto;text-align:right;max-width:45%;overflow-wrap:anywhere}
+#smashEntryNavigation:empty{display:none}#smashEntryNavigation:not(:empty){margin-top:6px}
+#smashCalendarDialog #smashCalendarFallback{display:block;box-sizing:border-box;text-align:center;white-space:normal;overflow-wrap:anywhere;margin:5px 0 0}
+#smashCalendarDialog #smashCalendarFallback[hidden]{display:none!important}
