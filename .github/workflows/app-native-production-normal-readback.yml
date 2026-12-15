@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       entry_menu_inspect:
-        description: 'One owner-approved anonymous V14 entry menu and Cron read-only inspection.'
+        description: 'One owner-approved anonymous V15 entry menu and Cron read-only inspection.'
         required: false
         type: boolean
         default: false
