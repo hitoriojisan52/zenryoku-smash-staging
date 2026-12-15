@@ -1,6 +1,6 @@
 /** Lifetime read-only achievement projection; no grant ledger or ticket writes. */
 import {readMyActivity} from './my-smash-activity.mjs';
-import {readEntryTitleMetrics,entryTitleGroups} from './tournament-entry-rewards.mjs';
+import {readEntryTitleSummary,entryTitleGroups} from './tournament-entry-rewards.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 import {nrCatalogVersionSql,nrExpected} from './my-smash-nr-catalog-state.mjs';
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -22,7 +22,7 @@ const groups=[
 ];
 const metricLabel={practices:'練習参加',matches:'完了試合',pairs:'有効会員',venues:'利用会場',duty:'当番',shuttle:'シャトル担当',tournaments:'大会当番',visitors:'ビジター招致',draws:'累積抽選',lr:'LR初獲得',catalog:'N/R図鑑',entryEvents:'大会参加',entryPartners:'大会パートナー',entryDisciplines:'大会種目'};
 export function mySmashTitles(metrics,entryTitlesEnabled=false){
- return (entryTitlesEnabled?[...groups,...entryTitleGroups]:groups).flatMap(([category,metric,unit,items])=>items.map(([name,threshold])=>{const progress=metrics[metric]??null;if(progress!==null&&!valid(progress))fail('unavailable');return {id:metric+'-'+threshold,category,name,metric,threshold,condition:metric==='lr'?'LRカードを初獲得':metricLabel[metric]+' '+threshold+unit,progress,earned:progress===null?null:progress>=threshold};}));
+ return (entryTitlesEnabled?[...groups,...entryTitleGroups]:groups).flatMap(([category,metric,unit,items])=>items.map(([name,threshold])=>{const progress=metrics[metric]??null;if(progress!==null&&!valid(progress))fail('unavailable');return {id:metric+'-'+threshold,category,name,metric,threshold,condition:metric==='lr'?'LRカードを初獲得':(metricLabel[metric]??(metric==='entryBoth'?'シングルス・ダブルス':metric==='entrySingles'?'シングルス参加':metric==='entryDoubles'?'ダブルス参加':metric.startsWith('entryRank')?metric.slice(9)+'出場':metric.startsWith('entryType')?metric.slice(9)+'出場':metric))+' '+threshold+unit,progress,earned:progress===null?null:progress>=threshold};}));
 }
 // The full collection and legacy title subset are deliberately distinct until
 // the new achievement thresholds are explicitly approved. No reward mutation.
@@ -41,7 +41,7 @@ export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStor
  if(mySmashStoreEnabled){
   game=await readMySmashGameMetrics(db,id);
  }
- const entry=entryTitlesEnabled?await readEntryTitleMetrics(db,id,now):{};
+ const entry=entryTitlesEnabled?await readEntryTitleSummary(db,id,now):{metrics:{},earnedMembers:{}};
  await assertMySmashAccess(raw,s);
- return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity.totals,...game,...entry},entryTitlesEnabled).map(t=>game.nrVersion===2&&t.metric==='catalog'?{...t,condition:'従来36種類の図鑑 '+t.threshold+'種'}:t),gameAvailable:mySmashStoreEnabled}};
+ return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity.totals,...game,...entry.metrics},entryTitlesEnabled).map(t=>({...t,...(game.nrVersion===2&&t.metric==='catalog'?{condition:'従来36種類の図鑑 '+t.threshold+'種'}:{}),...(Object.hasOwn(entry.earnedMembers,t.id)?{earnedMembers:entry.earnedMembers[t.id]}:{})})),gameAvailable:mySmashStoreEnabled}};
 }

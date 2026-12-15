@@ -11,7 +11,7 @@ module.exports=async function(assets){
  await $('smashTitlesMore').handlers.click();assert.equal(calls.length,6);assert.equal($('smashTitlesMore').hidden,true);assert.ok(names('Earned').includes('コートマスター'));assert.ok(names('Next').includes('ナイスパートナー'));assert.equal(allRows().filter(x=>x.className?.startsWith('smash-title-row')).length,30);
  const earned=$('smashTitlesEarnedRows').children.find(x=>x.children[0]?.textContent==='コートマスター');assert.equal(earned.children[3].children[0].value,100);
  $('smashTitlesEarned').open=true;$('smashTitlesEarned').handlers.toggle();assert.equal(calls.length,6);
- entryEnabled=true;n=4;await $('smashTitlesRefresh').handlers.click();assert.equal(allRows().filter(x=>x.className?.startsWith('smash-title-row')).length,37);assert.equal($('smashTitlesEarned').open,true);
+ entryEnabled=true;n=4;await $('smashTitlesRefresh').handlers.click();assert.equal(allRows().filter(x=>x.className?.startsWith('smash-title-row')).length,61);assert.equal($('smashTitlesEarned').open,true);
  deny=true;await $('smashTitlesRefresh').handlers.click();assert.equal(allRows().length,0);deny=false;
  wait=new Promise(r=>finish=r);const p=$('smashTitlesRefresh').handlers.click();window.SMD1MySmashTitles.clear();finish();await p;assert.equal(allRows().length,0);
  console.log('My Smash titles UI: lazy, all-time, bounded pages, deduped partners, incomplete/close/error cleanup PASS');

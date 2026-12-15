@@ -11,7 +11,7 @@
  function controls(){refresh.disabled=!enabled||busy;more.disabled=!enabled||busy;more.hidden=!data||complete||cursor===null;}
  function clear(){serial++;enabled=false;busy=false;data=null;cursor=null;revision=null;matches=0;peers=new Set();complete=false;clearRows();status('neutral','');controls();}
  function ready(){enabled=true;controls();if([details,$('smashTitlesEarned'),$('smashTitlesOther')].some(d=>d.open)&&!data)load();}
- function valid(v){return v&&Array.isArray(v.titles)&&v.titles.length===(v.entryTitlesAvailable===true?37:30)&&new Set(v.titles.map(x=>x.id)).size===v.titles.length&&v.titles.every(x=>typeof x.name==='string'&&typeof x.category==='string'&&typeof x.condition==='string'&&typeof x.metric==='string'&&num(x.threshold)&&x.threshold>0&&(x.progress===null?x.earned===null:num(x.progress)&&x.earned===(x.progress>=x.threshold)));}
+ function valid(v){return v&&Array.isArray(v.titles)&&v.titles.length===(v.entryTitlesAvailable===true?61:30)&&new Set(v.titles.map(x=>x.id)).size===v.titles.length&&v.titles.every(x=>typeof x.name==='string'&&typeof x.category==='string'&&typeof x.condition==='string'&&typeof x.metric==='string'&&num(x.threshold)&&x.threshold>0&&(x.progress===null?x.earned===null:num(x.progress)&&x.earned===(x.progress>=x.threshold)));}
  function render(){
   clearRows();
   const next=new Map(),items=data.titles.map(x=>{
