@@ -60,6 +60,7 @@ module.exports=async function(){
  const eligible=()=>sql.prepare('SELECT COUNT(*) n FROM members m WHERE '+adminRecipientEligibleSql('application')).get().n;
  // The fixture already has exactly one active admin. Elevation does not
  // create a recipient exemption or require a second admin.
+ sql.prepare('INSERT INTO app_developer_accounts(member_id,phrase_hash,elevated,role_version) VALUES(?,?,1,1)').run('M-TEST','a'.repeat(64));
  assert.equal(eligible(),1);assert.equal((await get(env)).application.state,'configured');
  const pref=sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'notification.setting','M-TEST','2026-11-29T10:00:00.000Z','notifications:admin:application:M-TEST',?)");
  pref.run('OP-NOTICE-OFF',JSON.stringify({response:{kind:'adminApplication',memberId:'M-TEST',enabled:false,version:1}}));
