@@ -1237,13 +1237,24 @@ function retained1121Historical(x,ds){
  if(deployments.result_info!==undefined)deployments.result_info={page:1,count:ds.length,total_count:ds.length,total_pages:1};
  return {...x,deployments};
 }
-function prepareOffline1121RetainedRollback({input,workerId,observation:x,pins,source}={}){
+function prepareOffline1121RetainedRollback({input,workerId,observation:x,pins,source,lateWitness}={}){
  const ds=x?.deployments?.result?.deployments;
  if(!plainObject(source)||!eq(Object.keys(source).sort(),['deploymentHash','deployIntentAt','endedAt','startedAt'].sort())||
  !hex(source.deploymentHash)||![source.startedAt,source.deployIntentAt,source.endedAt,x?.now].every(Number.isSafeInteger)||
  !(pins?.deployIntentAt+60000<=source.startedAt&&source.startedAt<=source.deployIntentAt&&source.deployIntentAt+60000<Date.parse(pins.activationAt)&&source.deployIntentAt<=source.endedAt&&source.endedAt<=x.now)||
  !Array.isArray(ds)||ds.length!==14||deploymentPin(ds[0].id)!==source.deploymentHash||
- !(Date.parse(ds[0].created_on)>=source.deployIntentAt&&Date.parse(ds[0].created_on)<=source.endedAt))fail('ENTRY_1121_RETAINED_ROLLBACK_SOURCE');
+ !(Date.parse(ds[0].created_on)>=source.deployIntentAt&&Date.parse(ds[0].created_on)<=x.now))fail('ENTRY_1121_RETAINED_ROLLBACK_SOURCE');
+ const deployedAt=Date.parse(ds[0].created_on);
+ // No fabricated job end. A late deployment requires a separate immutable
+ // owner observation, bound to the fresh rollback approval/permit. The real
+ // stable provider inventory must independently match every relevant field.
+ if(deployedAt>source.endedAt){
+  if(!plainObject(lateWitness)||!eq(Object.keys(lateWitness).sort(),['deploymentHash','deployedAt','observedAt','recordedAt','approvedAt','sourceEndedAt','versionHash'].sort())||
+   lateWitness.deploymentHash!==source.deploymentHash||lateWitness.versionHash!==pins.createdVersionHash||
+   lateWitness.sourceEndedAt!==source.endedAt||lateWitness.deployedAt!==deployedAt||
+   ![lateWitness.observedAt,lateWitness.recordedAt,lateWitness.approvedAt].every(Number.isSafeInteger)||
+   !(deployedAt<=lateWitness.observedAt&&lateWitness.observedAt<=lateWitness.recordedAt&&lateWitness.recordedAt<=lateWitness.approvedAt&&lateWitness.approvedAt<=x.now))fail('ENTRY_1121_RETAINED_LATE_WITNESS');
+ }else if(lateWitness!==undefined)fail('ENTRY_1121_RETAINED_LATE_WITNESS');
  const proof=verify1121Readback({...x,pins});
  if(!['v16-active-observed','v16-late-active-observed'].includes(proof.state)||proof.activeVersion!==16||proof.activeDeploymentHash!==source.deploymentHash)fail('ENTRY_1121_RETAINED_ROLLBACK_STATE');
  const schemaDigest=retained1121Schema({input,workerId,x,pins,active:16});

@@ -2,6 +2,8 @@
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
+- **#1121 GEN60**：#1139 GEN59全CI 3/3成功、Codex再評価P1 4935818439（source job終了後の遅延有効化）。保持V16専用rollbackのみ、失敗した復旧run/job/元upload/audit/別本人approval・permitに追加の不変owner観測記録IDを固定し、実配備hash・時刻・版・対象・時系列を二重の安定した本番読取で照合。実job終了時刻の改変禁止。既存通常rollback/前進境界/無料枠/非再送不変、遅延時も別本番承認必須。実本番操作なし。最新CI/独立再評価・保全・統合/検証配備を確認するまで未完成。
+
 - **#1121 GEN59**：GEN58 #1139 の固定基準から、旧#60 uploadと新規retained activationの別run証跡を検証する専用rollback契約を追加。既存v16_rollbackの別kind・本人approval/permit・元監査・新run/job/intent/ACKまたは明示失敗・全履歴・両不変版・schema/strict V15 settings・quota/REST/非再送。従来の同一run rollback契約は不変。実行は別承認、実本番未変更。最新CI・独立評価・独立保全・統合/検証配備を確認するまで未完成。
 
 - **#1121 GEN58**：GEN57本人承認 7747178860、監査証跡 7747134809（#60 POST deployment failure HTTP500）、#27 readback 49624731450 で V15 active/V16 retained を確認。main 0a04f5fed6b68b6ad97662bf21c12ffe9a71832c 起点、PR #1139 / task/1121-v16-retained-activation。固定V16を再uploadせず専用の別承認・単回permit・環境・排他・実測quota/reserve・REST・履歴と不変コード/設定/schema照合・境界・非再送を維持する候補。実本番操作は未承認・未実行。CI/独立品質評価、復旧後のV15切戻し経路適合、統合・検証配備が残る。元の#60等の再送禁止は不変。

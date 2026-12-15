@@ -1055,7 +1055,8 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
   const {productionEntrySchemaPlan}=require('../scripts/app-native-production-entry-schema.cjs');
   const {retained1121Audit}=require('../scripts/app-native-production-normal-deployment.cjs');
   const execRev='f'.repeat(40),recoveryAt=Date.parse('2026-12-15T19:35:00Z'),priorId=publicPriorId,nextId=publicNextId,activeDeployment=publicHistory[0].id,forwardDeployment=publicNewDeployment,rollbackDeployment='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1';
-  let time=Date.parse('2026-12-15T19:40:00Z'),switched=rollback,restored=false,authorized=0,claimCount=0;
+  const late=rollback&&['late','late-missing','late-drift'].includes(fault);
+  let time=late?Date.parse(actual.activationAt)+120000:Date.parse('2026-12-15T19:40:00Z'),switched=rollback,restored=false,authorized=0,claimCount=0;
   const iso=n=>new Date(n).toISOString(),versionId=n=>n===16?nextId:n===15?priorId:(200+15-n).toString(16).padStart(8,'0')+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   const flags=offlineEntryReleaseConnectionPlan(publicTargetInput,{messagingBotId:subject,linkedBotId:subject}).entryFlags;
   const baseline=publicOldBindings.concat({name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'});
@@ -1064,7 +1065,7 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
   const sourcePins={...actual,applicationRevision:revision,priorRevision:publicPriorRevision,priorVersionHash:versionHash(priorId),priorDeploymentHash:deploymentCommitment(activeDeployment),createdVersionHash:versionHash(nextId),priorPackageDigest:publicPriorDigest,assetDigest:pack.pdf.digest,packageDigest:hash(source),packageBytes:Buffer.byteLength(source)};
   const oldDeps=Array.from({length:13},(_,i)=>({id:i===0?activeDeployment:(300+i).toString(16).padStart(8,'0')+'-aaaa-aaaa-aaaa-aaaaaaaaaaaa',strategy:'percentage',versions:[{version_id:versionId(15-i),percentage:100}],created_on:iso(actual.uploadIntentAt-100000-i*1000)}));
   const versionList=page(Array.from({length:15},(_,i)=>({id:versionId(16-i),number:16-i,urls:[]})));
-  let deployAt=rollback?recoveryAt+1000:null,restoreAt=null;
+  let deployAt=rollback?(late?Date.parse(actual.activationAt)+1000:recoveryAt+1000):null,restoreAt=null;
   const deployments=()=>envelope({deployments:[...(restored?[{id:rollbackDeployment,strategy:'percentage',versions:[{version_id:priorId,percentage:100}],created_on:iso(restoreAt)}]:[]),...(switched?[{id:forwardDeployment,strategy:'percentage',versions:[{version_id:nextId,percentage:100}],created_on:iso(deployAt)}]:[]),...oldDeps]});
   const view=isNext=>{
    const bindings=isNext?newBindings:oldBindings,main=isNext?entry1121ModuleName:entryReleaseModuleName,code=isNext?source:publicPriorCode;
@@ -1076,6 +1077,10 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
   const api=isoModule.exports,fields=api.retained1121SourceFields(),auth=async()=>true;auth.assertLocal=()=>true;
   const scope={...sourcePins,...fields,...(rollback?{retainedApprovalId:900001,retainedPermitId:900002,sourceVersionHash:sourcePins.createdVersionHash,sourceDeploymentHash:deploymentCommitment(forwardDeployment),sourcePackageDigest:sourcePins.packageDigest}:{})};
   const grant={...sourcePins,connected:true,v14Operation:rollback?'v16_rollback':'v16_recover',revision:execRev,approvalScope:scope,runId:900003,approvalId:900004,permitId:900005,nrRefreshTransition:'retain',entryReleaseTransition:'retain',...(rollback?{sourceStartedAt:recoveryAt-1000,sourceIntentAt:recoveryAt,sourceEndedAt:recoveryAt+2000}:{})};
+  if(late&&fault!=='late-missing'){
+   grant.lateWitness=Object.freeze({deploymentHash:deploymentCommitment(forwardDeployment),versionHash:sourcePins.createdVersionHash,deployedAt:deployAt+(fault==='late-drift'?1:0),observedAt:time-3000,recordedAt:time-2000,approvedAt:time-1000,sourceEndedAt:grant.sourceEndedAt});
+   scope.lateWitnessId=900006;
+  }
   api.fixtureRetainedAuthority(auth,grant,async(phase,w)=>{authorized++;assert.equal(phase,'DEPLOY');assert.equal(w.createdVersionHash,sourcePins.createdVersionHash);return fault!=='deny'});
   const authEnv={...env,GITHUB_SHA:execRev,ZS_APP_PROD_EXPECTED_SHA:execRev},schemaPlan=productionEntrySchemaPlan();
   const worker={id:workerId,name:spec.worker,deployed_on:iso(actual.uploadIntentAt-100000),subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false};
@@ -1124,14 +1129,14 @@ async function publicRunnerFixture(fault,recovering=false,entryMode=false){
    return response(envelope({id:fault==='ack'?id(1):rollback?rollbackDeployment:forwardDeployment}),201);
   };
   const run=()=>api.runAuthorizedPublicOrdinaryCandidate({env:authEnv,authorize:auth,proveMain:async r=>r===execRev,fetcher,githubFetcher:async()=>{throw Error('unexpected GitHub fetch')},clock:()=>time,report:(n,d)=>reports.push([n,d])});
-  if(fault)await assert.rejects(run);else{
+  if(fault&&fault!=='late')await assert.rejects(run);else{
    const result=await run();assert.equal(result.activeVersion,rollback?15:16);assert.equal(result.versionUploads,0);assert.equal(result.deploymentPosts,1);
    assert.equal(result.configurationWrites,0);assert.equal(result.rowsWritten,0);assert.equal(result.healthVerified,true);
    assert.equal(result.apiCalls,calls.length-probes.length);assert.ok(result.apiCalls<=100);
    assert.deepEqual(queries,rollback?[false,false,false]:[true,false]);assert.equal(probes.length,rollback?2:4);
    assert.equal(authorized,rollback?0:1);
   }
-  assert.equal(posts.length,['quota','sample','deny'].includes(fault)?0:1);
+  assert.equal(posts.length,['quota','sample','deny','late-missing','late-drift'].includes(fault)?0:1);
   if(!rollback&&posts.length)assert.equal(reports.filter(([n])=>n==='V16_RETAINED_DEPLOY_AUTHORIZED').length,1);
   const beforeCalls=calls.length;await assert.rejects(run,/ORDINARY_RUN_CONSUMED/);assert.equal(calls.length,beforeCalls);
  }
@@ -2121,7 +2126,7 @@ async function observeOrdinary(mode,initialRelease=false){
  for(const fault of [null,'quota','unknown-upload','unknown-deploy'])await publicRunnerFixture(fault,false,'v14-update');
  for(const fault of [null,'source-failed','quota','cron-drift','unknown-rollback','rollback-readback'])await publicRunnerFixture(fault,false,'v14-rollback');
  for(const fault of [null,'quota','sample','deny','unknown','ack'])await retained1121RunnerFixture(false,fault);
- for(const fault of [null,'quota','unknown','rollback-settings'])await retained1121RunnerFixture(true,fault);
+ for(const fault of [null,'quota','unknown','rollback-settings','late','late-missing','late-drift'])await retained1121RunnerFixture(true,fault);
  console.log('PRODUCTION_1091_V14_CONNECTED_RUNNER: protected dispatch and actual scoped runner with fictional provider, separate V14 rollback, no retry/configuration writes PASS');
  console.log('PRODUCTION_ENTRY_ORDINARY_RUNNER_FIXTURE: ordinary protected ref/permit, fixed retained entry bindings and Cron, no configuration writes PASS');
  console.log('PRODUCTION_ENTRY_RECOVERY_RUNNER_FIXTURE: full bounded transport, exact source bytes, Cron/code readback, no retry and no D1 writes PASS');

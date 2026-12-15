@@ -757,6 +757,25 @@ function verifyRetained1121SourceLog(log,expected,{start,end,deploymentHash,conc
  return Object.freeze({deployIntentAt:at});
 }
 
+
+ // This immutable owner record is an independent observation, not a new
+ // mutation permit or an assertion that a provider failure has no effects.
+ // The exact deployment ID hash and timestamp are subsequently rechecked
+ // from the credentialed provider inventory before the rollback POST.
+ async function verifyRetained1121LateWitness({get,comment,body,scope,sourceEndedAt,sourceRunEndedAt,approved}){
+  const id=scope.lateWitnessId,c=await get('/issues/comments/'+id,'ENTRY_1121_RETAINED_LATE_WITNESS'),w=body(c);
+  const deployedAt=Date.parse(w?.deployedAt),observedAt=Date.parse(w?.observedAt),recordedAt=Date.parse(c?.created_at);
+  if(!comment(c,id)||scope.sourceConclusion!=='failure'||!exactKeys(w,{kind:'zs-prod-1121-v16-retained-late-observation-v1',
+   sourceRunId:scope.sourceRunId,sourceJobId:scope.sourceJobId,sourceExecutionRevision:scope.sourceExecutionRevision,
+   retainedApprovalId:scope.retainedApprovalId,retainedPermitId:scope.retainedPermitId,auditRecord:retained1121SourceFields().auditRecord,
+   targetHash:scope.targetHash,versionHash:scope.sourceVersionHash,deploymentHash:scope.sourceDeploymentHash,
+   deployedAt:w?.deployedAt,observedAt:w?.observedAt})||
+   ![deployedAt,observedAt,recordedAt,sourceEndedAt,sourceRunEndedAt,approved].every(Number.isSafeInteger)||
+   new Date(deployedAt).toISOString()!==w.deployedAt||new Date(observedAt).toISOString()!==w.observedAt||
+   !(sourceEndedAt<deployedAt&&deployedAt<=observedAt&&sourceRunEndedAt<=observedAt&&observedAt<=recordedAt&&recordedAt<=approved))fail('ENTRY_1121_RETAINED_LATE_WITNESS');
+  return Object.freeze({deploymentHash:w.deploymentHash,versionHash:w.versionHash,deployedAt,observedAt,recordedAt,approvedAt:approved,sourceEndedAt});
+ }
+
 async function offlineV14MatchAuthorization(options,operation){
  if(!Object.hasOwn(offlineV14MatchKinds,operation)||typeof options?.fetcher!=='function')fail('ENTRY_V14_OFFLINE_SCOPE');
  return ordinaryAuthorizationFor(options,true,operation);
@@ -792,6 +811,10 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
       const f=retained1121SourceFields();
       if(!pos(p.retainedApprovalId)||!pos(p.retainedPermitId)||new Set([p.retainedApprovalId,p.retainedPermitId,id,p.approvalRecord,f.sourceApprovalId,f.sourcePermitId]).size!==6||deployed.sourceRunId===f.sourceRunId||deployed.sourceJobId===f.sourceJobId||deployed.sourceVersionHash!==f.createdVersionHash||deployed.sourcePackageDigest!==f.sourcePackageDigest)fail('ENTRY_1121_RETAINED_ROLLBACK_SCOPE');
       Object.assign(approvalScope,{retainedApprovalId:p.retainedApprovalId,retainedPermitId:p.retainedPermitId});
+      if(p.lateWitnessId!==undefined){
+       if(!pos(p.lateWitnessId)||p.sourceConclusion!=='failure'||[id,p.approvalRecord,p.retainedApprovalId,p.retainedPermitId,f.sourceApprovalId,f.sourcePermitId,f.auditRecord].includes(p.lateWitnessId))fail('ENTRY_1121_RETAINED_LATE_WITNESS');
+       approvalScope.lateWitnessId=p.lateWitnessId;
+      }
      }
     }
     if(p.kind==='zs-prod-ordinary-public-nr-retain-v12-headroom-permit-v1')approvalScope.headroomApproval=p.headroomApproval;
@@ -821,7 +844,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    if(publicMode){const prod=await get('/branches/production','PUBLIC_PRODUCTION_REF');if(prod?.commit?.sha!==p.previousProductionRevision||(nrPurpose?.prechangeResume||nrPurpose?.recovery53||nrPurpose?.entryRetain)&&prod.protected!==true)fail('PUBLIC_PRODUCTION_CHANGED');}
    if(connected&&!pin)await verifyV14MatchWorkflowGate(get,runId,rev);
    if(v14Operation==='v16_recover'&&!pin)await verifyRetained1121Source({get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,runNumber});
-   let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null;
+   let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null,lateWitness,lateSourceRunEndedAt;
    if(matchRollbackOperation(v14Operation)&&!pin){
     const source=await get('/actions/runs/'+p.sourceRunId,'ENTRY_V14_ROLLBACK_SOURCE');
     const job=await get('/actions/jobs/'+p.sourceJobId,'ENTRY_V14_ROLLBACK_JOB');
@@ -852,12 +875,20 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
       const proof=verifyRetained1121SourceLog(log.content,{...scope,activationAt:p.activationAt,auditRecord:f.auditRecord,approvalId:p.retainedApprovalId,permitId:p.retainedPermitId},{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash,conclusion:p.sourceConclusion});
       if(proof.deployIntentAt>=expiry)fail('ENTRY_1121_RETAINED_ROLLBACK_PERMIT');
       sourceIntentAt=proof.deployIntentAt;
+      if(approvalScope.lateWitnessId!==undefined){
+       lateSourceRunEndedAt=runEndedAt;
+       lateWitness=await verifyRetained1121LateWitness({get,comment,body,scope:approvalScope,sourceEndedAt:ended,sourceRunEndedAt:runEndedAt,approved});
+      }
      }else if(is1121Operation(v14Operation)){
       const proof=verify1121SourceLog(log.content,{...scope,activationAt:p.activationAt},{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash});
       sourceIntentAt=proof.deployIntentAt;sourceUploadIntentAt=proof.uploadIntentAt;
      }else sourceIntentAt=verifyV14MatchSourceLog(log.content,scope,{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash});
      sourceStartedAt=startedAt;sourceEndedAt=ended;
     }
+   }
+   if(pin?.lateWitness){
+    const witness=await verifyRetained1121LateWitness({get,comment,body,scope:approvalScope,sourceEndedAt:pin.sourceEndedAt,sourceRunEndedAt:pin.lateSourceRunEndedAt,approved});
+    if(!exactKeys(witness,pin.lateWitness))fail('ENTRY_1121_RETAINED_LATE_WITNESS');
    }
    if(nrPurpose?.prechangeResume&&!pin)await verifyPublicPrechangeResume({scope:approvalScope,currentRun:r,approval:a,permit:c,get,comment,body,fetcher,token:env.GITHUB_TOKEN});
    if(nrPurpose?.recovery53&&!pin)await verifyPublicRecovery53Evidence({scope:approvalScope,currentRun:r,approval:a,permit:c,get,comment,body,fetcher,token:env.GITHUB_TOKEN});
@@ -876,7 +907,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
    original=c.body;approvalBody=a.body;deadline=until;at=clock();
-   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.entryRetain?{entryReleaseTransition:'retain'}:{}),...(nrPurpose.readPolicy?{readPolicy:nrPurpose.readPolicy}:{}),...(nrPurpose.recovery?{nrRecovery:nrPurpose.recovery53?nrRecovery53:nrRecovery47}:{})}:{}),...(v14Operation?{v14Operation,connected,approvalScope:Object.freeze(approvalScope),sourceStartedAt,sourceIntentAt,sourceEndedAt,...(is1121Operation(v14Operation)?{sourceUploadIntentAt}:{})}:{})});
+   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.entryRetain?{entryReleaseTransition:'retain'}:{}),...(nrPurpose.readPolicy?{readPolicy:nrPurpose.readPolicy}:{}),...(nrPurpose.recovery?{nrRecovery:nrPurpose.recovery53?nrRecovery53:nrRecovery47}:{})}:{}),...(v14Operation?{v14Operation,connected,approvalScope:Object.freeze(approvalScope),sourceStartedAt,sourceIntentAt,sourceEndedAt,...(is1121Operation(v14Operation)?{sourceUploadIntentAt,...(lateWitness?{lateWitness,lateSourceRunEndedAt}:{})}:{})}:{})});
    return true;
   }catch(e){failed=true;throw e}
  };
@@ -2388,9 +2419,9 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    const observe=()=>observeRetained('V16_RETAINED_ROLLBACK_BEFORE');
    verifyCombinedQuota(await measure(),window());await check();
    const before=await observe();
-   prepareOffline1121RetainedRollback({input,workerId,observation:before,pins:retainedPins,source});
+   prepareOffline1121RetainedRollback({input,workerId,observation:before,pins:retainedPins,source,lateWitness:pin.lateWitness});
    const q=await measure();verifyCombinedQuota(q,window());await check();
-   const current=await observe(),plan=prepareOffline1121RetainedRollback({input,workerId,observation:current,pins:retainedPins,source});
+   const current=await observe(),plan=prepareOffline1121RetainedRollback({input,workerId,observation:current,pins:retainedPins,source,lateWitness:pin.lateWitness});
    if(calls+35>100||await recheck(current)!==true)fail('ENTRY_V14_ROLLBACK_BUDGET');
    await check();
    const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window());authorize.assertLocal();

@@ -131,7 +131,17 @@ let retainedSequenceChecks;
  }
  const lateAfter=same(after);lateAfter.now=Date.parse(pins.activationAt)+2000;lateAfter.deployments.result.deployments[0].created_on=pins.activationAt;
  assert.throws(()=>verifyOffline1121RetainedActivation({...final,observation:lateAfter}));
- assert.equal(prepareOffline1121RetainedRollback({input,workerId,observation:lateAfter,pins:rp,source:{...source,endedAt:lateAfter.now}}).remoteAuthorized,false);
+ const lateWitness={deploymentHash:ackHash,versionHash:rp.createdVersionHash,deployedAt:Date.parse(pins.activationAt),observedAt:lateAfter.now-1000,recordedAt:lateAfter.now-500,approvedAt:lateAfter.now,sourceEndedAt:source.endedAt};
+ assert.throws(()=>prepareOffline1121RetainedRollback({input,workerId,observation:lateAfter,pins:rp,source}),/LATE_WITNESS/);
+ const latePlan=prepareOffline1121RetainedRollback({input,workerId,observation:lateAfter,pins:rp,source,lateWitness});
+ assert.equal(latePlan.remoteAuthorized,false);
+ const lateRestored=same(lateAfter);lateRestored.now+=2000;lateRestored.settings.bindings=same(priorBindings);
+ lateRestored.deployments.result.deployments.unshift({id:id(217),strategy:'percentage',created_on:new Date(lateAfter.now+1000).toISOString(),versions:[{version_id:old,percentage:100}]});
+ assert.equal(verifyOffline1121RetainedRollback({plan:latePlan,observation:lateRestored,notBefore:lateAfter.now+1000}).activeVersion,15);
+ for(const bad of [{deploymentHash:'f'.repeat(64)},{versionHash:'f'.repeat(64)},{sourceEndedAt:source.endedAt+1},{deployedAt:lateWitness.deployedAt+1},{observedAt:lateWitness.deployedAt-1},{recordedAt:lateWitness.observedAt-1},{approvedAt:lateWitness.recordedAt-1}]){
+  assert.throws(()=>prepareOffline1121RetainedRollback({input,workerId,observation:lateAfter,pins:rp,source,lateWitness:{...lateWitness,...bad}}),/LATE_WITNESS/);
+ }
+ assert.throws(()=>prepareOffline1121RetainedRollback({input,workerId,observation:after,pins:rp,source,lateWitness}),/LATE_WITNESS/);
 
  // Retained sequence checks its real helper with simulated provider calls.
  async function sequenceFixture(fault){
@@ -205,16 +215,28 @@ function fixture(fault,retained=false){
  if(retainedRollback){
   const api=require('../scripts/app-native-production-normal-execution.cjs'),fields=api.retained1121SourceFields(),rollbackApprovalId=90000004,retainedApprovalId=90000005,retainedPermitId=90000006,recoveryRunId=90001000,recoveryJobId=90001001,recoveryRev='e'.repeat(40),recoveryNumber=89;
   const recoveryAt=at-120000,recoveryCreated=recoveryAt-30000,recoveryStarted=recoveryAt-10000,recoveryEnded=recoveryAt+1000;
-  const sourceScope={...srcScope,revision:recoveryRev,runNumber:recoveryNumber,...fields},deploymentHash='d'.repeat(64),conclusion=fault==='post-ack-failure'||fault==='unknown-ack'?'failure':'success';
+  const sourceScope={...srcScope,revision:recoveryRev,runNumber:recoveryNumber,...fields},deploymentHash='d'.repeat(64),conclusion=fault==='post-ack-failure'||fault==='unknown-ack'||fault?.startsWith('late-')&&fault!=='late-success'?'failure':'success';
   records['/issues/comments/'+retainedApprovalId]=comment(retainedApprovalId,{kind:'zs-prod-1121-v16-retained-approval-v1',...sourceScope},517,recoveryCreated-2000);
   records['/issues/comments/'+retainedPermitId]=comment(retainedPermitId,{kind:'zs-prod-1121-v16-retained-permit-v1',approvalRecord:retainedApprovalId,...sourceScope,validUntil:iso(recoveryAt+60000)},517,recoveryCreated-1000);
   const recoveryRun=run(recoveryRunId,442113753,recoveryNumber,recoveryRev,sourceWf,recoveryCreated,recoveryEnded,'completed',conclusion);recoveryRun.repository.full_name=repo;records['/actions/runs/'+recoveryRunId]=recoveryRun;
   records['/actions/jobs/'+recoveryJobId]={id:recoveryJobId,run_id:recoveryRunId,run_attempt:1,head_sha:recoveryRev,name:'deploy_closed',status:'completed',conclusion,started_at:iso(recoveryStarted),completed_at:iso(recoveryEnded)};
   const scope={...srcScope,revision:rev,workflowId:442113753,runNumber,sourceRunId:recoveryRunId,sourceJobId:recoveryJobId,sourceConclusion:conclusion,sourceExecutionRevision:recoveryRev,sourceVersionHash:p.createdVersionHash,sourceDeploymentHash:deploymentHash,sourcePackageDigest:p.packageDigest,retainedApprovalId,retainedPermitId};
+  if(fault?.startsWith('late-')){
+   const lateWitnessId=90000007,deployedAt=iso(recoveryEnded+5000),observedAt=iso(recoveryEnded+10000);
+   scope.lateWitnessId=lateWitnessId;
+   const witness={kind:'zs-prod-1121-v16-retained-late-observation-v1',sourceRunId:recoveryRunId,sourceJobId:recoveryJobId,sourceExecutionRevision:recoveryRev,retainedApprovalId,retainedPermitId,auditRecord:fields.auditRecord,targetHash:p.targetHash,versionHash:p.createdVersionHash,deploymentHash,deployedAt,observedAt};
+   if(fault==='late-hash')witness.deploymentHash='f'.repeat(64);
+   if(fault==='late-time')witness.deployedAt=iso(recoveryEnded-1);
+   if(fault==='late-job')witness.sourceJobId=1;
+   records['/issues/comments/'+lateWitnessId]=comment(lateWitnessId,witness,517,at-50000);
+   if(fault==='late-owner')records['/issues/comments/'+lateWitnessId].user={...owner,id:1};
+   if(fault==='late-edited')records['/issues/comments/'+lateWitnessId].updated_at=iso(at-49000);
+   if(fault==='late-after-approval')records['/issues/comments/'+lateWitnessId].created_at=records['/issues/comments/'+lateWitnessId].updated_at=iso(at-35000);
+  }
   records['/issues/comments/'+rollbackApprovalId]=comment(rollbackApprovalId,{kind:'zs-prod-1121-v16-retained-rollback-approval-v1',...scope},517,at-40000);
   records['/issues/comments/'+permitId]=comment(permitId,{kind:'zs-prod-1121-v16-retained-rollback-permit-v1',approvalRecord:rollbackApprovalId,...scope,validUntil:iso(at+(fault==='expired'?-1:1800000))},517,at-30000);
   const authorized={runId:recoveryRunId,executionRevision:recoveryRev,applicationRevision:p.applicationRevision,sourceVersionHash:p.priorVersionHash,sourceDeploymentHash:p.priorDeploymentHash,createdVersionHash:p.createdVersionHash,packageDigest:p.packageDigest,assetDigest:p.assetDigest,activationAt:p.activationAt,auditRecord:fields.auditRecord,approvalId:retainedApprovalId,permitId:retainedPermitId,intentAt:recoveryAt};
-  recoveryLog=[prefix+'V16_RETAINED_DEPLOY_INTENT '+JSON.stringify({createdVersionHash:p.createdVersionHash,sourceDeploymentHash:p.priorDeploymentHash,auditRecord:fields.auditRecord,intentAt:recoveryAt,activationAt:p.activationAt}),prefix+'V16_RETAINED_DEPLOY_AUTHORIZED '+JSON.stringify(authorized),...(fault==='unknown-ack'?[]:[prefix+'V16_RETAINED_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:deploymentHash})]),...(conclusion==='failure'?[prefix+'V16_RETAINED_STOP_NO_RETRY '+JSON.stringify({phase:fault==='unknown-ack'?'DEPLOY':'FINAL_READBACK',mutationAttempts:1,retryAllowed:false})]:[])];
+  recoveryLog=[prefix+'V16_RETAINED_DEPLOY_INTENT '+JSON.stringify({createdVersionHash:p.createdVersionHash,sourceDeploymentHash:p.priorDeploymentHash,auditRecord:fields.auditRecord,intentAt:recoveryAt,activationAt:p.activationAt}),prefix+'V16_RETAINED_DEPLOY_AUTHORIZED '+JSON.stringify(authorized),...(fault==='unknown-ack'||fault?.startsWith('late-')&&fault!=='late-success'?[]:[prefix+'V16_RETAINED_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:deploymentHash})]),...(conclusion==='failure'?[prefix+'V16_RETAINED_STOP_NO_RETRY '+JSON.stringify({phase:fault==='unknown-ack'||fault?.startsWith('late-')?'DEPLOY':'FINAL_READBACK',mutationAttempts:1,retryAllowed:false})]:[])];
   if(fault==='retained-log')recoveryLog.shift();
   if(fault==='retained-approval')records['/issues/comments/'+retainedApprovalId].body='{}';
   if(fault==='retained-permit')records['/issues/comments/'+retainedPermitId].body='{}';
@@ -262,9 +284,9 @@ function fixture(fault,retained=false){
   if(fault){await assert.rejects(auth);await assert.rejects(auth,/AUTHORIZATION_TERMINAL/)}else{assert.equal(await auth(),true);assert.equal(await auth(),true);f.changePermit();await assert.rejects(auth)}
   assert.equal(f.cloud(),0);
  }
- for(const fault of [null,'post-ack-failure','unknown-ack','expired','owner','old-permit','source-job','source-permit','source-log','environment','parallel','no-review','production','audit','audit-owner','retained-log','retained-approval','retained-permit','retained-job']){
+ for(const fault of [null,'post-ack-failure','unknown-ack','expired','owner','old-permit','source-job','source-permit','source-log','environment','parallel','no-review','production','audit','audit-owner','retained-log','retained-approval','retained-permit','retained-job','late-ok','late-hash','late-time','late-job','late-owner','late-edited','late-after-approval','late-success']){
   const f=fixture(fault,'rollback'),auth=await api.connectedV14MatchAuthorization(f.options);
-  if(fault&&!['post-ack-failure','unknown-ack'].includes(fault)){await assert.rejects(auth);await assert.rejects(auth,/AUTHORIZATION_TERMINAL/)}else{assert.equal(await auth(),true);assert.equal(await auth(),true);f.changePermit();await assert.rejects(auth)}
+  if(fault&&!['post-ack-failure','unknown-ack','late-ok'].includes(fault)){await assert.rejects(auth);await assert.rejects(auth,/AUTHORIZATION_TERMINAL/)}else{assert.equal(await auth(),true);assert.equal(await auth(),true);f.changePermit();await assert.rejects(auth)}
   assert.equal(f.cloud(),0);
  }
  await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);
