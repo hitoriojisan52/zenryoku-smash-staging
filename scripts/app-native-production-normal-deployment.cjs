@@ -1134,7 +1134,7 @@ function verify1121Readback({versions,deployments,priorVersion,priorView,candida
   let code;
   check(key+'CodeDigest',()=>{const raw=v.modules?.find(m=>m.name===main)?.content_base64||'';code=Buffer.from(raw,'base64');return hash(code)===digest});
   if(bytes!==undefined)check(key+'CodeBytes',()=>code?.length===bytes);
-  check(key+'ModuleMetadata',()=>{const tag='zs-entry-offline-'+hash(digest+'\\n'+pins.assetDigest+'\\n'+bindingHash(bindings)).slice(0,40);publicVersion(v,bindings,code,tag,main);return true});
+  check(key+'ModuleMetadata',()=>{const tag='zs-entry-offline-'+hash(digest+'\n'+pins.assetDigest+'\n'+bindingHash(bindings)).slice(0,40);publicVersion(v,bindings,code,tag,main);return true});
   check(key+'BindingView',()=>{publicActive({activeVersion:view,bindings},v,bindings);return true});
  };
  verify('prior',priorVersion,priorView,old,pins.priorPackageDigest,entryReleaseModuleName);

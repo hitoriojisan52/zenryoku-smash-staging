@@ -23,7 +23,7 @@ for(const fault of [x=>x.deployments.result.deployments[0].versions[0].percentag
 // All independent mismatch verdicts are emitted together; the successful
 // inventory snapshot alone cannot turn a failed observation into a pass.
 for(const switched of [false,true]){
- const x=make(switched),events=[];x.settings.bindings=switched?priorBindings:newBindings;x.schedules=[];x.candidateVersion.created_on=new Date(pins.uploadIntentAt-1).toISOString();x.candidateVersion.modules[0].content_base64=Buffer.from('PRIVATE_FIXTURE').toString('base64');
+ const x=same(make(switched)),events=[];x.settings.bindings=switched?priorBindings:newBindings;x.schedules=[];x.candidateVersion.created_on=new Date(pins.uploadIntentAt-1).toISOString();x.candidateVersion.modules[0].content_base64=Buffer.from('PRIVATE_FIXTURE').toString('base64');
  assert.throws(()=>verify1121Readback(x,(name,data)=>events.push({name,data})),/ENTRY_1121_READBACK/);
  const snap=events.find(e=>e.name==='INVENTORY_SNAPSHOT').data;
  assert.deepEqual(snap,{activeVersion:switched?16:15,versionCount:15,deploymentCount:switched?14:13,provisional:true,stable:false,integrityVerified:false,deploymentAllowed:false});
@@ -34,7 +34,7 @@ for(const switched of [false,true]){
  assert.ok(!JSON.stringify(events).includes('PRIVATE_FIXTURE')&&!JSON.stringify(events).includes('TEST_SECRET'));
 }
 {
- const x=make(true),events=[];x.deployments.result.deployments[0].versions[0].percentage=50;
+ const x=same(make(true)),events=[];x.deployments.result.deployments[0].versions[0].percentage=50;
  assert.throws(()=>verify1121Readback(x,(name,data)=>events.push({name,data})));
  assert.equal(events.some(e=>e.name==='INVENTORY_SNAPSHOT'),false);
  assert.equal(events.find(e=>e.name==='OBSERVATION_FIELDS').data.fields.deploymentInventory,'MISMATCH');
