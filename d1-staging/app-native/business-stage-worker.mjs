@@ -3,7 +3,7 @@ import {handleAppNativeWorker,receiptLegacyCloseStage,financeRecoveryStage,recei
 import {lineLastAccessEnabled} from './member-last-access.mjs';
 import releasePolicy from './tournament-entry-release-policy.cjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection} from './tournament-entry-navigation.mjs';
-const {entryStageValidationAllowed,entryStageMenuValidationAllowed,entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
+const {entryStageValidationAllowed,entryStageMenuValidationAllowed,entryStageBenefitsValidationAllowed,entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
 import {settleEntryRewards} from './tournament-entry-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
@@ -80,6 +80,7 @@ export async function handleBusinessStage(req,env,options={}){
   // event can select this exception. The outer identity and ready guards remain.
   const stageMenu=liffOnly&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);
   if(liffOnly&&(entryStageValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME,u.pathname===LINE_WEBHOOK_PATH)||stageMenu&&u.pathname!==LINE_WEBHOOK_PATH))options={...options,entryReleasePaused:false};
+  if(liffOnly&&u.pathname!==LINE_WEBHOOK_PATH&&entryStageBenefitsValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||stageMenu))options={...options,entryReleasePaused:false};
   if(entryReleasePaused(env,options)){
    if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&req.method==='GET'&&(
       u.pathname==='/d1-app/liff/'&&entryLaunchTarget(u.search,true)||
@@ -144,6 +145,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  // events continue through the original publication fence.
  const stageMenu=controller?.cron===ENTRY_MENU_CRON&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);
  if(stageMenu)options={...options,entryReleasePaused:false};
+ if(controller?.cron===BUSINESS_STAGE_CRON&&entryStageBenefitsValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME))options={...options,entryReleasePaused:false};
  if(entryReleasePaused(env,options))env=entryReleaseEnvironment(env);
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
@@ -176,7 +178,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  }catch{failed=true;}
  if(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'){try{absence=await runAttendanceAutoAbsent({db,auditHmacKey,now});}catch{failed=true;}}
  let entryRewards=null;
- if(controller.cron===BUSINESS_STAGE_CRON&&env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'){try{entryRewards=await settleEntryRewards(db,now);}catch{failed=true;}}
+ if(controller.cron===BUSINESS_STAGE_CRON&&env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'){try{entryRewards=await settleEntryRewards(db,now,env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM);}catch{failed=true;}}
  if(failed||schedule?.unknown||absence?.unknown)throw Error('ZS_APP_STAGE_CRON_RESULT_UNKNOWN');
  return {...schedule,...(absence?{attendanceAutoAbsent:absence}:{}),...(entryRewards?{entryRewards}:{})};
 }

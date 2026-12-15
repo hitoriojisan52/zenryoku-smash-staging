@@ -48,6 +48,9 @@ export function adminRecipientEnabledSql(kind){
  const latest=prefix=>"(SELECT json_extract(a.result_json,'$.response.enabled') FROM operation_audit a WHERE a.operation='notification.setting' AND a.target_id='"+prefix+"'||m.member_id ORDER BY a.rowid DESC LIMIT 1)";
  return 'COALESCE('+latest('notifications:admin:'+kind+':')+','+latest('notifications:admin:')+',1)';
 }
+// A developer is an elevated active administrator, not an alternate
+// recipient bypass. Delivery and the status projection share this predicate.
+export const adminRecipientEligibleSql=kind=>'m.active=1 AND m.is_admin=1 AND '+adminRecipientEnabledSql(kind)+'=1';
 export function adminRecipientVersionSql(kind){
  if(!Object.hasOwn(ADMIN_NOTICE_TARGETS,kind))fail('invalid_input');
  return "(SELECT COUNT(*) FROM operation_audit a WHERE a.operation='notification.setting' AND a.target_id='notifications:admin:"+kind+":'||m.member_id)";
@@ -268,7 +271,7 @@ export async function sendCommittedBusinessNotice(env,notice,delivery,{fetchImpl
    const row=await q(db,"SELECT status,version,requested_by_member_id FROM visitor_requests WHERE request_id=?",notice.requestId).first();
    if(!row||row.status!==notice.status||row.version!==receipt?.version||row.requested_by_member_id!==notice.ownerMemberId)return [];
   }
-  const people=kind==='decision'?rows(await q(db,"SELECT line_user_id,display_name FROM members WHERE member_id=? AND active=1",notice.ownerMemberId).all()):rows(await q(db,"SELECT m.line_user_id,m.display_name FROM members m WHERE m.active=1 AND m.is_admin=1 AND "+adminRecipientEnabledSql(kind)+"=1 ORDER BY m.member_id LIMIT 101").all());
+  const people=kind==='decision'?rows(await q(db,"SELECT line_user_id,display_name FROM members WHERE member_id=? AND active=1",notice.ownerMemberId).all()):rows(await q(db,"SELECT m.line_user_id,m.display_name FROM members m WHERE "+adminRecipientEligibleSql(kind)+" ORDER BY m.member_id LIMIT 101").all());
   if(people.length>100||people.some(m=>!sub(m.line_user_id)||!clean(m.display_name,100))||new Set(people.map(m=>m.line_user_id)).size!==people.length)fail('unavailable');
   return people;
  }
