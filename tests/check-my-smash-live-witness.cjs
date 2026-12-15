@@ -135,7 +135,10 @@ module.exports=async function(){
  assert.equal(walletAfter.cards.find(c=>c.cardId==='N-50').quantity,0);assert.equal(walletAfter.cards.find(c=>c.cardId==='R-30').quantity,0);
  const gameAfter=await readMySmashGameMetrics(db,'M-A');
  assert.deepEqual(gameAfter,{...gameBefore,catalogTotal:80,catalogNTotal:50,catalogRTotal:30,nrVersion:2});
- assert.deepEqual(mySmashTitles(gameAfter),earnedBefore);
+ const earnedAfter=mySmashTitles(gameAfter);
+ assert.deepEqual(earnedAfter.filter(t=>!t.metric.startsWith('catalog')),earnedBefore.filter(t=>!t.metric.startsWith('catalog')));
+ for(const [id,before,after] of [['catalog-half',18,40],['catalog-full',36,80],['catalog-N-full',24,50],['catalog-R-full',12,30]]){assert.equal(earnedBefore.find(t=>t.id===id).threshold,before);assert.equal(earnedAfter.find(t=>t.id===id).threshold,after);}
+ assert.equal(earnedAfter.find(t=>t.id==='catalogOwned-10').progress,gameAfter.catalogOwned);
  const adminAfter=await readMySmashAdmin({...ctx({}),mySmashManagedEnabled:true});
  assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);assert.equal(adminAfter.state.poolReady,1);
  // A readiness check must generate the bounded card pool once, even as eligibility rules grow.
