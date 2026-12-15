@@ -116,7 +116,7 @@ module.exports=async function(){
  const snapshot=()=>['app_smash_inventory','app_smash_ticket_journal','app_smash_operations','app_smash_card_marks'].map(t=>JSON.stringify(sql.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
  const beforeNr=snapshot();
  const {readMySmashGameMetrics,mySmashTitles}=await import('../d1-staging/app-native/my-smash-titles.mjs');
- const {mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {mySmashPoolReady,mySmashTitlePoolCountsSql}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const {validateDrawPools,RARITIES,RATE_BASIS_POINTS}=await import('../d1-staging/app-native/my-smash-gacha-policy.mjs');
  const gameBefore=await readMySmashGameMetrics(db,'M-A');
  const walletBefore=await readMySmashWallet(ctx({offset:0}));
@@ -140,7 +140,8 @@ module.exports=async function(){
  for(const [id,before,after] of [['catalog-half',18,40],['catalog-full',36,80],['catalog-N-full',24,50],['catalog-R-full',12,30]]){assert.equal(earnedBefore.find(t=>t.id===id).threshold,before);assert.equal(earnedAfter.find(t=>t.id===id).threshold,after);}
  assert.equal(earnedAfter.find(t=>t.id==='catalogOwned-10').progress,gameAfter.catalogOwned);
  const adminAfter=await readMySmashAdmin({...ctx({}),mySmashManagedEnabled:true});
- assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);assert.equal(adminAfter.state.poolReady,1);
+ assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);
+ const countPool=sql.prepare(mySmashTitlePoolCountsSql).get();for(const [k,r] of [['sr','SR'],['ur','UR'],['lr','LR']])assert.equal(countPool[k],adminAfter.pools[r]);assert.equal(countPool.total,Object.values(adminAfter.pools).reduce((n,x)=>n+x,0));assert.equal(adminAfter.state.poolReady,1);
  // A readiness check must generate the bounded card pool once, even as eligibility rules grow.
  const readyPlan=sql.prepare('EXPLAIN QUERY PLAN SELECT ('+mySmashPoolReady+') AS ready').all().map(r=>r.detail);
  assert.equal(readyPlan.filter(d=>d==='MATERIALIZE zs_ready_pool').length,1);
