@@ -27,12 +27,29 @@ export function mySmashTitles(metrics,entryTitlesEnabled=false){
 }
 // The full collection and legacy title subset are deliberately distinct until
 // the new achievement thresholds are explicitly approved. No reward mutation.
-export async function readMySmashGameMetrics(db,id){
- const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) FILTER (WHERE c.rarity IN ('N','R')) AS catalogOwned,COUNT(*) FILTER (WHERE c.rarity='SR') AS srOwned,COUNT(*) FILTER (WHERE c.rarity='UR') AS urOwned,COALESCE(SUM(c.rarity='N'),0) AS catalogNOwned,COALESCE(SUM(c.rarity='R'),0) AS catalogROwned,COALESCE(SUM(CASE WHEN c.rarity='N' AND c.card_id BETWEEN 'N-01' AND 'N-24' OR c.rarity='R' AND c.card_id BETWEEN 'R-01' AND 'R-12' THEN 1 ELSE 0 END),0) AS catalog,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND c.rarity IN ('N','R','SR','UR')",id)]);
- if(rs.length!==2||rs.some(x=>x?.success!==true||x.results?.length!==1))fail('unavailable');
- const game={...rs[0].results[0],...rs[1].results[0]},nr=nrExpected(game.nrVersion);
+const drawFields="COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr";
+const inventoryFields="COUNT(*) FILTER (WHERE c.rarity IN ('N','R')) AS catalogOwned,COUNT(*) FILTER (WHERE c.rarity='SR') AS srOwned,COUNT(*) FILTER (WHERE c.rarity='UR') AS urOwned,COALESCE(SUM(c.rarity='N'),0) AS catalogNOwned,COALESCE(SUM(c.rarity='R'),0) AS catalogROwned,COALESCE(SUM(CASE WHEN c.rarity='N' AND c.card_id BETWEEN 'N-01' AND 'N-24' OR c.rarity='R' AND c.card_id BETWEEN 'R-01' AND 'R-12' THEN 1 ELSE 0 END),0) AS catalog";
+const drawFrom=" FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.kind='draw' AND j.delta=-1";
+const inventoryFrom=" FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.quantity>0 AND c.rarity IN ('N','R','SR','UR')";
+function checkedGame(game){
+ const nr=nrExpected(game.nrVersion);
  if(!nr||!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36||!valid(game.catalogOwned)||game.catalogOwned<game.catalog||game.catalogOwned>nr.N+nr.R||!valid(game.srOwned)||!valid(game.urOwned)||!valid(game.catalogNOwned)||!valid(game.catalogROwned)||game.catalogNOwned>nr.N||game.catalogROwned>nr.R||game.catalogNOwned+game.catalogROwned!==game.catalogOwned||game.nrVersion===1&&game.catalogOwned!==game.catalog)fail('unavailable');
  return {...game,catalogTotal:nr.N+nr.R,catalogNTotal:nr.N,catalogRTotal:nr.R};
+}
+export async function readMySmashGameMetrics(db,id){
+ const rs=await db.batch([q(db,'SELECT '+drawFields+drawFrom+' AND j.member_id=?',id),q(db,'SELECT '+inventoryFields+','+nrCatalogVersionSql+' AS nrVersion'+inventoryFrom+' AND i.member_id=?',id)]);
+ if(rs.length!==2||rs.some(x=>x?.success!==true||x.results?.length!==1))fail('unavailable');
+ return checkedGame({...rs[0].results[0],...rs[1].results[0]});
+}
+// Only internal per-member counters are returned to the authenticated title
+// projection. No identities or other members' card inventory reach the client.
+export async function readMySmashGameRows(db,id){
+ const fields=['draws','lr','catalogOwned','srOwned','urOwned','catalogNOwned','catalogROwned','catalog'];
+ const active=" IN (SELECT member_id FROM members WHERE active=1)";
+ const sql="WITH d AS (SELECT j.member_id,"+drawFields+drawFrom+" AND j.member_id"+active+" GROUP BY j.member_id), i AS (SELECT i.member_id,"+inventoryFields+inventoryFrom+" AND i.member_id"+active+" GROUP BY i.member_id) SELECT m.member_id,"+fields.map(k=>"COALESCE("+(k==='draws'||k==='lr'?'d':'i')+"."+k+",0) AS "+k).join(',')+","+nrCatalogVersionSql+" AS nrVersion FROM members m LEFT JOIN d USING(member_id) LEFT JOIN i USING(member_id) WHERE m.active=1 ORDER BY m.member_id LIMIT 1001";
+ const rs=await db.batch([q(db,sql)]),rows=rs[0]?.results;
+ if(rs.length!==1||rs[0]?.success!==true||!Array.isArray(rows)||rows.length>1000||new Set(rows.map(x=>x.member_id)).size!==rows.length||rows.some(x=>typeof x.member_id!=='string')||!rows.some(x=>x.member_id===id))fail('unavailable');
+ return rows.map(x=>checkedGame(x));
 }
 export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStoreEnabled=false,entryTitlesEnabled=false}){
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
@@ -40,11 +57,12 @@ export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStor
  const activityRows=await readActivityTitleRows({db,verifiedLineSubject:s.sub,now}),activity=activityRows.find(x=>x.member_id===id);
  if(!activity)fail('forbidden');
  const activityEarned={};for(const [,metric,,items] of groups)if(Object.hasOwn(activity,metric))for(const [,threshold] of items)activityEarned[metric+'-'+threshold]=activityRows.filter(x=>x[metric]>=threshold).length;
- let game={draws:null,lr:null,catalog:null};
+ let game={draws:null,lr:null,catalog:null},gameEarned={};
  if(mySmashStoreEnabled){
-  game=await readMySmashGameMetrics(db,id);
+  const rows=await readMySmashGameRows(db,id);game=rows.find(x=>x.member_id===id);
+  for(const [,metric,,items] of groups)if(Object.hasOwn(game,metric))for(const [,threshold] of items)gameEarned[metric+'-'+threshold]=rows.filter(x=>x[metric]>=threshold).length;
  }
  const entry=entryTitlesEnabled?await readEntryTitleSummary(db,id,now):{metrics:{},earnedMembers:{}};
  await assertMySmashAccess(raw,s);
- return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity,...game,...entry.metrics},entryTitlesEnabled).map(t=>({...t,...(game.nrVersion===2&&t.metric==='catalog'?{condition:'従来36種類の図鑑 '+t.threshold+'種'}:{}),...(Object.hasOwn(entry.earnedMembers,t.id)?{earnedMembers:entry.earnedMembers[t.id]}:Object.hasOwn(activityEarned,t.id)?{earnedMembers:activityEarned[t.id]}:{})})),gameAvailable:mySmashStoreEnabled}};
+ return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity,...game,...entry.metrics},entryTitlesEnabled).map(t=>({...t,...(game.nrVersion===2&&t.metric==='catalog'?{condition:'従来36種類の図鑑 '+t.threshold+'種'}:{}),...(Object.hasOwn(entry.earnedMembers,t.id)?{earnedMembers:entry.earnedMembers[t.id]}:Object.hasOwn(activityEarned,t.id)?{earnedMembers:activityEarned[t.id]}:Object.hasOwn(gameEarned,t.id)?{earnedMembers:gameEarned[t.id]}:{})})),gameAvailable:mySmashStoreEnabled}};
 }

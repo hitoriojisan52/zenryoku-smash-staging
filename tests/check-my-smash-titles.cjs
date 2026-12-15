@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
- const {mySmashTitles,readMySmashTitles,readMySmashGameMetrics}=await import('../d1-staging/app-native/my-smash-titles.mjs');
+ const {mySmashTitles,readMySmashTitles,readMySmashGameMetrics,readMySmashGameRows}=await import('../d1-staging/app-native/my-smash-titles.mjs');
  const v=mySmashTitles({practices:10,matches:500,pairs:30,venues:3,duty:5,shuttle:5,tournaments:1,visitors:5,draws:100,lr:1,catalog:18});assert.equal(v.length,64);assert.equal(new Set(v.map(x=>x.id)).size,64);assert.equal(v.find(x=>x.name==='幸運の持ち主').earned,true);assert.equal(v.find(x=>x.name==='全力スマッシャー').earned,false);assert.equal(v.find(x=>x.name==='ハーフコンプリート').earned,true);assert.equal(v.find(x=>x.name==='ナイスパートナー').condition,'有効会員 10人とペア');
  const sql=new DatabaseSync(':memory:');try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -18,6 +18,8 @@ module.exports=async function(){
  // #1121: the per-rarity counts are distinct cards, not quantities or another member's inventory.
  sql.exec("INSERT INTO app_smash_cards VALUES('R-01','R',NULL,1),('R-02','R',NULL,1),('SR-A','SR','M-A',1),('SR-B','SR','M-B',1),('UR-A','UR','M-A',1),('UR-B','UR','M-B',0); INSERT INTO app_smash_inventory VALUES('M-A','R-01',3),('M-B','R-02',1),('M-A','SR-A',3),('M-A','SR-B',1),('M-A','UR-B',2),('M-B','UR-A',1)");
  const ga=await readMySmashGameMetrics(db,'M-A'),gb=await readMySmashGameMetrics(db,'M-B');
+ const grouped=await readMySmashGameRows(db,'M-A');for(const {member_id,...v} of grouped)assert.deepEqual(v,member_id==='M-A'?ga:gb);
+ assert.equal((await read('M-A',a)).find(x=>x.metric==='lr').earnedMembers,1);assert.equal((await read('M-A',a,false)).find(x=>x.metric==='lr').earnedMembers,undefined);
  assert.deepEqual([ga.catalogNOwned,ga.catalogROwned,ga.catalogOwned,ga.catalogNTotal,ga.catalogRTotal,ga.catalogTotal],[1,1,2,24,12,36]);
  assert.deepEqual([gb.catalogNOwned,gb.catalogROwned,gb.catalogOwned],[0,1,1]);
  // Lifetime ownership counts by card ID; disabling a previously obtained card does not erase it.

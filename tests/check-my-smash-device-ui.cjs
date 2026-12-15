@@ -20,5 +20,6 @@ module.exports=async function(assets){
  denied=false;let finish;gate=new Promise(r=>finish=r);const pending=$('smashReload').handlers.click();assert.equal($('smashReload').disabled,true);$('smashClose').handlers.click();finish();await pending;assert.equal(closed,1);assert.equal($('smashContent').hidden,true);
  assert.equal(calls.length,7);
  await require('./check-my-smash-titles-ui.cjs')(assets);
+ await require('./check-my-smash-v3-browser.cjs')(assets);
  console.log('My Smash standalone generated UI: bounded pages, aggregation, denial clears data, close during load PASS');
 };
