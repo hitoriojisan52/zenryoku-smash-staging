@@ -67,7 +67,7 @@ function entryCoreFromSurface(surface){
 // The original initial-install witness stays strict. Only the dedicated
 // validation deployer recognizes the separately activated exact menu pair.
 const entryStageMenuBindings=()=>['APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED'].map(name=>({name,type:'plain_text',text:'true'}));
-function entryStageMenuFromSurface(surface){
+function entryStageMenuOnlyFromSurface(surface){
  const b=surface?.settings?.bindings;if(!Array.isArray(b))fail('SURFACE');
  const pair=entryStageMenuBindings(),names=new Set(pair.map(x=>x.name)),found=b.filter(x=>names.has(x.name));
  if(!found.length){entryCoreFromSurface(surface);return false;}
@@ -75,12 +75,32 @@ function entryStageMenuFromSurface(surface){
  if(!entryCoreFromSurface({settings:{bindings:b.filter(x=>!names.has(x.name))}}))fail('MENU_CORE_REQUIRED');
  return true;
 }
+const {entryRewardActivationAt,benefitKeys}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
+function entryStageBenefitsBindings(from){
+ if(!entryRewardActivationAt(from))fail('BENEFITS_START');
+ return benefitKeys.map((name,i)=>({name,type:'plain_text',text:i===2?from:'true'}));
+}
+function entryStageBenefitsFromSurface(surface){
+ const b=surface?.settings?.bindings;if(!Array.isArray(b))fail('SURFACE');
+ const found=b.filter(x=>benefitKeys.includes(x.name));if(!found.length)return null;
+ const from=found.find(x=>x.name===benefitKeys[2])?.text;
+ if(found.length!==3||!entryRewardActivationAt(from)||!entryStageBenefitsBindings(from).every(y=>found.some(x=>x.name===y.name&&x.type===y.type&&x.text===y.text)))fail('BENEFITS_SURFACE');
+ const safe={settings:{bindings:b.filter(x=>!benefitKeys.includes(x.name))}};
+ if(!(entryStageMenuOnlyFromSurface(safe)||entryCoreFromSurface(safe)))fail('BENEFITS_CORE_REQUIRED');
+ return from;
+}
+function stageBaseSurface(surface){
+ if(!entryStageBenefitsFromSurface(surface))return surface;
+ return {settings:{bindings:surface.settings.bindings.filter(x=>!benefitKeys.includes(x.name))}};
+}
+function entryStageMenuFromSurface(surface){return entryStageMenuOnlyFromSurface(stageBaseSurface(surface));}
 function entryStageCoreFromSurface(surface){
- return entryStageMenuFromSurface(surface)||entryCoreFromSurface(surface);
+ const base=stageBaseSurface(surface);
+ return entryStageMenuOnlyFromSurface(base)||entryCoreFromSurface(base);
 }
 function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker===undefined||marker==='')return false;
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryCoreRequest};
