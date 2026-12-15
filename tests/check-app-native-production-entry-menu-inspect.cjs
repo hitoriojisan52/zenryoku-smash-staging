@@ -11,4 +11,13 @@ const bad=envelope(row);bad.result[0].meta.rows_written=1;assert.throws(()=>w.ve
 assert.equal(w.selected({inputs:{entry_menu_inspect:'true'}}),true);assert.equal(w.selected({inputs:{ordinary_readback:'true'}}),false);assert.throws(()=>w.selected({inputs:{entry_menu_inspect:'true',ordinary_readback:'true'}}),/MODE/);
 const start='2026-12-15T14:00:00.000Z',end='2026-12-15T14:30:00.000Z',event={scriptName:'zenryoku-smash-app-prd',cron:'*/5 * * * *',datetime:'2026-12-15T14:10:01.000Z',scheduledDatetime:'2026-12-15T14:10:00.000Z',status:'ok',cpuTimeUs:1};
 const cron=records=>({data:{viewer:{accounts:[{workersInvocationsScheduled:records}]}}});assert.equal(w.verifyCron(cron([event]),start,end).events.length,1);assert.equal(w.verifyCron(cron([]),start,end).state,'no_events_returned');assert.throws(()=>w.verifyCron(cron([{...event,scriptName:'stage'}]),start,end),/CRON_RESULT/);assert.throws(()=>w.verifyCron(cron(Array(30).fill(event)),start,end),/CRON_RESULT/);
+// The production #13 shared INVENTORY error was ambiguous. Preserve the
+// exact original validators and expose only safe anonymous envelope fields.
+const {complete}=require('../scripts/app-native-production-upload-diagnostic.cjs'),reports=[];
+const inv={success:true,result:[{id:'private-id',name:'private-name'}],result_info:{page:1,count:1,total_count:1,total_pages:1}};
+assert.equal(w.inventoryCheck('WORKER',inv,1,b=>complete(b,1),(n,d)=>reports.push([n,d]))[0],inv.result[0]);
+assert.throws(()=>w.inventoryCheck('DATABASE',inv,2,b=>complete(b,2),(n,d)=>reports.push([n,d])),/INVENTORY_DATABASE$/);
+assert.throws(()=>w.inventoryCheck('VERSION',{...inv,result_info:{...inv.result_info,total_count:2}},1,b=>complete(b,1),(n,d)=>reports.push([n,d])),/INVENTORY_VERSION$/);
+assert.equal(reports.length,3);assert.equal(reports[1][1].length,1);assert.equal(reports[2][1].totalCount,2);assert.equal(reports[0][1].verified,true);assert.equal(reports[1][1].verified,false);
+assert.ok(!JSON.stringify(reports).includes('private-'));
 db.close();(async()=>{await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);await assert.rejects(w.run({env:{},authorize:async()=>true}),/AUTH/);console.log('PASS fixed V14 menu inspect: anonymous SQL, no DB writes, old candidate starvation, count/metric/target validation, exclusive mode, bounded Cron, unauthorized runner refusal (offline)')})().catch(e=>{console.error(e);process.exitCode=1});

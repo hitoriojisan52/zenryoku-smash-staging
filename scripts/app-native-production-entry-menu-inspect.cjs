@@ -62,6 +62,14 @@ function verifyCron(b,start,end){
  const events=[];for(const x of rs){const at=Date.parse(x?.datetime),scheduled=Date.parse(x?.scheduledDatetime);need(x?.scriptName===spec.worker&&Number.isFinite(at)&&at>=Date.parse(start)&&at<Date.parse(end)&&Number.isFinite(scheduled)&&typeof x.cron==='string'&&/^[0-9*, /-]{1,60}$/.test(x.cron)&&typeof x.status==='string'&&/^[A-Za-z0-9_ -]{1,60}$/.test(x.status),'CRON_RESULT');if(x.cron===cron)events.push({scheduledAt:new Date(scheduled).toISOString(),observedAt:new Date(at).toISOString(),status:x.status});}
  return {state:events.length?'events_observed':'no_events_returned',start,end,events};
 }
+// Distinguish inventory failures without printing provider bodies, names or IDs.
+// Keep the existing exact inventory and target validators unchanged.
+function inventoryCheck(kind,body,expected,validate,report){
+ const safe=n=>Number.isSafeInteger(n)&&n>=0?n:null,i=body?.result_info;
+ const observation={kind,expected,success:body?.success===true,length:Array.isArray(body?.result)?body.result.length:null,page:safe(i?.page),count:safe(i?.count),totalCount:safe(i?.total_count),totalPages:safe(i?.total_pages)};
+ try{const value=validate(body);report('INVENTORY_CHECK',{...observation,verified:true});return value;}
+ catch{report('INVENTORY_CHECK',{...observation,verified:false});fail('INVENTORY_'+kind);}
+}
 async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const guard=guards.get(authorize);need(guard&&await authorize()===true,'AUTH');guard.claim();
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
@@ -79,9 +87,9 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}){
  };
  const client=createClient({account,token,zoneToken,closureReadOnly:true,boundedReadRate:rate,clock,fetcher:transport});
  const read=async path=>(await client({path})).result;
- const w=complete(await client({path:wl}),1)[0];workerId=w?.id;need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId,databaseId:apac.sourceDb})===targetHash&&w.subdomain?.enabled===true&&w.subdomain?.previews_enabled===false,'TARGET');
- verifyDatabases(await client({path:'d1/database?page=1&per_page=100'}));
- const versions=complete(await client({path:'workers/workers/'+workerId+'/versions?page=1&per_page=100'}),13),v=versions.find(x=>x.number===14);versionId=v?.id;need(versionHash(versionId)===pins.versionHash,'VERSION');
+ const w=inventoryCheck('WORKER',await client({path:wl}),1,b=>complete(b,1),report)[0];workerId=w?.id;need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId,databaseId:apac.sourceDb})===targetHash&&w.subdomain?.enabled===true&&w.subdomain?.previews_enabled===false,'TARGET');
+ inventoryCheck('DATABASE',await client({path:'d1/database?page=1&per_page=100'}),2,verifyDatabases,report);
+ const versions=inventoryCheck('VERSION',await client({path:'workers/workers/'+workerId+'/versions?page=1&per_page=100'}),13,b=>complete(b,13),report),v=versions.find(x=>x.number===14);versionId=v?.id;need(versionHash(versionId)===pins.versionHash,'VERSION');
  const ds=await read(sp+'/deployments?page=1&per_page=100'),d=ds?.deployments?.[0];need(ds?.deployments?.length===12&&deploymentCommitment(d?.id)===pins.deploymentHash&&d.versions?.length===1&&d.versions[0].version_id===versionId&&d.versions[0].percentage===100,'DEPLOYMENT');
  const active=await read(sp+'/versions/'+versionId),settings=await read(sp+'/settings');
  const checkBindings=b=>{need(Array.isArray(b)&&new Set(b.map(x=>x.name)).size===b.length,'BINDINGS');const db=b.filter(x=>x.type==='d1');need(db.length===1&&db[0].name==='APP_NATIVE_BFF_DB'&&(db[0].id??db[0].database_id)===apac.database,'DATABASE');for(const [name,value] of Object.entries({ZS_APP_PRODUCTION_REVISION:pins.revision,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true',ZS_APP_PRODUCTION_CRON_ENABLED:'true'}))need(b.some(x=>x.name===name&&x.type==='plain_text'&&x.text===value),'BINDINGS');};
@@ -89,7 +97,7 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const schedules=await read(sp+'/schedules');need(Array.isArray(schedules?.schedules)&&JSON.stringify(schedules.schedules.map(x=>x.cron).sort())===JSON.stringify(['*/5 * * * *','0 15 * * *','0-9 3 * * *'].sort()),'CRON_CONFIG');
  const quota=await collectQuota({account,token:analytics,clock,report,fetcher:async(u,o)=>{rate.before();const r=await transport(u,o);rate.after({headers:r.headers,credential:'analytics',status:r.status});return r}});
  need(await authorize()===true,'AUTH');verifyCombinedQuota(quota,window());
- const fresh=async()=>{rate.before();const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const x=complete(await r.json(),1)[0];need(x.id===workerId&&x.name===spec.worker,'TARGET');return rateSample(r.headers,window())};
+ const fresh=async()=>{rate.before();const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const x=inventoryCheck('FRESH_WORKER',await r.json(),1,b=>complete(b,1),report)[0];need(x.id===workerId&&x.name===spec.worker,'TARGET');return rateSample(r.headers,window())};
  const pre=await fresh();const now=window(),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));sqlBody=JSON.stringify({batch:[{sql,params:[today,now]}]});requireFresh(pre,window());rate.before();
  const qr=await transport(prefix+'d1/database/'+apac.database+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:sqlBody,signal:AbortSignal.timeout(20000)});rate.after({headers:qr.headers,credential:'bootstrap',status:qr.status});
  const aggregate=verifyRow(await qr.json()),post=await fresh();need(post.name===pre.name,'REST_BRACKET');report('ENTRY_MENU_ANONYMOUS',{...aggregate,observedAt:new Date(now).toISOString()});
@@ -98,4 +106,4 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const history=verifyCron(await cr.json(),start,end);need(await authorize()===true,'AUTH');
  return {state:'read-only-observed',version:pins.version,revision:pins.revision,aggregate,history,apiCalls:calls,rowsWritten:0,lineCalls:0,deployments:0,retryAllowed:false};
 }
-module.exports={selected,permitExpected,authorization,run,sql,verifyRow,verifyCron};
+module.exports={selected,permitExpected,authorization,run,sql,verifyRow,verifyCron,inventoryCheck};
