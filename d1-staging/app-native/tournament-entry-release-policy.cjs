@@ -28,7 +28,7 @@ const entryStageBenefitsValidationAllowed=(env,options,isProduction)=>{
  return entryStageValidationAllowed(safe,options,false,false)||entryStageMenuValidationOnly(safe,options,false);
 };
 const entryStageMenuValidationAllowed=(env,options,isProduction)=>{
- if(benefitKeys.some(k=>env?.[k]!==undefined)){
+ if(env?.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM!==undefined||benefitKeys.slice(0,2).some(k=>env?.[k]==='true')){
   if(!entryStageBenefitsValidationAllowed(env,options,isProduction))return false;
   return entryStageMenuValidationOnly(withoutBenefits(env),options,isProduction);
  }
