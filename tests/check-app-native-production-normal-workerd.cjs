@@ -80,6 +80,22 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   assert.equal(await (await entryActual.fetch(pdfRequest,fixtureEnv,{})).text(),'fixture-pdf');assert.equal(entryAssetCalls,1);
   console.log('PRODUCTION_ENTRY_BUNDLE_OFFLINE: real Wrangler artifact, PDF manifest preserved, strict activation gates, old upload contracts reject distinct module PASS');
 
+  // #1121 actual bundle, distinct from all live entry identities.
+  const boundary1121='2030-01-01T15:00:00.000Z',dir1121=path.join(tmp,'entry-1121');fs.mkdirSync(dir1121);
+  const pack1121=entryTools.materializeOffline1121Bundle({input,root,dir:dir1121,runtimeDir:deps,builtAt:'2026-12-05T00:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST},boundary1121);
+  assert.equal(pack1121.main,entryTools.entry1121ModuleName);
+  assert.notEqual(pack1121.main,entryPack.main);assert.notEqual(pack1121.digest,entryPack.digest);
+  assert.equal(pack1121.pdf.digest,entryPack.pdf.digest);assert.equal(pack1121.assets,entryPack.assets);
+  assert.equal(pack1121.releaseAllowed,false);assert.equal(pack1121.deploymentAllowed,false);
+  for(const name of ['prepareOrdinaryClosedUpload','prepareInitialReleaseClosedUpload','preparePublicOrdinaryUpdate','prepareOfflineEntryOrdinaryPreflight','prepareOfflineEntryReleasePreflight'])assert.throws(()=>existingExecutors[name]({pack:pack1121}),/PACKAGE/);
+  const file1121=path.join(dir1121,pack1121.main);fs.mkdirSync(path.dirname(file1121),{recursive:true});fs.writeFileSync(file1121,pack1121.modules[pack1121.main]);
+  const actual1121=(await import(require('node:url').pathToFileURL(file1121).href)).default;
+  const env1121={...fixtureEnv,...require('../scripts/app-native-production-1121.cjs').proposedBindings(boundary1121)};
+  for(const patch of [{[closedFlag]:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:undefined},{APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:undefined},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'false'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)}])assert.equal((await actual1121.fetch(pdfRequest,{...env1121,...patch},{})).status,503);
+  assert.equal(entryAssetCalls,1);
+  assert.equal(await (await actual1121.fetch(pdfRequest,env1121,{})).text(),'fixture-pdf');assert.equal(entryAssetCalls,2);
+  console.log('PRODUCTION_1121_BUNDLE_OFFLINE: exact four bindings, real Wrangler artifact, old executors reject, PDF assets preserved PASS');
+
   // Exercise the new closed-only contract with the actual Wrangler artifact,
   // not only the miniature source used in the inventory unit fixtures.
   const d=require('../scripts/app-native-production-normal-deployment.cjs'),{publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');

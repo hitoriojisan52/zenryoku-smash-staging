@@ -15,6 +15,8 @@ const moduleName='d1-staging/app-native/production-normal.bundle.mjs';
 const initialReleaseModuleName='d1-staging/app-native/production-initial-release.candidate.mjs';
 // Separate from the two modules accepted by existing live executors.
 const entryReleaseModuleName='d1-staging/app-native/production-entry.offline-candidate.mjs';
+// #1121 separate offline identity; no existing live upload contract accepts it.
+const entry1121ModuleName='d1-staging/app-native/production-entry-1121.offline-candidate.mjs';
 const closedFlag='ZS_APP_PRODUCTION_RELEASE_ENABLED';
 const expectedRetained=Object.freeze(['PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256']);
 const assetBinding='APP_NATIVE_PDF_ASSETS';
@@ -77,9 +79,13 @@ function materializeBundle(options){return buildBundle(options,false);}
  // This builder is called only by offline regression. The different main
  // module name is rejected by the current production upload contracts.
  function materializeOfflineEntryReleaseBundle(options){return buildBundle(options,true,true);}
- function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false){
+ function materializeOffline1121Bundle(options,activationAt){
+ require('./app-native-production-1121.cjs').proposedBindings(activationAt);
+ return buildBundle(options,true,true,activationAt);
+}
+function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false,activationAt=null){
  if(!path.isAbsolute(root)||!path.isAbsolute(dir)||!path.isAbsolute(runtimeDir)||!Number.isFinite(Date.parse(builtAt))||new Date(builtAt).toISOString()!==builtAt)fail('BUILD_CONFIG');
- const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=(entryRelease?require('./app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources:initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=activationAt!==null?require('./app-native-production-1121.cjs').prepareOffline1121Sources(input,read,activationAt):(entryRelease?require('./app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources:initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
  const sourceRoot=path.join(dir,'src'),out=path.join(dir,'out');
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
  const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'line-messaging.mjs':g.messagingAlias,'runtime-identity.mjs':g.runtimeIdentity};
@@ -108,7 +114,7 @@ function materializeBundle(options){return buildBundle(options,false);}
  const bytes=Buffer.byteLength(source);
  if(!bytes||bytes>64*1024*1024)fail('BUNDLE_SIZE');
  if(!source.includes(closedFlag)||!source.includes('production_not_approved')||!source.includes('PRODUCTION_NOT_APPROVED'))fail('BUNDLE_FENCE');
- const main=entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
+ const main=activationAt!==null?entry1121ModuleName:entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
  return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,materializeOffline1121Bundle,entry1121ModuleName,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};
