@@ -33,7 +33,7 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   ['/actions/runs/'+runId]:run,
   '/branches/production':{protected:fault!=='unprotected',commit:{sha:fault==='ref-drift'?'e'.repeat(40):previousProductionRevision}}
  };
- if(operation==='rollback'){
+ if(['rollback','v16_rollback'].includes(operation)){
   records['/actions/runs/'+source.sourceRunId]={...run,id:source.sourceRunId,run_number:60,head_sha:source.sourceExecutionRevision??revision,created_at:iso(-900),updated_at:iso(-380),path:fault==='other-source-workflow'?workflow+'.other':workflow,status:'completed',conclusion:source.sourceConclusion};
   records['/actions/jobs/'+source.sourceJobId]={id:source.sourceJobId,run_id:source.sourceRunId,run_attempt:1,name:'deploy_closed',status:'completed',
    conclusion:fault==='failed-source'?'failure':source.sourceConclusion,head_sha:source.sourceExecutionRevision??revision,started_at:iso(-800),completed_at:iso(-400)};
@@ -50,6 +50,15 @@ function controls(scope,operation,clock,fault,source={},connected=false){
  }
  let main=true;
  return {options:{env,event,clock,proveMain:async sha=>main&&sha===revision,fetcher:async url=>{
+   if(connected&&operation==='v16_rollback'){
+    if(url==='https://fixture.actions.githubusercontent.com/source'){
+     const base={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:source.sourcePackageDigest,assetDigest:scope.assetDigest};
+     const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ';
+     const lines=[prefix+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({...base,intentAt:at-760,activationAt:scope.activationAt}),prefix+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:source.sourceVersionHash}),prefix+'V16_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({runId:source.sourceRunId,executionRevision:source.sourceExecutionRevision,applicationRevision,...base,createdVersionHash:source.sourceVersionHash,activationAt:scope.activationAt,intentAt:at-700}),prefix+'PUBLIC_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:fault==='wrong-ack'?'0'.repeat(64):source.sourceDeploymentHash})];
+     return new Response(fault==='no-intent'?'wrong source':lines.join('\n'));
+    }
+    if(url.endsWith('/actions/jobs/'+source.sourceJobId+'/logs'))return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/source'}});
+   }
    if(connected&&operation==='rollback'){
    if(url==='https://fixture.actions.githubusercontent.com/source')return new Response(fault==='no-intent'?'wrong source':
     'PRODUCTION_NORMAL_EXECUTION_PHASE V14_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({
@@ -111,6 +120,18 @@ module.exports=async function testV14MatchPreparation({input,workerId,pack,befor
  const logScope={start:start16,end:end16,deploymentHash:ack16};
  assert.deepEqual(live.verify1121SourceLog(log16.join('\n'),source16,logScope),{uploadIntentAt:up16,deployIntentAt:dep16});
  for(const bad of [log16.slice(1),[...log16,log16[2]],log16.map(x=>x.replace(source16.createdVersionHash,'0'.repeat(64)))])assert.throws(()=>live.verify1121SourceLog(bad.join('\n'),source16,logScope));
+ const rollbackSource16={sourceRunId:90000201,sourceJobId:90000202,sourceConclusion:'success',sourceExecutionRevision:'d'.repeat(40),sourceVersionHash:source16.createdVersionHash,sourceDeploymentHash:ack16,sourcePackageDigest:source16.packageDigest};
+ for(const fault of [null,'failed-source','other-source-workflow','no-intent','wrong-ack','expired','no-review','parallel']){
+  const {options}=controls({...v16,revision:'f'.repeat(40)},'v16_rollback',fixedClock,fault,rollbackSource16,true);
+  const authorize=await live.connectedV14MatchAuthorization(options);
+  if(fault)await assert.rejects(authorize);else assert.equal(await authorize(),true);
+ }
+ // A valid old permit cannot be reinterpreted as a V16 operation.
+ {
+  const {options}=controls({...v14,revision:'f'.repeat(40)},'update',fixedClock,null,{},true);
+  options.event.inputs.v14_match_operation='v16_update';
+  await assert.rejects(await live.connectedV14MatchAuthorization(options));
+ }
  const disabled=await live.publicOrdinaryAuthorization(controls(v14,'update',fixedClock).options);
  await assert.rejects(disabled,/PUBLIC_PERMIT_SCOPE/);
  for(const fault of ['expired','replayed-run','other-owner','other-executor','ref-drift','unprotected']){

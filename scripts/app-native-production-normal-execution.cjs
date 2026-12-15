@@ -2175,7 +2175,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    git('status','--porcelain','--untracked-files=all','--','d1-staging','scripts')==='';
   if(await proveMain(pin.revision)!==true||!clean())fail('PUBLIC_SOURCE');
   const js="const fs=require('node:fs');const o=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(require(o.module)."+(entry1121?'materializeOffline1121Bundle':entryMode?'materializeOfflineEntryReleaseBundle':'materializeInitialReleaseBundle')+"(o.options"+(entry1121?",o.activationAt":"")+")));";
-  const options={input,root:sourceRoot,dir,runtimeDir:env.ZS_OFFLINE_RUNTIME_DIR,pdfDist:env.ZS_RECEIPT_PDF_DIST,builtAt:entry1121?'2026-12-16T02:20:00.000Z':matchOperation?'2026-12-14T02:41:00.000Z':new Date(window()).toISOString()};
+  const options={input,root:sourceRoot,dir,runtimeDir:env.ZS_OFFLINE_RUNTIME_DIR,pdfDist:env.ZS_RECEIPT_PDF_DIST,builtAt:entry1121?'2026-12-15T17:28:15.000Z':matchOperation?'2026-12-14T02:41:00.000Z':new Date(window()).toISOString()};
   pack=JSON.parse(exec(process.execPath,['-e',js],{input:JSON.stringify({module:path.join(sourceRoot,'scripts/app-native-production-normal-package.cjs'),options,...(entry1121?{activationAt:pin.approvalScope.activationAt}:{})}),encoding:'utf8',env:{PATH:env.PATH||'',HOME:dir,LANG:'C.UTF-8',CI:'true',ZS_NR_ART_PYTHON:env.ZS_NR_ART_PYTHON||''},stdio:['pipe','pipe','ignore'],timeout:180000,maxBuffer:96*1024*1024}));
   if(await proveMain(pin.revision)!==true||!clean())fail('PUBLIC_SOURCE');
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
@@ -2207,7 +2207,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   const r=await transport(prefix+'d1/database/'+target.databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(20000)});
   mutationRate(r.headers,pre,report,2);rate.afterMutation({headers:r.headers,status:r.status,globalName:pre.name});
   const b=await r.json();
-  if(sampleCheck){const s=sampleTools.verifySampleCatalog(b);rowsRead+=s.rowsRead;report('ENTRY_1121_SAMPLE_CATALOG_VERIFIED',{slots:s.slots,staticSlots:s.staticSlots,selectable:s.selectable,rowsRead:s.rowsRead});}
+  if(sampleCheck){const s=sampleTools.verifySampleCatalog(b);rowsRead+=s.rowsRead;report('ENTRY_1121_SAMPLE_CATALOG_VERIFIED',{scanned:s.scanned,slots:s.slots,staticSlots:s.staticSlots,selectable:s.selectable,rowsRead:s.rowsRead});}
   const catalog=sampleCheck?{...b,result:[b.result[0]]}:b;
   const v=(entryMode?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema:require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema)(catalog);rowsRead+=v.rowsRead;
   confirmBracket(pre,await fresh(),report);

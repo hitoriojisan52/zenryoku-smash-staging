@@ -52,13 +52,15 @@ function prepareOffline1121Sources(input,read,activationAt){
 }
 // Only counts; no display names, asset bytes, member or card identifiers.
 const legacySlots=Array.from({length:24},(_,i)=>"'S"+String(i+1).padStart(2,'0')+"'");
-const sampleCatalogQuery=Object.freeze({sql:"SELECT COUNT(*) AS slots, COALESCE(SUM(CASE WHEN slot_id IN ("+legacySlots.join(',')+") THEN 1 ELSE 0 END),0) AS staticSlots, COALESCE(SUM(selectable),0) AS selectable FROM (SELECT a.slot_id,a.selectable FROM app_smash_sample_catalog a WHERE NOT EXISTS(SELECT 1 FROM app_smash_sample_catalog newer WHERE newer.slot_id=a.slot_id AND newer.version>a.version) ORDER BY a.slot_id LIMIT 101)",params:Object.freeze([])});
+// Bound the raw history scan as well as the returned current slots. A full
+// limit is incomplete, never interpreted as a valid truncated catalog.
+const sampleCatalogQuery=Object.freeze({sql:"WITH bounded AS MATERIALIZED (SELECT slot_id,version,selectable FROM app_smash_sample_catalog ORDER BY rowid LIMIT 1001), ranked AS (SELECT slot_id,selectable,ROW_NUMBER() OVER(PARTITION BY slot_id ORDER BY version DESC) AS rn FROM bounded) SELECT (SELECT COUNT(*) FROM bounded) AS scanned, COUNT(*) AS slots, COALESCE(SUM(CASE WHEN slot_id IN ("+legacySlots.join(',')+") THEN 1 ELSE 0 END),0) AS staticSlots, COALESCE(SUM(selectable),0) AS selectable FROM ranked WHERE rn=1",params:Object.freeze([])});
 function verifySampleCatalog(body){
  const r=body?.result?.[1],x=r?.results?.[0];
  if(body?.success!==true||!(body.errors==null||Array.isArray(body.errors)&&body.errors.length===0)||body.result?.length!==2||r?.success!==true||
   !Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||r.meta.rows_read>2048||r.meta.rows_written!==0||
-  !Array.isArray(r.results)||r.results.length!==1||!x||Object.keys(x).sort().join(',')!=='selectable,slots,staticSlots'||
-  !Number.isSafeInteger(x.slots)||x.slots<24||x.slots>100||x.staticSlots!==24||!Number.isSafeInteger(x.selectable)||x.selectable<1||x.selectable>x.slots)fail('SAMPLE_CATALOG');
+  !Array.isArray(r.results)||r.results.length!==1||!x||Object.keys(x).sort().join(',')!=='scanned,selectable,slots,staticSlots'||
+  !Number.isSafeInteger(x.scanned)||x.scanned>=1001||x.scanned<x.slots||!Number.isSafeInteger(x.slots)||x.slots<24||x.slots>100||x.staticSlots!==24||!Number.isSafeInteger(x.selectable)||x.selectable<1||x.selectable>x.slots)fail('SAMPLE_CATALOG');
  return Object.freeze({...x,rowsRead:r.meta.rows_read,rowsWritten:0});
 }
 module.exports={prepareOffline1121Sources,proposedBindings,proposeV16BindingDelta,sampleCatalogQuery,verifySampleCatalog};
