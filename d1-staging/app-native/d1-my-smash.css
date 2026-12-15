@@ -313,3 +313,7 @@ body[data-sky-theme] #smashManagedUr details{background:transparent;border-color
 #smashEntryNavigation:empty{display:none}#smashEntryNavigation:not(:empty){margin-top:6px}
 #smashCalendarDialog #smashCalendarFallback{display:block;box-sizing:border-box;text-align:center;white-space:normal;overflow-wrap:anywhere;margin:5px 0 0}
 #smashCalendarDialog #smashCalendarFallback[hidden]{display:none!important}
+
+#smashTitlesRows details{margin:5px 0;padding:3px 7px;border:1px solid var(--sky-border,#b9ddeb);border-radius:8px;background:#f8fcff}
+#smashTitlesEarned>summary{color:#196d3c}#smashTitlesDetails>summary{color:#125484}#smashTitlesOther>summary{color:#805b00}
+#smashTitlesRows .smash-title-row:last-child{border-bottom:0}

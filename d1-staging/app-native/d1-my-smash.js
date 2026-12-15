@@ -25,9 +25,10 @@
   const params={action:'TEMPLATE',text:'全力☆スマッシュ 練習',dates:time(p.startTime)+'/'+time(p.endTime),stz:'Asia/Tokyo',etz:'Asia/Tokyo',location:p.place,details:p.remark};
   return 'https://calendar.google.com/calendar/r/eventedit?'+Object.entries(params).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
  }
+ function calendarReady(p){return !busy&&!closed&&next===p&&!!p&&!!calendarButton&&!calendarButton.disabled&&Date.parse(p.date+'T'+p.endTime+':00+09:00')>asOf+Math.max(0,Date.now()-receivedAt);}
+ function calendarExpired(){closeCalendar();if(calendarButton)calendarButton.disabled=true;status('warning','練習日程を再確認してください。更新ボタンから読み込み直してください。');}
  function openCalendar(p){
-  if(busy||closed||next!==p||!calendarButton||calendarButton.disabled)return;
-  if(Date.parse(p.date+'T'+p.endTime+':00+09:00')<=asOf+Math.max(0,Date.now()-receivedAt)){calendarButton.disabled=true;status('warning','練習日程が終了しました。更新してください。');return;}
+  if(!calendarReady(p)){if(!busy&&!closed)calendarExpired();return;}
   const url=calendarUrl(p);
   try{if(inCalendarClient()){if(readySdk===window.liff&&typeof readySdk?.openWindow==='function'){readySdk.openWindow({url,external:true});return;}}else{const link=el('a','');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';link.click();return;}}catch{}
   const link=$('smashCalendarFallback');link.href=url;link.hidden=false;$('smashCalendarEvent').textContent=shortDate(p.date)+' '+p.startTime+'～'+p.endTime+'\n'+p.place+(p.remark?'\n'+p.remark:'');$('smashCalendarDialog').showModal();
@@ -94,6 +95,6 @@
   try{const v=await call(kind==='tournaments'?'activity':kind,kind==='tournaments'?{year:selected,before:null,tournamentBefore:cursor}:{year:selected,before:cursor,...(kind==='matches'?{peerRevision}:{})});if(closed)return;if(kind==='activity')showActivity(v,cursor);else if(kind==='tournaments')showTournaments(v,cursor);else showMatches(v,cursor);status('neutral','');}catch(e){if(!closed)failed(e);}finally{busy=false;controls();}
  }
  $('smashClose').addEventListener('click',()=>{closed=true;clear();notice.hidden=true;year.parentElement.hidden=true;$('smashClosed').hidden=false;controls();try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return;}}catch{}try{window.close();}catch{}});
- $('smashCalendarClose').addEventListener('click',closeCalendar);$('smashCalendarDialog').addEventListener('close',()=>{const l=$('smashCalendarFallback');l.hidden=true;l.href='';});window.addEventListener?.('load',prepareCalendarSdk);window.addEventListener?.('pagehide',()=>{closeCalendar();window.SMD1MySmashTitles?.clear();});window.addEventListener?.('pageshow',e=>{if(e.persisted)window.location.reload();});
+ $('smashCalendarClose').addEventListener('click',closeCalendar);$('smashCalendarFallback').addEventListener('click',e=>{if(!calendarReady(next)){e.preventDefault();calendarExpired();}});$('smashCalendarDialog').addEventListener('close',()=>{const l=$('smashCalendarFallback');l.hidden=true;l.href='';});window.addEventListener?.('load',prepareCalendarSdk);window.addEventListener?.('pagehide',()=>{closeCalendar();window.SMD1MySmashTitles?.clear();});window.addEventListener?.('pageshow',e=>{if(e.persisted)window.location.reload();});
  year.addEventListener('change',load);reload.addEventListener('click',load);moreMatch.addEventListener('click',()=>more('matches'));moreHistory.addEventListener('click',()=>more('activity'));$('smashMoreTournaments').addEventListener('click',()=>more('tournaments'));load();
 })();
