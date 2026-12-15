@@ -143,8 +143,7 @@ function entryBenefitsInitialRequest(env,mode,commitText='',now=new Date(),appro
  return approved;
 }
 const validEntrySubject="length(m.line_user_id)=33 AND substr(m.line_user_id,1,1) IN ('U','u') AND substr(m.line_user_id,2) NOT GLOB '*[^0-9A-Fa-f]*'";
-const entryBenefitsRecipientsSql=`SELECT
- (SELECT COUNT(*) FROM members WHERE active=1) AS active,
+const entryBenefitsRecipientsSql=`SELECT (SELECT COUNT(*) FROM members WHERE active=1) AS active,
  (SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1) AS admins,
  (SELECT COUNT(*) FROM members m JOIN app_entry_notice_settings s ON s.target='admin:'||m.member_id WHERE m.active=1 AND m.is_admin=1 AND s.enabled=1 AND COALESCE((SELECT enabled FROM app_entry_notice_settings WHERE target='global'),1)=1) AS applicationRecipients,
  (SELECT COUNT(*) FROM members m WHERE m.active=1 AND COALESCE((${validEntrySubject}),0)=0) AS invalidRecipients,

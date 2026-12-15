@@ -161,6 +161,24 @@ const rosterDb=new DatabaseSync(':memory:');try{
  const put=rosterDb.prepare('INSERT INTO members VALUES(?,?,?,?)');
  put.run('fictional1','U'+'a'.repeat(32),1,1);put.run('fictional2','U'+'b'.repeat(32),1,0);put.run('fictional3','U'+'c'.repeat(32),1,0);
  rosterDb.exec("INSERT INTO app_entry_notice_settings VALUES('admin:fictional1',1); INSERT INTO app_entry_applications VALUES('fictional2','approved'),('fictional2','pending'),('fictional3','rejected');");
+ // Exercise the actual deployer query/CLI guard, not just SQLite syntax.
+ // Stub the only subprocess dispatch; no real command, token or network.
+ const cp=require('node:child_process'),originalSpawn=cp.spawnSync;
+ let dispatched=0;
+ const context={account:'fictional-account',d1Token:'fictional-token'};
+ try{
+  cp.spawnSync=(cmd,args)=>{
+   dispatched++;
+   assert.equal(cmd,'npx');
+   assert.deepEqual(args.slice(2),['d1','execute','APP_NATIVE_BFF_DB','--remote','--config','fictional-config','--command',w.entryBenefitsRecipientsSql,'--json']);
+   return {status:0,stdout:JSON.stringify([{success:true,results:rosterDb.prepare(args[args.indexOf('--command')+1]).all(),meta:{rows_read:1,rows_written:0}}])};
+  };
+  assert.throws(()=>deploy.query(context,'fictional-config',w.entryBenefitsRecipientsSql.replace('SELECT ','SELECT\n')),/NOT_READ_ONLY/);
+  assert.throws(()=>deploy.query(context,'fictional-config',w.entryBenefitsRecipientsSql+';'),/NOT_READ_ONLY/);
+  assert.equal(dispatched,0);
+  assert.equal(w.verifyEntryBenefitsRecipientScope(deploy.query(context,'fictional-config',w.entryBenefitsRecipientsSql),releaseCounts),true);
+  assert.equal(dispatched,1);
+ }finally{cp.spawnSync=originalSpawn;}
  const rows=()=>rosterDb.prepare(w.entryBenefitsRecipientsSql).all();
  assert.equal(w.verifyEntryBenefitsRecipientScope(rows(),releaseCounts),true);
  rosterDb.exec("INSERT INTO app_entry_notice_settings VALUES('global',0)");
