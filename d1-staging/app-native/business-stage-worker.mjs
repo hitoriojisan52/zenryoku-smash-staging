@@ -80,7 +80,7 @@ export async function handleBusinessStage(req,env,options={}){
   // event can select this exception. The outer identity and ready guards remain.
   const stageMenu=liffOnly&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);
   if(liffOnly&&(entryStageValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME,u.pathname===LINE_WEBHOOK_PATH)||stageMenu&&u.pathname!==LINE_WEBHOOK_PATH))options={...options,entryReleasePaused:false};
-  if(liffOnly&&u.pathname!==LINE_WEBHOOK_PATH&&entryStageBenefitsValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&messagingReady(env)&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||stageMenu))options={...options,entryReleasePaused:false};
+  if(liffOnly&&u.pathname!==LINE_WEBHOOK_PATH&&entryStageBenefitsValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&(env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'||stageMenu))options={...options,entryReleasePaused:false};
   if(entryReleasePaused(env,options)){
    if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&req.method==='GET'&&(
       u.pathname==='/d1-app/liff/'&&entryLaunchTarget(u.search,true)||
