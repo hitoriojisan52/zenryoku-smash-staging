@@ -75,7 +75,7 @@ function entryStageMenuOnlyFromSurface(surface){
  if(!entryCoreFromSurface({settings:{bindings:b.filter(x=>!names.has(x.name))}}))fail('MENU_CORE_REQUIRED');
  return true;
 }
-const {entryRewardActivationAt,benefitKeys}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
+const {entryRewardActivationAt,benefitKeys,entryStageBenefitsValidationAllowed}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
 function entryStageBenefitsBindings(from,send='true',rewards='true'){
  if(!entryRewardActivationAt(from)||!['true','false'].includes(send)||!['true','false'].includes(rewards))fail('BENEFITS_START');
  const values=[send,rewards,from];return benefitKeys.map((name,i)=>({name,type:'plain_text',text:values[i]}));
@@ -99,9 +99,72 @@ function entryStageCoreFromSurface(surface){
  const base=stageBaseSurface(surface);
  return entryStageMenuOnlyFromSurface(base)||entryCoreFromSurface(base);
 }
+// Offline-only first activation contract. The real caller must separately prove
+// target, owner approval, current main, exact cron, quota, and one-shot upload.
+// Never choose a start time here or treat this plan as an execution permit.
+function entryStageBenefitsInitialPlan(surface,from,now){
+ if(!(now instanceof Date)||!Number.isFinite(now.getTime())||!entryRewardActivationAt(from)||Date.parse(from)<=now.getTime())fail('BENEFITS_INITIAL_BOUNDARY');
+ if(entryStageBenefitsStateFromSurface(surface)!==null||!entryStageMenuFromSurface(surface))fail('BENEFITS_INITIAL_STATE');
+ const prior=surface.settings.bindings;
+ if(prior.some(b=>!b||typeof b.name!=='string'||!b.name||typeof b.type!=='string')||new Set(prior.map(b=>b.name)).size!==prior.length||prior.some(b=>b.name.startsWith('ZS_APP_PRODUCTION_')))fail('BENEFITS_INITIAL_SCOPE');
+ const bindings=entryStageBenefitsBindings(from,'true','true');
+ const env=Object.fromEntries([...prior,...bindings].filter(b=>b.type==='plain_text').map(b=>[b.name,b.text]));
+ if(env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED!=='true'||env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_SAMPLES_ENABLED!=='true'||!entryStageBenefitsValidationAllowed(env,{entryStageValidation:true,entryStageMenuValidation:true,entryStageBenefitsValidation:true},false))fail('BENEFITS_INITIAL_SCOPE');
+ return {state:{from,send:'true',rewards:'true'},bindings};
+}
+// Exact binding delta, no unrelated setting/cron change. Do not log the
+// compared provider metadata; the existing full surface witness also applies.
+const canonicalBindingValue=v=>Array.isArray(v)?v.map(canonicalBindingValue):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonicalBindingValue(v[k])])):v;
+function verifyEntryStageBenefitsInitialReadback(before,after,plan){
+ if(!plan||JSON.stringify(plan.state)!==JSON.stringify({from:plan.state?.from,send:'true',rewards:'true'})||JSON.stringify(plan.bindings)!==JSON.stringify(entryStageBenefitsBindings(plan.state.from,'true','true')))fail('BENEFITS_INITIAL_PLAN');
+ if(entryStageBenefitsStateFromSurface(before)!==null||!entryStageMenuFromSurface(before)||!entryStageMenuFromSurface(after)||JSON.stringify(entryStageBenefitsStateFromSurface(after))!==JSON.stringify(plan.state))fail('BENEFITS_INITIAL_READBACK');
+ const canonicalList=list=>JSON.stringify(list.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(canonicalBindingValue));
+ if(!Array.isArray(before.cron)||!Array.isArray(after.cron)||JSON.stringify(before.cron.slice().sort())!==JSON.stringify(after.cron.slice().sort())||canonicalList([...before.settings.bindings,...plan.bindings])!==canonicalList(after.settings.bindings))fail('BENEFITS_INITIAL_READBACK');
+ return true;
+}
+// No live permit is present. A later separately reviewed owner-approved
+// release must pin its exact main parent, merge subject, activation window,
+// and anonymous recipient scope; a marker by itself never authorizes upload.
+const ENTRY_BENEFITS_MARKER='approved-entry-benefits-initial-1121';
+const ENTRY_BENEFITS_INITIAL_APPROVAL=null;
+const entryBenefitsCountKeys=Object.freeze(['active','admins','applicationRecipients','invalidRecipients','currentOwners']);
+function entryBenefitsInitialRequest(env,mode,commitText='',now=new Date(),approved=ENTRY_BENEFITS_INITIAL_APPROVAL){
+ const marker=env?.ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL;
+ if(!marker)return null;
+ const stripped={...env};delete stripped.ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL;
+ const validAt=x=>entryRewardActivationAt(x)!==null;
+ const sha=x=>typeof x==='string'&&/^[0-9a-f]{40}$/.test(x);
+ if(marker!==ENTRY_BENEFITS_MARKER||!require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(stripped,mode)||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_ACTOR_ID!=='357278270'||env.ZS_RECEIPT_RECOVERY_DIAGNOSE||env.ZS_APP_STAGE_ORDINARY_RECOVERY_PROOF||!approved||!Number.isSafeInteger(approved.record)||approved.record<=0||!sha(approved.parent)||!validAt(approved.notBefore)||!validAt(approved.expires)||!validAt(approved.from)||!(now instanceof Date)||!Number.isFinite(now.getTime()))fail('BENEFITS_APPROVAL_REQUIRED');
+ const at=now.toISOString();
+ if(approved.notBefore>at||at>=approved.expires||approved.expires>approved.from||Date.parse(approved.expires)-Date.parse(approved.notBefore)>86400000||approved.subject!==ENTRY_BENEFITS_MARKER+': #1121 stage notifications and rewards only')fail('BENEFITS_APPROVAL_WINDOW');
+ const split=commitText.indexOf('\n\n'),parents=split<0?[]:commitText.slice(0,split).split('\n').filter(l=>l.startsWith('parent ')),subject=split<0?'':commitText.slice(split+2).split('\n')[0];
+ if(parents.length!==2||parents[0]!=='parent '+approved.parent||!sha(parents[1].slice(7))||subject!==approved.subject)fail('BENEFITS_APPROVAL_COMMIT');
+ validateEntryBenefitsCounts(approved.counts);
+ return approved;
+}
+const validEntrySubject="length(m.line_user_id)=33 AND substr(m.line_user_id,1,1) IN ('U','u') AND substr(m.line_user_id,2) NOT GLOB '*[^0-9A-Fa-f]*'";
+const entryBenefitsRecipientsSql=`SELECT (SELECT COUNT(*) FROM members WHERE active=1) AS active,
+ (SELECT COUNT(*) FROM members WHERE active=1 AND is_admin=1) AS admins,
+ (SELECT COUNT(*) FROM members m JOIN app_entry_notice_settings s ON s.target='admin:'||m.member_id WHERE m.active=1 AND m.is_admin=1 AND s.enabled=1 AND COALESCE((SELECT enabled FROM app_entry_notice_settings WHERE target='global'),1)=1) AS applicationRecipients,
+ (SELECT COUNT(*) FROM members m WHERE m.active=1 AND COALESCE((${validEntrySubject}),0)=0) AS invalidRecipients,
+ (SELECT COUNT(DISTINCT m.member_id) FROM members m JOIN app_entry_applications a ON a.owner_member_id=m.member_id WHERE m.active=1 AND a.status IN ('pending','approved')) AS currentOwners`;
+function validateEntryBenefitsCounts(counts,{inspectOnly=false}={}){
+ if(!counts||Object.keys(counts).length!==entryBenefitsCountKeys.length||entryBenefitsCountKeys.some(k=>!Number.isSafeInteger(counts[k])||counts[k]<0)||counts.active<1||counts.admins>counts.active||counts.applicationRecipients>counts.admins||counts.currentOwners>counts.active||(!inspectOnly&&(counts.invalidRecipients!==0||counts.applicationRecipients>100)))fail('BENEFITS_RECIPIENT_SCOPE');
+ return Object.fromEntries(entryBenefitsCountKeys.map(k=>[k,counts[k]]));
+}
+// Only anonymous aggregate integers may be emitted by the ordinary stage witness.
+function inspectEntryBenefitsRecipientScope(rows){
+ if(!Array.isArray(rows)||rows.length!==1)fail('BENEFITS_RECIPIENT_SCOPE');
+ const counts=validateEntryBenefitsCounts(rows[0],{inspectOnly:true});
+ return {counts,eligible:counts.invalidRecipients===0&&counts.applicationRecipients<=100};
+}
+function verifyEntryBenefitsRecipientScope(rows,approved){
+ if(!Array.isArray(rows)||rows.length!==1||JSON.stringify(validateEntryBenefitsCounts(rows[0]))!==JSON.stringify(validateEntryBenefitsCounts(approved)))fail('BENEFITS_RECIPIENT_CHANGED');
+ return true;
+}
 function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker===undefined||marker==='')return false;
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};

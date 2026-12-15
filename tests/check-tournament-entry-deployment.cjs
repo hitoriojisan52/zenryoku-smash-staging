@@ -123,6 +123,77 @@ assert.equal(deploy.entryMenuSteadyState(activeBenefits),true);
 assert.equal(w.entryStageBenefitsFromSurface(activeBenefits),from);
 assert.throws(()=>w.entryStageBenefitsFromSurface({...activeBenefits,settings:{bindings:activeBenefits.settings.bindings.filter(x=>x.name!=='APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM')}}),/BENEFITS_SURFACE/);
 console.log('PASS stage menu steady-state: exact pair + triple only, partial rejected, initial core witness remains strict');
+// #1121 first activation preflight: read-only exact future boundary and exact
+// three new bindings; normal deployments still preserve absent/current state.
+const initialBefore={...activeSurface,settings:{bindings:Object.entries({...menuStage,APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MY_SMASH_STORE_ENABLED:'true',APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:'true',APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:'true'}).map(([name,text])=>({name,type:'plain_text',text}))}};
+const initialNow=new Date('2026-12-15T12:00:00.000Z'),initialSaved=JSON.stringify(initialBefore),initialPlan=w.entryStageBenefitsInitialPlan(initialBefore,from,initialNow);
+assert.deepEqual(initialPlan,{state:{from,send:'true',rewards:'true'},bindings:w.entryStageBenefitsBindings(from)});
+assert.equal(JSON.stringify(initialBefore),initialSaved);
+const initialAfter={...initialBefore,settings:{bindings:[...initialBefore.settings.bindings,...initialPlan.bindings]}};
+assert.equal(w.verifyEntryStageBenefitsInitialReadback(initialBefore,initialAfter,initialPlan),true);
+assert.equal(w.verifyEntryStageBenefitsInitialReadback(initialBefore,{...initialAfter,settings:{bindings:initialAfter.settings.bindings.slice().reverse()},cron:initialAfter.cron.slice().reverse()},initialPlan),true);
+for(const bad of ['invalid',initialNow.toISOString(),'2026-12-14T15:00:00.000Z'])assert.throws(()=>w.entryStageBenefitsInitialPlan(initialBefore,bad,initialNow),/BENEFITS_INITIAL_BOUNDARY/);
+assert.throws(()=>w.entryStageBenefitsInitialPlan(initialAfter,from,initialNow),/BENEFITS_INITIAL_STATE/);
+for(const key of ['APP_NATIVE_MY_SMASH_SAMPLES_ENABLED','APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED','APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED','APP_NATIVE_BFF_ORIGIN','APP_NATIVE_MESSAGING_CHANNEL_ID']){
+ const b={...initialBefore,settings:{bindings:initialBefore.settings.bindings.filter(x=>x.name!==key)}};
+ assert.throws(()=>w.entryStageBenefitsInitialPlan(b,from,initialNow),/ENTRY_DEPLOYMENT_/);
+}
+for(const extra of [{name:'ZS_APP_PRODUCTION_RELEASE_ENABLED',type:'plain_text',text:'false'},initialBefore.settings.bindings[0],initialPlan.bindings[0]]){
+ assert.throws(()=>w.entryStageBenefitsInitialPlan({...initialBefore,settings:{bindings:[...initialBefore.settings.bindings,extra]}},from,initialNow),/ENTRY_DEPLOYMENT_/);
+}
+for(const after of [{...initialAfter,cron:baseCron},{...initialAfter,settings:{bindings:initialAfter.settings.bindings.filter(x=>x.name!=='APP_NATIVE_MY_SMASH_SAMPLES_ENABLED')}},{...initialAfter,settings:{bindings:[...initialAfter.settings.bindings,{name:'OTHER',type:'plain_text',text:'true'}]}},{...initialAfter,settings:{bindings:initialAfter.settings.bindings.map(x=>x.name==='APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED'?{...x,text:'false'}:x)}}]){
+ assert.throws(()=>w.verifyEntryStageBenefitsInitialReadback(initialBefore,after,initialPlan),/ENTRY_DEPLOYMENT_/);
+}
+console.log('PASS first benefit activation plan: future fixed boundary, exact stage binding delta, no replay, no unrelated mutation (offline only)');
+const releaseMarker=w.ENTRY_BENEFITS_MARKER,releaseParent='a'.repeat(40),releaseSubject=releaseMarker+': #1121 stage notifications and rewards only';
+const releaseEnv={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:'12345',GITHUB_SHA:'b'.repeat(40),GITHUB_EVENT_NAME:'push',GITHUB_ACTOR_ID:'357278270',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL:releaseMarker};
+const releaseCounts={active:3,admins:1,applicationRecipients:1,invalidRecipients:0,currentOwners:1},releasePermit={record:123,parent:releaseParent,subject:releaseSubject,notBefore:'2026-12-15T11:00:00.000Z',expires:'2026-12-15T13:00:00.000Z',from,counts:releaseCounts},releaseCommit='tree '+'d'.repeat(40)+'\nparent '+releaseParent+'\nparent '+'c'.repeat(40)+'\n\n'+releaseSubject+'\n';
+assert.equal(w.entryBenefitsInitialRequest({...releaseEnv,ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL:''},'update-schedule',releaseCommit,initialNow,releasePermit),null);
+assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,initialNow),/BENEFITS_APPROVAL_REQUIRED/);
+assert.deepEqual(w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,initialNow,releasePermit),releasePermit);
+for(const extra of [{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_ACTOR_ID:'0'},{GITHUB_REF:'refs/heads/production'},{ZS_APP_STAGE_ENTRY_REV4_SYNC:'old'},{ZS_RECEIPT_RECOVERY_DIAGNOSE:'old'}])assert.throws(()=>w.entryBenefitsInitialRequest({...releaseEnv,...extra},'update-schedule',releaseCommit,initialNow,releasePermit),/ENTRY_DEPLOYMENT_/);
+for(const changed of [releaseCommit.replace(releaseParent,'f'.repeat(40)),releaseCommit.replace(releaseSubject,'unrelated')])assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',changed,initialNow,releasePermit),/BENEFITS_APPROVAL_COMMIT/);
+assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,new Date(releasePermit.expires),releasePermit),/BENEFITS_APPROVAL_WINDOW/);
+assert.equal(w.verifyEntryBenefitsRecipientScope([releaseCounts],releaseCounts),true);
+assert.deepEqual(w.inspectEntryBenefitsRecipientScope([releaseCounts]),{counts:releaseCounts,eligible:true});
+const invalidCounts={...releaseCounts,invalidRecipients:1};
+assert.deepEqual(w.inspectEntryBenefitsRecipientScope([invalidCounts]),{counts:invalidCounts,eligible:false});
+for(const rows of [[],[{...releaseCounts,unexpected:'fictional-private-value'}],[{...releaseCounts,currentOwners:4}]])assert.throws(()=>w.inspectEntryBenefitsRecipientScope(rows),/ENTRY_DEPLOYMENT_/);
+for(const rows of [[],[{...releaseCounts,active:4}],[{...releaseCounts,invalidRecipients:1}],[{...releaseCounts,applicationRecipients:2}]])assert.throws(()=>w.verifyEntryBenefitsRecipientScope(rows,releaseCounts),/ENTRY_DEPLOYMENT_/);
+const rosterDb=new DatabaseSync(':memory:');try{
+ rosterDb.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER); CREATE TABLE app_entry_notice_settings(target TEXT PRIMARY KEY,enabled INTEGER); CREATE TABLE app_entry_applications(owner_member_id TEXT,status TEXT);");
+ const put=rosterDb.prepare('INSERT INTO members VALUES(?,?,?,?)');
+ put.run('fictional1','U'+'a'.repeat(32),1,1);put.run('fictional2','U'+'b'.repeat(32),1,0);put.run('fictional3','U'+'c'.repeat(32),1,0);
+ rosterDb.exec("INSERT INTO app_entry_notice_settings VALUES('admin:fictional1',1); INSERT INTO app_entry_applications VALUES('fictional2','approved'),('fictional2','pending'),('fictional3','rejected');");
+ // Exercise the actual deployer query/CLI guard, not just SQLite syntax.
+ // Stub the only subprocess dispatch; no real command, token or network.
+ const cp=require('node:child_process'),originalSpawn=cp.spawnSync;
+ let dispatched=0;
+ const context={account:'fictional-account',d1Token:'fictional-token'};
+ try{
+  cp.spawnSync=(cmd,args)=>{
+   dispatched++;
+   assert.equal(cmd,'npx');
+   assert.deepEqual(args.slice(2),['d1','execute','APP_NATIVE_BFF_DB','--remote','--config','fictional-config','--command',w.entryBenefitsRecipientsSql,'--json']);
+   return {status:0,stdout:JSON.stringify([{success:true,results:rosterDb.prepare(args[args.indexOf('--command')+1]).all(),meta:{rows_read:1,rows_written:0}}])};
+  };
+  assert.throws(()=>deploy.query(context,'fictional-config',w.entryBenefitsRecipientsSql.replace('SELECT ','SELECT\n')),/NOT_READ_ONLY/);
+  assert.throws(()=>deploy.query(context,'fictional-config',w.entryBenefitsRecipientsSql+';'),/NOT_READ_ONLY/);
+  assert.equal(dispatched,0);
+  assert.equal(w.verifyEntryBenefitsRecipientScope(deploy.query(context,'fictional-config',w.entryBenefitsRecipientsSql),releaseCounts),true);
+  assert.equal(dispatched,1);
+ }finally{cp.spawnSync=originalSpawn;}
+ const rows=()=>rosterDb.prepare(w.entryBenefitsRecipientsSql).all();
+ assert.equal(w.verifyEntryBenefitsRecipientScope(rows(),releaseCounts),true);
+ rosterDb.exec("INSERT INTO app_entry_notice_settings VALUES('global',0)");
+ assert.equal(rows()[0].applicationRecipients,0);
+ rosterDb.exec("UPDATE members SET line_user_id='invalid' WHERE member_id='fictional2'");
+ assert.equal(rows()[0].invalidRecipients,1);
+ assert.throws(()=>w.verifyEntryBenefitsRecipientScope(rows(),releaseCounts),/ENTRY_DEPLOYMENT_/);
+}finally{rosterDb.close();}
+console.log('PASS fixed stage benefit authorization: absent real permit, first main merge only, scope and window, anonymous SQL recipient proof');
+
+
 const legacy=deploy.expectedSchema(...Array(15).fill(true)),withEntry=deploy.expectedSchema(...Array(16).fill(true));
 const defs=w.expectedEntrySchema('current');
 assert.deepEqual(withEntry.tables.filter(n=>!n.startsWith('app_entry_')),legacy.tables);
