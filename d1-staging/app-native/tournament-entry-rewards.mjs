@@ -6,10 +6,9 @@ const instant=now=>{if(!(now instanceof Date)||!Number.isFinite(now.getTime()))f
 // Explicit, environment-specific activation boundary. Never default to the
 // current invocation or program epoch: that would replay previously elapsed
 // events or silently move the boundary after a pause/redeployment.
-export function entryRewardActivationAt(value){
- if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value))return null;
- const d=new Date(value);return Number.isFinite(d.getTime())&&d.toISOString()===value?value:null;
-}
+import releasePolicy from './tournament-entry-release-policy.cjs';
+const {entryRewardActivationAt}=releasePolicy;
+export {entryRewardActivationAt};
 const end="strftime('%Y-%m-%dT%H:%M:%fZ',s.event_date||' 00:00:00','+1 day','-9 hours')";
 const eligible=`EXISTS(SELECT 1 FROM app_smash_ticket_program g JOIN app_smash_program_epoch e USING(singleton_key) WHERE g.singleton_key='smash' AND g.state='active' AND e.activated_at<=${end}) AND COALESCE((SELECT h.eligible FROM app_smash_eligibility_events h WHERE h.member_id=p.member_id AND h.at_raw<=${end} ORDER BY h.at_raw DESC,h.revision DESC LIMIT 1),0)=1`;
 const candidates=`SELECT t.tournament_id,p.member_id,a.application_id,a.version,${end} AS ended_at,ROW_NUMBER() OVER(PARTITION BY t.tournament_id,p.member_id ORDER BY ${end},a.application_id) AS choice FROM app_entry_players p JOIN app_entry_applications a ON a.application_id=p.application_id AND a.tournament_id=p.tournament_id JOIN app_entry_tournaments t ON t.tournament_id=a.tournament_id JOIN app_entry_application_schedule s ON s.application_id=a.application_id JOIN members m ON m.member_id=p.member_id AND m.active=1 WHERE a.status='approved' AND t.published=1 AND ${end}<=? AND ${end}>=? AND ${eligible} AND NOT EXISTS(SELECT 1 FROM app_entry_reward_receipts r WHERE r.tournament_id=t.tournament_id AND r.member_id=p.member_id) AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=p.member_id AND w.state='completed')`;
