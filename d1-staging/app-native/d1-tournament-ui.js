@@ -104,5 +104,5 @@
  $('d1TournamentClose').addEventListener('click',()=>{if(!busy||form.hidden&&!confirmBox.open)dialog.close();});
  dialog.addEventListener('cancel',e=>{if(busy&&confirmBox.open)e.preventDefault();});
  dialog.addEventListener('close',()=>{epoch++;busy=false;data=null;resetForm();list.replaceChildren();status('neutral','');});
- w.SMD1TournamentUI=Object.freeze({setup(a){actor=a;allowed=a?.role==='admin'&&a?.tournamentAvailable===true;open.hidden=open.disabled=!allowed;if(!allowed&&dialog.open)dialog.close();}});
+ w.SMD1TournamentUI=Object.freeze({setup(a){actor=a;allowed=a?.role==='admin'&&a?.tournamentAvailable===true&&a?.tournamentEntryAvailable!==true;open.hidden=open.disabled=!allowed;if(!allowed&&dialog.open)dialog.close();}});
 })(window);
