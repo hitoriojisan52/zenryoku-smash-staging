@@ -6,17 +6,17 @@ module.exports=async function(){
  try{
  for(const f of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',f),'utf8'));
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
- for(const [id,s] of [['M-A',sub],['M-B',other],['M-C','U'+'c'.repeat(32)]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,'現'+id,s);
+ for(const [id,s] of [['M-A',sub],['M-B',other],['M-C','U'+'c'.repeat(32)],['M-D','U'+'d'.repeat(32)]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,'現'+id,s);
  sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-A','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
  const db={prepare(s){const bind=(...v)=>({first:async()=>sql.prepare(s).get(...v)||null,all:async()=>({success:true,results:sql.prepare(s).all(...v)})});return {...bind(),bind};},async batch(stmts){return Promise.all(stmts.map(s=>s.all()));}};
  const person=(id,category='member')=>({participationId:id,name:'古い名前'+id,nameKana:'テスト',category,attending:true,memo:'非公開'});
- const people=[person('M-A'),person('M-B'),person('M-C'),person('V-1','visitor')];
+ const people=[person('M-A'),person('M-B'),person('M-C'),person('M-D'),person('V-1','visitor'),person('V-2','visitor')];
  const court={courtNumber:1,teamA:['M-A','M-B'],teamB:['M-C','V-1'],fixedPairIds:[]};
- const make=(i,date)=>{
+ const make=(i,date,matchCourt=court)=>{
  const id='PR-MATCH-'+i,rev='REV-'+i;
  sql.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,?,'架空会場','09:00','11:00',2,1,1)").run(id,date);
  sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES(?,'M-A','架空','member',1,'M-A')").run(id);
- const state={practiceId:id,sessionVersion:2,settingsVersion:1,people,settings:{},appliedOperations:{},rounds:['completed','running','planned','not_played'].map((state,j)=>({roundNumber:j+1,state,courts:[court]}))};
+ const state={practiceId:id,sessionVersion:2,settingsVersion:1,people,settings:{},appliedOperations:{},rounds:['completed','running','planned','not_played'].map((state,j)=>({roundNumber:j+1,state,courts:[matchCourt]}))};
  const raw=JSON.stringify(state),sha=createHash('sha256').update(raw).digest('hex');
  sql.prepare("INSERT INTO match_sessions(practice_id,active_revision_id,session_version,settings_version) VALUES(?,?,2,1)").run(id,rev);
  const put=sql.prepare("INSERT INTO match_revision_chunks(revision_id,practice_id,stage,state_json_chunk,sha256,operation_id,chunk_index,chunk_total) VALUES(?,?,'ready',?,?,?,1,1)");
@@ -29,6 +29,18 @@ module.exports=async function(){
  assert.deepEqual(v.peers,[{memberId:'M-B',name:'現M-B',pairs:4,opponents:0},{memberId:'M-C',name:'現M-C',pairs:0,opponents:4}]);assert.equal(v.sessions.length,4);assert.doesNotMatch(JSON.stringify(v),/古い名前|非公開|V-1/);
  assert.equal((await readMyMatches(ctx(v.nextBefore))).matches,1);
  assert.equal((await readMyMatches(ctx(null,other))).matches,0);
+ // #1121: actual match engine supports 1v1, 2v2, 2v3/3v2 and 3v3.
+ const format=(teamA,teamB)=>({courtNumber:1,teamA,teamB,fixedPairIds:[]});
+ make(7,'2025-12-01',format(['M-A'],['M-B']));
+ make(8,'2025-12-02',format(['M-A','M-B','M-C'],['M-D','V-1']));
+ make(9,'2025-12-03',format(['M-A','M-D'],['M-B','M-C','V-1']));
+ make(10,'2025-12-04',format(['M-A','M-B','V-1'],['M-C','M-D','V-2']));
+ const mixed=await readMyMatches({...ctx(),body:{year:2025,before:null}});
+ assert.equal(mixed.matches,4);assert.equal(mixed.anonymousPairs,1);assert.equal(mixed.anonymousOpponents,3);
+ assert.deepEqual(mixed.peers,[{memberId:'M-B',name:'現M-B',pairs:2,opponents:2},{memberId:'M-C',name:'現M-C',pairs:1,opponents:2},{memberId:'M-D',name:'現M-D',pairs:1,opponents:2}]);
+ assert.doesNotMatch(JSON.stringify(mixed),/古い名前|非公開|V-1|V-2/);
+ make(11,'2024-12-01',format(['M-A'],['M-B','M-C']));
+ await assert.rejects(readMyMatches({...ctx(),body:{year:2024,before:null}}),/unavailable/);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");
  v=await readMyMatches(ctx());assert.equal(v.anonymousPairs,4);assert.equal(v.peers.length,1);assert.doesNotMatch(JSON.stringify(v),/M-B/);
  sql.exec("UPDATE match_revision_chunks SET sha256='bad' WHERE revision_id='REV-5'");
