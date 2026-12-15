@@ -123,6 +123,29 @@ assert.equal(deploy.entryMenuSteadyState(activeBenefits),true);
 assert.equal(w.entryStageBenefitsFromSurface(activeBenefits),from);
 assert.throws(()=>w.entryStageBenefitsFromSurface({...activeBenefits,settings:{bindings:activeBenefits.settings.bindings.filter(x=>x.name!=='APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM')}}),/BENEFITS_SURFACE/);
 console.log('PASS stage menu steady-state: exact pair + triple only, partial rejected, initial core witness remains strict');
+// #1121 first activation preflight: read-only exact future boundary and exact
+// three new bindings; normal deployments still preserve absent/current state.
+const initialBefore={...activeSurface,settings:{bindings:Object.entries({...menuStage,APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MY_SMASH_STORE_ENABLED:'true',APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:'true',APP_NATIVE_NOTIFICATION_ENABLED:'true',APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED:'true',APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED:'true'}).map(([name,text])=>({name,type:'plain_text',text}))}};
+const initialNow=new Date('2026-12-15T12:00:00.000Z'),initialSaved=JSON.stringify(initialBefore),initialPlan=w.entryStageBenefitsInitialPlan(initialBefore,from,initialNow);
+assert.deepEqual(initialPlan,{state:{from,send:'true',rewards:'true'},bindings:w.entryStageBenefitsBindings(from)});
+assert.equal(JSON.stringify(initialBefore),initialSaved);
+const initialAfter={...initialBefore,settings:{bindings:[...initialBefore.settings.bindings,...initialPlan.bindings]}};
+assert.equal(w.verifyEntryStageBenefitsInitialReadback(initialBefore,initialAfter,initialPlan),true);
+assert.equal(w.verifyEntryStageBenefitsInitialReadback(initialBefore,{...initialAfter,settings:{bindings:initialAfter.settings.bindings.slice().reverse()},cron:initialAfter.cron.slice().reverse()},initialPlan),true);
+for(const bad of ['invalid',initialNow.toISOString(),'2026-12-14T15:00:00.000Z'])assert.throws(()=>w.entryStageBenefitsInitialPlan(initialBefore,bad,initialNow),/BENEFITS_INITIAL_BOUNDARY/);
+assert.throws(()=>w.entryStageBenefitsInitialPlan(initialAfter,from,initialNow),/BENEFITS_INITIAL_STATE/);
+for(const key of ['APP_NATIVE_MY_SMASH_SAMPLES_ENABLED','APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED','APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED','APP_NATIVE_BFF_ORIGIN','APP_NATIVE_MESSAGING_CHANNEL_ID']){
+ const b={...initialBefore,settings:{bindings:initialBefore.settings.bindings.filter(x=>x.name!==key)}};
+ assert.throws(()=>w.entryStageBenefitsInitialPlan(b,from,initialNow),/ENTRY_DEPLOYMENT_/);
+}
+for(const extra of [{name:'ZS_APP_PRODUCTION_RELEASE_ENABLED',type:'plain_text',text:'false'},initialBefore.settings.bindings[0],initialPlan.bindings[0]]){
+ assert.throws(()=>w.entryStageBenefitsInitialPlan({...initialBefore,settings:{bindings:[...initialBefore.settings.bindings,extra]}},from,initialNow),/ENTRY_DEPLOYMENT_/);
+}
+for(const after of [{...initialAfter,cron:baseCron},{...initialAfter,settings:{bindings:initialAfter.settings.bindings.filter(x=>x.name!=='APP_NATIVE_MY_SMASH_SAMPLES_ENABLED')}},{...initialAfter,settings:{bindings:[...initialAfter.settings.bindings,{name:'OTHER',type:'plain_text',text:'true'}]}},{...initialAfter,settings:{bindings:initialAfter.settings.bindings.map(x=>x.name==='APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED'?{...x,text:'false'}:x)}}]){
+ assert.throws(()=>w.verifyEntryStageBenefitsInitialReadback(initialBefore,after,initialPlan),/ENTRY_DEPLOYMENT_/);
+}
+console.log('PASS first benefit activation plan: future fixed boundary, exact stage binding delta, no replay, no unrelated mutation (offline only)');
+
 const legacy=deploy.expectedSchema(...Array(15).fill(true)),withEntry=deploy.expectedSchema(...Array(16).fill(true));
 const defs=w.expectedEntrySchema('current');
 assert.deepEqual(withEntry.tables.filter(n=>!n.startsWith('app_entry_')),legacy.tables);

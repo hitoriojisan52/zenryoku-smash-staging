@@ -75,7 +75,7 @@ function entryStageMenuOnlyFromSurface(surface){
  if(!entryCoreFromSurface({settings:{bindings:b.filter(x=>!names.has(x.name))}}))fail('MENU_CORE_REQUIRED');
  return true;
 }
-const {entryRewardActivationAt,benefitKeys}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
+const {entryRewardActivationAt,benefitKeys,entryStageBenefitsValidationAllowed}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
 function entryStageBenefitsBindings(from,send='true',rewards='true'){
  if(!entryRewardActivationAt(from)||!['true','false'].includes(send)||!['true','false'].includes(rewards))fail('BENEFITS_START');
  const values=[send,rewards,from];return benefitKeys.map((name,i)=>({name,type:'plain_text',text:values[i]}));
@@ -99,9 +99,32 @@ function entryStageCoreFromSurface(surface){
  const base=stageBaseSurface(surface);
  return entryStageMenuOnlyFromSurface(base)||entryCoreFromSurface(base);
 }
+// Offline-only first activation contract. The real caller must separately prove
+// target, owner approval, current main, exact cron, quota, and one-shot upload.
+// Never choose a start time here or treat this plan as an execution permit.
+function entryStageBenefitsInitialPlan(surface,from,now){
+ if(!(now instanceof Date)||!Number.isFinite(now.getTime())||!entryRewardActivationAt(from)||Date.parse(from)<=now.getTime())fail('BENEFITS_INITIAL_BOUNDARY');
+ if(entryStageBenefitsStateFromSurface(surface)!==null||!entryStageMenuFromSurface(surface))fail('BENEFITS_INITIAL_STATE');
+ const prior=surface.settings.bindings;
+ if(prior.some(b=>!b||typeof b.name!=='string'||!b.name||typeof b.type!=='string')||new Set(prior.map(b=>b.name)).size!==prior.length||prior.some(b=>b.name.startsWith('ZS_APP_PRODUCTION_')))fail('BENEFITS_INITIAL_SCOPE');
+ const bindings=entryStageBenefitsBindings(from,'true','true');
+ const env=Object.fromEntries([...prior,...bindings].filter(b=>b.type==='plain_text').map(b=>[b.name,b.text]));
+ if(env.APP_NATIVE_NOTIFICATION_APPLICATION_SEND_ENABLED!=='true'||env.APP_NATIVE_NOTIFICATION_FOLLOW_SEND_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_SAMPLES_ENABLED!=='true'||!entryStageBenefitsValidationAllowed(env,{entryStageValidation:true,entryStageMenuValidation:true,entryStageBenefitsValidation:true},false))fail('BENEFITS_INITIAL_SCOPE');
+ return {state:{from,send:'true',rewards:'true'},bindings};
+}
+// Exact binding delta, no unrelated setting/cron change. Do not log the
+// compared provider metadata; the existing full surface witness also applies.
+const canonicalBindingValue=v=>Array.isArray(v)?v.map(canonicalBindingValue):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonicalBindingValue(v[k])])):v;
+function verifyEntryStageBenefitsInitialReadback(before,after,plan){
+ if(!plan||JSON.stringify(plan.state)!==JSON.stringify({from:plan.state?.from,send:'true',rewards:'true'})||JSON.stringify(plan.bindings)!==JSON.stringify(entryStageBenefitsBindings(plan.state.from,'true','true')))fail('BENEFITS_INITIAL_PLAN');
+ if(entryStageBenefitsStateFromSurface(before)!==null||!entryStageMenuFromSurface(before)||!entryStageMenuFromSurface(after)||JSON.stringify(entryStageBenefitsStateFromSurface(after))!==JSON.stringify(plan.state))fail('BENEFITS_INITIAL_READBACK');
+ const canonicalList=list=>JSON.stringify(list.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(canonicalBindingValue));
+ if(!Array.isArray(before.cron)||!Array.isArray(after.cron)||JSON.stringify(before.cron.slice().sort())!==JSON.stringify(after.cron.slice().sort())||canonicalList([...before.settings.bindings,...plan.bindings])!==canonicalList(after.settings.bindings))fail('BENEFITS_INITIAL_READBACK');
+ return true;
+}
 function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker===undefined||marker==='')return false;
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,entryCoreRequest};
