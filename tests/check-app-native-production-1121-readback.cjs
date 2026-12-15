@@ -75,6 +75,41 @@ for(const switched of [false,true]){
  assert.equal(events.some(e=>e.name==='INVENTORY_SNAPSHOT'),false);
  assert.equal(events.find(e=>e.name==='OBSERVATION_FIELDS').data.fields.deploymentInventory,'MISMATCH');
 }
+
+ // GEN58: retained version only; no live authorization or transport.
+ {
+  const {retained1121Audit,prepareOffline1121RetainedActivation,verifyOffline1121RetainedActivation}=require('../scripts/app-native-production-normal-deployment.cjs');
+  const {productionEntrySchemaPlan}=require('../scripts/app-native-production-entry-schema.cjs');
+  const {targetCommitment}=require('../scripts/app-native-production-initialization-execution.cjs');
+  const input={revision:pins.applicationRevision,accountId:'b'.repeat(32),databaseId:db,origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://fixture.example'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
+  const workerId='e'.repeat(32),rp={...pins,targetHash:targetCommitment({accountId:input.accountId,workerId,databaseId:db})};
+  const schema={success:true,errors:[],result:[{success:true,results:productionEntrySchemaPlan().objects,meta:{rows_read:253,rows_written:0}}]};
+  const obs=switched=>{const x=same(make(switched));x.accountId=input.accountId;x.database={uuid:db,name:spec.database+'-apac'};x.worker={...x.worker,id:workerId,name:spec.worker,deployed_on:new Date(pins.uploadIntentAt-100000).toISOString()};x.schema=same(schema);return x};
+  const before=obs(false),at=before.now+1000,after=obs(true);
+  before.settings.bindings=same(newBindings);
+  after.now=at+1000;after.deployments.result.deployments[0].created_on=new Date(at).toISOString();
+  const args={input,workerId,observation:before,pins:rp,audit:retained1121Audit};
+  const plan=prepareOffline1121RetainedActivation(args);
+  assert.equal(plan.path,'workers/scripts/'+spec.worker+'/deployments');
+  assert.deepEqual(JSON.parse(plan.body),{strategy:'percentage',versions:[{version_id:next,percentage:100}]});
+  for(const key of ['remoteAuthorized','publicationAllowed','deploymentAllowed','retryAllowed'])assert.equal(plan[key],false);
+  const ackHash=deploymentCommitment(id(216)),final={plan,observation:after,notBefore:at,ackHash};
+  const result=verifyOffline1121RetainedActivation(final);
+  assert.equal(result.activeVersion,16);assert.equal(result.versionCount,15);assert.equal(result.deploymentCount,14);assert.equal(result.schemaRechecked,true);
+  for(const key of ['healthVerified','providerResultFinal','remoteAuthorized','publicationAllowed','deploymentAllowed','retryAllowed'])assert.equal(result[key],false);
+  for(const key of Object.keys(retained1121Audit))assert.throws(()=>prepareOffline1121RetainedActivation({...args,audit:{...retained1121Audit,[key]:null}}));
+  for(const fault of [x=>x.schema.result[0].results.pop(),x=>x.schema.result[0].meta.rows_written=1,x=>x.worker.id='f'.repeat(32),x=>x.settings.bindings.pop(),x=>x.candidateVersion.modules[0].content_base64='YQ==',x=>x.now=Date.parse(pins.activationAt)-60000,x=>x.deployments.result.deployments[0].versions[0].percentage=50]){
+   const x=same(before);fault(x);assert.throws(()=>prepareOffline1121RetainedActivation({...args,observation:x}));
+  }
+  assert.throws(()=>prepareOffline1121RetainedActivation({...args,observation:after}));
+  assert.throws(()=>verifyOffline1121RetainedActivation({...final,plan:{...plan}}));
+  assert.throws(()=>verifyOffline1121RetainedActivation({...final,ackHash:'f'.repeat(64)}));
+  assert.throws(()=>verifyOffline1121RetainedActivation({...final,notBefore:at+1000}));
+  for(const fault of [x=>x.settings.bindings=same(priorBindings),x=>x.schema.result[0].results.pop(),x=>x.deployments.result.deployments[0].created_on=pins.activationAt,x=>x.deployments.result.deployments[1].id=id(999)]){
+   const x=same(after);fault(x);assert.throws(()=>verifyOffline1121RetainedActivation({...final,observation:x}));
+  }
+ }
+
 const late=same(make(true));late.now=Date.parse(pins.activationAt)+120000;late.deployments.result.deployments[0].created_on=pins.activationAt;assert.equal(verify1121Readback(late).state,'v16-late-active-observed');
 assert.equal(w.selected({inputs:{v16_result_readback:'true'}}),true);assert.equal(w.selected({inputs:{ordinary_readback:'true'}}),false);assert.throws(()=>w.selected({inputs:{v16_result_readback:'true',entry_menu_inspect:'true'}}));
 const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ',p=w.pins,base={sourceVersionHash:p.priorVersionHash,sourceDeploymentHash:p.priorDeploymentHash,packageDigest:p.packageDigest,assetDigest:p.assetDigest,activationAt:p.activationAt};
