@@ -2,6 +2,8 @@
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
+- **#1121 GEN58**：GEN57本人承認 7747178860、監査証跡 7747134809（#60 POST deployment failure HTTP500）、#27 readback 49624731450 で V15 active/V16 retained を確認。main 0a04f5fed6b68b6ad97662bf21c12ffe9a71832c 起点、PR #1139 / task/1121-v16-retained-activation。固定V16を再uploadせず専用の別承認・単回permit・環境・排他・実測quota/reserve・REST・履歴と不変コード/設定/schema照合・境界・非再送を維持する候補。実本番操作は未承認・未実行。CI/独立品質評価、復旧後のV15切戻し経路適合、統合・検証配備が残る。元の#60等の再送禁止は不変。
+
 - **#1121 GEN52**：#25 run49622452740で固定V15稼働・V16保持の暫定観測、33/34一致、唯一共通settingsが非稼働V16の完全集合と一致。GEN51 [診断・限定案](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121#issuecomment-7746519626)、[本人限定承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1121#issuecomment-7746551691)。#60固定読取専用の純粋検証のみ、両不変版・delta・全履歴・他ゲート一致を条件にV15 active時共通settings V15/V16完全一致を区別、V16 active時はV16必須。混在/欠落/第三版/他不一致拒否。settingsVersion/activeVersion区別、既存後置照合/認可/REST・quota/非再送維持。providerResultFinal=false/schemaRechecked=false/retryAllowed=false/deploymentAllowed=false。実本番変異/SQL/LINE/再配備/切戻しなし。CI/独立評価/保全後統合、別単回本人操作後の読取まで稼働未確定。
 
 - **#1121 GEN47**：#22 run49618927538、offline/認可/実測quota/REST前置/固定V15/V16識別・全GET完了、VERIFY_OBSERVATIONでENTRY_1121_READBACK。稼働版未確定、#60/#19/#22再送禁止。安全判定・API順序/上限・権限は不変、取得済情報の各固定条件を匿名MATCH/MISMATCHに分離し、暫定inventoryと完全合格を明確に区別する候補。設定が非稼働版と一致する場合も合格に変更しない。別単回許可/本人操作確認後のみ読取。承認7745270586、実本番変異/SQL/LINE/再配備/切戻し禁止。

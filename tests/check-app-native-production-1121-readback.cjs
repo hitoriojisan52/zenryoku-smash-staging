@@ -168,6 +168,7 @@ function fixture(fault,retained=false){
   records['/issues/comments/'+permitId]=comment(permitId,{kind:'zs-prod-1121-v16-retained-permit-v1',approvalRecord:approvalId,...scope,validUntil:iso(at+(fault==='expired'?-1:1800000))},517,at-30000);
   const auditId=fields.auditRecord,auditAt=Date.parse('2026-12-15T19:27:59Z');
   records['/issues/comments/'+auditId]=comment(auditId,api.retained1121AuditText,1121,auditAt);
+  records['/issues/comments/'+auditId].created_at=records['/issues/comments/'+auditId].updated_at='2026-12-15T19:27:59Z';
   const current=run(runId,442113753,runNumber,rev,sourceWf,at-20000,at,'in_progress',null);current.repository.full_name=repo;records['/actions/runs/'+runId]=current;
   const jobs=['offline','deploy_closed','deploy_production_candidate','prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'];
   records['/actions/runs/'+runId+'/jobs?per_page=100']={total_count:jobs.length,jobs:jobs.map(name=>({name,run_id:runId,run_attempt:1,head_sha:rev,status:name==='deploy_closed'?'in_progress':'completed',conclusion:name==='deploy_closed'?null:name==='offline'?'success':'skipped'}))};
