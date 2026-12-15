@@ -189,6 +189,8 @@ const {DatabaseSync}=require('node:sqlite');
  ['entryApplication','entry.application',{status:'pending',action:'submit'},'大会エントリー'],
  ['entryProfile','entry.profile',{},'大会利用者情報変更'],
  ['entryTournament','entry.tournament',{version:1},'大会情報登録'],
+ ['entryTournament','entry.duty.plan',{kind:'duty',phase:'planned',dutyRevision:1},'大会当番予定登録'],
+ ['entryTournament','entry.duty.plan',{kind:'duty',phase:'planned',dutyRevision:2},'大会当番予定修正'],
  ['entryRank','entry.rank',{},'大会ランク設定'],
  ['entryNotice','entry.notice',{enabled:1},'大会通知設定'],
  ['entryDocument','entry.document',{mode:'guidance-original'},'大会書類管理'],
@@ -197,6 +199,16 @@ const {DatabaseSync}=require('node:sqlite');
  ['entryDelivery','entry.delivery',{status:'failed',count:2},'大会申請・審査通知'],
  ['entryScheduleDelivery','entry.schedule.delivery',{status:'accepted',count:3},'大会日程変更通知']
  ];for(const [source,op,body,label] of projections){const p=project(source,op,{...body,secret:'secret-projection'});assert.equal(p.label,label);assert(!JSON.stringify(p).includes('secret-projection'));assert(!JSON.stringify(p).includes('secret-optional-file'));assert(!JSON.stringify(p).includes('secret-ticket'));}
+ // #1121: actual query projects plan once, confirmed actual once via legacy ledger.
+ const entryDutyAudit=db.prepare('INSERT INTO app_entry_tournament_operations VALUES(?,?,?)');
+ entryDutyAudit.run('MEM-1',at,JSON.stringify({kind:'duty',phase:'planned',dutyRevision:1,secret:'secret-duty'}));
+ entryDutyAudit.run('MEM-1',at,JSON.stringify({kind:'duty',phase:'confirmed',dutyRevision:2,secret:'secret-duty'}));
+ db.prepare('INSERT INTO app_tournament_operations VALUES(?,?,?)').run('MEM-1',at,JSON.stringify({version:1}));
+ const dutyAudit=run({...request,group:'tournament'}).map(projectAuditV2);
+ assert.equal(dutyAudit.filter(x=>x.label==='大会当番予定登録').length,1);
+ assert.equal(dutyAudit.filter(x=>x.label==='大会当番実績登録').length,1);
+ assert.equal(dutyAudit.length,2);assert(!JSON.stringify(dutyAudit).includes('secret-duty'));
+ db.prepare('DELETE FROM app_entry_tournament_operations').run();db.prepare('DELETE FROM app_tournament_operations').run();
  assert(project('entryDocument','entry.document',{mode:'registration-layout'}).details.includes('操作：大会レイアウト設定'));
  assert(project('entryApplication','entry.application',{status:'pending',action:'submit'}).details.includes('操作：申請'));
  assert(project('smash','draw',{stopped:true,reason:'pool_empty'}).details.includes('理由：排出対象なし'));
@@ -396,7 +408,7 @@ const {DatabaseSync}=require('node:sqlite');
     "const receiptManagementWrites=new Set([P+'receipt/manage-trash',P+'receipt/manage-reconcile']);"
   ],
   "entryWriteSets": [
-    "const writes=new Set(['document-save','profile','rank','notice','tournament','application']);"
+    "const writes=new Set(['document-save','profile','rank','notice','tournament','application','duty']);"
   ]
 };
  assert.deepEqual(routeLiterals(auth),expected.routes,'Native route changed: verify audit projection or documented exclusion');
