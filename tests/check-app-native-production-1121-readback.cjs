@@ -76,6 +76,7 @@ for(const switched of [false,true]){
  assert.equal(events.find(e=>e.name==='OBSERVATION_FIELDS').data.fields.deploymentInventory,'MISMATCH');
 }
 
+let retainedSequenceChecks;
  // GEN58: retained version only; no live authorization or transport.
  {
   const {retained1121Audit,prepareOffline1121RetainedActivation,verifyOffline1121RetainedActivation}=require('../scripts/app-native-production-normal-deployment.cjs');
@@ -108,6 +109,25 @@ for(const switched of [false,true]){
   for(const fault of [x=>x.settings.bindings=same(priorBindings),x=>x.schema.result[0].results.pop(),x=>x.deployments.result.deployments[0].created_on=pins.activationAt,x=>x.deployments.result.deployments[1].id=id(999)]){
    const x=same(after);fault(x);assert.throws(()=>verifyOffline1121RetainedActivation({...final,observation:x}));
   }
+
+ // Retained sequence checks its real helper with simulated provider calls.
+ async function sequenceFixture(fault){
+  let time=before.now,posts=0,health=0,authorizations=0;const reports=[];
+  const approve=async()=>true;approve.assertLocal=()=>true;
+  const day=new Date(time).toISOString().slice(0,10);
+  const measure=async()=>({d1:{withinReserve:true,observedAt:new Date(time).toISOString(),day,rowsRead:fault==='quota'?4000000:100,rowsWritten:0},worker:{withinReserve:true,observedAt:new Date(time).toISOString(),day,requests:100}});
+  const run=require('../scripts/app-native-production-normal-execution.cjs').createOffline1121RetainedSequence({input,workerId,pins:rp,audit:retained1121Audit,authorize:approve,
+   authorizeMutation:async(phase,scope)=>{authorizations++;assert.equal(phase,'DEPLOY');assert.equal(scope.createdVersionHash,rp.createdVersionHash);return fault!=='auth'},
+   measure,readBefore:async()=>({...same(before),now:time}),recheck:async()=>fault!=='drift',
+   readAfter:async()=>{const x=same(after);x.now=time;x.deployments.result.deployments[0].created_on=new Date(time-1).toISOString();if(fault==='after')x.settings.bindings=[];return x},
+   request:async(url,o,kind)=>{posts++;assert.equal(kind,'V16_RETAINED_DEPLOY');assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+input.accountId+'/workers/scripts/'+spec.worker+'/deployments');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:next,percentage:100}]});assert.equal(o.method,'POST');time+=1000;if(fault==='timeout')throw Error('fixture');return {ok:fault!=='http500',redirected:false,headers:new Headers(),json:async()=>({success:true,errors:[],result:{id:fault==='ack'?id(999):id(216)}})}},
+   publicGet:async(url,o)=>{health++;assert.equal(o.method,'GET');const isHealth=url.endsWith('/health');return {status:isHealth?200:401,redirected:false,headers:new Headers(),json:async()=>isHealth?{ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}:{ok:false,error:'unauthorized'}}},
+   fresh:async()=>({name:'default',remaining:100,at:time,observedAt:time,resetSeconds:100,quota:1200,windowSeconds:300}),reserve:()=>fault!=='budget',clock:()=>time,report:(n,d)=>reports.push([n,d])});
+  if(fault){await assert.rejects(run);assert.equal(posts,['timeout','http500','ack','after'].includes(fault)?1:0);if(posts)assert.ok(reports.some(([n])=>n==='V16_RETAINED_STOP_NO_RETRY'))}
+  else{const done=await run();assert.equal(done.deploymentPosts,1);assert.equal(done.versionUploads,0);assert.equal(done.healthVerified,true);assert.equal(posts,1);assert.equal(health,4);assert.equal(authorizations,1)}
+  const oldPosts=posts;await assert.rejects(run,/REPEAT_NO_RETRY/);assert.equal(posts,oldPosts);
+ }
+ retainedSequenceChecks=async()=>{for(const fault of [null,'quota','auth','drift','budget','timeout','http500','ack','after'])await sequenceFixture(fault)};
  }
 
 const late=same(make(true));late.now=Date.parse(pins.activationAt)+120000;late.deployments.result.deployments[0].created_on=pins.activationAt;assert.equal(verify1121Readback(late).state,'v16-late-active-observed');
@@ -160,6 +180,7 @@ function fixture(fault){
  return {options,changeMain:()=>{main=false},changePermit:()=>{records['/issues/comments/'+permitId].body='{}'},calls:()=>githubCalls,cloud:()=>cloudCalls};
 }
 (async()=>{
+ await retainedSequenceChecks();
  await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);
  await assert.rejects(w.run({env:{},authorize:async()=>true}),/AUTH/);
  for(const fault of [null,'expired','owner','old-permit','source-job','source-permit','source-log','environment','parallel','no-review','production']){

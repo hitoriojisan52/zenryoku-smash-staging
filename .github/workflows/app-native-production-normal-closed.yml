@@ -123,6 +123,7 @@ jobs:
           node tests/check-app-native-production-apac-version.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
+          node tests/check-app-native-production-1121-readback.cjs
           node tests/check-app-native-production-developer-reservation.cjs
           node tests/check-app-native-production-release-surface.cjs
           node tests/check-app-native-production-release-execution.cjs

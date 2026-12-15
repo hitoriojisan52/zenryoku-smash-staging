@@ -1160,6 +1160,51 @@ async function readPublicUpdateHealth({origin,authorize,publicGet,window}){
  const denied=await read('/d1-app/v1/auth/session',401);
  if(denied?.ok!==false||denied.error!=='unauthorized')fail('PUBLIC_ANONYMOUS');
 }
+// Offline orchestration for the retained V16 only. This does not grant
+// authority: the connected caller must independently authenticate the new
+// approval and consume its separate mutation permit. No upload or retry.
+function createOffline1121RetainedSequence({input,workerId,pins,audit,authorize,authorizeMutation,measure,readBefore,readAfter,recheck,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={}){
+ const v16=require('./app-native-production-normal-deployment.cjs');
+ if([authorize,authorize?.assertLocal,authorizeMutation,measure,readBefore,readAfter,recheck,request,publicGet,fresh,reserve,clock,report].some(f=>typeof f!=='function'))fail('ENTRY_1121_RETAINED_SEQUENCE');
+ const target=validateProductionTarget(input),prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/',boundary=Date.parse(pins?.activationAt);
+ if(!Number.isFinite(boundary))fail('ENTRY_1121_RETAINED_BOUNDARY');
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('PUBLIC_REPEAT_NO_RETRY');attempted=true;
+  const start=clock(),window=()=>{const n=clock();if(!Number.isSafeInteger(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==new Date(start).toISOString().slice(0,10))fail('PUBLIC_WINDOW');return n};
+  const auth=async()=>{window();if(await authorize()!==true)fail('PUBLIC_AUTHORITY');window()};
+  const quota=async()=>{const q=await measure();verifyCombinedQuota(q,window());return q};
+  const snapshot=x=>{if(!Number.isSafeInteger(x?.now)||x.now<start||x.now>window())fail('PUBLIC_OBSERVATION');return x};
+  let sent=false,phase='PREFLIGHT';
+  try{
+   await auth();await quota();await auth();
+   await readPublicUpdateHealth({origin:target.origin,authorize,publicGet,window});
+   const before=snapshot(await readBefore()),plan=v16.prepareOffline1121RetainedActivation({input,workerId,observation:before,pins,audit});
+   if(plan.path!=='workers/scripts/'+spec.worker+'/deployments'||plan.method!=='POST'||typeof plan.body!=='string')fail('PUBLIC_REQUEST_SCOPE');
+   await auth();const q=await quota();await auth();
+   if(reserve(1,34)!==true||await recheck(before)!==true)fail('ENTRY_1121_RETAINED_PRECHECK');
+   if(await authorizeMutation('DEPLOY',Object.freeze({revision:target.revision,sourceVersionHash:pins.priorVersionHash,sourceDeploymentHash:pins.priorDeploymentHash,createdVersionHash:pins.createdVersionHash,packageDigest:pins.packageDigest,assetDigest:pins.assetDigest,activationAt:pins.activationAt,auditRecord:audit.record}))!==true)fail('ENTRY_1121_RETAINED_AUTH');
+   const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window());authorize.assertLocal();
+   const at=window();if(at-before.now>300000||at+60000>=boundary)fail('ENTRY_1121_RETAINED_BOUNDARY');
+   phase='DEPLOY';report('V16_RETAINED_DEPLOY_INTENT',{createdVersionHash:pins.createdVersionHash,sourceDeploymentHash:pins.priorDeploymentHash,auditRecord:audit.record,intentAt:at,activationAt:pins.activationAt});
+   sent=true;let response,body;
+   try{
+    response=await request(prefix+plan.path,{method:'POST',redirect:'manual',headers:{'content-type':'application/json'},body:plan.body,signal:AbortSignal.timeout(60000)},'V16_RETAINED_DEPLOY');
+    if(response?.ok!==true||response.redirected!==false||response.headers?.get('retry-after')!=null)fail('PUBLIC_HTTP');
+    body=await response.json();
+   }catch{fail('PUBLIC_DEPLOY_RESULT_UNKNOWN_NO_RETRY')}
+   if(!okEnvelope(body)||!validUuid(body.result?.id))fail('PUBLIC_DEPLOY_ACK_UNKNOWN_NO_RETRY');
+   const ackHash=deploymentCommitment(body.result.id);report('V16_RETAINED_DEPLOY_ACK_NOT_FINAL',{digest:ackHash});
+   mutationRate(response.headers,pre,report,0);confirmBracket(pre,await fresh(),report);
+   phase='FINAL_READBACK';await auth();
+   const result=v16.verifyOffline1121RetainedActivation({plan,observation:snapshot(await readAfter()),notBefore:at,ackHash});
+   phase='HEALTH';await auth();await readPublicUpdateHealth({origin:target.origin,authorize,publicGet,window});
+   phase='FINAL_QUOTA';await quota();await auth();
+   return Object.freeze({...result,state:'entry-1121-retained-activation-verified-offline',healthVerified:true,unauthenticatedRefused:true,versionUploads:0,deploymentPosts:1,configurationWrites:0,rowsWritten:0,realDeviceVerified:false});
+  }catch(err){if(sent)report('V16_RETAINED_STOP_NO_RETRY',{phase,mutationAttempts:1,retryAllowed:false});throw err}
+ };
+}
+
 function createPublicUpdateSequence({input,workerId,pack,pins,activationAt,recovery,entryResume,readPolicy,authorize,authorizeEntryMutation,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={},entryMode){
  if(entryMode&&(recovery!==undefined||typeof authorizeEntryMutation!=='function')||entryResume!==undefined&&(entryMode!==true||recovery!==undefined))fail('ENTRY_SEQUENCE_SCOPE');
  const retain=entryMode==='retain',entry1121=entryMode==='entry1121';
@@ -2946,4 +2991,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
-Object.assign(module.exports,{readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
+Object.assign(module.exports,{createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
