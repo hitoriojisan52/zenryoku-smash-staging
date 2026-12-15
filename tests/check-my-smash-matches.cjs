@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
- const {readMyMatches}=await import('../d1-staging/app-native/my-smash-matches.mjs');
+ const {readMyMatches,readMatchTitleRows}=await import('../d1-staging/app-native/my-smash-matches.mjs');
  const sql=new DatabaseSync(':memory:');
  try{
  for(const f of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',f),'utf8'));
@@ -39,7 +39,20 @@ module.exports=async function(){
  assert.equal(mixed.matches,4);assert.equal(mixed.anonymousPairs,1);assert.equal(mixed.anonymousOpponents,3);
  assert.deepEqual(mixed.peers,[{memberId:'M-B',name:'現M-B',pairs:2,opponents:2},{memberId:'M-C',name:'現M-C',pairs:1,opponents:2},{memberId:'M-D',name:'現M-D',pairs:1,opponents:2}]);
  assert.doesNotMatch(JSON.stringify(mixed),/古い名前|非公開|V-1|V-2/);
+ // The group aggregate agrees with individual lifetime pages and attendance
+ // gates; a peer without current attendance still counts as a known peer.
+ const titleCtx={db,memberId:'M-A',verifiedLineSubject:sub,now:ctx().now};
+ const all=await readMatchTitleRows(titleCtx);
+ assert.deepEqual(all.find(x=>x.member_id==='M-A'),{member_id:'M-A',matches:9,pairs:3,opponents:3});
+ assert.deepEqual(all.find(x=>x.member_id==='M-B'),{member_id:'M-B',matches:0,pairs:0,opponents:0});
+ sql.exec("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES('PR-MATCH-1','M-B','架空','member',1,'M-B')");
+ const more=await readMatchTitleRows(titleCtx);
+ assert.deepEqual(more.find(x=>x.member_id==='M-B'),{member_id:'M-B',matches:1,pairs:1,opponents:1});
+ sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");
+ const retired=await readMatchTitleRows(titleCtx);assert.equal(retired.some(x=>x.member_id==='M-B'),false);assert.deepEqual(retired.find(x=>x.member_id==='M-A'),{member_id:'M-A',matches:9,pairs:2,opponents:2});
+ sql.exec("UPDATE members SET active=1 WHERE member_id='M-B'");
  make(11,'2024-12-01',format(['M-A'],['M-B','M-C']));
+ await assert.rejects(readMatchTitleRows(titleCtx),/unavailable/);
  await assert.rejects(readMyMatches({...ctx(),body:{year:2024,before:null}}),/unavailable/);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-B'");
  v=await readMyMatches(ctx());assert.equal(v.anonymousPairs,4);assert.equal(v.peers.length,1);assert.doesNotMatch(JSON.stringify(v),/M-B/);

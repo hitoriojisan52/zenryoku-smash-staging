@@ -11,12 +11,12 @@
  function controls(){refresh.disabled=!enabled||busy;more.disabled=!enabled||busy;more.hidden=!data||complete||cursor===null;}
  function clear(){serial++;enabled=false;busy=false;data=null;cursor=null;revision=null;matches=0;peers=new Set();opponents=new Set();complete=false;clearRows();status('neutral','');controls();}
  function ready(){enabled=true;controls();if([details,$('smashTitlesEarned'),$('smashTitlesOther')].some(d=>d.open)&&!data)load();}
- function valid(v){return v&&Array.isArray(v.titles)&&v.titles.length===(v.entryTitlesAvailable===true?128:97)&&new Set(v.titles.map(x=>x.id)).size===v.titles.length&&v.titles.every(x=>typeof x.name==='string'&&typeof x.category==='string'&&typeof x.condition==='string'&&typeof x.metric==='string'&&num(x.threshold)&&x.threshold>0&&(x.progress===null?x.earned===null:num(x.progress)&&x.earned===(x.progress>=x.threshold)));}
+ function valid(v){return v&&Array.isArray(v.titles)&&v.titles.length===(v.entryTitlesAvailable===true?128:97)&&new Set(v.titles.map(x=>x.id)).size===v.titles.length&&(v.matchTitlesComplete===undefined||typeof v.matchTitlesComplete==='boolean')&&v.titles.every(x=>typeof x.name==='string'&&typeof x.category==='string'&&typeof x.condition==='string'&&typeof x.metric==='string'&&num(x.threshold)&&x.threshold>0&&(x.progress===null?x.earned===null:num(x.progress)&&x.earned===(x.progress>=x.threshold))&&(!Object.hasOwn(x,'earnedMembers')||num(x.earnedMembers))&&(v.matchTitlesComplete!==true||!['matches','pairs','opponents'].includes(x.metric)||num(x.progress)&&num(x.earnedMembers)));}
  function render(){
   clearRows();
   const next=new Map(),items=data.titles.map(x=>{
-   const local=['matches','pairs','opponents'].includes(x.metric),wait=local&&!complete;
-   const v=wait?null:x.metric==='matches'?matches:x.metric==='pairs'?peers.size:x.metric==='opponents'?opponents.size:x.progress;
+   const local=['matches','pairs','opponents'].includes(x.metric)&&data.matchTitlesComplete!==true,wait=local&&!complete;
+   const v=wait?null:local?(x.metric==='matches'?matches:x.metric==='pairs'?peers.size:opponents.size):x.progress;
    return {x,v,wait,earned:v!==null&&v>=x.threshold};
   });
   for(const {x,v,earned} of items)if(v!==null&&!earned&&(!next.has(x.metric)||x.threshold<next.get(x.metric)))next.set(x.metric,x.threshold);
@@ -46,7 +46,7 @@
    matches+=v.matches;if(!num(matches))throw Error();revision=v.peerRevision;cursor=v.nextBefore;complete=cursor===null;render();}
  }
  async function load(append=false){if(!enabled||busy)return;const g=++serial;busy=true;if(!append){data=null;cursor=null;revision=null;matches=0;peers=new Set();opponents=new Set();complete=false;clearRows();}controls();status('processing','通算称号を集計しています…');
-  try{if(!append){const v=await call('titles',{});if(g!==serial||!enabled)return;if(!valid(v))throw Error();data=v;render();}
+  try{if(!append){const v=await call('titles',{});if(g!==serial||!enabled)return;if(!valid(v))throw Error();data=v;if(v.matchTitlesComplete===true)complete=true;render();}
    await matchPages(g);if(g!==serial||!enabled)return;status(complete?'neutral':'warning',complete?'':'試合・交流の称号は集計途中です。続きを確認してください。');
   }catch{if(g===serial){data=null;cursor=null;revision=null;complete=false;clearRows();status('error','称号を取得できませんでした。更新してください。');}}finally{if(g===serial){busy=false;controls();}}
  }
