@@ -27,11 +27,11 @@ export function mySmashTitles(metrics,entryTitlesEnabled=false){
 // The full collection and legacy title subset are deliberately distinct until
 // the new achievement thresholds are explicitly approved. No reward mutation.
 export async function readMySmashGameMetrics(db,id){
- const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) AS catalogOwned,COALESCE(SUM(CASE WHEN c.rarity='N' AND c.card_id BETWEEN 'N-01' AND 'N-24' OR c.rarity='R' AND c.card_id BETWEEN 'R-01' AND 'R-12' THEN 1 ELSE 0 END),0) AS catalog,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND c.rarity IN ('N','R')",id)]);
+ const rs=await db.batch([q(db,"SELECT COUNT(*) AS draws,COALESCE(SUM(CASE WHEN c.rarity='LR' THEN 1 ELSE 0 END),0) AS lr FROM app_smash_ticket_journal j LEFT JOIN app_smash_cards c ON c.card_id=j.source_id WHERE j.member_id=? AND j.kind='draw' AND j.delta=-1",id),q(db,"SELECT COUNT(*) AS catalogOwned,COALESCE(SUM(c.rarity='N'),0) AS catalogNOwned,COALESCE(SUM(c.rarity='R'),0) AS catalogROwned,COALESCE(SUM(CASE WHEN c.rarity='N' AND c.card_id BETWEEN 'N-01' AND 'N-24' OR c.rarity='R' AND c.card_id BETWEEN 'R-01' AND 'R-12' THEN 1 ELSE 0 END),0) AS catalog,"+nrCatalogVersionSql+" AS nrVersion FROM app_smash_inventory i JOIN app_smash_cards c USING(card_id) WHERE i.member_id=? AND i.quantity>0 AND c.rarity IN ('N','R')",id)]);
  if(rs.length!==2||rs.some(x=>x?.success!==true||x.results?.length!==1))fail('unavailable');
  const game={...rs[0].results[0],...rs[1].results[0]},nr=nrExpected(game.nrVersion);
- if(!nr||!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36||!valid(game.catalogOwned)||game.catalogOwned<game.catalog||game.catalogOwned>nr.N+nr.R||game.nrVersion===1&&game.catalogOwned!==game.catalog)fail('unavailable');
- return {...game,catalogTotal:nr.N+nr.R};
+ if(!nr||!valid(game.draws)||!valid(game.lr)||game.lr>game.draws||!valid(game.catalog)||game.catalog>36||!valid(game.catalogOwned)||game.catalogOwned<game.catalog||game.catalogOwned>nr.N+nr.R||!valid(game.catalogNOwned)||!valid(game.catalogROwned)||game.catalogNOwned>nr.N||game.catalogROwned>nr.R||game.catalogNOwned+game.catalogROwned!==game.catalogOwned||game.nrVersion===1&&game.catalogOwned!==game.catalog)fail('unavailable');
+ return {...game,catalogTotal:nr.N+nr.R,catalogNTotal:nr.N,catalogRTotal:nr.R};
 }
 export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStoreEnabled=false,entryTitlesEnabled=false}){
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
