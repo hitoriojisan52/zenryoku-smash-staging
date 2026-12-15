@@ -23,7 +23,7 @@ const entryStageMenuValidationOnly=(env,options,isProduction)=>{
 // selection and the exact three bindings are required for approved benefits.
 // No production build or unknown/incomplete binding group can opt in.
 const entryStageBenefitsValidationAllowed=(env,options,isProduction)=>{
- if(options?.entryStageBenefitsValidation!==true||isProduction!==false||env?.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED!=='true'||env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED!=='true'||!entryRewardActivationAt(env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM)||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true'||env.ZS_APP_STAGE_CRON_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true')return false;
+ if(options?.entryStageBenefitsValidation!==true||isProduction!==false||!['true','false'].includes(env?.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED)||!['true','false'].includes(env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED)||!entryRewardActivationAt(env.APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM)||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true'||env.ZS_APP_STAGE_CRON_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_ENABLED!=='true'||env.APP_NATIVE_MY_SMASH_STORE_ENABLED!=='true')return false;
  const safe=withoutBenefits(env);
  return entryStageValidationAllowed(safe,options,false,false)||entryStageMenuValidationOnly(safe,options,false);
 };
