@@ -348,17 +348,50 @@ const fixed1121Pins=Object.freeze({
  assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',
  activeNumber:15,versionCount:14,deploymentCount:13,priorTagPrefix:'zs-entry-offline-'
 });
-const is1121Operation=op=>op==='v16_update'||op==='v16_rollback';
+const is1121Operation=op=>op==='v16_update'||op==='v16_rollback'||op==='v16_recover';
 const matchRollbackOperation=op=>op==='rollback'||op==='v16_rollback';
-const connectedV14MatchKinds=Object.freeze({update:'zs-prod-1091-v14-update',rollback:'zs-prod-1091-v14-rollback',v16_update:'zs-prod-1121-v16-update',v16_rollback:'zs-prod-1121-v16-rollback'});
+const connectedV14MatchKinds=Object.freeze({update:'zs-prod-1091-v14-update',rollback:'zs-prod-1091-v14-rollback',v16_update:'zs-prod-1121-v16-update',v16_rollback:'zs-prod-1121-v16-rollback',v16_recover:'zs-prod-1121-v16-retained'});
 const offlineV14MatchKinds=Object.freeze({
  update:'zs-prod-1091-offline-v14-update',
  rollback:'zs-prod-1091-offline-v14-rollback'
 });
+
+ // Fixed audit observation, not a permit. The original failed run and its
+ // owner authorization are separately verified against the immutable source.
+ const retained1121AuditText="## GEN57 本人提示Cloudflare監査証跡：元#60配備要求 failure / HTTP 500\nGEN56承認7746881488・引継ぎ7746912251に基づく本人管理画面読取。添付3段階（一覧、個別詳細、RAW REQUEST）を目視照合。2026-12-16 03:17–03:19 JST、Action != view、4件（成功3/失敗1）、03:17:24 D1 query、03:17:29 Upload Version、03:17:43 D1 query、03:17:49 Create Worker Deployment 1件。個別詳細：audit ID 01a27aec-ce8f-7b03-aeb0-1125ce193778、action create/result failure、actor Account、resource workers / zenryoku-smash-app-prd、RAW method POST、status_code 500、URI末尾 /workers/scripts/zenryoku-smash-app-prd/deployments、cf_ray_id a6a772840b70db5c、user_agent node。元intent03:17:49.445 JSTと時刻・対象・操作一致。アカウントID等は省略。監査上の失敗応答を確認、500の内部原因・副作用なしを単独では断定しない。GEN55 #27のV15 active/V16 retained・34/34 MATCHを組み合わせ復旧方針検討。providerResultFinal等の実行器フラグは未変更、直前schema再確認未実施。旧#60/#19/#22/#25/#27再送禁止維持。本番書込/再配備/LINE/切戻し/拡権なし。登録済み固定V16のみ単回有効化する限定経路を既存ソースに照らし提案、実装と本番実行は別承認。監査画面の追加本人操作不要。";
+ const retained1121AuditAt="2026-12-15T19:27:59Z";
+ function retained1121SourceFields(){
+  const {pins:p}=require('./app-native-production-1121-readback.cjs'),{retained1121Audit:a}=require('./app-native-production-normal-deployment.cjs');
+  return Object.freeze({sourceRunId:a.sourceRunId,sourceJobId:a.sourceJobId,sourceApprovalId:7745051678,sourcePermitId:7745053241,
+   auditRecord:a.record,createdVersionHash:p.createdVersionHash,sourcePackageDigest:p.packageDigest,sourcePackageBytes:p.packageBytes});
+ }
+ async function verifyRetained1121Audit(get){
+  const fields=retained1121SourceFields(),a=await get('/issues/comments/'+fields.auditRecord,'ENTRY_1121_RETAINED_AUDIT');
+  if(a?.id!==fields.auditRecord||a.issue_url!=='https://api.github.com/repos/'+repo+'/issues/1121'||a.author_association!=='OWNER'||a.user?.id!==ownerId||a.user.login!==owner||a.user.type!=='User'||a.minimized===true||
+   a.created_at!==retained1121AuditAt||a.updated_at!==a.created_at||a.body!==retained1121AuditText)fail('ENTRY_1121_RETAINED_AUDIT');
+  return true;
+ }
+ async function verifyRetained1121Source({get,comment,body,fetcher,token,approved,runNumber}){
+  const reader=require('./app-native-production-1121-readback.cjs'),p=reader.pins,f=retained1121SourceFields();
+  const source=await get('/actions/runs/'+f.sourceRunId,'ENTRY_1121_RETAINED_SOURCE'),job=await get('/actions/jobs/'+f.sourceJobId,'ENTRY_1121_RETAINED_JOB');
+  const started=Date.parse(job?.started_at),ended=Date.parse(job?.completed_at),runStart=Date.parse(source?.created_at),runEnd=Date.parse(source?.updated_at),auditAt=Date.parse(retained1121AuditAt);
+  if(source?.id!==f.sourceRunId||source.workflow_id!==p.workflowId||source.run_number!==60||runNumber<=60||source.run_attempt!==1||source.head_sha!==p.revision||source.head_branch!=='main'||source.event!=='workflow_dispatch'||
+   ![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(source.path)||source.status!=='completed'||source.conclusion!=='failure'||source.actor?.id!==ownerId||source.triggering_actor?.id!==ownerId||source.repository?.id!==repositoryId||source.head_repository?.id!==repositoryId||
+   job?.id!==f.sourceJobId||job.run_id!==f.sourceRunId||job.run_attempt!==1||job.name!=='deploy_closed'||job.head_sha!==p.revision||job.status!=='completed'||job.conclusion!=='failure'||
+   ![runStart,started,ended,runEnd,auditAt,approved].every(Number.isFinite)||!(runStart<=started&&started<=p.uploadIntentAt&&p.uploadIntentAt<=p.deployIntentAt&&p.deployIntentAt<=ended&&ended<=runEnd&&runEnd<=auditAt&&auditAt<=approved))fail('ENTRY_1121_RETAINED_SOURCE');
+  const scope=Object.fromEntries(Object.entries(p).filter(([k])=>!['createdVersionHash','packageDigest','packageBytes','uploadIntentAt','deployIntentAt'].includes(k)));
+  const sa=await get('/issues/comments/'+f.sourceApprovalId,'ENTRY_1121_RETAINED_SOURCE_APPROVAL'),sp=await get('/issues/comments/'+f.sourcePermitId,'ENTRY_1121_RETAINED_SOURCE_PERMIT');
+  if(!comment(sa,f.sourceApprovalId)||!comment(sp,f.sourcePermitId)||!exactKeys(body(sa),{kind:'zs-prod-1121-v16-update-approval-v1',...scope})||!exactKeys(body(sp),{kind:'zs-prod-1121-v16-update-permit-v1',approvalRecord:f.sourceApprovalId,...scope,validUntil:'2026-12-15T19:00:00.000Z'})||
+   !(Date.parse(sa.created_at)<=Date.parse(sp.created_at)&&Date.parse(sp.created_at)<=runStart))fail('ENTRY_1121_RETAINED_SOURCE_PERMIT');
+  const log=await readPublicPushStageLog({fetcher,token,jobId:f.sourceJobId});
+  if(log.requestedJobId!==f.sourceJobId||!reader.verifySourceLog(log.content))fail('ENTRY_1121_RETAINED_SOURCE_LOG');
+  await verifyRetained1121Audit(get);
+ }
+
 function publicNrPurpose(p,scope,v14Operation,connected){
  const kind=p?.kind;
  if(v14Operation){
-  const prefix=(connected?connectedV14MatchKinds:offlineV14MatchKinds)[v14Operation];
+  const prefix=connected&&v14Operation==='v16_rollback'&&scope.retainedApprovalId!==undefined?'zs-prod-1121-v16-retained-rollback':(connected?connectedV14MatchKinds:offlineV14MatchKinds)[v14Operation];
   if(!prefix||is1121Operation(v14Operation)&&!connected||kind!==prefix+'-permit-v1'||Object.entries(is1121Operation(v14Operation)?fixed1121Pins:offlineV14MatchPins).some(([key,value])=>scope[key]!==value))fail('ENTRY_V14_FIXED_SCOPE');
   if(is1121Operation(v14Operation))require('./app-native-production-1121.cjs').proposedBindings(scope.activationAt);
   return {approval:prefix+'-approval-v1',transition:'retain',entryRetain:true};
@@ -703,6 +736,46 @@ function verify1121SourceLog(log,expected,{start,end,deploymentHash}){
   da&&!exactKeys(da.v,{digest:deploymentHash}))bad();
  return Object.freeze({uploadIntentAt:intent,deployIntentAt:at});
 }
+
+function verifyRetained1121SourceLog(log,expected,{start,end,deploymentHash,conclusion}){
+ const bad=()=>fail('ENTRY_1121_RETAINED_SOURCE_INTENT');
+ if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024||![start,end].every(Number.isSafeInteger)||end<start||!['success','failure'].includes(conclusion))bad();
+ const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
+ const phase=(name,required=true)=>{
+  const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' ',found=lines.map((l,i)=>({l,i})).filter(x=>x.l.startsWith(prefix));
+  if(found.length>1||required&&found.length!==1)bad();
+  if(!found.length)return null;
+  try{return {i:found[0].i,v:entryLogJson(found[0].l.slice(prefix.length))}}catch{bad()}
+ };
+ const intent=phase('V16_RETAINED_DEPLOY_INTENT'),authorized=phase('V16_RETAINED_DEPLOY_AUTHORIZED'),ack=phase('V16_RETAINED_DEPLOY_ACK_NOT_FINAL',false),stop=phase('V16_RETAINED_STOP_NO_RETRY',false);
+ const at=intent.v.intentAt;
+ if(!exactKeys(intent.v,{createdVersionHash:expected.createdVersionHash,sourceDeploymentHash:expected.sourceDeploymentHash,auditRecord:expected.auditRecord,intentAt:at,activationAt:expected.activationAt})||
+ !exactKeys(authorized.v,{...expected,intentAt:at})||!Number.isSafeInteger(at)||at<start||at>end||at+60000>=Date.parse(expected.activationAt)||intent.i>=authorized.i||
+ ack&&(!exactKeys(ack.v,{digest:deploymentHash})||ack.i<=authorized.i)||
+ conclusion==='success'&&(!ack||stop)||conclusion==='failure'&&(!stop||stop.i<=(ack??authorized).i||!exactKeys(stop.v,{phase:stop.v.phase,mutationAttempts:1,retryAllowed:false})||!['DEPLOY','FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v.phase))||
+ ['PUBLIC_UPLOAD_INTENT','PUBLIC_UPLOAD_ACK_NOT_FINAL','PUBLIC_DEPLOY_INTENT','PUBLIC_DEPLOY_ACK_NOT_FINAL','V16_MATCH_DEPLOY_AUTHORIZED'].some(n=>phase(n,false)))bad();
+ return Object.freeze({deployIntentAt:at});
+}
+
+
+ // This immutable owner record is an independent observation, not a new
+ // mutation permit or an assertion that a provider failure has no effects.
+ // The exact deployment ID hash and timestamp are subsequently rechecked
+ // from the credentialed provider inventory before the rollback POST.
+ async function verifyRetained1121LateWitness({get,comment,body,scope,sourceEndedAt,sourceRunEndedAt,approved}){
+  const id=scope.lateWitnessId,c=await get('/issues/comments/'+id,'ENTRY_1121_RETAINED_LATE_WITNESS'),w=body(c);
+  const deployedAt=Date.parse(w?.deployedAt),observedAt=Date.parse(w?.observedAt),recordedAt=Date.parse(c?.created_at);
+  if(!comment(c,id)||scope.sourceConclusion!=='failure'||!exactKeys(w,{kind:'zs-prod-1121-v16-retained-late-observation-v1',
+   sourceRunId:scope.sourceRunId,sourceJobId:scope.sourceJobId,sourceExecutionRevision:scope.sourceExecutionRevision,
+   retainedApprovalId:scope.retainedApprovalId,retainedPermitId:scope.retainedPermitId,auditRecord:retained1121SourceFields().auditRecord,
+   targetHash:scope.targetHash,versionHash:scope.sourceVersionHash,deploymentHash:scope.sourceDeploymentHash,
+   deployedAt:w?.deployedAt,observedAt:w?.observedAt})||
+   ![deployedAt,observedAt,recordedAt,sourceEndedAt,sourceRunEndedAt,approved].every(Number.isSafeInteger)||
+   new Date(deployedAt).toISOString()!==w.deployedAt||new Date(observedAt).toISOString()!==w.observedAt||
+   !(sourceEndedAt<deployedAt&&deployedAt<=observedAt&&sourceRunEndedAt<=observedAt&&observedAt<=recordedAt&&recordedAt<=approved))fail('ENTRY_1121_RETAINED_LATE_WITNESS');
+  return Object.freeze({deploymentHash:w.deploymentHash,versionHash:w.versionHash,deployedAt,observedAt,recordedAt,approvedAt:approved,sourceEndedAt});
+ }
+
 async function offlineV14MatchAuthorization(options,operation){
  if(!Object.hasOwn(offlineV14MatchKinds,operation)||typeof options?.fetcher!=='function')fail('ENTRY_V14_OFFLINE_SCOPE');
  return ordinaryAuthorizationFor(options,true,operation);
@@ -728,11 +801,21 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     const fields={priorPackageDigest:p?.priorPackageDigest,assetDigest:p?.assetDigest,activeNumber:p?.activeNumber,versionCount:p?.versionCount,deploymentCount:p?.deploymentCount,priorTagPrefix:p?.priorTagPrefix,previousProductionRevision:p?.previousProductionRevision};
     if(!hex64(fields.priorPackageDigest)||!hex64(fields.assetDigest)||!pos(fields.activeNumber)||fields.activeNumber<9||fields.versionCount!==fields.activeNumber-1||fields.versionCount>=99||fields.deploymentCount!==fields.versionCount-1||fields.priorTagPrefix!==(v14Operation||p.kind==='zs-prod-ordinary-public-entry-retain-permit-v1'?'zs-entry-offline-':fields.activeNumber===9?'zs-apac-title-':'zs-public-update-')||!sha40(fields.previousProductionRevision)||(fields.previousProductionRevision===rev)!==(p.kind==='zs-prod-ordinary-public-nr-retain-resume-permit-v1'))fail('PUBLIC_PERMIT_SCOPE');
     Object.assign(approvalScope,fields);
+    if(v14Operation==='v16_recover')Object.assign(approvalScope,retained1121SourceFields());
     if(matchRollbackOperation(v14Operation)){
      const deployed={sourceRunId:p.sourceRunId,sourceJobId:p.sourceJobId,sourceConclusion:p.sourceConclusion,...(connected?{sourceExecutionRevision:p.sourceExecutionRevision}:{}),sourceVersionHash:p.sourceVersionHash,sourceDeploymentHash:p.sourceDeploymentHash,sourcePackageDigest:p.sourcePackageDigest};
      if(connected&&!sha40(deployed.sourceExecutionRevision)||!['success','failure'].includes(deployed.sourceConclusion)||!pos(deployed.sourceRunId)||!pos(deployed.sourceJobId)||deployed.sourceRunId===runId||![deployed.sourceVersionHash,deployed.sourceDeploymentHash,deployed.sourcePackageDigest].every(hex64)||
       deployed.sourceVersionHash===p.priorVersionHash||deployed.sourceDeploymentHash===p.priorDeploymentHash||deployed.sourcePackageDigest===p.priorPackageDigest)fail('ENTRY_V14_ROLLBACK_SCOPE');
      Object.assign(approvalScope,deployed);
+     if(v14Operation==='v16_rollback'&&p.kind==='zs-prod-1121-v16-retained-rollback-permit-v1'){
+      const f=retained1121SourceFields();
+      if(!pos(p.retainedApprovalId)||!pos(p.retainedPermitId)||new Set([p.retainedApprovalId,p.retainedPermitId,id,p.approvalRecord,f.sourceApprovalId,f.sourcePermitId]).size!==6||deployed.sourceRunId===f.sourceRunId||deployed.sourceJobId===f.sourceJobId||deployed.sourceVersionHash!==f.createdVersionHash||deployed.sourcePackageDigest!==f.sourcePackageDigest)fail('ENTRY_1121_RETAINED_ROLLBACK_SCOPE');
+      Object.assign(approvalScope,{retainedApprovalId:p.retainedApprovalId,retainedPermitId:p.retainedPermitId});
+      if(p.lateWitnessId!==undefined){
+       if(!pos(p.lateWitnessId)||p.sourceConclusion!=='failure'||[id,p.approvalRecord,p.retainedApprovalId,p.retainedPermitId,f.sourceApprovalId,f.sourcePermitId,f.auditRecord].includes(p.lateWitnessId))fail('ENTRY_1121_RETAINED_LATE_WITNESS');
+       approvalScope.lateWitnessId=p.lateWitnessId;
+      }
+     }
     }
     if(p.kind==='zs-prod-ordinary-public-nr-retain-v12-headroom-permit-v1')approvalScope.headroomApproval=p.headroomApproval;
     if(p.kind==='zs-prod-ordinary-public-nr-retain-resume-permit-v1'){
@@ -750,7 +833,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    if(!comment(a,p.approvalRecord)||!exactKeys(body(a),expectedApproval)||approvalBody!==null&&approvalBody!==a.body)fail('ORDINARY_APPROVAL');
    const created=Date.parse(c.created_at),approved=Date.parse(a.created_at),runCreated=Date.parse(r?.created_at),now=clock(),until=Date.parse(p.validUntil);
    if(![created,approved,runCreated,now,until].every(Number.isFinite)||new Date(until).toISOString()!==p.validUntil||approved>created||created>runCreated||runCreated>now||until<=now||until-created>3600000)fail('ORDINARY_PERMIT_WINDOW');
-   if(v14Operation==='v16_update'&&until>=Date.parse(approvalScope.activationAt))fail('ENTRY_1121_PERMIT_BOUNDARY');
+   if(['v16_update','v16_recover'].includes(v14Operation)&&until>=Date.parse(approvalScope.activationAt))fail('ENTRY_1121_PERMIT_BOUNDARY');
    if(nrPurpose?.readPolicy&&(new Date(now).toISOString().slice(0,10)!=='2026-12-10'||until>v12HeadroomEnd||created<Date.parse('2026-12-10T16:17:26Z')))fail('PUBLIC_V12_HEADROOM_WINDOW');
    const mismatches=ordinaryRunMismatches(r,{runId,runNumber,rev});
    if(mismatches.length){
@@ -760,7 +843,8 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    if(publicMode){const prod=await get('/branches/production','PUBLIC_PRODUCTION_REF');if(prod?.commit?.sha!==p.previousProductionRevision||(nrPurpose?.prechangeResume||nrPurpose?.recovery53||nrPurpose?.entryRetain)&&prod.protected!==true)fail('PUBLIC_PRODUCTION_CHANGED');}
    if(connected&&!pin)await verifyV14MatchWorkflowGate(get,runId,rev);
-   let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null;
+   if(v14Operation==='v16_recover'&&!pin)await verifyRetained1121Source({get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,runNumber});
+   let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null,lateWitness,lateSourceRunEndedAt;
    if(matchRollbackOperation(v14Operation)&&!pin){
     const source=await get('/actions/runs/'+p.sourceRunId,'ENTRY_V14_ROLLBACK_SOURCE');
     const job=await get('/actions/jobs/'+p.sourceJobId,'ENTRY_V14_ROLLBACK_JOB');
@@ -780,12 +864,31 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
      const scope={runId:p.sourceRunId,executionRevision:sourceRevision,applicationRevision:p.applicationRevision,
       sourceVersionHash:p.priorVersionHash,sourceDeploymentHash:p.priorDeploymentHash,createdVersionHash:p.sourceVersionHash,
       packageDigest:p.sourcePackageDigest,assetDigest:p.assetDigest};
-     if(is1121Operation(v14Operation)){
+     if(approvalScope.retainedApprovalId!==undefined){
+      const f=retained1121SourceFields(),sa=await get('/issues/comments/'+p.retainedApprovalId,'ENTRY_1121_RETAINED_ROLLBACK_APPROVAL'),sp=await get('/issues/comments/'+p.retainedPermitId,'ENTRY_1121_RETAINED_ROLLBACK_PERMIT');
+      const priorScope={revision:sourceRevision,workflowId:ordinaryWorkflowId,runNumber:source.run_number,targetHash,activationAt:p.activationAt,...fixed1121Pins,...f};
+      if(!comment(sa,p.retainedApprovalId)||!comment(sp,p.retainedPermitId)||!exactKeys(body(sa),{kind:'zs-prod-1121-v16-retained-approval-v1',...priorScope}))fail('ENTRY_1121_RETAINED_ROLLBACK_APPROVAL');
+      const priorPermit=body(sp),expiry=Date.parse(priorPermit.validUntil),saAt=Date.parse(sa.created_at),spAt=Date.parse(sp.created_at);
+      if(!exactKeys(priorPermit,{kind:'zs-prod-1121-v16-retained-permit-v1',approvalRecord:p.retainedApprovalId,...priorScope,validUntil:priorPermit.validUntil})||
+       ![expiry,saAt,spAt].every(Number.isFinite)||new Date(expiry).toISOString()!==priorPermit.validUntil||!(saAt<=spAt&&spAt<=runStartedAt&&expiry>startedAt&&expiry-spAt<=3600000&&expiry<Date.parse(p.activationAt)))fail('ENTRY_1121_RETAINED_ROLLBACK_PERMIT');
+      await verifyRetained1121Source({get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved:saAt,runNumber:source.run_number});
+      const proof=verifyRetained1121SourceLog(log.content,{...scope,activationAt:p.activationAt,auditRecord:f.auditRecord,approvalId:p.retainedApprovalId,permitId:p.retainedPermitId},{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash,conclusion:p.sourceConclusion});
+      if(proof.deployIntentAt>=expiry)fail('ENTRY_1121_RETAINED_ROLLBACK_PERMIT');
+      sourceIntentAt=proof.deployIntentAt;
+      if(approvalScope.lateWitnessId!==undefined){
+       lateSourceRunEndedAt=runEndedAt;
+       lateWitness=await verifyRetained1121LateWitness({get,comment,body,scope:approvalScope,sourceEndedAt:ended,sourceRunEndedAt:runEndedAt,approved});
+      }
+     }else if(is1121Operation(v14Operation)){
       const proof=verify1121SourceLog(log.content,{...scope,activationAt:p.activationAt},{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash});
       sourceIntentAt=proof.deployIntentAt;sourceUploadIntentAt=proof.uploadIntentAt;
      }else sourceIntentAt=verifyV14MatchSourceLog(log.content,scope,{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash});
      sourceStartedAt=startedAt;sourceEndedAt=ended;
     }
+   }
+   if(pin?.lateWitness){
+    const witness=await verifyRetained1121LateWitness({get,comment,body,scope:approvalScope,sourceEndedAt:pin.sourceEndedAt,sourceRunEndedAt:pin.lateSourceRunEndedAt,approved});
+    if(!exactKeys(witness,pin.lateWitness))fail('ENTRY_1121_RETAINED_LATE_WITNESS');
    }
    if(nrPurpose?.prechangeResume&&!pin)await verifyPublicPrechangeResume({scope:approvalScope,currentRun:r,approval:a,permit:c,get,comment,body,fetcher,token:env.GITHUB_TOKEN});
    if(nrPurpose?.recovery53&&!pin)await verifyPublicRecovery53Evidence({scope:approvalScope,currentRun:r,approval:a,permit:c,get,comment,body,fetcher,token:env.GITHUB_TOKEN});
@@ -804,7 +907,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    if(await proveMain(rev)!==true||clock()>=until)fail('MAIN_CHANGED');
    original=c.body;approvalBody=a.body;deadline=until;at=clock();
-   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.entryRetain?{entryReleaseTransition:'retain'}:{}),...(nrPurpose.readPolicy?{readPolicy:nrPurpose.readPolicy}:{}),...(nrPurpose.recovery?{nrRecovery:nrPurpose.recovery53?nrRecovery53:nrRecovery47}:{})}:{}),...(v14Operation?{v14Operation,connected,approvalScope:Object.freeze(approvalScope),sourceStartedAt,sourceIntentAt,sourceEndedAt,...(is1121Operation(v14Operation)?{sourceUploadIntentAt}:{})}:{})});
+   if(!pin)pin=Object.freeze({priorRevision:p.priorRevision,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,revision:rev,runNumber,runId,permitId:id,approvalId:p.approvalRecord,unknownQuotaApproved:!publicMode&&isUnknownPermit(p),...(publicMode?{priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,nrRefreshTransition:nrPurpose.transition,...(nrPurpose.entryRetain?{entryReleaseTransition:'retain'}:{}),...(nrPurpose.readPolicy?{readPolicy:nrPurpose.readPolicy}:{}),...(nrPurpose.recovery?{nrRecovery:nrPurpose.recovery53?nrRecovery53:nrRecovery47}:{})}:{}),...(v14Operation?{v14Operation,connected,approvalScope:Object.freeze(approvalScope),sourceStartedAt,sourceIntentAt,sourceEndedAt,...(is1121Operation(v14Operation)?{sourceUploadIntentAt,...(lateWitness?{lateWitness,lateSourceRunEndedAt}:{})}:{})}:{})});
    return true;
   }catch(e){failed=true;throw e}
  };
@@ -813,6 +916,12 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
  (publicMode?publicOrdinaryAuthorizations:ordinaryAuthorizations).set(authorize,{claim:()=>{
   authorize.assertLocal();if(started||!pin)fail('ORDINARY_RUN_CONSUMED');started=true;return pin;
  },mutation:async(phase,w)=>{
+  if(pin?.v14Operation==='v16_recover'){
+   const f=retained1121SourceFields();
+   if(!started||!pin.connected||pin.entryReleaseTransition!=='retain'||phase!=='DEPLOY'||used.has(phase)||
+    !exactKeys(w,{revision:pin.approvalScope.applicationRevision,sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,createdVersionHash:f.createdVersionHash,packageDigest:f.sourcePackageDigest,assetDigest:pin.assetDigest,activationAt:pin.approvalScope.activationAt,auditRecord:f.auditRecord})||await authorize()!==true)fail('ENTRY_1121_RETAINED_MUTATION_AUTHORITY');
+   await verifyRetained1121Audit(get);await authorize();used.add(phase);return true;
+  }
   if(!started||matchRollbackOperation(pin?.v14Operation)||pin?.entryReleaseTransition!=='retain'||!['UPLOAD','DEPLOY'].includes(phase)||used.has(phase)||phase==='DEPLOY'&&!used.has('UPLOAD')||!hex64(w?.packageDigest)||
    w.packageDigest===pin.priorPackageDigest||packagePin!==null&&packagePin!==w.packageDigest||!exactKeys(w,{revision:pin.approvalScope?.applicationRevision??pin.revision,sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,packageDigest:w.packageDigest,assetDigest:pin.assetDigest,...(is1121Operation(pin.v14Operation)?{activationAt:pin.approvalScope.activationAt}:{})})||
    await authorize()!==true)fail('ENTRY_ORDINARY_MUTATION_AUTHORITY');
@@ -1160,6 +1269,51 @@ async function readPublicUpdateHealth({origin,authorize,publicGet,window}){
  const denied=await read('/d1-app/v1/auth/session',401);
  if(denied?.ok!==false||denied.error!=='unauthorized')fail('PUBLIC_ANONYMOUS');
 }
+// Offline orchestration for the retained V16 only. This does not grant
+// authority: the connected caller must independently authenticate the new
+// approval and consume its separate mutation permit. No upload or retry.
+function createOffline1121RetainedSequence({input,workerId,pins,audit,authorize,authorizeMutation,measure,readBefore,readAfter,recheck,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={}){
+ const v16=require('./app-native-production-normal-deployment.cjs');
+ if([authorize,authorize?.assertLocal,authorizeMutation,measure,readBefore,readAfter,recheck,request,publicGet,fresh,reserve,clock,report].some(f=>typeof f!=='function'))fail('ENTRY_1121_RETAINED_SEQUENCE');
+ const target=validateProductionTarget(input),prefix='https://api.cloudflare.com/client/v4/accounts/'+target.accountId+'/',boundary=Date.parse(pins?.activationAt);
+ if(!Number.isFinite(boundary))fail('ENTRY_1121_RETAINED_BOUNDARY');
+ let attempted=false;
+ return async()=>{
+  if(attempted)fail('PUBLIC_REPEAT_NO_RETRY');attempted=true;
+  const start=clock(),window=()=>{const n=clock();if(!Number.isSafeInteger(n)||n<start||n-start>300000||new Date(n).toISOString().slice(0,10)!==new Date(start).toISOString().slice(0,10))fail('PUBLIC_WINDOW');return n};
+  const auth=async()=>{window();if(await authorize()!==true)fail('PUBLIC_AUTHORITY');window()};
+  const quota=async()=>{const q=await measure();verifyCombinedQuota(q,window());return q};
+  const snapshot=x=>{if(!Number.isSafeInteger(x?.now)||x.now<start||x.now>window())fail('PUBLIC_OBSERVATION');return x};
+  let sent=false,phase='PREFLIGHT';
+  try{
+   await auth();await quota();await auth();
+   await readPublicUpdateHealth({origin:target.origin,authorize,publicGet,window});
+   const before=snapshot(await readBefore()),plan=v16.prepareOffline1121RetainedActivation({input,workerId,observation:before,pins,audit});
+   if(plan.path!=='workers/scripts/'+spec.worker+'/deployments'||plan.method!=='POST'||typeof plan.body!=='string')fail('PUBLIC_REQUEST_SCOPE');
+   await auth();const q=await quota();await auth();
+   if(reserve(1,34)!==true||await recheck(before)!==true)fail('ENTRY_1121_RETAINED_PRECHECK');
+   if(await authorizeMutation('DEPLOY',Object.freeze({revision:target.revision,sourceVersionHash:pins.priorVersionHash,sourceDeploymentHash:pins.priorDeploymentHash,createdVersionHash:pins.createdVersionHash,packageDigest:pins.packageDigest,assetDigest:pins.assetDigest,activationAt:pins.activationAt,auditRecord:audit.record}))!==true)fail('ENTRY_1121_RETAINED_AUTH');
+   const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window());authorize.assertLocal();
+   const at=window();if(at-before.now>300000||at+60000>=boundary)fail('ENTRY_1121_RETAINED_BOUNDARY');
+   phase='DEPLOY';report('V16_RETAINED_DEPLOY_INTENT',{createdVersionHash:pins.createdVersionHash,sourceDeploymentHash:pins.priorDeploymentHash,auditRecord:audit.record,intentAt:at,activationAt:pins.activationAt});
+   sent=true;let response,body;
+   try{
+    response=await request(prefix+plan.path,{method:'POST',redirect:'manual',headers:{'content-type':'application/json'},body:plan.body,signal:AbortSignal.timeout(60000)},'V16_RETAINED_DEPLOY',at);
+    if(response?.ok!==true||response.redirected!==false||response.headers?.get('retry-after')!=null)fail('PUBLIC_HTTP');
+    body=await response.json();
+   }catch{fail('PUBLIC_DEPLOY_RESULT_UNKNOWN_NO_RETRY')}
+   if(!okEnvelope(body)||!validUuid(body.result?.id))fail('PUBLIC_DEPLOY_ACK_UNKNOWN_NO_RETRY');
+   const ackHash=deploymentCommitment(body.result.id);report('V16_RETAINED_DEPLOY_ACK_NOT_FINAL',{digest:ackHash});
+   mutationRate(response.headers,pre,report,0);confirmBracket(pre,await fresh(),report);
+   phase='FINAL_READBACK';await auth();
+   const result=v16.verifyOffline1121RetainedActivation({plan,observation:snapshot(await readAfter()),notBefore:at,ackHash});
+   phase='HEALTH';await auth();await readPublicUpdateHealth({origin:target.origin,authorize,publicGet,window});
+   phase='FINAL_QUOTA';await quota();await auth();
+   return Object.freeze({...result,state:'entry-1121-retained-activation-verified-offline',healthVerified:true,unauthenticatedRefused:true,versionUploads:0,deploymentPosts:1,configurationWrites:0,rowsWritten:0,realDeviceVerified:false});
+  }catch(err){if(sent)report('V16_RETAINED_STOP_NO_RETRY',{phase,mutationAttempts:1,retryAllowed:false});throw err}
+ };
+}
+
 function createPublicUpdateSequence({input,workerId,pack,pins,activationAt,recovery,entryResume,readPolicy,authorize,authorizeEntryMutation,measure,readBefore,readCreated,readAfter,request,publicGet,fresh,reserve,clock=Date.now,report=()=>{}}={},entryMode){
  if(entryMode&&(recovery!==undefined||typeof authorizeEntryMutation!=='function')||entryResume!==undefined&&(entryMode!==true||recovery!==undefined))fail('ENTRY_SEQUENCE_SCOPE');
  const retain=entryMode==='retain',entry1121=entryMode==='entry1121';
@@ -2120,7 +2274,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  if(!auth||typeof proveMain!=='function'||await authorize()!==true)fail('PUBLIC_RUNNER_NOT_ACTIVE');
  const grant=auth.claim(),retain=entryMode===false&&grant.entryReleaseTransition==='retain';if(retain)entryMode='retain';
  if(grant.v14Operation&&(!grant.connected||entryMode!=='retain'))fail('ENTRY_V14_OFFLINE_SCOPE');
- const matchOperation=grant.connected?grant.v14Operation:null,matchRollback=matchRollbackOperation(matchOperation),entry1121=is1121Operation(matchOperation);
+ const matchOperation=grant.connected?grant.v14Operation:null,matchRollback=matchRollbackOperation(matchOperation),entry1121=is1121Operation(matchOperation),retainedV16=matchOperation==='v16_recover',retainedRollback=matchOperation==='v16_rollback'&&grant.approvalScope?.retainedApprovalId!==undefined;
  const pin=restoring?Object.freeze({...grant,...entryPublicPrior,nrRefreshTransition:'retain'}):grant,account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  if(!/^[a-f0-9]{32}$/.test(account||'')||![token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))||pin.revision!==env.GITHUB_SHA)fail('PUBLIC_CONFIG');
  const {pins:apac}=require('./app-native-production-release-surface.cjs');
@@ -2166,7 +2320,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  const pins={targetHash:targetCommitment({accountId:account,workerId,databaseId:target.databaseId}),sourceRevision:pin.priorRevision,activeVersionHash:pin.priorVersionHash,activeDeploymentHash:pin.priorDeploymentHash,packageDigest:pin.priorPackageDigest,assetDigest:pin.assetDigest,activeNumber:pin.activeNumber,versionCount:pin.versionCount,deploymentCount:pin.deploymentCount,priorTagPrefix:pin.priorTagPrefix,nrRefreshTransition:pin.nrRefreshTransition,...(retain?{entryReleaseTransition:'retain'}:{})};
  // Approved HEAD/tree only. Build tool receives no production credentials.
  let pack;
- if(!pin.nrRecovery&&!pin.resume57&&!restoring&&!matchRollback){
+ if(!pin.nrRecovery&&!pin.resume57&&!restoring&&!matchRollback&&!retainedV16){
  const exec=require('node:child_process').execFileSync,dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-prod-public-'));
  try{
   const sourceRoot=matchOperation?path.join(root,entry1121?'v16-accepted-source':'v14-match-accepted-source'):root;
@@ -2180,8 +2334,8 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   if(await proveMain(pin.revision)!==true||!clean())fail('PUBLIC_SOURCE');
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
  report('PUBLIC_PACKAGE_VERIFIED',{revision:input.revision,packageDigest:pack.digest,assetDigest:pack.pdf.digest,bytes:pack.bytes});
- }else if(!restoring&&!pin.resume57&&!matchRollback)report('PUBLIC_RECOVERY_PIN',{revision:pin.nrRecovery.revision,versionHash:pin.nrRecovery.versionHash,packageDigest:pin.nrRecovery.packageDigest});
- phase=matchRollback?'V14_CURRENT':pin.nrRecovery||pin.resume57?'UPLOADED':'BEFORE';
+ }else if(!restoring&&!pin.resume57&&!matchRollback&&!retainedV16)report('PUBLIC_RECOVERY_PIN',{revision:pin.nrRecovery.revision,versionHash:pin.nrRecovery.versionHash,packageDigest:pin.nrRecovery.packageDigest});
+ phase=retainedRollback?'V16_RETAINED_ROLLBACK_BEFORE':retainedV16?'V16_RETAINED_BEFORE':matchRollback?'V14_CURRENT':pin.nrRecovery||pin.resume57?'UPLOADED':'BEFORE';
  const bounded=async(url,o,credential)=>{rate.before();const r=await transport(url,o);rate.after({headers:r.headers,credential,status:r.status});return r};
  const fresh=async()=>{
   const r=await bounded(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap');
@@ -2200,7 +2354,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   if(await authorize()!==true)fail('PUBLIC_AUTHORITY');
   const pre=await fresh();requireFresh(pre,window());authorize.assertLocal();
   const schemaPlan=entryMode?require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan():require('./app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan();
-  const sampleCheck=entry1121&&!matchRollback&&['BEFORE','UPLOADED'].includes(phase);
+  const sampleCheck=entry1121&&!matchRollback&&['BEFORE','UPLOADED','V16_RETAINED_BEFORE'].includes(phase);
   const sampleTools=sampleCheck?require('./app-native-production-1121.cjs'):null;
   const body=JSON.stringify({batch:[schemaPlan.query,...(sampleCheck?[sampleTools.sampleCatalogQuery]:[])]});
   rate.before();
@@ -2213,6 +2367,92 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   confirmBracket(pre,await fresh(),report);
   return catalog;
  };
+
+ // #1121 retained activation reuses the credentialed normal runner and its
+ // protected environment, exact quotas and bounded client, but not upload,
+ // build, rollback, LINE or readback-only authorization. Source pins are
+ // fixed; the APAC database target commitment is derived only after the
+ // original-account/worker and exact database-pair checks above.
+ if(retainedV16||retainedRollback){
+  const {pins:sourcePins}=require('./app-native-production-1121-readback.cjs'),{retained1121Audit:audit}=require('./app-native-production-normal-deployment.cjs');
+  const retainedPins=Object.freeze({...sourcePins,targetHash:pins.targetHash});
+  if(input.revision!==sourcePins.applicationRevision||target.databaseId!==apac.database||pin.approvalScope.activationAt!==sourcePins.activationAt||
+   (retainedV16?!Object.entries(retained1121SourceFields()).every(([k,v])=>pin.approvalScope[k]===v):pin.approvalScope.sourceVersionHash!==sourcePins.createdVersionHash||pin.approvalScope.sourcePackageDigest!==sourcePins.packageDigest))fail('ENTRY_1121_RETAINED_TARGET');
+  const wp='workers/workers/'+workerId,vpath=wp+'/versions?page=1&per_page=100',dpath=sp+'/deployments?page=1&per_page=100';
+  const recheck=async x=>{
+   if(await authorize()!==true)fail('PUBLIC_AUTHORITY');
+   const v=await get({path:vpath}),d=await get({path:dpath});
+   return same(v.result,x.versions.result)&&same(d.result,x.deployments.result)&&same(v.result_info,x.versions.result_info)&&same(d.result_info??null,x.deployments.result_info??null);
+  };
+  const observeRetained=async stage=>{
+   if(phase!==stage||await authorize()!==true)fail('ENTRY_1121_RETAINED_PHASE');
+   const w=verifyWorker(complete(await get({path:wl}),1)[0]),dbs=await get({path:'d1/database?page=1&per_page=100'});verifyDatabases(dbs);
+   const database=dbs.result.find(d=>d.uuid===target.databaseId),versions=await get({path:vpath}),deployments=await get({path:dpath});
+   const vs=complete(versions,15),prior=vs.find(v=>v.number===15),candidate=vs.find(v=>v.number===16);
+   if(!validUuid(prior?.id)||!validUuid(candidate?.id)||versionHash(prior.id)!==sourcePins.priorVersionHash||versionHash(candidate.id)!==sourcePins.createdVersionHash||candidateId!==null&&candidateId!==candidate.id)fail('ENTRY_1121_RETAINED_VERSION');
+   candidateId=candidate.id;
+   const priorVersion=await read(wp+'/versions/'+prior.id+'?include=modules'),priorView=await read(sp+'/versions/'+prior.id);
+   const candidateVersion=await read(wp+'/versions/'+candidate.id+'?include=modules'),candidateView=await read(sp+'/versions/'+candidate.id);
+   const subdomain=await read(sp+'/subdomain'),domains=await read('workers/domains?service='+encodeURIComponent(spec.worker)),schedules=(await read(sp+'/schedules'))?.schedules,scripts=await read('workers/scripts');
+   const zones=complete(await get({path:zone,zone:true}),0),pages=complete(await get({path:'pages/projects?page=1&per_page=10'}),0),settings=await read(sp+'/settings'),secrets=await read(sp+'/secrets');
+   const x={accountId:account,databaseId:target.databaseId,database,worker:w,subdomain,domains,schedules,scripts,zones,pages,settings,secrets,versions,deployments,priorVersion,priorView,candidateVersion,candidateView,schema:await schema(),now:window()};
+   if(await recheck(x)!==true)fail('ENTRY_1121_RETAINED_INVENTORY_CHANGED');
+   x.now=window();phase=stage==='V16_RETAINED_BEFORE'?'V16_RETAINED_READY':stage==='V16_RETAINED_ROLLBACK_BEFORE'?'V16_RETAINED_ROLLBACK_BEFORE':'V16_RETAINED_DONE';return x;
+  };
+  const request=async(url,o,kind,intentAt)=>{
+   if(!Number.isSafeInteger(intentAt)||window()<intentAt||window()-intentAt>500||phase!=='V16_RETAINED_READY'||kind!=='V16_RETAINED_DEPLOY'||url!==prefix+sp+'/deployments'||o.method!=='POST'||o.redirect!=='manual'||!validUuid(candidateId)||
+    o.body!==JSON.stringify({strategy:'percentage',versions:[{version_id:candidateId,percentage:100}]}))fail('ENTRY_1121_RETAINED_MUTATION_SCOPE');
+   authorize.assertLocal();requireFresh(lastRate,window());if(window()+60000>=Date.parse(sourcePins.activationAt))fail('ENTRY_1121_RETAINED_BOUNDARY');
+   rate.before();phase='V16_RETAINED_SENT';
+   report('V16_RETAINED_DEPLOY_AUTHORIZED',{runId:pin.runId,executionRevision:pin.revision,applicationRevision:input.revision,sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,createdVersionHash:sourcePins.createdVersionHash,packageDigest:sourcePins.packageDigest,assetDigest:sourcePins.assetDigest,activationAt:sourcePins.activationAt,auditRecord:audit.record,approvalId:pin.approvalId,permitId:pin.permitId,intentAt});
+   const r=await transport(url,{...o,headers:{...o.headers,authorization:'Bearer '+token}});
+   rate.afterMutation({headers:r.headers,status:r.status,globalName:lastRate.name});return r;
+  };
+  const publicGet=async(url,o)=>{if(++publicCalls>4||o.method!=='GET'||o.redirect!=='manual'||![target.origin+'/d1-app/v1/health',target.origin+'/d1-app/v1/auth/session'].includes(url)||o.headers?.authorization!==undefined)fail('PUBLIC_HTTP_PROBE_SCOPE');window();return fetcher(url,o)};
+
+  if(retainedRollback){
+   // Reuse the established rollback execution sequence and fresh gates.
+   // Only this source kind uses the retained history reconstruction.
+   const {prepareOffline1121RetainedRollback,verifyOffline1121RetainedRollback}=require('./app-native-production-normal-deployment.cjs');
+   const source={startedAt:pin.sourceStartedAt,deployIntentAt:pin.sourceIntentAt,endedAt:pin.sourceEndedAt,deploymentHash:pin.approvalScope.sourceDeploymentHash};
+   const check=async()=>{if(await authorize()!==true)fail('ENTRY_V14_ROLLBACK_AUTH')};
+   const observe=()=>observeRetained('V16_RETAINED_ROLLBACK_BEFORE');
+   verifyCombinedQuota(await measure(),window());await check();
+   const before=await observe();
+   prepareOffline1121RetainedRollback({input,workerId,observation:before,pins:retainedPins,source,lateWitness:pin.lateWitness});
+   const q=await measure();verifyCombinedQuota(q,window());await check();
+   const current=await observe(),plan=prepareOffline1121RetainedRollback({input,workerId,observation:current,pins:retainedPins,source,lateWitness:pin.lateWitness});
+   if(calls+35>100||await recheck(current)!==true)fail('ENTRY_V14_ROLLBACK_BUDGET');
+   await check();
+   const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window());authorize.assertLocal();
+   const at=window(),id=current.priorView.id;
+   if(phase!=='V16_RETAINED_ROLLBACK_BEFORE'||plan.method!=='POST'||plan.path!==sp+'/deployments'||!validUuid(id)||plan.body!==JSON.stringify({strategy:'percentage',versions:[{version_id:id,percentage:100}]}))fail('ENTRY_V14_MUTATION_SCOPE');
+   report('ENTRY_V14_ROLLBACK_INTENT',{sourceVersionHash:sourcePins.createdVersionHash,restoreVersionHash:sourcePins.priorVersionHash});
+   phase='V16_RETAINED_ROLLBACK_SENT';let response,body;
+   try{
+    rate.before();
+    response=await transport(prefix+plan.path,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:plan.body,signal:AbortSignal.timeout(60000)});
+    rate.afterMutation({headers:response.headers,status:response.status,globalName:pre.name});
+    body=await response.json();
+    if(!okEnvelope(body)||!validUuid(body.result?.id))fail('ENTRY_V14_ROLLBACK_ACK_UNKNOWN_NO_RETRY');
+    const ack=deploymentCommitment(body.result.id);
+    report('ENTRY_V14_ROLLBACK_ACK_NOT_FINAL',{deploymentHash:ack});
+    mutationRate(response.headers,pre,report,0);confirmBracket(pre,await fresh(),report);
+    await check();
+    const result=verifyOffline1121RetainedRollback({plan,observation:await observeRetained('V16_RETAINED_ROLLBACK_SENT'),notBefore:at});
+    if(result.deploymentHash!==ack||result.activeVersion!==15||phase!=='V16_RETAINED_DONE')fail('ENTRY_V14_ROLLBACK_READBACK');
+    await check();await readPublicUpdateHealth({origin:input.origin,authorize,publicGet,window});
+    verifyCombinedQuota(await measure(),window());await check();
+    if(publicCalls!==2)fail('ENTRY_V14_ROLLBACK_FINAL');
+    return Object.freeze({...result,state:'entry-1121-retained-rollback-verified',revision:pin.priorRevision,executionRevision:pin.revision,healthVerified:true,unauthenticatedRefused:true,cronCount:3,versionUploads:0,deploymentPosts:1,configurationWrites:0,rowsWritten:0,apiCalls:calls,rowsRead,publicChecks:publicCalls});
+   }catch(err){report('ENTRY_V14_ROLLBACK_STOP_NO_RETRY',{phase,retryAllowed:false});throw err}
+  }
+
+  const run=createOffline1121RetainedSequence({input,workerId,pins:retainedPins,audit,authorize,authorizeMutation:auth.mutation,measure,fresh,recheck,readBefore:()=>observeRetained('V16_RETAINED_BEFORE'),readAfter:()=>observeRetained('V16_RETAINED_SENT'),request,publicGet,reserve:(mutations,reads)=>calls+mutations+reads<=100,clock:window,report});
+  const result=await run();if(phase!=='V16_RETAINED_DONE'||publicCalls!==4)fail('ENTRY_1121_RETAINED_FINAL');
+  return Object.freeze({...result,state:'entry-1121-retained-update-verified',recoveredExistingVersion:true,priorAuditFailureVerified:true,revision:input.revision,executionRevision:pin.revision,sourceRevision:pin.priorRevision,packageDigest:sourcePins.packageDigest,assetDigest:sourcePins.assetDigest,cronConfigured:true,cronCount:3,apiCalls:calls,rowsRead,publicChecks:publicCalls});
+ }
+
  // Recovery: do not rebuild or execute historical code. Read exact
  // immutable deployed bytes and compare the original source-job package
  // digest/length, module name and retained PDF manifest before any mutation.
@@ -2946,4 +3186,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
-Object.assign(module.exports,{readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
+Object.assign(module.exports,{verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
