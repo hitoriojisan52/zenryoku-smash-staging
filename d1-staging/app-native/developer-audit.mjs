@@ -105,7 +105,7 @@ const sourcesV2=Object.freeze([
  sourceV2('tournament','app_tournament_operations','tournament','o.actor_member_id','o.at_raw',"'tournament'",'NULL',fromResponseV2('deleted','cancelled','version')),
  sourceV2('entryApplication','app_entry_operations','tournament','o.actor_member_id','o.at_raw',"'entry.application'",'NULL',"json_object('status',json_extract(o.response_json,'$.status'),'action',json_extract(o.after_json,'$.action'))"),
  sourceV2('entryProfile','app_entry_profile_operations','tournament','o.actor_member_id','o.at_raw',"'entry.profile'",'o.member_id',"'{}'"),
- sourceV2('entryTournament','app_entry_tournament_operations','tournament','o.actor_member_id','o.at_raw',"'entry.tournament'",'NULL',fromResponseV2('deleted','version')),
+ sourceV2('entryTournament','app_entry_tournament_operations','tournament','o.actor_member_id','o.at_raw',"CASE WHEN json_extract(o.response_json,'$.kind')='duty' THEN 'entry.duty.plan' ELSE 'entry.tournament' END",'NULL',fromResponseV2('deleted','version','kind','phase','dutyRevision'),"COALESCE(json_extract(o.response_json,'$.kind'),'')<>'duty' OR json_extract(o.response_json,'$.phase')='planned'"),
  sourceV2('entryRank','app_entry_rank_operations','tournament','o.actor_member_id','o.at_raw',"'entry.rank'",'o.member_id',"'{}'"),
  sourceV2('entryNotice','app_entry_notice_operations','notification','o.actor_member_id','o.at_raw',"'entry.notice'",'NULL',fromResponseV2('enabled')),
  sourceV2('entryDocument','app_entry_document_operations','tournament','o.actor_member_id','o.at_raw',"'entry.document'",'NULL',fromResponseV2('mode')),
@@ -254,7 +254,8 @@ export function projectAuditV2(x){
   push('対象',text(x.target_name));
  }else if(source==='tournament'||source==='entryTournament'){
   label=source==='tournament'?'大会当番実績':'大会情報';
-  label+=v?.cancelled===1||v?.cancelled===true?'（取消）':v?.deleted===1||v?.deleted===true?'削除':v?.version===1?'登録':'修正';
+  if(op==='entry.duty.plan'){label='大会当番予定'+(v?.dutyRevision===1?'登録':'修正');}
+  else label+=v?.cancelled===1||v?.cancelled===true?'（取消）':v?.deleted===1||v?.deleted===true?'削除':v?.version===1?'登録':'修正';
  }else if(source==='entryApplication'){
   label='大会エントリー';push('状態',category(v?.status));const entryActions={submit:'申請',association_edit:'協会登録修正',withdraw:'申請取消',cancel:'申請取消'};push('操作',Object.hasOwn(entryActions,v?.action)?entryActions[v.action]:category(v?.action));
  }else if(source==='entryProfile'||source==='entryRank'){
