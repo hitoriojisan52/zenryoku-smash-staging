@@ -15,10 +15,13 @@ module.exports=async function(){
  await assert.rejects(read('M-A',b),/forbidden/);await assert.rejects(readMySmashTitles({...ctx('M-A',a),body:{memberId:'M-B'}}),/invalid_input/);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n,1);
  // #1121: the per-rarity counts are distinct cards, not quantities or another member's inventory.
- sql.exec("INSERT INTO app_smash_cards VALUES('R-01','R',NULL,1),('R-02','R',NULL,1); INSERT INTO app_smash_inventory VALUES('M-A','R-01',3),('M-B','R-02',1)");
+ sql.exec("INSERT INTO app_smash_cards VALUES('R-01','R',NULL,1),('R-02','R',NULL,1),('SR-A','SR','M-A',1),('SR-B','SR','M-B',1),('UR-A','UR','M-A',1),('UR-B','UR','M-B',0); INSERT INTO app_smash_inventory VALUES('M-A','R-01',3),('M-B','R-02',1),('M-A','SR-A',3),('M-A','SR-B',1),('M-A','UR-B',2),('M-B','UR-A',1)");
  const ga=await readMySmashGameMetrics(db,'M-A'),gb=await readMySmashGameMetrics(db,'M-B');
  assert.deepEqual([ga.catalogNOwned,ga.catalogROwned,ga.catalogOwned,ga.catalogNTotal,ga.catalogRTotal,ga.catalogTotal],[1,1,2,24,12,36]);
  assert.deepEqual([gb.catalogNOwned,gb.catalogROwned,gb.catalogOwned],[0,1,1]);
+ // Lifetime ownership counts by card ID; disabling a previously obtained card does not erase it.
+ assert.deepEqual([ga.srOwned,ga.urOwned,ga.lr],[2,1,1]);
+ assert.deepEqual([gb.srOwned,gb.urOwned,gb.lr],[0,1,0]);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n,1);
  console.log('My Smash titles: 30 thresholds, lifetime activity, draw/LR source, fixed catalog, no writes, owner scope PASS');
  }finally{sql.close();}
