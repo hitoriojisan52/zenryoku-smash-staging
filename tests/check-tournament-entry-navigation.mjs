@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {entryLaunchTarget as launch,entryPageSelection as page,entryRegistrationSelection as registration,entryPageHtml,entryRegistrationHtml,entryManagementHtml,entrySmashHtml} from '../d1-staging/app-native/tournament-entry-navigation.mjs';
+import {entryLaunchTarget as launch,entryPageSelection as page,entryRegistrationSelection as registration,entryPageHtml,entryRegistrationHtml,entryManagementHtml} from '../d1-staging/app-native/tournament-entry-navigation.mjs';
 const target='/d1-app/liff/tournament-entry.html',id='entry-abc_01',q='?entry=tournamentEntry&tournamentId='+id;
 assert.equal(launch(q,true),target+'?tournamentId='+id);
 assert.equal(launch(q,false),null);
@@ -20,16 +20,15 @@ for(const id of ['1234-Abcd12','1234567890-Abcd1','1234567890-'+ 'A'.repeat(41),
 const reg=entryRegistrationHtml('<main>登録</main>',sel);assert.ok(reg.includes('/d1-app/liff/?entry=tournamentEntry&amp;tournamentId='+id));assert.ok(reg.includes('登録'));
 const management=entryManagementHtml('<div id="memberAccessMembers"></div><section>権限・通知設定</section>');assert.ok(!management.includes('view=profiles'));assert.ok(management.includes('利用者情報'));assert.throws(()=>entryManagementHtml('missing'));
 const sourceSmash=fs.readFileSync(new URL('../d1-staging/app-native/my-smash.html',import.meta.url),'utf8');
-const smash=entrySmashHtml(sourceSmash);assert.ok(smash.includes('<div id="smashEntryNavigation"><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?returnTo=smash">'));assert.ok(smash.includes('練習参加履歴'));assert.ok(!smash.includes('?view=history'));assert.ok(smash.indexOf('次回参加予定')<smash.indexOf('id="smashEntryNavigation"'));assert.ok(smash.indexOf('id="smashEntryNavigation"')<smash.indexOf('id="smashMenu"'));assert.throws(()=>entrySmashHtml('<div id="smashContent" hidden></div>'),/ENTRY_ASSET_CONTRACT/);
+const smash=sourceSmash;assert.ok(smash.includes('練習参加履歴'));assert.ok(smash.includes('大会出場履歴'));assert.ok(smash.includes('id="smashMoreTournaments"'));assert.ok(smash.indexOf('id="smashTournamentSection"')<smash.indexOf('id="smashMenu"'));assert.doesNotMatch(smash,/smashEntryNavigation|大会募集・申請状況|tournament-entry\.html\?returnTo=smash|data-smash-entry-paused/);
 console.log('PASS fixed entry launch, duplicate/invalid IDs, LIFF state, registration roundtrip, no arbitrary redirects, nonce, management and REV4 scope link assets');
 
-assert.equal(launch('?entry=tournamentEntry&returnTo=smash',true),target+'?returnTo=smash');assert.equal(page('?view=history&returnTo=smash').path,target+'?view=history&returnTo=smash');for(const v of ['evil','https://evil.example','smash&returnTo=smash'])assert.equal(page('?returnTo='+v),null);assert(smash.includes('?returnTo=smash'));
+assert.equal(launch('?entry=tournamentEntry&returnTo=smash',true),target+'?returnTo=smash');assert.equal(page('?view=history&returnTo=smash').path,target+'?view=history&returnTo=smash');for(const v of ['evil','https://evil.example','smash&returnTo=smash'])assert.equal(page('?returnTo='+v),null);
 assert(actual.includes("location.replace('/d1-app/liff/live.html?screen=adminManagement')"));
 
 assert.match(html,/<button type="button" class="btn-outline" id="entryClose">/);assert.ok(html.includes('https://static.line-scdn.net/liff/edge/2/sdk.js'));assert(!actual.includes("querySelector('#entryClose').href="));
 
-// Release pause keeps the original navigation test and renders inert placeholders.
-const paused=entrySmashHtml(sourceSmash,false);
-assert.match(paused,/<button type="button" class="smash-menu-link" disabled>大会募集・申請状況<\/button>/);
-assert.ok(!paused.includes("大会参加履歴"));
-assert(!paused.includes('href="/d1-app/liff/tournament-entry.html?returnTo=smash"'));assert(paused.includes('練習参加履歴'));assert(paused.includes('data-smash-entry-paused="true"'));
+// My Smash has no entry navigation in either enabled or paused mode.
+const bff=fs.readFileSync(new URL('../d1-staging/app-native/auth-bff.mjs',import.meta.url),'utf8');
+assert.ok(bff.includes('let smashHtml=options.legacyAssets[asset];'));
+assert.doesNotMatch(bff,/entrySmashHtml|smashEntryNavigation|data-smash-entry-paused/);

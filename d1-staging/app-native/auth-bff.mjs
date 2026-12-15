@@ -20,7 +20,7 @@ async function queueMemberFriendship(env,c,subject,accessToken,fetchImpl,clock,w
  const task=observeEntryLiff(env,subject,accessToken,{fetchImpl,clock,refresh:true}).catch(()=>false);
  try{if(typeof waitUntil==='function')waitUntil(task);else await task;}catch{/* never fail application authentication */}
 }
-import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection,entryPageHtml,entryRegistrationHtml,entryManagementHtml,entrySmashHtml} from './tournament-entry-navigation.mjs';
+import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection,entryPageHtml,entryRegistrationHtml,entryManagementHtml} from './tournament-entry-navigation.mjs';
 import {mySmashRead,assertMySmashAccess,mySmashMemberPublicEnabled} from './my-smash-read.mjs';
 import {readMySmashTitles} from './my-smash-titles.mjs';
 import {readMySmashWallet,mySmashViewerKey} from './my-smash-wallet.mjs';
@@ -838,7 +838,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
    await assertMySmashAccess(sessionBoundDb(c,s,clock,false,developerOnly),{...s,mySmashMemberPublic:memberPublic});
    const storeEnabled=env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',adminEnabled=gacha&&storeEnabled&&await developerAuthorized(c.db,s.sub,s.memberBinding),managedEnabled=gacha&&storeEnabled&&env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',urEnabled=managedEnabled&&!!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub);
-   let smashHtml=!gacha&&(entryEnabled(env,c)||env.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED==='true')?entrySmashHtml(options.legacyAssets[asset],entryEnabled(env,c)):options.legacyAssets[asset];
+   let smashHtml=options.legacyAssets[asset];
    // These two scripts already return immediately without the server-projected developer flag. Omit their requests, not the authorization checks or UR editor.
    if(gacha&&!adminEnabled)smashHtml=smashHtml.replace(/<script src="d1-my-smash-(?:admin-inventory|admin)\.js(?:\?v=[^"<>]*)?" defer><\/script>/g,'');
    if(!gacha)smashHtml=smashHtml.replace('data-liff-id=""','data-liff-id="'+c.liffId+'"');

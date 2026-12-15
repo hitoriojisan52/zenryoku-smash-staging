@@ -43,8 +43,3 @@ export function entryManagementHtml(html){
  if(!html.includes('<div id="memberAccessMembers"></div>'))throw Error('ENTRY_ASSET_CONTRACT');
  return html.replaceAll('権限・通知設定','利用者情報');
 }
-export function entrySmashHtml(html,available=true){
- const slot='<div id="smashEntryNavigation"></div>';
- if(!available)return once(once(html,'data-smash-store="false"','data-smash-entry-paused="true" data-smash-store="false"'),slot,'<div id="smashEntryNavigation"><button type="button" class="smash-menu-link" disabled>大会募集・申請状況</button><p>準備中</p></div>');
- return once(html,slot,'<div id="smashEntryNavigation"><a class="smash-menu-link" href="/d1-app/liff/tournament-entry.html?returnTo=smash">大会募集・申請状況</a></div>');
-}

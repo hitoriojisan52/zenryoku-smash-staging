@@ -52,7 +52,6 @@
   renderNext(v);
   if(Object.hasOwn(v,'ticketBalance')){if(!Number.isSafeInteger(v.ticketBalance)||document.body?.dataset?.smashStore!=='true')throw Error();$('smashTicketBalance').textContent=v.ticketBalance+'枚';$('smashMenu').hidden=false;}
   if(Object.hasOwn(v,'tournamentHistory'))showTournaments(v,null);
-  else if(document.body?.dataset?.smashEntryPaused==='true')$('smashTournamentSection').hidden=false;
  }
  function showActivity(v,old){
   const t=v?.totals,fields=['practices','hours','venues','duty','shuttle','visitors','tournaments'];
