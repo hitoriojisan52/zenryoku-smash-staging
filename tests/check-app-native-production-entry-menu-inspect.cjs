@@ -11,6 +11,10 @@ const bad=envelope(row);bad.result[0].meta.rows_written=1;assert.throws(()=>w.ve
 assert.equal(w.selected({inputs:{entry_menu_inspect:'true'}}),true);assert.equal(w.selected({inputs:{ordinary_readback:'true'}}),false);assert.throws(()=>w.selected({inputs:{entry_menu_inspect:'true',ordinary_readback:'true'}}),/MODE/);
 const start='2026-12-15T14:00:00.000Z',end='2026-12-15T14:30:00.000Z',event={scriptName:'zenryoku-smash-app-prd',cron:'*/5 * * * *',datetime:'2026-12-15T14:10:01.000Z',scheduledDatetime:'2026-12-15T14:10:00.000Z',status:'ok',cpuTimeUs:1};
 const cron=records=>({data:{viewer:{accounts:[{workersInvocationsScheduled:records}]}}});assert.equal(w.verifyCron(cron([event]),start,end).events.length,1);assert.equal(w.verifyCron(cron([]),start,end).state,'no_events_returned');assert.throws(()=>w.verifyCron(cron([{...event,scriptName:'stage'}]),start,end),/CRON_RESULT/);assert.throws(()=>w.verifyCron(cron(Array(30).fill(event)),start,end),/CRON_RESULT/);
+// The latest actual production #59 witness supersedes the V14 observation.
+assert.deepEqual(w.pins,{revision:'b6ea18d1559bbc2f4342a0fa9e686947072fbb7c',version:15,versionCount:14,deploymentCount:13,versionHash:'25e4635b053f15a5b3f9eccf5c67c7b05ac066037530080007fbfbdc8186afc6',deploymentHash:'7e0353d1641e57c563295e426563aa7b3c0ebfb8e56dec64f2a4384c099bb4f5',sourceRun:49239302010});
+const permit=w.permitExpected('a'.repeat(40),14,'2026-12-16T00:00:00.000Z');
+assert.equal(permit.sourceRun,49239302010);assert.equal(permit.activeVersionHash,w.pins.versionHash);assert.equal(permit.activeDeploymentHash,w.pins.deploymentHash);assert.notEqual(permit.sourceRun,49155464246);
 // The production #13 shared INVENTORY error was ambiguous. Preserve the
 // exact original validators and expose only safe anonymous envelope fields.
 const {complete}=require('../scripts/app-native-production-upload-diagnostic.cjs'),reports=[];
@@ -20,4 +24,4 @@ assert.throws(()=>w.inventoryCheck('DATABASE',inv,2,b=>complete(b,2),(n,d)=>repo
 assert.throws(()=>w.inventoryCheck('VERSION',{...inv,result_info:{...inv.result_info,total_count:2}},1,b=>complete(b,1),(n,d)=>reports.push([n,d])),/INVENTORY_VERSION$/);
 assert.equal(reports.length,3);assert.equal(reports[1][1].length,1);assert.equal(reports[2][1].totalCount,2);assert.equal(reports[0][1].verified,true);assert.equal(reports[1][1].verified,false);
 assert.ok(!JSON.stringify(reports).includes('private-'));
-db.close();(async()=>{await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);await assert.rejects(w.run({env:{},authorize:async()=>true}),/AUTH/);console.log('PASS fixed V14 menu inspect: anonymous SQL, no DB writes, old candidate starvation, count/metric/target validation, exclusive mode, bounded Cron, unauthorized runner refusal (offline)')})().catch(e=>{console.error(e);process.exitCode=1});
+db.close();(async()=>{await assert.rejects(w.authorization({env:{},event:{},proveMain:()=>true}),/AUTH/);await assert.rejects(w.run({env:{},authorize:async()=>true}),/AUTH/);console.log('PASS fixed V15 menu inspect: anonymous SQL, no DB writes, old candidate starvation, count/metric/target validation, exclusive mode, bounded Cron, unauthorized runner refusal (offline)')})().catch(e=>{console.error(e);process.exitCode=1});

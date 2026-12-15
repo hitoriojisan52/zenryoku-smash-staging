@@ -1,5 +1,5 @@
 'use strict';
-// #731 / #1121: one fixed anonymous V14 diagnosis, never a deploy or LINE call.
+// #731 / #1121: one fixed anonymous V15 diagnosis, never a deploy or LINE call.
 const {spec}=require('./app-native-production-target.cjs');
 const {pins:apac}=require('./app-native-production-release-surface.cjs');
 const {targetCommitment}=require('./app-native-production-initialization-execution.cjs');
@@ -11,7 +11,8 @@ const {collectQuota,verifyCombinedQuota}=require('./app-native-production-measur
 const {rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],ownerId=357278270,repositoryId=1459765623;
 const workflow='.github/workflows/app-native-production-normal-readback.yml',workflowId=442284342,approvalRecord=7738622576;
-const pins=Object.freeze({revision:'7147b37f4ad6320e75c633fa38dbf4849846ea18',version:14,versionHash:'918663fb291fe7ee502bb6d0963f5b14022c03bd065e818c8702dbdc7ac24e8f',deploymentHash:'43c0771a728e71eccc3b5d1fa7cb2d4cecfdb3f0d015ed2aa89427eb6d867cc9',sourceRun:49155464246});
+// #1091 production run #59 / job 151483135118, 2026-12-14T08:04:54Z, owner acceptance 7692185538.
+const pins=Object.freeze({revision:'b6ea18d1559bbc2f4342a0fa9e686947072fbb7c',version:15,versionCount:14,deploymentCount:13,versionHash:'25e4635b053f15a5b3f9eccf5c67c7b05ac066037530080007fbfbdc8186afc6',deploymentHash:'7e0353d1641e57c563295e426563aa7b3c0ebfb8e56dec64f2a4384c099bb4f5',sourceRun:49239302010});
 const approvalText='本番環境の匿名状態集計・Cron実行履歴の読取専用調査、および既存安全条件を維持した必要最小限の読取経路整備を承認します。本番書込・LINE通信・強制同期・本番配備は禁止とし、後続を自律継続してください。';
 const sql="WITH params(today,now_ms) AS (VALUES (?,?)),\ns AS (SELECT generation,desired,lease_until_ms,blocked_until_ms FROM app_entry_menu_sync WHERE singleton_key='entry'),\nroster AS (SELECT m.member_id,p.member_id IS NULL AS missing,p.status,p.attempts,CASE WHEN typeof(m.line_user_id)='text' AND length(m.line_user_id)=33 AND length(CAST(m.line_user_id AS BLOB))=33 AND substr(m.line_user_id,1,1) IN ('U','u') AND lower(substr(m.line_user_id,2)) NOT GLOB '*[^0-9a-f]*' THEN 1 ELSE 0 END AS valid_id FROM s JOIN members m ON m.active=1 LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation),\nclassified AS (SELECT CASE WHEN valid_id=0 THEN 'invalid_subject' WHEN missing THEN 'pending' WHEN status IN ('linked','unchanged') THEN 'recorded_sync' WHEN status='unlinked' THEN 'unlinked' WHEN status='preserved_unknown' THEN 'preserved_unknown' WHEN status='unknown' AND attempts=1 THEN 'retry_pending' WHEN status='unknown' AND attempts>=2 THEN 'retry_exhausted' ELSE 'unclassified' END AS state,COUNT(*) AS n FROM roster GROUP BY state),\nold_candidates AS (SELECT valid_id FROM roster WHERE missing OR status='unknown' AND attempts<2 ORDER BY COALESCE(attempts,0),member_id LIMIT 3)\nSELECT s.generation,s.desired,EXISTS(SELECT 1 FROM app_entry_tournaments t JOIN app_entry_schedule_options o USING(tournament_id) WHERE t.published=1 AND o.event_date>params.today) AS expected,s.lease_until_ms>params.now_ms AS leased,s.blocked_until_ms>params.now_ms AS blocked,s.blocked_until_ms,(SELECT COUNT(*) FROM roster) AS active,(SELECT COUNT(*) FROM roster WHERE missing OR status IN ('unknown','preserved_unknown','unlinked')) AS old_attention,(SELECT COUNT(*) FROM old_candidates) AS old_batch,(SELECT COUNT(*) FROM old_candidates WHERE valid_id=0) AS invalid_in_old_batch,(SELECT COUNT(*) FROM roster WHERE valid_id=1 AND (missing OR status='unknown' AND attempts<2)) AS valid_pending,(SELECT json_group_object(state,n) FROM classified) AS counts FROM s CROSS JOIN params";
 const fail=c=>{throw Error('PRODUCTION_ENTRY_INSPECT_NO_GO_'+c)};
@@ -89,11 +90,11 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const read=async path=>(await client({path})).result;
  const w=inventoryCheck('WORKER',await client({path:wl}),1,b=>complete(b,1),report)[0];workerId=w?.id;need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId,databaseId:apac.sourceDb})===targetHash&&w.subdomain?.enabled===true&&w.subdomain?.previews_enabled===false,'TARGET');
  inventoryCheck('DATABASE',await client({path:'d1/database?page=1&per_page=100'}),2,verifyDatabases,report);
- const versions=inventoryCheck('VERSION',await client({path:'workers/workers/'+workerId+'/versions?page=1&per_page=100'}),13,b=>complete(b,13),report),v=versions.find(x=>x.number===14);versionId=v?.id;need(versionHash(versionId)===pins.versionHash,'VERSION');
- const ds=await read(sp+'/deployments?page=1&per_page=100'),d=ds?.deployments?.[0];need(ds?.deployments?.length===12&&deploymentCommitment(d?.id)===pins.deploymentHash&&d.versions?.length===1&&d.versions[0].version_id===versionId&&d.versions[0].percentage===100,'DEPLOYMENT');
+ const versions=inventoryCheck('VERSION',await client({path:'workers/workers/'+workerId+'/versions?page=1&per_page=100'}),pins.versionCount,b=>complete(b,pins.versionCount),report),v=versions.find(x=>x.number===pins.version);versionId=v?.id;need(versionHash(versionId)===pins.versionHash,'VERSION');
+ const ds=await read(sp+'/deployments?page=1&per_page=100'),d=ds?.deployments?.[0];need(ds?.deployments?.length===pins.deploymentCount&&deploymentCommitment(d?.id)===pins.deploymentHash&&d.versions?.length===1&&d.versions[0].version_id===versionId&&d.versions[0].percentage===100,'DEPLOYMENT');
  const active=await read(sp+'/versions/'+versionId),settings=await read(sp+'/settings');
  const checkBindings=b=>{need(Array.isArray(b)&&new Set(b.map(x=>x.name)).size===b.length,'BINDINGS');const db=b.filter(x=>x.type==='d1');need(db.length===1&&db[0].name==='APP_NATIVE_BFF_DB'&&(db[0].id??db[0].database_id)===apac.database,'DATABASE');for(const [name,value] of Object.entries({ZS_APP_PRODUCTION_REVISION:pins.revision,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED:'true',ZS_APP_PRODUCTION_CRON_ENABLED:'true'}))need(b.some(x=>x.name===name&&x.type==='plain_text'&&x.text===value),'BINDINGS');};
- need(active?.id===versionId&&active.number===14,'VERSION');checkBindings(active.resources?.bindings);checkBindings(settings?.bindings);
+ need(active?.id===versionId&&active.number===pins.version,'VERSION');checkBindings(active.resources?.bindings);checkBindings(settings?.bindings);
  const schedules=await read(sp+'/schedules');need(Array.isArray(schedules?.schedules)&&JSON.stringify(schedules.schedules.map(x=>x.cron).sort())===JSON.stringify(['*/5 * * * *','0 15 * * *','0-9 3 * * *'].sort()),'CRON_CONFIG');
  const quota=await collectQuota({account,token:analytics,clock,report,fetcher:async(u,o)=>{rate.before();const r=await transport(u,o);rate.after({headers:r.headers,credential:'analytics',status:r.status});return r}});
  need(await authorize()===true,'AUTH');verifyCombinedQuota(quota,window());
@@ -106,4 +107,4 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}){
  const history=verifyCron(await cr.json(),start,end);need(await authorize()===true,'AUTH');
  return {state:'read-only-observed',version:pins.version,revision:pins.revision,aggregate,history,apiCalls:calls,rowsWritten:0,lineCalls:0,deployments:0,retryAllowed:false};
 }
-module.exports={selected,permitExpected,authorization,run,sql,verifyRow,verifyCron,inventoryCheck};
+module.exports={selected,permitExpected,authorization,run,sql,verifyRow,verifyCron,inventoryCheck,pins};
