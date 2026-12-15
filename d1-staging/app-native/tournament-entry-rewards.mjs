@@ -36,9 +36,34 @@ export async function settleEntryRewards(db,now=new Date(),activationAt){
 // not free-text category names or arbitrary rank variants. External identities
 // cannot be safely deduplicated. Former members are excluded from peer counts.
 const discipline=`CASE WHEN c.player_count=1 THEN 'singles' WHEN c.player_count=2 AND c.gender_rule='mixed_pair' THEN 'mixed' WHEN c.player_count=2 AND (c.rank_kind='doubles' OR c.gender_rule IN ('male','female')) THEN 'doubles' WHEN c.player_count=3 AND c.gender_rule IN ('trio_2m1f','trio_1m2f') THEN 'trio' WHEN c.player_count>=4 THEN 'team' ELSE NULL END`;
-export async function readEntryTitleMetrics(db,memberId,now=new Date()){
+// Exact rank evidence is the elapsed application's final/approved rank, never
+// a personal rank assignment. Unknown gender/category remains unclassified.
+const entryType=`CASE WHEN c.player_count=1 AND c.gender_rule='male' THEN 'MS' WHEN c.player_count=1 AND c.gender_rule='female' THEN 'WS' WHEN c.player_count=2 AND c.gender_rule='male' THEN 'MD' WHEN c.player_count=2 AND c.gender_rule='female' THEN 'WD' WHEN c.player_count=2 AND c.gender_rule='mixed_pair' THEN 'MIX' WHEN c.player_count=3 AND c.gender_rule IN ('trio_2m1f','trio_1m2f') THEN 'TD' WHEN c.player_count>=4 THEN 'TEAM' ELSE NULL END`;
+const entryMetrics=['entryEvents','entryPartners','entryDisciplines','entryBoth','entrySingles','entryDoubles',...['D','S'].flatMap(k=>[1,2,3,4,5].map(n=>'entryRank'+n+k)),...['MS','WS','MD','WD','MIX','TD','TEAM'].map(k=>'entryType'+k)];
+export const entryTitleGroups=[
+ ['大会','entryEvents','回',[['大会デビュー',1],['大会の挑戦者',3],['大会チャレンジャー',5],['トーナメントプレイヤー',10],['トーナメントファイター',20],['大会マスター',30],['大会の鉄人',40],['大会の常連',50]]],
+ ['大会','entryPartners','人',[['多彩なパートナー',5],['トーナメントパートナー',10]]],
+ ['大会','entryDisciplines','種目',[['オールラウンダー',3]]],
+ ['大会','entryBoth','種目',[['マルチプレイヤー',2]]],
+ ['大会','entryDoubles','大会',[['ダブルススペシャリスト',10]]],
+ ['大会','entrySingles','大会',[['シングルススペシャリスト',10]]],
+ ...['D','S'].flatMap(k=>[1,2,3,4,5].map(n=>['大会','entryRank'+n+k,'回',[[n+k+'プレイヤー',1]]])),
+ ...['MS','WS','MD','WD','MIX','TD','TEAM'].map(k=>['大会','entryType'+k,'回',[[k+'エントリー',1]]])
+];
+const rankFields=['D','S'].flatMap(k=>[1,2,3,4,5].map(n=>"COUNT(DISTINCT CASE WHEN rank_kind='"+(k==='D'?'doubles':'singles')+"' AND discipline='"+(k==='D'?'doubles':'singles')+"' AND rank='"+n+"部' THEN tournament_id END) AS entryRank"+n+k));
+const typeFields=['MS','WS','MD','WD','MIX','TD','TEAM'].map(k=>"COUNT(DISTINCT CASE WHEN entry_type='"+k+"' THEN tournament_id END) AS entryType"+k);
+export async function readEntryTitleSummary(db,memberId,now=new Date()){
  const at=instant(now);if(typeof memberId!=='string'||!memberId)fail('invalid_input');
- const sql=`WITH own AS (SELECT a.application_id,t.tournament_id,${discipline} AS discipline FROM app_entry_players p JOIN app_entry_applications a ON a.application_id=p.application_id AND a.tournament_id=p.tournament_id JOIN app_entry_tournaments t ON t.tournament_id=a.tournament_id JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id JOIN app_entry_application_schedule s ON s.application_id=a.application_id JOIN members m ON m.member_id=p.member_id AND m.active=1 WHERE p.member_id=? AND a.status='approved' AND t.published=1 AND ${end}<=?) SELECT (SELECT COUNT(DISTINCT tournament_id) FROM own) AS entryEvents,(SELECT COUNT(DISTINCT p.member_id) FROM own o JOIN app_entry_players p USING(application_id) JOIN members m ON m.member_id=p.member_id AND m.active=1 WHERE p.member_id<>?) AS entryPartners,(SELECT COUNT(DISTINCT discipline) FROM own) AS entryDisciplines`;
- const r=checked(await db.batch([q(db,sql,memberId,at,memberId)])),v=r[0]?.results?.[0];if(!v||Object.values(v).some(n=>!Number.isSafeInteger(n)||n<0))fail('unavailable');return {...v};
+ // Single grouped scan; never repeat the history query for every member/title.
+ // Only the requesting member's metrics and anonymous active-member counts leave this function.
+ const sql=`WITH own AS MATERIALIZED (SELECT p.member_id,a.application_id,t.tournament_id,${discipline} AS discipline,${entryType} AS entry_type,c.rank_kind,COALESCE(a.final_rank,a.approved_rank) AS rank FROM app_entry_players p JOIN app_entry_applications a ON a.application_id=p.application_id AND a.tournament_id=p.tournament_id JOIN app_entry_tournaments t ON t.tournament_id=a.tournament_id JOIN app_entry_categories c ON c.tournament_id=a.tournament_id AND c.category_id=a.category_id JOIN app_entry_application_schedule s ON s.application_id=a.application_id JOIN members m ON m.member_id=p.member_id AND m.active=1 WHERE a.status='approved' AND t.published=1 AND ${end}<=? AND NOT EXISTS(SELECT 1 FROM app_entry_tournament_operations deleted WHERE deleted.tournament_id=t.tournament_id AND json_extract(deleted.after_json,'$.deleted')=1)), stats AS (SELECT member_id,COUNT(DISTINCT tournament_id) AS entryEvents,COUNT(DISTINCT discipline) AS entryDisciplines,COUNT(DISTINCT CASE WHEN discipline IN ('singles','doubles') THEN discipline END) AS entryBoth,COUNT(DISTINCT CASE WHEN discipline='singles' THEN tournament_id END) AS entrySingles,COUNT(DISTINCT CASE WHEN discipline='doubles' THEN tournament_id END) AS entryDoubles,${[...rankFields,...typeFields].join(',')} FROM own GROUP BY member_id), partners AS (SELECT o.member_id,COUNT(DISTINCT p.member_id) AS entryPartners FROM own o JOIN app_entry_players p ON p.application_id=o.application_id AND p.tournament_id=o.tournament_id JOIN members m ON m.member_id=p.member_id AND m.active=1 WHERE p.member_id<>o.member_id GROUP BY o.member_id) SELECT m.member_id,${entryMetrics.map(k=>'COALESCE('+ (k==='entryPartners'?'p':'s')+'.'+k+',0) AS '+k).join(',')} FROM members m LEFT JOIN stats s USING(member_id) LEFT JOIN partners p USING(member_id) WHERE m.active=1 ORDER BY m.member_id LIMIT 1001`;
+ const r=checked(await db.batch([q(db,sql,at)])),rows=r[0]?.results;
+ if(r.length!==1||!Array.isArray(rows)||rows.length>1000||new Set(rows.map(x=>x.member_id)).size!==rows.length||rows.some(x=>typeof x.member_id!=='string'||entryMetrics.some(k=>!Number.isSafeInteger(x[k])||x[k]<0)))fail('unavailable');
+ const own=rows.find(x=>x.member_id===memberId);if(!own)fail('forbidden');
+ const metrics=Object.fromEntries(entryMetrics.map(k=>[k,own[k]])),earnedMembers={};
+ for(const [,metric,,items] of entryTitleGroups)for(const [,threshold] of items)earnedMembers[metric+'-'+threshold]=rows.filter(x=>x[metric]>=threshold).length;
+ return {metrics,earnedMembers};
 }
-export const entryTitleGroups=[['大会','entryEvents','回',[['大会デビュー',1],['大会チャレンジャー',5],['トーナメントプレイヤー',10],['大会マスター',30],['大会の常連',50]]],['大会','entryPartners','人',[['多彩なパートナー',5]]],['大会','entryDisciplines','種目',[['オールラウンダー',3]]]];
+export async function readEntryTitleMetrics(db,memberId,now=new Date()){
+ return (await readEntryTitleSummary(db,memberId,now)).metrics;
+}

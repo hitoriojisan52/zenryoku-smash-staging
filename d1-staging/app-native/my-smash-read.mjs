@@ -58,12 +58,12 @@ async function projectPeers(data,s,key,previous){
 }
 export function mySmashRead(kind){
  if(!['activity','matches'].includes(kind))throw Error('invalid My Smash read kind');
- return async ({db,session:s,body,now,auditHmacKey})=>{
+ return async ({db,session:s,body,now,auditHmacKey,mySmashStoreEnabled=false,entryTitlesEnabled=false})=>{
   await assertMySmashAccess(db,s);
   let previous=null;
   if(kind==='matches'){if(!body||typeof body!=='object'||Array.isArray(body))fail('invalid_input');if(body.before!==null){if(!/^[a-f0-9]{64}$/.test(body.peerRevision||'')||Object.keys(body).length!==3)fail('invalid_input');previous=body.peerRevision;body={year:body.year,before:body.before};}else if(Object.hasOwn(body,'peerRevision'))fail('invalid_input');}
   const args={db:scopedMySmashDb(db,s),verifiedLineSubject:s.sub,body,now};
-  let data=await (kind==='activity'?readMyActivity(args):readMyMatches(args));
+  let data=await (kind==='activity'?readMyActivity({...args,includeExtras:true,storeEnabled:mySmashStoreEnabled,entryEnabled:entryTitlesEnabled}):readMyMatches(args));
   if(kind==='matches')data=await projectPeers(data,s,auditHmacKey,previous);
   await assertMySmashAccess(db,s);
   return {ok:true,data};

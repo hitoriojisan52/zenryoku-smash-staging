@@ -116,11 +116,11 @@ module.exports=async function(){
  const snapshot=()=>['app_smash_inventory','app_smash_ticket_journal','app_smash_operations','app_smash_card_marks'].map(t=>JSON.stringify(sql.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
  const beforeNr=snapshot();
  const {readMySmashGameMetrics,mySmashTitles}=await import('../d1-staging/app-native/my-smash-titles.mjs');
- const {mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');
+ const {mySmashPoolReady,mySmashTitlePoolCountsSql}=await import('../d1-staging/app-native/my-smash-store.mjs');
  const {validateDrawPools,RARITIES,RATE_BASIS_POINTS}=await import('../d1-staging/app-native/my-smash-gacha-policy.mjs');
  const gameBefore=await readMySmashGameMetrics(db,'M-A');
  const walletBefore=await readMySmashWallet(ctx({offset:0}));
- assert.equal(gameBefore.catalogTotal,36);assert.equal(gameBefore.catalogOwned,walletBefore.catalogOwned);
+ assert.equal(gameBefore.catalogTotal,36);assert.deepEqual([gameBefore.catalogNTotal,gameBefore.catalogRTotal],[24,12]);assert.equal(gameBefore.catalogOwned,walletBefore.catalogOwned);
  const earnedBefore=mySmashTitles(gameBefore);
 
  const resultNr=await changeMySmashAdmin(nrCtx);assert.equal(resultNr.N,50);assert.equal(resultNr.R,30);ver++;
@@ -134,10 +134,14 @@ module.exports=async function(){
  assert.equal(walletAfter.cards.filter(c=>c.rarity==='N').length,50);assert.equal(walletAfter.cards.filter(c=>c.rarity==='R').length,30);
  assert.equal(walletAfter.cards.find(c=>c.cardId==='N-50').quantity,0);assert.equal(walletAfter.cards.find(c=>c.cardId==='R-30').quantity,0);
  const gameAfter=await readMySmashGameMetrics(db,'M-A');
- assert.deepEqual(gameAfter,{...gameBefore,catalogTotal:80,nrVersion:2});
- assert.deepEqual(mySmashTitles(gameAfter),earnedBefore);
+ assert.deepEqual(gameAfter,{...gameBefore,catalogTotal:80,catalogNTotal:50,catalogRTotal:30,nrVersion:2});
+ const earnedAfter=mySmashTitles(gameAfter);
+ assert.deepEqual(earnedAfter.filter(t=>!t.metric.startsWith('catalog')),earnedBefore.filter(t=>!t.metric.startsWith('catalog')));
+ for(const [id,before,after] of [['catalog-half',18,40],['catalog-full',36,80],['catalog-N-full',24,50],['catalog-R-full',12,30]]){assert.equal(earnedBefore.find(t=>t.id===id).threshold,before);assert.equal(earnedAfter.find(t=>t.id===id).threshold,after);}
+ assert.equal(earnedAfter.find(t=>t.id==='catalogOwned-10').progress,gameAfter.catalogOwned);
  const adminAfter=await readMySmashAdmin({...ctx({}),mySmashManagedEnabled:true});
- assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);assert.equal(adminAfter.state.poolReady,1);
+ assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);
+ const countPool=sql.prepare(mySmashTitlePoolCountsSql).get();for(const [k,r] of [['sr','SR'],['ur','UR'],['lr','LR']])assert.equal(countPool[k],adminAfter.pools[r]);assert.equal(countPool.total,Object.values(adminAfter.pools).reduce((n,x)=>n+x,0));assert.equal(adminAfter.state.poolReady,1);
  // A readiness check must generate the bounded card pool once, even as eligibility rules grow.
  const readyPlan=sql.prepare('EXPLAIN QUERY PLAN SELECT ('+mySmashPoolReady+') AS ready').all().map(r=>r.detail);
  assert.equal(readyPlan.filter(d=>d==='MATERIALIZE zs_ready_pool').length,1);
@@ -190,7 +194,7 @@ module.exports=async function(){
  assert.equal(gained.cards.find(c=>c.cardId==='N-50').name,'架空N50編集');
  const gameGained=await readMySmashGameMetrics(db,'M-A');
  assert.equal(gameGained.draws,gameBefore.draws+5);assert.equal(gameGained.lr,gameBefore.lr);
- assert.equal(gameGained.catalogOwned,gained.catalogOwned);assert.equal(gameGained.catalog,gameBefore.catalog);
+ assert.equal(gameGained.catalogOwned,gained.catalogOwned);assert.equal(gameGained.catalogNOwned+gameGained.catalogROwned,gameGained.catalogOwned);assert.equal(gameGained.catalog,gameBefore.catalog);
  const inventoryNew=await readMySmashAdminInventory({...ctx({mode:'card',target:'N-50',offset:0}),mySmashManagedEnabled:true});
  assert.equal(inventoryNew.rows[0].quantity,4);assert.equal(inventoryNew.rows[0].cardName,'架空N50編集');
  assert.equal(inventoryNew.choices.filter(c=>c.rarity==='N'||c.rarity==='R').length,80);
