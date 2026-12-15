@@ -11,7 +11,8 @@ module.exports=async function(assets){
  vm.runInNewContext(assets['d1-tournament-ui.js'],{window,document:{getElementById:id=>nodes[id],createElement:node,createTextNode:text=>({textContent:text})},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},crypto:{randomUUID:()=> 'fictional-'+String(++seq).padStart(12,'0')}});
  const flush=()=>new Promise(r=>setImmediate(r)),ev={preventDefault(){}};
  window.SMD1TournamentUI.setup({role:'member',memberId:'M-A',tournamentAvailable:false});assert.equal($('Open').hidden,true);
- window.SMD1TournamentUI.setup({role:'admin',memberId:'M-A',tournamentAvailable:true});$('Open').handlers.click();await flush();
+ window.SMD1TournamentUI.setup({role:'admin',memberId:'M-A',tournamentAvailable:false,tournamentEntryAvailable:true});assert.equal($('Open').hidden,true);
+ window.SMD1TournamentUI.setup({role:'admin',memberId:'M-A',tournamentAvailable:true,tournamentEntryAvailable:true});assert.equal($('Open').hidden,false);$('Open').handlers.click();await flush();
  assert.deepEqual($('Year').children.map(n=>n.value),['2026','all']);assert.equal($('Year').value,'all');assert.equal($('FormSection').open,false);assert.equal($('Status').hidden,true);
  $('Year').value='2026';$('Year').handlers.change();await flush();assert.equal(calls.at(-1)[1].year,2026);
  $('Members').handlers.click();assert.equal($('FormSection').hidden,true);$('Events').handlers.click();assert.equal($('FormSection').hidden,false);

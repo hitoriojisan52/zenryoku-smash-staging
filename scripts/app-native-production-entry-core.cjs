@@ -22,7 +22,7 @@ function prepareOfflineEntryCoreSources(input,read){
  worker=replace(worker,oldFence,"if(!productionEntryCoreReady(env)&&(Object.keys(env).some(k=>/^APP_NATIVE_TOURNAMENT_ENTRY.*ENABLED$/.test(k)&&env[k]!==undefined&&env[k]!=='false')||env.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED!==undefined&&env.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED!=='true'))return false;");
  worker=replace(worker,"friendshipObservationEnabled({...env,APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'})","friendshipObservationEnabled(productionEntryCoreReady(env)?env:{...env,APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'})");
  worker=replace(worker,"\n  {\n   if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED","\n  if(!productionEntryCoreReady(env)){\n   if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED");
- worker=replace(worker,"['list','profiles','profile','rank','notice','tournament','application','lookup','export','history','document-read','document-save','association-list','association-detail']","['list','profiles','profile','rank','tournament','application','lookup','export','document-read','document-save','association-list','association-detail']");
+ worker=replace(worker,"['list','profiles','profile','rank','notice','tournament','duty','application','lookup','export','history','document-read','document-save','association-list','association-detail']","['list','profiles','profile','rank','tournament','application','lookup','export','document-read','document-save','association-list','association-detail']");
  // Keep the existing ordinary LINE/notification/friendship paths working
  // under the exact core mode, while new menu and notification flags are off.
  let menus="import {productionEntryCoreReady} from './runtime-identity.mjs';\n"+replace(g.menus,"env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'","(env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'||productionEntryCoreReady(env))&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'");
@@ -36,6 +36,7 @@ function prepareOfflineEntryCoreSources(input,read){
  auth=replace(auth,"if(entryRoute&&!entryEnabled(env,c))deny(404,'not_found');","if(entryRoute&&(!entryEnabled(env,c)||!['list','profiles','profile','rank','tournament','application','lookup','export','document-read','document-save','association-list','association-detail'].includes(entryRoute.name)))deny(404,'not_found');");
  auth=replace(auth,"if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind))","if(entryRoute?.name==='lookup'&&!['profile','tournament','application','rank','document'].includes(body.kind))deny(body.kind==='notice'?404:400,body.kind==='notice'?'not_found':'invalid_input');\n  if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind))");
  auth=replace(auth,"entryTitlesEnabled:entryEnabled(env,c)","entryTitlesEnabled:false");
+ auth=replace(auth,"const entryDutyIntegrated=(env,c)=>entryEnabled(env,c)&&tournamentEnabled(env,c);","const entryDutyIntegrated=()=>false;");
  // Old authenticated history URLs remain usable as navigation, not history
  // access. Canonicalize only the previously valid history selector, preserving
  // returnTo=smash and the existing session/active-member checks.

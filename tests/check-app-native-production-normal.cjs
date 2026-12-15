@@ -475,6 +475,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const loadCore=p=>import(pathToFileURL(path.join(coreDir,base,p)).href);
   const coreWorker=await loadCore('production-normal.generated.mjs'),coreIdentity=await loadCore('runtime-identity.mjs'),coreLine=await loadCore('line-messaging.mjs'),coreNotice=await loadCore('notifications.mjs'),coreFriend=await loadCore('line-friendship.mjs'),coreNav=await loadCore('tournament-entry-navigation.mjs'),coreNative=await loadCore('tournament-entry-native.mjs');
   const coreEnv={...relEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'false'};
+  assert.match(core.auth,/const entryDutyIntegrated=\(\)=>false;/);assert.match(core.auth,/tournamentAvailable:bound&&m\?\.active===1&&m\?\.is_admin===1&&!entryDutyIntegrated\(env,c\)/);
   assert.equal(core.releaseAllowed,false);assert.equal(core.deploymentAllowed,false);
   assert.equal(live.initialReleaseReady(coreEnv),false);
   assert.equal(coreWorker.initialReleaseReady(coreEnv),true);
@@ -501,7 +502,7 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.throws(()=>coreWorker.default.scheduled(),/PRODUCTION_NOT_APPROVED/);
   assert.equal((await coreWorker.handleProductionBusiness(req('/d1-app/v1/health'),coreEnv)).status,200);
   assert.equal((await coreWorker.handleProductionBusiness(req('/d1-app/v1/tournament-entry/list','POST'),relEnv)).status,404);
-  for(const endpoint of ['history','notice','unknown']){
+  for(const endpoint of ['history','notice','duty','unknown']){
    const r=await coreWorker.handleProductionBusiness(req('/d1-app/v1/tournament-entry/'+endpoint,'POST'),coreEnv);
    assert.equal(r.status,404,endpoint);
   }

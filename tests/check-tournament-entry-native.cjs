@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');const assert=require('node:assert/st
 (async()=>{
 const api=await import('../d1-staging/app-native/tournament-entry-native.mjs');const db0=new DatabaseSync(':memory:');db0.exec(`PRAGMA foreign_keys=ON; CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT UNIQUE,active INTEGER,is_admin INTEGER,display_name TEXT,name_kana TEXT);CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INTEGER);INSERT INTO app_setup_state VALUES('app','ready',2);`);db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-schema-candidate.sql'),'utf8'));db0.exec('BEGIN');db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-category-claims-migration-candidate.sql'),'utf8'));db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-schedules-migration-candidate.sql'),'utf8'));db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-document-migration-candidate.sql'),'utf8'));db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-guidance-notice-migration-candidate.sql'),'utf8'));db0.exec('COMMIT');
 const subjects={admin:'U'+'a'.repeat(32),alice:'U'+'b'.repeat(32),bob:'U'+'c'.repeat(32),other:'U'+'d'.repeat(32),inactive:'U'+'e'.repeat(32)};for(const [m,s] of Object.entries(subjects))db0.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run(m,s,+(m!=='inactive'),+(m==='admin'),m,m);
-let lose=false, failAudit=false, raceDocument=false,raceSchedule=false,raceRank=false;const db={prepare(sql){return {bind(...v){return {sql,first:async()=>db0.prepare(sql).get(...v)??null,run(){if(failAudit&&/INSERT INTO app_entry_.*operations/.test(sql))throw Error('audit failure');const st=db0.prepare(sql);return /^\s*(SELECT|WITH)/i.test(sql)?st.all(...v):(st.run(...v),[]);}};}};},async batch(ss){if(raceRank&&ss.some(s=>/INSERT INTO app_entry_profile_operations/.test(s.sql))){raceRank=false;db0.exec("UPDATE app_entry_rank_operations SET version=version+1 WHERE member_id='other' AND rank_kind='singles' AND version=(SELECT MAX(version) FROM app_entry_rank_operations WHERE member_id='other' AND rank_kind='singles')");}if(raceSchedule&&ss.some(s=>/INSERT INTO app_entry_tournament_operations/.test(s.sql))){raceSchedule=false;db0.exec("UPDATE app_entry_applications SET version=version+1 WHERE application_id='timedApp'");}if(raceDocument&&ss.some(s=>/INSERT INTO app_entry_document_operations/.test(s.sql))){raceDocument=false;db0.exec("UPDATE members SET display_name='架空の変更名' WHERE member_id='alice'");}db0.exec('BEGIN');let r;try{r=ss.map(s=>({success:true,results:s.run()}));db0.exec('COMMIT');}catch(e){db0.exec('ROLLBACK');throw e;}if(lose&&ss.some(s=>/INSERT INTO app_entry_.*operations/.test(s.sql))){lose=false;throw Error('lost reply');}return r;}};
+let lose=false, failAudit=false, raceDocument=false,raceSchedule=false,raceRank=false,raceDuty=false;const db={prepare(sql){return {bind(...v){return {sql,first:async()=>db0.prepare(sql).get(...v)??null,run(){if(failAudit&&/INSERT INTO app_entry_.*operations/.test(sql))throw Error('audit failure');const st=db0.prepare(sql);return /^\s*(SELECT|WITH)/i.test(sql)?st.all(...v):(st.run(...v),[]);}};}};},async batch(ss){if(raceDuty&&ss.some(s=>/INSERT INTO app_tournament_operations/.test(s.sql))){raceDuty=false;db0.exec("UPDATE app_entry_tournaments SET version=version+1 WHERE tournament_id='dutyCup'");}if(raceRank&&ss.some(s=>/INSERT INTO app_entry_profile_operations/.test(s.sql))){raceRank=false;db0.exec("UPDATE app_entry_rank_operations SET version=version+1 WHERE member_id='other' AND rank_kind='singles' AND version=(SELECT MAX(version) FROM app_entry_rank_operations WHERE member_id='other' AND rank_kind='singles')");}if(raceSchedule&&ss.some(s=>/INSERT INTO app_entry_tournament_operations/.test(s.sql))){raceSchedule=false;db0.exec("UPDATE app_entry_applications SET version=version+1 WHERE application_id='timedApp'");}if(raceDocument&&ss.some(s=>/INSERT INTO app_entry_document_operations/.test(s.sql))){raceDocument=false;db0.exec("UPDATE members SET display_name='架空の変更名' WHERE member_id='alice'");}db0.exec('BEGIN');let r;try{r=ss.map(s=>({success:true,results:s.run()}));db0.exec('COMMIT');}catch(e){db0.exec('ROLLBACK');throw e;}if(lose&&ss.some(s=>/INSERT INTO app_entry_.*operations/.test(s.sql))){lose=false;throw Error('lost reply');}return r;}};
 const now=new Date('2026-11-29T07:00:00.000Z');const key='test-key-only-'.repeat(4);let n=0;const op=()=>`fictional-op-${++n}`;const call=(f,m,body,time=now)=>api[f]({db,verifiedLineSubject:subjects[m],body,auditHmacKey:key,now:time});const reject=(f,m,b,code,detail)=>assert.rejects(call(f,m,b),e=>e.code===code&&(!detail||e.detail===detail));
 const profile=(m,g,birthDate='2000-11-30',expectedVersion=0)=>({operationId:op(),memberId:m,expectedVersion,gender:g,birthDate,associationYears:[{year:2026,status:'registered'}]});
 await reject('saveEntryProfile','alice',profile('alice','female'),'forbidden');await reject('saveEntryProfile','admin',profile('inactive','male'),'forbidden');await reject('saveEntryProfile','admin',profile('alice','female','2026-02-30'),'invalid_input');const p=profile('alice','female');assert.equal((await call('saveEntryProfile','admin',p)).version,1);assert.equal((await call('saveEntryProfile','admin',p)).version,1);await call('saveEntryProfile','admin',profile('bob','male'));await reject('saveEntryProfile','admin',profile('alice','female'),'conflict','ENTRY_STALE');const profiles=await call('readEntryProfiles','admin',{});assert.equal(profiles.members.find(m=>m.memberId==='alice').age,25);await reject('readEntryProfiles','alice',{},'forbidden');
@@ -442,4 +442,53 @@ await reject('changeEntryApplication','admin',{...genderApp,players:[{memberId:'
 await reject('changeEntryApplication','admin',{...genderApp,players:[{memberId:'alice'},{memberId:'inactive'}]},'invalid_input','ENTRY_MEMBER_CHANGED');
 assert.equal((await call('changeEntryApplication','admin',{...genderApp,players:[{memberId:'alice'},{memberId:'other'}]})).status,'approved');
 console.log('PASS #731 gender: known mismatch rejects, unknown member allowed, duplicate and inactive member still reject');
+// #1121: existing real schemas, no new DDL. Plans do not enter the actual
+// duty or credit ledger. A confirmed actual uses the old atomic writer.
+{
+ const {saveEntryDuty,changeTournament,lookupTournament,entryDutyListStatement,projectEntryDuties}=await import('../d1-staging/app-native/tournament-native.mjs');
+ db0.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/my-smash-candidate.sql'),'utf8'));
+ const cup=await makeCup('dutyCup','2027-05-02',{id:'single',name:'男子シングルス',playerCount:1,genderRule:'male',ranks:[],fields:[]});
+ const keyAt=new Date('2027-05-03T00:00:00Z'),beforeDay=new Date('2027-05-02T14:59:59Z');
+ const ctx=(body,time=now,who='admin',enabled=true)=>({db,verifiedLineSubject:subjects[who],body,now:time,auditHmacKey:key,entryDutyEnabled:enabled});
+ const duty=(revision,phase,ids,extra={})=>({operationId:op(),tournamentId:'dutyCup',expectedVersion:cup.version,expectedDutyRevision:revision,phase,memberIds:ids,memo:'',...extra});
+ const plan=duty(0,'planned',['alice','bob'],{memo:'架空予定'});
+ const count=table=>db0.prepare('SELECT COUNT(*) n FROM '+table).get().n;
+ const bal=id=>db0.prepare("SELECT COALESCE(SUM(delta),0) n FROM app_smash_ticket_journal WHERE member_id=?").get(id).n;
+ await assert.rejects(saveEntryDuty(ctx(plan,now,'alice')),e=>e.code==='forbidden');
+ await assert.rejects(saveEntryDuty(ctx(plan,now,'admin',false)),e=>e.code==='forbidden');
+ await assert.rejects(saveEntryDuty(ctx(duty(0,'planned',['inactive']))),e=>e.code==='conflict');
+ await assert.rejects(saveEntryDuty(ctx(duty(0,'confirmed',['alice']),beforeDay)),e=>e.code==='conflict');
+ const planned=await saveEntryDuty(ctx(plan));assert.equal(planned.dutyRevision,1);
+ assert.deepEqual(await saveEntryDuty(ctx(plan)),planned);
+ assert.equal(count('app_tournament_events'),0);assert.equal(count('app_tournament_assignments'),0);assert.equal(count('app_smash_ticket_journal'),0);
+ const adminList=await api.readEntryTournaments(ctx({}));assert.equal(adminList.entryDutyAvailable,true);
+ assert.deepEqual(adminList.tournaments.find(t=>t.tournamentId==='dutyCup').duty,{phase:'planned',revision:1,memberIds:['alice','bob'],memo:'架空予定',actualDate:null});
+ assert.equal(adminList.tournaments.find(t=>t.tournamentId==='dutyCup').canDeleteRelated,false);
+ const memberList=await api.readEntryTournaments(ctx({},now,'alice'));assert(!JSON.stringify(memberList).includes('架空予定'));assert(memberList.tournaments.every(t=>!Object.hasOwn(t,'duty')));
+ const preview=await api.readEntryTournaments(ctx({mode:'delete-preview',tournamentId:'dutyCup'}));assert.equal(preview.canDelete,false);
+ await assert.rejects(saveEntryDuty(ctx(duty(0,'planned',[]))),e=>e.code==='conflict');
+ db0.exec("UPDATE app_smash_ticket_program SET state='active'; INSERT INTO app_smash_eligibility_events VALUES('alice',1,'2027-05-01T00:00:00.000Z',1),('bob',1,'2027-05-01T00:00:00.000Z',0)");
+ const actual=duty(1,'confirmed',['alice','bob'],{memo:'実績'});
+ await assert.rejects(saveEntryDuty(ctx(actual,beforeDay)),e=>e.code==='conflict');
+ assert.equal(count('app_smash_ticket_journal'),0);
+ lose=true;const confirmed=await saveEntryDuty(ctx(actual,keyAt));assert.equal(confirmed.dutyRevision,2);
+ assert.equal(count('app_tournament_events'),1);assert.equal(count('app_tournament_assignments'),2);assert.equal(bal('alice'),2);assert.equal(bal('bob'),0);
+ assert.deepEqual(await saveEntryDuty(ctx(actual,keyAt)),confirmed);assert.equal(bal('alice'),2);
+ assert.deepEqual((await api.lookupEntryOperation(ctx({operationId:actual.operationId,kind:'duty'},keyAt,'admin',false))).result,confirmed);
+ await assert.rejects(api.lookupEntryOperation(ctx({operationId:actual.operationId,kind:'duty'},keyAt,'alice')),e=>e.code==='forbidden');
+ await assert.rejects(api.lookupEntryOperation(ctx({operationId:actual.operationId,kind:'tournament'},keyAt)),e=>e.code==='conflict');
+ const event=db0.prepare('SELECT * FROM app_tournament_events').get();
+ assert.equal(event.event_date,'2027-05-02');assert.match(event.event_id,/^TE-ENTRY-[a-f0-9]{64}$/);
+ await assert.rejects(changeTournament(ctx({operationId:op(),action:'save',eventId:event.event_id,expectedVersion:1,date:event.event_date,name:event.name,memo:'',memberIds:['alice']},keyAt)),e=>e.code==='forbidden');
+ await assert.rejects(lookupTournament(ctx({operationId:op(),eventId:event.event_id,version:2,deleted:false,cancel:true},keyAt)),e=>e.code==='forbidden');
+ db0.exec("INSERT INTO app_smash_eligibility_events VALUES('bob',2,'2027-05-03T00:01:00.000Z',1)");
+ await saveEntryDuty(ctx(duty(2,'confirmed',['bob']),new Date('2027-05-03T01:00:00Z')));assert.equal(bal('alice'),0);assert.equal(bal('bob'),0);
+ await saveEntryDuty(ctx(duty(3,'confirmed',[]),new Date('2027-05-03T01:01:00Z')));assert.equal(count('app_tournament_assignments'),0);
+ const after=await api.readEntryTournaments(ctx({},keyAt));const row=after.tournaments.find(t=>t.tournamentId==='dutyCup');
+ assert.equal(row.duty.phase,'confirmed');assert.equal(row.duty.revision,4);assert.deepEqual(row.duty.memberIds,[]);assert.equal(row.canDeleteRelated,false);
+ await assert.rejects(saveEntryDuty(ctx(duty(4,'planned',['alice']),now)),e=>e.code==='conflict');
+ const raced=duty(4,'confirmed',['alice']);raceDuty=true;await assert.rejects(saveEntryDuty(ctx(raced,keyAt)),e=>e.code==='conflict'&&e.detail==='TOURNAMENT_STALE');assert.equal(count('app_tournament_assignments'),0);assert.equal(bal('alice'),0);assert.deepEqual(await api.lookupEntryOperation(ctx({operationId:raced.operationId,kind:'duty'},keyAt)),{found:false});
+ const oldWitness=require('../scripts/app-native-business-stage.cjs').tournamentWitnessSql();assert.equal(db0.prepare(oldWitness).get().bad,0);
+ console.log('PASS #1121 entry duty: plan/no credit, JST elapsed boundary, actual credit/replay, signed correction, privacy, retired route and old ledger witness');
+}
 })().catch(e=>{console.error(e);process.exitCode=1});
