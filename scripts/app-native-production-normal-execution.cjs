@@ -2386,6 +2386,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    const source={startedAt:pin.sourceStartedAt,deployIntentAt:pin.sourceIntentAt,endedAt:pin.sourceEndedAt,deploymentHash:pin.approvalScope.sourceDeploymentHash};
    const check=async()=>{if(await authorize()!==true)fail('ENTRY_V14_ROLLBACK_AUTH')};
    const observe=()=>observeRetained('V16_RETAINED_ROLLBACK_BEFORE');
+   verifyCombinedQuota(await measure(),window());await check();
    const before=await observe();
    prepareOffline1121RetainedRollback({input,workerId,observation:before,pins:retainedPins,source});
    const q=await measure();verifyCombinedQuota(q,window());await check();
