@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
- const {readMyActivity}=await import('../d1-staging/app-native/my-smash-activity.mjs');
+ const {readMyActivity,readActivityTitleRows}=await import('../d1-staging/app-native/my-smash-activity.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -41,6 +41,7 @@ module.exports=async function(){
  assert.deepEqual(v.totals,{practices:2,hours:4,venues:2,duty:1,shuttle:1,visitors:2,tournaments:1});
  assert.equal(v.history.length,2);assert.equal(v.history[0].date,'2026-11-02');assert.equal(v.months[0].practices,2);assert.equal(v.nextBefore,null);
  assert.equal((await readMyActivity(ctx({year:null,before:null}))).totals.practices,3);
+ const all=await readActivityTitleRows(ctx({}));assert.deepEqual(all.find(x=>x.member_id==='M-A'),{member_id:'M-A',practices:3,hours:6,venues:2,duty:1,shuttle:1,visitors:2,tournaments:1});assert.equal(all.find(x=>x.member_id==='M-B').practices,1);
  assert.equal((await readMyActivity(ctx(year,other))).totals.practices,1);
  assert.equal((await readMyActivity(ctx(year,sub,'2026-11-26T02:00:00.000Z'))).totals.practices,3);
  const ex=await readMyActivity({...ctx({year:2025,before:null}),includeExtras:true,storeEnabled:true});assert.equal(ex.nextPractice.date,'2026-11-26');assert.equal(ex.nextPractice.startTime,'09:00');assert.equal(ex.ticketBalance,0);

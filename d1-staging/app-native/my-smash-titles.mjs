@@ -1,5 +1,5 @@
 /** Lifetime read-only achievement projection; no grant ledger or ticket writes. */
-import {readMyActivity} from './my-smash-activity.mjs';
+import {readActivityTitleRows} from './my-smash-activity.mjs';
 import {readEntryTitleSummary,entryTitleGroups} from './tournament-entry-rewards.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 import {nrCatalogVersionSql,nrExpected} from './my-smash-nr-catalog-state.mjs';
@@ -8,19 +8,20 @@ const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const valid=n=>Number.isSafeInteger(n)&&n>=0;
 const groups=[
  ['参加','practices','回',[['スマッシュデビュー',1],['バドミントン愛好家',10],['スマッシュ職人',50],['全力スマッシャー',100],['全力レジェンド',200]]],
- ['試合','matches','試合',[['コートデビュー',1],['コートの常連',100],['コートマスター',500],['コートの支配者',1000]]],
- ['交流','pairs','人とペア',[['ナイスパートナー',10],['交流の達人',30],['みんなのパートナー',50]]],
+ ['試合','matches','試合',[['コートデビュー',1],['期待のプレイヤー',10],['チャレンジプレイヤー',25],['ラリーの達人',50],['コートの常連',100],['コートファイター',200],['コートの猛者',350],['コートマスター',500],['不屈のプレイヤー',750],['コートの支配者',1000]]],
+ ['交流','pairs','人とペア',[['はじめてのペア',1],['フレンドリースマッシャー',5],['ナイスパートナー',10],['ペアの輪',20],['交流の達人',30],['絆の達人',40],['みんなのパートナー',50]]],
+ ['交流','opponents','人と対戦',[['はじめての対戦',1],['コートの挑戦者',5],['コートの好敵手',10],['ライバルハンター',20],['ライバルマスター',30],['コートの強者',40],['全力ライバルマスター',50]]],
  ['会場','venues','会場',[['体育館巡り',3],['体育館マスター',5]]],
- ['運営','duty','回',[['縁の下の力持ち',5],['運営の立役者',10]]],
- ['運営','shuttle','回',[['シャトルの守護者',5]]],
- ['運営','tournaments','回',[['大会サポーター',1],['大会運営マスター',5]]],
+ ['運営','duty','回',[['はじめての当番',1],['運営サポーター',3],['縁の下の力持ち',5],['運営の立役者',10],['頼れる当番担当',15],['運営の達人',20],['運営の柱',30],['全力☆スマッシュの支柱',40],['サークルの守護神',50]]],
+ ['運営','shuttle','回',[['シャトルサポーター',1],['シャトルの守護者',5],['シャトルキーパー',10],['シャトルの達人',20],['シャトルスペシャリスト',30],['シャトルの番人',40],['シャトルマスター',50]]],
+ ['運営','tournaments','回',[['大会サポーター',1],['大会運営スタッフ',3],['大会運営マスター',5],['大会運営の達人',10],['大会運営の柱',15],['大会を支える者',20]]],
  ['招致','visitors','人（延べ）',[['ウェルカムスマッシャー',1],['サークルの架け橋',5],['仲間づくりの達人',10]]],
  ['ガチャ','draws','回',[['はじめてのガチャ',1]]],
  ['ガチャ','lr','回',[['幸運の持ち主',1]]],
  ['ガチャ','draws','回',[['ガチャマスター',100],['ガチャレジェンド',500]]],
  ['図鑑','catalog','種',[['コレクター',10],['ハーフコンプリート',18],['ベテランコレクター',30],['コンプリートマスター',36]]]
 ];
-const metricLabel={practices:'練習参加',matches:'完了試合',pairs:'有効会員',venues:'利用会場',duty:'当番',shuttle:'シャトル担当',tournaments:'大会当番',visitors:'ビジター招致',draws:'累積抽選',lr:'LR初獲得',catalog:'N/R図鑑',entryEvents:'大会参加',entryPartners:'大会パートナー',entryDisciplines:'大会種目'};
+const metricLabel={practices:'練習参加',matches:'完了試合',pairs:'有効会員',opponents:'有効会員',venues:'利用会場',duty:'当番',shuttle:'シャトル担当',tournaments:'大会当番',visitors:'ビジター招致',draws:'累積抽選',lr:'LR初獲得',catalog:'N/R図鑑',entryEvents:'大会参加',entryPartners:'大会パートナー',entryDisciplines:'大会種目'};
 export function mySmashTitles(metrics,entryTitlesEnabled=false){
  return (entryTitlesEnabled?[...groups,...entryTitleGroups]:groups).flatMap(([category,metric,unit,items])=>items.map(([name,threshold])=>{const progress=metrics[metric]??null;if(progress!==null&&!valid(progress))fail('unavailable');return {id:metric+'-'+threshold,category,name,metric,threshold,condition:metric==='lr'?'LRカードを初獲得':(metricLabel[metric]??(metric==='entryBoth'?'シングルス・ダブルス':metric==='entrySingles'?'シングルス参加':metric==='entryDoubles'?'ダブルス参加':metric.startsWith('entryRank')?metric.slice(9)+'出場':metric.startsWith('entryType')?metric.slice(9)+'出場':metric))+' '+threshold+unit,progress,earned:progress===null?null:progress>=threshold};}));
 }
@@ -36,12 +37,14 @@ export async function readMySmashGameMetrics(db,id){
 export async function readMySmashTitles({db:raw,session:s,body:b,now,mySmashStoreEnabled=false,entryTitlesEnabled=false}){
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length)fail('invalid_input');
  await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding;
- const activity=await readMyActivity({db,verifiedLineSubject:s.sub,body:{year:null,before:null},now});
+ const activityRows=await readActivityTitleRows({db,verifiedLineSubject:s.sub,now}),activity=activityRows.find(x=>x.member_id===id);
+ if(!activity)fail('forbidden');
+ const activityEarned={};for(const [,metric,,items] of groups)if(Object.hasOwn(activity,metric))for(const [,threshold] of items)activityEarned[metric+'-'+threshold]=activityRows.filter(x=>x[metric]>=threshold).length;
  let game={draws:null,lr:null,catalog:null};
  if(mySmashStoreEnabled){
   game=await readMySmashGameMetrics(db,id);
  }
  const entry=entryTitlesEnabled?await readEntryTitleSummary(db,id,now):{metrics:{},earnedMembers:{}};
  await assertMySmashAccess(raw,s);
- return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity.totals,...game,...entry.metrics},entryTitlesEnabled).map(t=>({...t,...(game.nrVersion===2&&t.metric==='catalog'?{condition:'従来36種類の図鑑 '+t.threshold+'種'}:{}),...(Object.hasOwn(entry.earnedMembers,t.id)?{earnedMembers:entry.earnedMembers[t.id]}:{})})),gameAvailable:mySmashStoreEnabled}};
+ return {ok:true,data:{...(entryTitlesEnabled?{entryTitlesAvailable:true}:{}),titles:mySmashTitles({...activity,...game,...entry.metrics},entryTitlesEnabled).map(t=>({...t,...(game.nrVersion===2&&t.metric==='catalog'?{condition:'従来36種類の図鑑 '+t.threshold+'種'}:{}),...(Object.hasOwn(entry.earnedMembers,t.id)?{earnedMembers:entry.earnedMembers[t.id]}:Object.hasOwn(activityEarned,t.id)?{earnedMembers:activityEarned[t.id]}:{})})),gameAvailable:mySmashStoreEnabled}};
 }

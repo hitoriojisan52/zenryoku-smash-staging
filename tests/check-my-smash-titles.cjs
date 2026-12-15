@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
  const {mySmashTitles,readMySmashTitles,readMySmashGameMetrics}=await import('../d1-staging/app-native/my-smash-titles.mjs');
- const v=mySmashTitles({practices:10,matches:500,pairs:30,venues:3,duty:5,shuttle:5,tournaments:1,visitors:5,draws:100,lr:1,catalog:18});assert.equal(v.length,30);assert.equal(new Set(v.map(x=>x.id)).size,30);assert.equal(v.find(x=>x.name==='幸運の持ち主').earned,true);assert.equal(v.find(x=>x.name==='全力スマッシャー').earned,false);assert.equal(v.find(x=>x.name==='ハーフコンプリート').earned,true);assert.equal(v.find(x=>x.name==='ナイスパートナー').condition,'有効会員 10人とペア');
+ const v=mySmashTitles({practices:10,matches:500,pairs:30,venues:3,duty:5,shuttle:5,tournaments:1,visitors:5,draws:100,lr:1,catalog:18});assert.equal(v.length,64);assert.equal(new Set(v.map(x=>x.id)).size,64);assert.equal(v.find(x=>x.name==='幸運の持ち主').earned,true);assert.equal(v.find(x=>x.name==='全力スマッシャー').earned,false);assert.equal(v.find(x=>x.name==='ハーフコンプリート').earned,true);assert.equal(v.find(x=>x.name==='ナイスパートナー').condition,'有効会員 10人とペア');
  const sql=new DatabaseSync(':memory:');try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
  const a='U'+'a'.repeat(32),b='U'+'b'.repeat(32);for(const [id,sub] of [['M-A',a],['M-B',b]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,id,sub);
@@ -12,6 +12,7 @@ module.exports=async function(){
  const read=async(...args)=>(await readMySmashTitles(ctx(...args))).data.titles;
  assert.equal((await read('M-A',a)).find(x=>x.name==='幸運の持ち主').earned,true);assert.equal((await read('M-A',a)).find(x=>x.metric==='catalog').progress,1);assert.equal((await read('M-B',b)).find(x=>x.name==='幸運の持ち主').earned,false);
  assert.equal((await read('M-A',a,false)).find(x=>x.metric==='draws').progress,null);
+ assert.equal((await read('M-A',a)).find(x=>x.metric==='practices'&&x.threshold===1).earnedMembers,0);
  await assert.rejects(read('M-A',b),/forbidden/);await assert.rejects(readMySmashTitles({...ctx('M-A',a),body:{memberId:'M-B'}}),/invalid_input/);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n,1);
  // #1121: the per-rarity counts are distinct cards, not quantities or another member's inventory.

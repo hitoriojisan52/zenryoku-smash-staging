@@ -61,3 +61,17 @@ export async function readMyActivity({db,verifiedLineSubject:sub,body:b,now=new 
  }
  return data;
 }
+
+ // #1121: one grouped read of the existing eligibility rules, rather than
+ // fetching every member's personal history or monthly rows. Internal only.
+export async function readActivityTitleRows({db,verifiedLineSubject:sub,now=new Date()}){
+ const today=appNativeNowJst(now),at=now.toISOString(),id=await own(db,sub);
+ const active=" IN (SELECT member_id FROM members WHERE active=1)";
+ const summary=activityFrom.replace('a.participant_id=?','a.participant_id'+active);
+ const visits=visitorFrom.replace('v.requested_by_member_id=?','v.requested_by_member_id'+active);
+ const fields=['practices','hours','venues','duty','shuttle','visitors','tournaments'];
+ const sql="WITH s AS (SELECT a.participant_id AS member_id,COUNT(*) AS practices,COALESCE(SUM(p.hours),0) AS hours,COUNT(DISTINCT p.place) AS venues,COALESCE(SUM(a.category='duty'),0) AS duty,COALESCE(SUM(a.category='shuttle'),0) AS shuttle"+summary+" GROUP BY a.participant_id), v AS (SELECT member_id,COUNT(*) AS visitors FROM (SELECT DISTINCT v.requested_by_member_id AS member_id,p.practice_id,a.participant_id"+visits+") GROUP BY member_id), t AS (SELECT a.member_id,COUNT(*) AS tournaments FROM app_tournament_assignments a JOIN app_tournament_events e ON e.event_id=a.event_id WHERE a.member_id"+active+" AND e.deleted=0 AND e.event_date BETWEEN ? AND ? AND e.event_date<=? GROUP BY a.member_id) SELECT m.member_id,"+fields.map(k=>"COALESCE("+(k==='visitors'?'v':k==='tournaments'?'t':'s')+"."+k+",0) AS "+k).join(',')+" FROM members m LEFT JOIN s USING(member_id) LEFT JOIN v USING(member_id) LEFT JOIN t USING(member_id) WHERE m.active=1 ORDER BY m.member_id LIMIT 1001";
+ const [rows]=await readBatch(db,[authority(db,sub,id),q(db,sql,'2000-01-01',today,at,'2000-01-01',today,at,'2000-01-01',today,today)]);
+ if(rows.length>1000||new Set(rows.map(x=>x.member_id)).size!==rows.length||rows.some(x=>typeof x.member_id!=='string'||fields.some(k=>!integer(x[k])))||!rows.some(x=>x.member_id===id))fail('unavailable');
+ return rows;
+}
