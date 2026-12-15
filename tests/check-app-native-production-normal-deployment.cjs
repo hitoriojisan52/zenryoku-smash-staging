@@ -444,6 +444,16 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.equal(laterRollback.activeVersion,21);assert.equal(laterRollback.schemaPreserved,true);assert.equal(laterRollback.state,'public-code-rollback-observed');
  // #1121 distinct offline upload, activation and exact prior-version rollback.
  const tools1121=require('../scripts/app-native-production-1121.cjs'),module1121=require('../scripts/app-native-production-normal-package.cjs').entry1121ModuleName,boundary1121='2030-01-01T15:00:00.000Z';
+ const {DatabaseSync}=require('node:sqlite');
+ const sampleDb1121=new DatabaseSync(':memory:');
+ try{
+  sampleDb1121.exec(require('node:fs').readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/my-smash-sample-candidate.sql'),'utf8'));
+  const sampleResult={...sampleDb1121.prepare(tools1121.sampleCatalogQuery.sql).get()};
+  assert.deepEqual(sampleResult,{slots:24,staticSlots:24,selectable:24});
+  const body={success:true,result:[{}, {success:true,results:[sampleResult],meta:{rows_read:48,rows_written:0}}]};
+  assert.equal(tools1121.verifySampleCatalog(body).staticSlots,24);
+  for(const x of [{slots:101},{staticSlots:23},{selectable:0}])assert.throws(()=>tools1121.verifySampleCatalog({...body,result:[{}, {...body.result[1],results:[{...sampleResult,...x}]}]}));
+ }finally{sampleDb1121.close()}
  const code1121=laterCode+'\n// isolated 1121 fixture',pack1121={...laterPack,main:module1121,modules:{[module1121]:code1121},bytes:Buffer.byteLength(code1121),digest:hash(code1121),activationAt:boundary1121};
  const args1121={...laterArgs,pack:pack1121,activationAt:boundary1121};
  const pre1121=pub.prepareOffline1121Preflight(args1121),upload1121=pub.prepareOffline1121Upload(args1121),meta1121=JSON.parse(await upload1121.form.get('metadata').text());
