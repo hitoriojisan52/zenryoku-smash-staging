@@ -148,9 +148,15 @@ const entryBenefitsRecipientsSql=`SELECT (SELECT COUNT(*) FROM members WHERE act
  (SELECT COUNT(*) FROM members m JOIN app_entry_notice_settings s ON s.target='admin:'||m.member_id WHERE m.active=1 AND m.is_admin=1 AND s.enabled=1 AND COALESCE((SELECT enabled FROM app_entry_notice_settings WHERE target='global'),1)=1) AS applicationRecipients,
  (SELECT COUNT(*) FROM members m WHERE m.active=1 AND COALESCE((${validEntrySubject}),0)=0) AS invalidRecipients,
  (SELECT COUNT(DISTINCT m.member_id) FROM members m JOIN app_entry_applications a ON a.owner_member_id=m.member_id WHERE m.active=1 AND a.status IN ('pending','approved')) AS currentOwners`;
-function validateEntryBenefitsCounts(counts){
- if(!counts||Object.keys(counts).length!==entryBenefitsCountKeys.length||entryBenefitsCountKeys.some(k=>!Number.isSafeInteger(counts[k])||counts[k]<0)||counts.active<1||counts.admins>counts.active||counts.applicationRecipients>counts.admins||counts.currentOwners>counts.active||counts.invalidRecipients!==0||counts.applicationRecipients>100)fail('BENEFITS_RECIPIENT_SCOPE');
+function validateEntryBenefitsCounts(counts,{inspectOnly=false}={}){
+ if(!counts||Object.keys(counts).length!==entryBenefitsCountKeys.length||entryBenefitsCountKeys.some(k=>!Number.isSafeInteger(counts[k])||counts[k]<0)||counts.active<1||counts.admins>counts.active||counts.applicationRecipients>counts.admins||counts.currentOwners>counts.active||(!inspectOnly&&(counts.invalidRecipients!==0||counts.applicationRecipients>100)))fail('BENEFITS_RECIPIENT_SCOPE');
  return Object.fromEntries(entryBenefitsCountKeys.map(k=>[k,counts[k]]));
+}
+// Only anonymous aggregate integers may be emitted by the ordinary stage witness.
+function inspectEntryBenefitsRecipientScope(rows){
+ if(!Array.isArray(rows)||rows.length!==1)fail('BENEFITS_RECIPIENT_SCOPE');
+ const counts=validateEntryBenefitsCounts(rows[0],{inspectOnly:true});
+ return {counts,eligible:counts.invalidRecipients===0&&counts.applicationRecipients<=100};
 }
 function verifyEntryBenefitsRecipientScope(rows,approved){
  if(!Array.isArray(rows)||rows.length!==1||JSON.stringify(validateEntryBenefitsCounts(rows[0]))!==JSON.stringify(validateEntryBenefitsCounts(approved)))fail('BENEFITS_RECIPIENT_CHANGED');
@@ -161,4 +167,4 @@ function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,verifyEntryBenefitsRecipientScope,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};

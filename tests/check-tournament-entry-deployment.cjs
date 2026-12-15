@@ -155,6 +155,10 @@ for(const extra of [{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_RUN_ATTEMPT:
 for(const changed of [releaseCommit.replace(releaseParent,'f'.repeat(40)),releaseCommit.replace(releaseSubject,'unrelated')])assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',changed,initialNow,releasePermit),/BENEFITS_APPROVAL_COMMIT/);
 assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,new Date(releasePermit.expires),releasePermit),/BENEFITS_APPROVAL_WINDOW/);
 assert.equal(w.verifyEntryBenefitsRecipientScope([releaseCounts],releaseCounts),true);
+assert.deepEqual(w.inspectEntryBenefitsRecipientScope([releaseCounts]),{counts:releaseCounts,eligible:true});
+const invalidCounts={...releaseCounts,invalidRecipients:1};
+assert.deepEqual(w.inspectEntryBenefitsRecipientScope([invalidCounts]),{counts:invalidCounts,eligible:false});
+for(const rows of [[],[{...releaseCounts,unexpected:'fictional-private-value'}],[{...releaseCounts,currentOwners:4}]])assert.throws(()=>w.inspectEntryBenefitsRecipientScope(rows),/ENTRY_DEPLOYMENT_/);
 for(const rows of [[],[{...releaseCounts,active:4}],[{...releaseCounts,invalidRecipients:1}],[{...releaseCounts,applicationRecipients:2}]])assert.throws(()=>w.verifyEntryBenefitsRecipientScope(rows,releaseCounts),/ENTRY_DEPLOYMENT_/);
 const rosterDb=new DatabaseSync(':memory:');try{
  rosterDb.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER); CREATE TABLE app_entry_notice_settings(target TEXT PRIMARY KEY,enabled INTEGER); CREATE TABLE app_entry_applications(owner_member_id TEXT,status TEXT);");
