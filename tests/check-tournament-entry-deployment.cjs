@@ -86,6 +86,13 @@ for(const patch of [{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:'2026-02-30T00:00:
 const noMenu={...benefitEnv};delete noMenu.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED;delete noMenu.APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED;
 assert.equal(policy.entryStageBenefitsValidationAllowed(noMenu,benefitOpt,false),true);
 assert.equal(policy.entryStageMenuValidationAllowed(noMenu,benefitOpt,false),false);
+for(const [send,rewards] of [['true','false'],['false','true'],['false','false']]){
+ const paused={...benefitEnv,APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:send,APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:rewards};
+ assert.equal(policy.entryStageBenefitsValidationAllowed(paused,benefitOpt,false),true);
+ assert.equal(policy.entryStageMenuValidationAllowed(paused,benefitOpt,false),true);
+ const pausedSurface=sf([...w.entryCoreBindings(),...w.entryStageMenuBindings(),...w.entryStageBenefitsBindings(from,send,rewards)]);
+ assert.deepEqual(w.entryStageBenefitsStateFromSurface(pausedSurface),{from,send,rewards});assert.equal(w.entryStageBenefitsFromSurface(pausedSurface),from);
+}
 const benefitBindings=w.entryStageBenefitsBindings(from);
 assert.equal(w.entryStageBenefitsFromSurface(sf([...w.entryCoreBindings(),...benefitBindings])),from);
 assert.equal(w.entryStageCoreFromSurface(sf([...w.entryCoreBindings(),...benefitBindings])),true);
