@@ -9,8 +9,10 @@ on:
       - 'tests/check-follow-plan-browser.cjs'
       - 'scripts/ordinary-stage-recovery.cjs'
       - 'tests/check-ordinary-stage-recovery.cjs'
+      - 'tests/check-tournament-entry-deployment.cjs'
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/tournament-entry-deployment-witness.cjs'
       - 'scripts/cron-invocation-inspect.cjs'
       - 'scripts/my-smash-admin-read-inspect.cjs'
       - 'tests/check-my-smash-admin-read-inspect.cjs'
@@ -96,6 +98,7 @@ on:
     paths:
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/tournament-entry-deployment-witness.cjs'
       - 'scripts/cron-invocation-inspect.cjs'
       - 'scripts/my-smash-admin-read-inspect.cjs'
       - 'tests/check-my-smash-admin-read-inspect.cjs'
