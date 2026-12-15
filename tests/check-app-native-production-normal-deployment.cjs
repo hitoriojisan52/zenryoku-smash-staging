@@ -483,6 +483,36 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const rollbackLateAt=cutoff1121+2000;
  const rollbackLate={...laterRolled,deployments:deps([di(21,rollbackLateAt,781),...laterHistory]),now:rollbackLateAt};
  assert.equal(pub.verifyOffline1121Activation({plan:delayed.rollbackPlan,observation:rollbackLate,notBefore:cutoff1121+1000}).activeVersion,21);
+ // Reconstruct in a fresh run without an opaque saved plan. Historical
+ // version/inventory views are rechecked against the actual active snapshot.
+ const source1121={runId:100,jobId:101,revision:laterRevision,activationAt:boundary1121,priorVersionHash:laterPins.activeVersionHash,priorDeploymentHash:laterPins.activeDeploymentHash,
+  createdVersionHash:observed1121.versionHash,deploymentHash:observed1121.deploymentHash,packageDigest:pack1121.digest,assetDigest:pack1121.pdf.digest,
+  startedAt:cronAfter.now,uploadIntentAt:cronAfter.now,deployIntentAt:laterCreatedAt,endedAt:laterDeployAt};
+ const recovery1121={...args1121,observation:{...after1121,now:cutoff1121+1000},priorVersion:cronAfter.version,priorActiveVersion:cronAfter.activeVersion,source:source1121};
+ const reconstructed1121=pub.prepareOffline1121RollbackFromObservation(recovery1121);
+ assert.equal(reconstructed1121.lateActivation,false);assert.equal(reconstructed1121.newApprovalRequired,true);assert.equal(reconstructed1121.remoteAuthorized,false);
+ assert.deepEqual(JSON.parse(reconstructed1121.plan.body),JSON.parse(delayed.rollbackPlan.body));
+ assert.equal(pub.verifyOffline1121Activation({plan:reconstructed1121.plan,observation:rollbackLate,notBefore:cutoff1121+1000}).activeVersion,21);
+ for(const patch of [{source:{...source1121,deploymentHash:'0'.repeat(64)}},{source:{...source1121,deployIntentAt:laterDeployAt+1}},{source:{...source1121,packageDigest:'0'.repeat(64)}},{priorVersion:laterVersion},{priorActiveVersion:laterVersion},{observation:{...recovery1121.observation,bindings:laterBindings}},{observation:{...recovery1121.observation,schedules:entryAfter.schedules}}])assert.throws(()=>pub.prepareOffline1121RollbackFromObservation({...recovery1121,...patch}));
+ // Known provider activation at/after cutoff remains a failure for normal
+ // verification, but can be rolled back from exact, independent history.
+ {
+  const boundary='2026-12-05T15:00:00.000Z',cutoff=Date.parse(boundary),start=cutoff-120000,createdAt=start+1000,intent=start+2000,deployedAt=cutoff+1000;
+  const pack={...pack1121,activationAt:boundary},args={...args1121,pack,activationAt:boundary,before:{...cronAfter,now:start}};
+  const upload=pub.prepareOffline1121Upload(args),bindings=[...laterBindings,...Object.entries(tools1121.proposedBindings(boundary)).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name));
+  const v={...version1121,created_on:new Date(createdAt).toISOString(),annotations:{'workers/tag':upload.tag},resources:{bindings}};
+  const created={...args.before,versions:laterCreated.versions,created:v,createdBindings:bindings,now:createdAt};
+  const history=[di(22,deployedAt,780),...entryHistory];
+  const current={...after1121,created:v,createdBindings:bindings,version:v,activeVersion:v,bindings,settings:{bindings},deployments:deps(history),now:deployedAt+1000};
+  const activation=pub.prepareOffline1121Activation({candidate:upload,observation:created});
+  assert.throws(()=>pub.verifyOffline1121Activation({plan:activation,observation:current,notBefore:intent}),/ENTRY_1121_DEPLOYMENT_BOUNDARY/);
+  const source={...source1121,activationAt:boundary,startedAt:start,uploadIntentAt:start,deployIntentAt:intent,endedAt:deployedAt+500};
+  const restore=pub.prepareOffline1121RollbackFromObservation({...args,observation:current,priorVersion:cronAfter.version,priorActiveVersion:cronAfter.activeVersion,source});
+  assert.equal(restore.lateActivation,true);assert.equal(restore.newApprovalRequired,true);
+  const rolled={...laterRolled,deployments:deps([di(21,deployedAt+2000,781),...history]),now:deployedAt+2000};
+  assert.equal(pub.verifyOffline1121Activation({plan:restore.plan,observation:rolled,notBefore:current.now}).activeVersion,21);
+ }
+ console.log('PRODUCTION_1121_OFFLINE_ROLLBACK_RECONSTRUCTED: exact historical versions, source commitments, late switch recovery-only, new approval required PASS');
  console.log('PRODUCTION_1121_OFFLINE_TRANSITION: exact predecessor, four additions, inherited secrets, immutable version rollback, cutoff and old mode isolation PASS');
  // Same two-mutation bounded executor, with entirely fake I/O, no credentialed CLI path.
  const {createOffline1121UpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');

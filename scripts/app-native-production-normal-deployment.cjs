@@ -960,6 +960,45 @@ function verifyOfflineEntryOrdinaryActivation(options){return verifyPublicOrdina
 function verifyOffline1121Created(options){return verifyPublicOrdinaryCreatedFor(options,true,true)}
 function prepareOffline1121Activation(options){return preparePublicOrdinaryActivationFor(options,true,true)}
 function verifyOffline1121Activation(options){return verifyPublicOrdinaryActivationFor(options,true,true)}
+// Reconstruct the immutable forward transition from a separately verified
+// source run, current inventory, and the two complete version views. This
+// helper deliberately has no live authority or transport; caller-provided
+// evidence does not establish owner authorization. Never replay an upload.
+// A known late forward activation is not a success, but recovery must still
+// be possible once its exact identity and history have been established.
+function prepareOffline1121RollbackFromObservation({input,workerId,pack,pins,activationAt,observation:x,priorVersion,priorActiveVersion,source}={}){
+ const ds=x?.deployments?.result?.deployments,vs=x?.versions?.result,active=ds?.[0];
+ const createdAt=Date.parse(x?.version?.created_on),deployedAt=Date.parse(active?.created_on),boundary=Date.parse(activationAt);
+ const expected={runId:source?.runId,jobId:source?.jobId,revision:input?.revision,activationAt,
+  priorVersionHash:pins?.activeVersionHash,priorDeploymentHash:pins?.activeDeploymentHash,
+  createdVersionHash:source?.createdVersionHash,deploymentHash:source?.deploymentHash,
+  packageDigest:pack?.digest,assetDigest:pack?.pdf?.digest,startedAt:source?.startedAt,uploadIntentAt:source?.uploadIntentAt,deployIntentAt:source?.deployIntentAt,endedAt:source?.endedAt};
+ if(!plainObject(source)||!eq(Object.keys(source).sort(),Object.keys(expected).sort())||!Object.entries(expected).every(([k,v])=>source[k]===v)||
+  ![source.runId,source.jobId].every(n=>Number.isSafeInteger(n)&&n>0)||
+  ![source.createdVersionHash,source.deploymentHash].every(hex)||!uuid(x?.version?.id)||!uuid(active?.id)||
+  versionPin(x.version.id)!==source.createdVersionHash||deploymentPin(active.id)!==source.deploymentHash||
+  ![source.startedAt,source.uploadIntentAt,createdAt,source.deployIntentAt,deployedAt,source.endedAt,x?.now,boundary].every(Number.isSafeInteger)||
+  !(source.startedAt<=source.uploadIntentAt&&source.uploadIntentAt<=createdAt&&createdAt<=source.deployIntentAt&&source.deployIntentAt<=deployedAt&&deployedAt<=source.endedAt&&source.endedAt<=x.now)||
+  source.deployIntentAt+60000>=boundary||source.deployIntentAt-createdAt>300000||
+  !Array.isArray(ds)||ds.length!==pins.deploymentCount+1||!Array.isArray(vs)||vs.length!==pins.versionCount+1||
+  x.version.number!==pins.activeNumber+1||!uuid(priorVersion?.id)||priorVersion.id!==priorActiveVersion?.id||priorVersion.number!==pins.activeNumber||priorActiveVersion.number!==pins.activeNumber||versionPin(priorVersion.id)!==pins.activeVersionHash)fail('ENTRY_1121_ROLLBACK_SCOPE');
+ const historicalVersions={...x.versions,result:vs.filter(v=>v.id!==x.version.id),result_info:{page:1,count:pins.versionCount,total_count:pins.versionCount,total_pages:1}};
+ const historicalDeployments={...x.deployments,result:{...x.deployments.result,deployments:ds.slice(1)}};
+ if(historicalDeployments.result_info!==undefined)historicalDeployments.result_info={page:1,count:pins.deploymentCount,total_count:pins.deploymentCount,total_pages:1};
+ const bindings=priorActiveVersion.resources?.bindings;
+ const before={...x,versions:historicalVersions,deployments:historicalDeployments,version:priorVersion,activeVersion:priorActiveVersion,
+  runtimeVersions:[priorVersion,priorActiveVersion],created:undefined,bindings,settings:{...x.settings,bindings},now:createdAt};
+ const created={...before,versions:x.versions,created:x.version,createdBindings:x.bindings};
+ const candidate=prepareOffline1121Upload({input,workerId,pack,pins,activationAt,before});
+ const activation=prepareOffline1121Activation({candidate,observation:created});
+ // Only this private recovery invocation may reconstruct a late switch.
+ // Its output is solely an offline rollback plan, never a forward success.
+ const observed=verifyPublicOrdinaryActivationFor({plan:activation,observation:x,notBefore:source.deployIntentAt},true,true,true);
+ if(observed.versionHash!==source.createdVersionHash||observed.deploymentHash!==source.deploymentHash)fail('ENTRY_1121_ROLLBACK_SCOPE');
+ return Object.freeze({state:'entry-1121-rollback-prepared-offline',plan:observed.rollbackPlan,restoreVersionHash:pins.activeVersionHash,
+  currentVersionHash:source.createdVersionHash,currentDeploymentHash:source.deploymentHash,lateActivation:deployedAt>=boundary,
+  remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false,newApprovalRequired:true});
+}
 function preparePublicOrdinaryUpdate({input,workerId,before:x,pack,pins}={}){
  verifyPack(pack,initialReleaseModuleName);
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input);
@@ -1029,7 +1068,7 @@ function preparePublicOrdinaryRecovery({input,workerId,observation:x,pins,recove
  return plan;
 }
 function verifyPublicOrdinaryActivation(options){return verifyPublicOrdinaryActivationFor(options,false)}
-function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},retainEntry,entry1121=false){
+function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},retainEntry,entry1121=false,recoverLate1121=false){
  const a=publicActivations.get(plan);
  if(!a||Boolean(a.p.retainEntry)!==retainEntry||Boolean(a.p.entry1121)!==entry1121)fail('PUBLIC_ACTIVATION_SCOPE');
  const {p,rollback}=a,expected=rollback?p.old:p.expected,v=x?.version;
@@ -1038,14 +1077,17 @@ function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},ret
  // #1121: the provider's deployment time, not readback time, is the
  // forward cutoff. A verified on-time switch can be read later; rollback
  // remains possible after the reward boundary.
+ let late1121=false;
  if(entry1121&&!rollback){
   const deployedAt=Date.parse(x.deployments?.result?.deployments?.[0]?.created_on),boundary=Date.parse(p.activationAt);
-  if(!Number.isFinite(deployedAt)||!Number.isFinite(boundary)||deployedAt>=boundary)fail('ENTRY_1121_DEPLOYMENT_BOUNDARY');
+  if(!Number.isFinite(deployedAt)||!Number.isFinite(boundary))fail('ENTRY_1121_DEPLOYMENT_BOUNDARY');
+  late1121=deployedAt>=boundary;
+  if(late1121&&!recoverLate1121)fail('ENTRY_1121_DEPLOYMENT_BOUNDARY');
  }
  const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore,now:x.now});
  if(rollback){const {rollbackPlan,...safe}=transition;return Object.freeze({...safe,state:'public-code-rollback-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false});}
  publicActivations.set(transition.rollbackPlan,{...a,rollback:true});
- return Object.freeze({...transition,state:'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
+ return Object.freeze({...transition,state:late1121?'entry-1121-late-deployment-recovery-only':'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
-module.exports={prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={prepareOffline1121RollbackFromObservation,prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
