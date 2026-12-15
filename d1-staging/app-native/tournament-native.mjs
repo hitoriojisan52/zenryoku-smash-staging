@@ -148,15 +148,15 @@ const dutyRevisionSql=expr=>"COALESCE("+latestDuty(expr,"json_extract(duty.respo
 // Only an empty plan (or no plan) may be removed with a tournament. Confirmed
 // history, even a confirmed zero-person record, is not silently deleted.
 export const entryDutyDeleteSafeSql=expr=>"COALESCE("+latestDuty(expr,"CASE WHEN json_extract(duty.after_json,'$.duty.phase')='planned' AND json_type(duty.after_json,'$.duty.memberIds')='array' AND json_array_length(duty.after_json,'$.duty.memberIds')=0 THEN 1 ELSE 0 END")+",1)=1";
-export const entryDutyScheduleSafeSql=expr=>"COALESCE("+latestDuty(expr,"CASE WHEN json_extract(duty.after_json,'$.duty.phase')='planned' THEN 1 ELSE 0 END")+",1)=1";
+export const entryDutyScheduleSafeSql=(expr,dayExpr)=>"COALESCE("+latestDuty(expr,"CASE WHEN json_extract(duty.after_json,'$.duty.phase')='planned' OR (json_extract(duty.after_json,'$.duty.phase')='confirmed' AND json_extract(duty.after_json,'$.duty.actualDate')="+dayExpr+") THEN 1 ELSE 0 END")+",1)=1";
 const liveEntry=expr=>"NOT EXISTS(SELECT 1 FROM app_entry_tournament_operations d WHERE d.tournament_id="+expr+" AND json_extract(d.after_json,'$.deleted')=1)";
 const lastDaySql=expr=>"(SELECT MAX(s.event_date) FROM app_entry_schedule_options s WHERE s.tournament_id="+expr+")";
-const dutyProjectionSql=(one=false)=>"WITH recent AS (SELECT o.*,ROW_NUMBER() OVER(PARTITION BY o.tournament_id ORDER BY o.rowid DESC) AS rn FROM app_entry_tournament_operations o WHERE "+dutyKind('o')+(one?" AND o.tournament_id=?":"")+") SELECT o.operation_id,o.tournament_id,o.after_json,o.response_json,e.event_id AS actual_id,e.version AS actual_version,e.event_date AS actual_date,e.memo AS actual_memo,e.deleted AS actual_deleted,(SELECT json_group_array(member_id) FROM (SELECT member_id FROM app_tournament_assignments a WHERE a.event_id=e.event_id ORDER BY member_id)) AS actual_members FROM recent o LEFT JOIN app_tournament_events e ON e.event_id=json_extract(o.after_json,'$.duty.eventId') WHERE o.rn=1 ORDER BY o.tournament_id LIMIT 1001";
+const dutyProjectionSql=(one=false)=>"WITH recent AS (SELECT o.*,ROW_NUMBER() OVER(PARTITION BY o.tournament_id ORDER BY o.rowid DESC) AS rn FROM app_entry_tournament_operations o WHERE "+dutyKind('o')+" AND "+liveEntry('o.tournament_id')+(one?" AND o.tournament_id=?":"")+") SELECT o.operation_id,o.tournament_id,o.after_json,o.response_json,e.event_id AS actual_id,e.version AS actual_version,e.event_date AS actual_date,e.memo AS actual_memo,e.deleted AS actual_deleted,(SELECT json_group_array(member_id) FROM (SELECT member_id FROM app_tournament_assignments a WHERE a.event_id=e.event_id ORDER BY member_id)) AS actual_members FROM recent o LEFT JOIN app_tournament_events e ON e.event_id=json_extract(o.after_json,'$.duty.eventId') WHERE o.rn=1 ORDER BY o.tournament_id LIMIT 1001";
 export const entryDutyListStatement=db=>q(db,dutyProjectionSql());
 function parseDutyRow(row){
  let record,response,members;
  try{record=JSON.parse(row.after_json).duty;response=JSON.parse(row.response_json);members=JSON.parse(row.actual_members);}catch{fail('unavailable');}
- if(!record||!response||response.kind!=='duty'||response.operationId!==row.operation_id||response.tournamentId!==row.tournament_id||response.dutyRevision!==record.dutyRevision||response.phase!==record.phase||!revisionOk(record.dutyRevision)||record.dutyRevision<1||!linkedEventOk(record.eventId)||!['planned','confirmed'].includes(record.phase)||!Array.isArray(record.memberIds)||record.memberIds.length>100||record.memberIds.some(x=>!idOk(x))||JSON.stringify([...new Set(record.memberIds)].sort())!==JSON.stringify(record.memberIds)||typeof record.memo!=='string'||record.memo.length>200)fail('unavailable');
+ if(!Array.isArray(members)||!record||!response||response.kind!=='duty'||response.operationId!==row.operation_id||response.tournamentId!==row.tournament_id||response.dutyRevision!==record.dutyRevision||response.phase!==record.phase||!revisionOk(record.dutyRevision)||record.dutyRevision<1||!linkedEventOk(record.eventId)||!['planned','confirmed'].includes(record.phase)||!Array.isArray(record.memberIds)||record.memberIds.length>100||record.memberIds.some(x=>!idOk(x))||JSON.stringify([...new Set(record.memberIds)].sort())!==JSON.stringify(record.memberIds)||typeof record.memo!=='string'||record.memo.length>200)fail('unavailable');
  if(record.phase==='planned'){
   if(record.actualVersion!==0||record.actualDate!==null||row.actual_id!==null||members.length!==0)fail('unavailable');
  }else if(!revisionOk(record.actualVersion)||record.actualVersion<1||!dateOk(record.actualDate)||row.actual_id!==record.eventId||row.actual_version!==record.actualVersion||row.actual_date!==record.actualDate||row.actual_memo!==record.memo||row.actual_deleted!==0||JSON.stringify(members)!==JSON.stringify(record.memberIds))fail('unavailable');
@@ -186,8 +186,7 @@ function dutyReplay(row,actor,hash){
  if(v.kind!=='duty'||hash!==undefined&&row.request_hash!==hash)fail('conflict');
  delete v._entryWriteVersion;return v;
 }
-export async function lookupEntryDuty({db,verifiedLineSubject:sub,body:b,entryDutyEnabled=false}={}){
- if(!entryDutyEnabled)fail('forbidden');
+export async function lookupEntryDuty({db,verifiedLineSubject:sub,body:b}={}){
  exact(b,['operationId','kind']);if(!opOk(b.operationId)||b.kind!=='duty')fail('invalid_input');
  const a=await admin(db,sub),[,rows]=await batch(db,[authority(db,sub,a),dutyReceiptQuery(db,b.operationId)]);
  return rows.length?{found:true,result:dutyReplay(rows[0],a)}:{found:false};
@@ -224,10 +223,14 @@ export async function saveEntryDuty({db,verifiedLineSubject:sub,body:b,now=new D
  // Plan writes never create an actual event or ticket journal entry. All
  // selected members must be current; confirmed corrections retain the
  // existing actual writer's protection for historical inactive assignments.
+ const missingSql="SELECT COUNT(*) AS n FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=j.value AND m.active=1)";
+ const [,missing]=await batch(db,[authority(db,sub,actor),q(db,missingSql,JSON.stringify(ids))]);if(missing[0]?.n!==0)fail('conflict','TOURNAMENT_MEMBER_CHANGED');
  const ss=[authority(db,sub,actor),...entryDutyGuards(db,link),guard(db,"NOT EXISTS(SELECT 1 FROM app_tournament_events WHERE event_id=?)",eventId),guard(db,"NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=j.value AND m.active=1))",JSON.stringify(ids)),entryDutyReceipt(db,link),guard(db,'changes()=1')];
  try{await batch(db,ss);return response;}catch{
-  let saved;try{[,saved]=await batch(db,[authority(db,sub,actor),dutyReceiptQuery(db,b.operationId)]);}catch{fail('result_unknown');}
+  let saved,latest,missing;try{[,saved,latest,missing]=await batch(db,[authority(db,sub,actor),dutyReceiptQuery(db,b.operationId),q(db,"SELECT t.version,"+dutyRevisionSql('t.tournament_id')+" AS duty_revision FROM app_entry_tournaments t WHERE t.tournament_id=? AND "+liveEntry('t.tournament_id'),tid),q(db,missingSql,JSON.stringify(ids))]);}catch{fail('result_unknown');}
   if(saved.length)return dutyReplay(saved[0],actor,requestHash);
+  if(latest.length!==1||latest[0].version!==b.expectedVersion||latest[0].duty_revision!==b.expectedDutyRevision)fail('conflict','TOURNAMENT_STALE');
+  if(missing[0]?.n>0)fail('conflict','TOURNAMENT_MEMBER_CHANGED');
   fail('result_unknown');
  }
 }
