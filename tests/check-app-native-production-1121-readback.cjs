@@ -110,6 +110,29 @@ let retainedSequenceChecks;
    const x=same(after);fault(x);assert.throws(()=>verifyOffline1121RetainedActivation({...final,observation:x}));
   }
 
+
+ // GEN59: independent retained rollback uses old upload + new activation
+ // timestamps, not an invented upload in the new run. Both immutable
+ // versions and the actual final V15 settings are still required.
+ const {prepareOffline1121RetainedRollback,verifyOffline1121RetainedRollback}=require('../scripts/app-native-production-normal-deployment.cjs');
+ const source={startedAt:before.now-1000,deployIntentAt:at,endedAt:after.now,deploymentHash:ackHash};
+ const restored=same(after);restored.now=after.now+2000;
+ restored.deployments.result.deployments.unshift({id:id(217),strategy:'percentage',created_on:new Date(after.now+1000).toISOString(),versions:[{version_id:old,percentage:100}]});restored.settings.bindings=same(priorBindings);
+ const rb=prepareOffline1121RetainedRollback({input,workerId,observation:after,pins:rp,source});
+ assert.deepEqual(JSON.parse(rb.body),{strategy:'percentage',versions:[{version_id:old,percentage:100}]});
+ assert.equal(rb.remoteAuthorized,false);
+ const rbDone=verifyOffline1121RetainedRollback({plan:rb,observation:restored,notBefore:after.now+1000});
+ assert.equal(rbDone.activeVersion,15);assert.equal(rbDone.deploymentCount,15);assert.equal(rbDone.versionHash,rp.priorVersionHash);
+ for(const fault of [x=>x.settings.bindings=same(newBindings),x=>x.candidateVersion.modules[0].content_base64='YQ==',x=>x.deployments.result.deployments[1].id=id(999),x=>x.schema.result[0].results.pop()]){
+  const x=same(restored);fault(x);assert.throws(()=>verifyOffline1121RetainedRollback({plan:rb,observation:x,notBefore:after.now+1000}));
+ }
+ for(const fault of [{deploymentHash:'f'.repeat(64)},{deployIntentAt:at+1000},{endedAt:at-1},{startedAt:pins.deployIntentAt}]){
+  assert.throws(()=>prepareOffline1121RetainedRollback({input,workerId,observation:after,pins:rp,source:{...source,...fault}}));
+ }
+ const lateAfter=same(after);lateAfter.now=Date.parse(pins.activationAt)+2000;lateAfter.deployments.result.deployments[0].created_on=pins.activationAt;
+ assert.throws(()=>verifyOffline1121RetainedActivation({...final,observation:lateAfter}));
+ assert.equal(prepareOffline1121RetainedRollback({input,workerId,observation:lateAfter,pins:rp,source:{...source,endedAt:lateAfter.now}}).remoteAuthorized,false);
+
  // Retained sequence checks its real helper with simulated provider calls.
  async function sequenceFixture(fault){
   let time=before.now,posts=0,health=0,authorizations=0;const reports=[];
@@ -199,6 +222,17 @@ function fixture(fault,retained=false){
 (async()=>{
  await retainedSequenceChecks();
  const api=require('../scripts/app-native-production-normal-execution.cjs');
+
+ // A separate retained activation log cannot masquerade as a new upload.
+ const retainedLogScope={runId:90001000,executionRevision:'b'.repeat(40),applicationRevision:p.applicationRevision,sourceVersionHash:p.priorVersionHash,sourceDeploymentHash:p.priorDeploymentHash,createdVersionHash:p.createdVersionHash,packageDigest:p.packageDigest,assetDigest:p.assetDigest,activationAt:p.activationAt,auditRecord:7747134809,approvalId:90001001,permitId:90001002};
+ const rat=p.deployIntentAt+3600000,rack='a'.repeat(64),rwindow={start:rat-1000,end:rat+1000,deploymentHash:rack,conclusion:'success'};
+ const retainedLog=[prefix+'V16_RETAINED_DEPLOY_INTENT '+JSON.stringify({createdVersionHash:p.createdVersionHash,sourceDeploymentHash:p.priorDeploymentHash,auditRecord:7747134809,intentAt:rat,activationAt:p.activationAt}),prefix+'V16_RETAINED_DEPLOY_AUTHORIZED '+JSON.stringify({...retainedLogScope,intentAt:rat}),prefix+'V16_RETAINED_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:rack})];
+ assert.equal(api.verifyRetained1121SourceLog(retainedLog.join('\n'),retainedLogScope,rwindow).deployIntentAt,rat);
+ const stop=prefix+'V16_RETAINED_STOP_NO_RETRY '+JSON.stringify({phase:'DEPLOY',mutationAttempts:1,retryAllowed:false});
+ assert.equal(api.verifyRetained1121SourceLog([...retainedLog.slice(0,2),stop].join('\n'),retainedLogScope,{...rwindow,conclusion:'failure'}).deployIntentAt,rat);
+ for(const bad of [retainedLog.slice(1),retainedLog.slice(0,2),[...retainedLog,retainedLog[1]],[...retainedLog,log[0]], [...retainedLog,stop]])assert.throws(()=>api.verifyRetained1121SourceLog(bad.join('\n'),retainedLogScope,rwindow));
+ assert.throws(()=>api.verifyRetained1121SourceLog(retainedLog.join('\n'),{...retainedLogScope,permitId:1},rwindow));
+
  assert.equal(api.v14MatchOperation({inputs:{v14_match_operation:'v16_recover'}}),'v16_recover');
  assert.throws(()=>api.v14MatchOperation({inputs:{v14_match_operation:'v16_recover',ordinary_public_update:'true'}}));
  for(const fault of [null,'expired','owner','old-permit','source-job','source-permit','source-log','environment','parallel','no-review','production','audit','audit-owner','source-hash']){

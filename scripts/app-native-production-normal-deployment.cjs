@@ -1227,4 +1227,53 @@ function verifyOffline1121RetainedActivation({plan,observation:x,notBefore,ackHa
  healthVerified:false,providerResultFinal:false,remoteAuthorized:false,publicationAllowed:false,deploymentAllowed:false,retryAllowed:false,newApprovalRequired:true});
 }
 
-module.exports={retained1121Audit,prepareOffline1121RetainedActivation,verifyOffline1121RetainedActivation,verify1121Readback,prepareOffline1121RollbackFromObservation,prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+
+// A retained activation's upload and activation are different runs. Keep
+// the old single-run rollback proof unchanged; reconstruct the exact
+// retained transition using the independently authenticated new intent.
+const retained1121RollbackPlans=new WeakMap();
+function retained1121Historical(x,ds){
+ const deployments={...x.deployments,result:{...x.deployments.result,deployments:ds}};
+ if(deployments.result_info!==undefined)deployments.result_info={page:1,count:ds.length,total_count:ds.length,total_pages:1};
+ return {...x,deployments};
+}
+function prepareOffline1121RetainedRollback({input,workerId,observation:x,pins,source}={}){
+ const ds=x?.deployments?.result?.deployments;
+ if(!plainObject(source)||!eq(Object.keys(source).sort(),['deploymentHash','deployIntentAt','endedAt','startedAt'].sort())||
+ !hex(source.deploymentHash)||![source.startedAt,source.deployIntentAt,source.endedAt,x?.now].every(Number.isSafeInteger)||
+ !(pins?.deployIntentAt+60000<=source.startedAt&&source.startedAt<=source.deployIntentAt&&source.deployIntentAt+60000<Date.parse(pins.activationAt)&&source.deployIntentAt<=source.endedAt&&source.endedAt<=x.now)||
+ !Array.isArray(ds)||ds.length!==14||deploymentPin(ds[0].id)!==source.deploymentHash||
+ !(Date.parse(ds[0].created_on)>=source.deployIntentAt&&Date.parse(ds[0].created_on)<=source.endedAt))fail('ENTRY_1121_RETAINED_ROLLBACK_SOURCE');
+ const proof=verify1121Readback({...x,pins});
+ if(!['v16-active-observed','v16-late-active-observed'].includes(proof.state)||proof.activeVersion!==16||proof.activeDeploymentHash!==source.deploymentHash)fail('ENTRY_1121_RETAINED_ROLLBACK_STATE');
+ const schemaDigest=retained1121Schema({input,workerId,x,pins,active:16});
+ const before=retained1121Historical(x,ds.slice(1));
+ const forward=prepareExistingVersionDeployment({versions:before.versions,deployments:before.deployments,now:source.deployIntentAt,
+ activeNumber:15,createdNumber:16,activeVersionHash:pins.priorVersionHash,createdVersionHash:pins.createdVersionHash,
+ activeDeploymentHash:pins.priorDeploymentHash,versionCount:15,deploymentCount:13});
+ const transition=verifyExistingVersionDeployment({plan:forward,versions:x.versions,deployments:x.deployments,notBefore:source.deployIntentAt,now:x.now});
+ if(transition.deploymentHash!==source.deploymentHash)fail('ENTRY_1121_RETAINED_ROLLBACK_STATE');
+ const plan=transition.rollbackPlan;
+ retained1121RollbackPlans.set(plan,{input:JSON.parse(JSON.stringify(input)),workerId,pins:Object.freeze({...pins}),schemaDigest});
+ return plan;
+}
+function verifyOffline1121RetainedRollback({plan,observation:x,notBefore}={}){
+ const p=retained1121RollbackPlans.get(plan),ds=x?.deployments?.result?.deployments;
+ if(!p||!Array.isArray(ds)||ds.length!==15)fail('ENTRY_1121_RETAINED_ROLLBACK_FINAL');
+ const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore,now:x.now});
+ // Validate both immutable versions against the original fixed history;
+ // verifyExistingVersionDeployment above independently verifies the real
+ // full history with the two additional deployments. Do not substitute a
+ // synthetic settings response: the actual settings must match active V15.
+ const history=retained1121Historical(x,ds.slice(2));
+ const proof=verify1121Readback({...history,pins:p.pins});
+ if(proof.state!=='v15-active-v16-retained-observed'||proof.settingsVersion!==15||
+ transition.activeVersion!==15||transition.versionHash!==p.pins.priorVersionHash||
+ retained1121Schema({input:p.input,workerId:p.workerId,x,pins:p.pins,active:15})!==p.schemaDigest)fail('ENTRY_1121_RETAINED_ROLLBACK_FINAL');
+ return Object.freeze({state:'entry-1121-retained-rollback-observed-offline',activeVersion:15,versionHash:transition.versionHash,
+ deploymentHash:transition.deploymentHash,versionCount:transition.versionCount,deploymentCount:transition.deploymentCount,
+ schemaRechecked:true,immutableCodeVerified:true,bindingDeltaVerified:true,settingsVerified:true,healthVerified:false,
+ remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
+}
+
+module.exports={prepareOffline1121RetainedRollback,verifyOffline1121RetainedRollback,retained1121Audit,prepareOffline1121RetainedActivation,verifyOffline1121RetainedActivation,verify1121Readback,prepareOffline1121RollbackFromObservation,prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
