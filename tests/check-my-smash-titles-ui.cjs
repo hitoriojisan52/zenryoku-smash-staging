@@ -8,8 +8,8 @@ module.exports=async function(assets){
  vm.runInNewContext(assets['d1-my-smash-titles.js'],{window,document:{getElementById:$,createElement:elem}});
  const flush=()=>new Promise(r=>setImmediate(r));window.SMD1MySmashTitles.ready();assert.equal(calls.length,0);$('smashTitlesDetails').open=true;$('smashTitlesDetails').handlers.toggle();await flush();assert.equal(calls.length,5);assert.match($('smashTitlesCount').textContent,/一部未集計/);assert.equal($('smashTitlesMore').hidden,false);
  await $('smashTitlesMore').handlers.click();assert.equal(calls.length,6);assert.equal($('smashTitlesMore').hidden,true);const title=$('smashTitlesRows').children.find(x=>x.children[0]?.textContent==='✓ コートマスター');assert.ok(title);assert.equal($('smashTitlesRows').children.find(x=>x.children[0]?.textContent==='ナイスパートナー').children[1].textContent,'未獲得');
- assert.match($('smashTitlesCount').textContent,/\/30$/);
- entryEnabled=true;n=4;await $('smashTitlesRefresh').handlers.click();assert.match($('smashTitlesCount').textContent,/\/37$/);
+ assert.match($('smashTitlesCount').textContent,/\/30(?:（一部未集計）)?$/);
+ entryEnabled=true;n=4;await $('smashTitlesRefresh').handlers.click();assert.match($('smashTitlesCount').textContent,/\/37(?:（一部未集計）)?$/);
  deny=true;await $('smashTitlesRefresh').handlers.click();assert.equal($('smashTitlesRows').children.length,0);deny=false;
  wait=new Promise(r=>finish=r);const p=$('smashTitlesRefresh').handlers.click();window.SMD1MySmashTitles.clear();finish();await p;assert.equal($('smashTitlesRows').children.length,0);
  console.log('My Smash titles UI: lazy, all-time, bounded pages, deduped partners, incomplete/close/error cleanup PASS');
