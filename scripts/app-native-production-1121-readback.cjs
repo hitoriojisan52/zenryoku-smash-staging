@@ -129,7 +129,7 @@ async function run({env,authorize,fetcher=fetch,clock=Date.now,report=()=>{}}){
  checkpoint('PAGES');
  const pages=complete(await client({path:'pages/projects?page=1&per_page=10'}),0);
  checkpoint('VERIFY_OBSERVATION');
- const result=verify1121Readback({versions,deployments,priorVersion,priorView,candidateVersion,candidateView,settings,secrets,worker,subdomain,schedules,domains,zones,pages,scripts,databaseId:apac.database,now:window(),pins});
+ const result=verify1121Readback({versions,deployments,priorVersion,priorView,candidateVersion,candidateView,settings,secrets,worker,subdomain,schedules,domains,zones,pages,scripts,databaseId:apac.database,now:window(),pins},report);
  checkpoint('RECHECK_INVENTORY');
  const v2=await client({path:vpath}),d2=await client({path:dpath});
  need(JSON.stringify(v2.result)===JSON.stringify(versions.result)&&JSON.stringify(d2.result)===JSON.stringify(deployments.result),'OBSERVATION_CHANGED');

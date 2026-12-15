@@ -1092,49 +1092,73 @@ function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},ret
 
 // #1121 #60: pure observation only, no schema assertion or mutation plan.
 // Runtime binds this contract to the fixed actual source witness.
-function verify1121Readback({versions,deployments,priorVersion,priorView,candidateVersion,candidateView,settings,secrets,worker,subdomain,schedules,domains,zones,pages,scripts,databaseId,now,pins}={}){
+function verify1121Readback({versions,deployments,priorVersion,priorView,candidateVersion,candidateView,settings,secrets,worker,subdomain,schedules,domains,zones,pages,scripts,databaseId,now,pins}={},report=()=>{}){
  const {entryReleaseModuleName,entry1121ModuleName}=require('./app-native-production-normal-package.cjs');
- const bad=()=>fail('ENTRY_1121_READBACK');
- if(!pins||![now,pins.uploadIntentAt,pins.deployIntentAt].every(Number.isSafeInteger)||now<pins.deployIntentAt+60000)bad();
- const vs=inventory(versions,pins.versionCount+1);
- ordinaryPage(versions,vs.length);
+ // Only fixed field names and verdicts leave this pure verifier. No provider
+ // payload, binding value, secret name, module content or exception message.
+ const fields={};
+ const check=(key,fn)=>{try{fields[key]=fn()===true?'MATCH':'MISMATCH'}catch{fields[key]='MISMATCH'}return fields[key]==='MATCH'};
+ const flush=()=>report('OBSERVATION_FIELDS',{fields:{...fields}});
+ const bad=()=>{flush();fail('ENTRY_1121_READBACK')};
+ const requireCheck=(key,fn)=>{if(!check(key,fn))bad()};
+ requireCheck('observationWindow',()=>!!pins&&[now,pins.uploadIntentAt,pins.deployIntentAt].every(Number.isSafeInteger)&&now>=pins.deployIntentAt+60000);
+ let vs;
+ requireCheck('versionInventory',()=>{vs=inventory(versions,pins.versionCount+1);ordinaryPage(versions,vs.length);return true});
  const prior=vs.find(v=>v.number===pins.activeNumber),next=vs.find(v=>v.number===pins.activeNumber+1);
- if(!prior||!next||versionPin(prior.id)!==pins.priorVersionHash||versionPin(next.id)!==pins.createdVersionHash||
-  versions.errors!=null&&!noErrors(versions.errors)||deployments?.errors!=null&&!noErrors(deployments.errors))bad();
+ requireCheck('versionIdentity',()=>!!prior&&!!next&&versionPin(prior.id)===pins.priorVersionHash&&versionPin(next.id)===pins.createdVersionHash);
+ requireCheck('responseErrors',()=> (versions.errors==null||noErrors(versions.errors))&&(deployments?.errors==null||noErrors(deployments.errors)));
  const ds=deployments?.result?.deployments;
- if(!Array.isArray(ds)||![pins.deploymentCount,pins.deploymentCount+1].includes(ds.length))bad();
+ requireCheck('deploymentCount',()=>Array.isArray(ds)&&[pins.deploymentCount,pins.deploymentCount+1].includes(ds.length));
  const switched=ds.length===pins.deploymentCount+1,oldDs=switched?ds.slice(1):ds;
  const previous={...versions,result:vs.filter(v=>v.id!==next.id),result_info:{page:1,count:pins.versionCount,total_count:pins.versionCount,total_pages:1}};
  const history={...deployments,result:{deployments:oldDs},...(deployments.result_info===undefined?{}:{result_info:{page:1,count:oldDs.length,total_count:oldDs.length,total_pages:1}})};
- verifyOrdinaryPrior({versions:previous,deployments:history,priorId:prior.id,priorRevision:pins.priorRevision,now});
- if(deploymentPin(oldDs[0].id)!==pins.priorDeploymentHash)bad();
- if(deployments.result_info!==undefined)ordinaryPage(deployments,ds.length);
+ requireCheck('priorHistory',()=>{verifyOrdinaryPrior({versions:previous,deployments:history,priorId:prior.id,priorRevision:pins.priorRevision,now});return true});
+ requireCheck('priorDeploymentIdentity',()=>deploymentPin(oldDs[0].id)===pins.priorDeploymentHash);
+ requireCheck('deploymentInventory',()=>{if(deployments.result_info!==undefined)ordinaryPage(deployments,ds.length);deployList(deployments,[...(switched?[next.id]:[]),...oldDs.map(d=>d.versions[0].version_id)]);return true});
  const dep=ds[0],active=switched?next:prior;
- deployList(deployments,[...(switched?[next.id]:[]),...oldDs.map(d=>d.versions[0].version_id)]);
  const deployedAt=Date.parse(dep.created_on),createdAt=Date.parse(candidateVersion?.created_on);
- if(!Number.isFinite(deployedAt)||deployedAt>now||switched&&deployedAt<pins.deployIntentAt||
-  !Number.isFinite(createdAt)||createdAt<pins.uploadIntentAt||createdAt>pins.deployIntentAt||priorVersion?.id!==prior.id||
-  priorVersion.number!==prior.number||candidateVersion?.id!==next.id||candidateVersion.number!==next.number)bad();
- const old=normalizeBindings(priorView?.resources?.bindings),nextBindings=normalizeBindings(candidateView?.resources?.bindings);
- const delta=require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.priorRevision,pins.applicationRevision,pins.activationAt);
- const expected=sorted([...old.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION'),...delta.changes]);
- if(!eq(nextBindings,expected))bad();
- const verify=(v,view,bindings,digest,main,bytes)=>{
-  const raw=v.modules?.find(m=>m.name===main)?.content_base64||'',code=Buffer.from(raw,'base64');
-  if(hash(code)!==digest||bytes!==undefined&&code.length!==bytes)bad();
-  const tag='zs-entry-offline-'+hash(digest+'\n'+pins.assetDigest+'\n'+bindingHash(bindings)).slice(0,40);
-  publicVersion(v,bindings,code,tag,main);publicActive({activeVersion:view,bindings},v,bindings);
+ check('deploymentTime',()=>Number.isFinite(deployedAt)&&deployedAt<=now&&(!switched||deployedAt>=pins.deployIntentAt));
+ // A complete single-snapshot inventory is useful diagnostic evidence,
+ // but it is not a stable or integrity-verified readback and authorizes nothing.
+ report('INVENTORY_SNAPSHOT',{activeVersion:active.number,versionCount:vs.length,deploymentCount:ds.length,provisional:true,stable:false,integrityVerified:false,deploymentAllowed:false});
+ check('candidateCreationAfterUploadIntent',()=>Number.isFinite(createdAt)&&createdAt>=pins.uploadIntentAt);
+ check('candidateCreationBeforeDeployIntent',()=>Number.isFinite(createdAt)&&createdAt<=pins.deployIntentAt);
+ check('priorVersionIdentity',()=>priorVersion?.id===prior.id&&priorVersion.number===prior.number);
+ check('candidateVersionIdentity',()=>candidateVersion?.id===next.id&&candidateVersion.number===next.number);
+ let old,nextBindings,expected;
+ check('priorBindingShape',()=>{old=normalizeBindings(priorView?.resources?.bindings);return true});
+ check('candidateBindingShape',()=>{nextBindings=normalizeBindings(candidateView?.resources?.bindings);return true});
+ check('bindingDelta',()=>{const delta=require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.priorRevision,pins.applicationRevision,pins.activationAt);
+  expected=sorted([...old.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION'),...delta.changes]);return eq(nextBindings,expected)});
+ const verify=(key,v,view,bindings,digest,main,bytes)=>{
+  let code;
+  check(key+'CodeDigest',()=>{const raw=v.modules?.find(m=>m.name===main)?.content_base64||'';code=Buffer.from(raw,'base64');return hash(code)===digest});
+  if(bytes!==undefined)check(key+'CodeBytes',()=>code?.length===bytes);
+  check(key+'ModuleMetadata',()=>{const tag='zs-entry-offline-'+hash(digest+'\\n'+pins.assetDigest+'\\n'+bindingHash(bindings)).slice(0,40);publicVersion(v,bindings,code,tag,main);return true});
+  check(key+'BindingView',()=>{publicActive({activeVersion:view,bindings},v,bindings);return true});
  };
- verify(priorVersion,priorView,old,pins.priorPackageDigest,entryReleaseModuleName);
- verify(candidateVersion,candidateView,nextBindings,pins.packageDigest,entry1121ModuleName,pins.packageBytes);
+ verify('prior',priorVersion,priorView,old,pins.priorPackageDigest,entryReleaseModuleName);
+ verify('candidate',candidateVersion,candidateView,nextBindings,pins.packageDigest,entry1121ModuleName,pins.packageBytes);
  const bindings=switched?nextBindings:old,empty=v=>Array.isArray(v)&&v.length===0;
- const db=old.filter(b=>b.type==='d1');
- if(db.length!==1||db[0].name!=='APP_NATIVE_BFF_DB'||db[0].id!==databaseId||!eq(normalizeBindings(settings?.bindings),bindings)||
-  !Array.isArray(secrets)||secrets.some(b=>b?.type!=='secret_text')||!eq(secrets.map(b=>b.name).sort(),bindings.filter(b=>b.type==='secret_text').map(b=>b.name).sort())||
-  !ordinarySettingsEvidence(settings,worker,[priorVersion,priorView,candidateVersion,candidateView]).valid||
-  worker?.subdomain?.enabled!==true||worker.subdomain.previews_enabled!==false||subdomain?.enabled!==true||subdomain.previews_enabled!==false||
-  !empty(domains)||!empty(zones)||!empty(pages)||!Array.isArray(scripts)||scripts.length!==1||scripts[0]?.id!==spec.worker||scripts[0].routes!=null&&!empty(scripts[0].routes)||
-  !Array.isArray(schedules)||!eq(schedules.map(v=>v?.cron).sort(),[...publicCron,'*/5 * * * *'].sort()))bad();
+ check('databaseBinding',()=>{const db=old.filter(b=>b.type==='d1');return db.length===1&&db[0].name==='APP_NATIVE_BFF_DB'&&db[0].id===databaseId});
+ let live;
+ check('settingsBindings',()=>{live=normalizeBindings(settings?.bindings);return eq(live,bindings)});
+ // Distinguish latest-upload settings from active bindings without accepting
+ // an inactive-version match as a successful active configuration check.
+ let settingsView='UNAVAILABLE';
+ if(live&&old&&nextBindings)settingsView=eq(live,bindings)?'ACTIVE':eq(live,switched?old:nextBindings)?'INACTIVE':'NEITHER';
+ report('SETTINGS_BINDING_VIEW',{match:settingsView});
+ check('secretMetadata',()=>Array.isArray(secrets)&&!secrets.some(b=>b?.type!=='secret_text')&&eq(secrets.map(b=>b.name).sort(),bindings.filter(b=>b.type==='secret_text').map(b=>b.name).sort()));
+ check('runtimeSettings',()=>{const evidence=ordinarySettingsEvidence(settings,worker,[priorVersion,priorView,candidateVersion,candidateView]);report('RUNTIME_SETTING_FIELDS',evidence.shape);return evidence.valid});
+ check('workerSubdomain',()=>worker?.subdomain?.enabled===true&&worker.subdomain.previews_enabled===false);
+ check('subdomain',()=>subdomain?.enabled===true&&subdomain.previews_enabled===false);
+ check('domains',()=>empty(domains));
+ check('zones',()=>empty(zones));
+ check('pages',()=>empty(pages));
+ check('scripts',()=>Array.isArray(scripts)&&scripts.length===1&&scripts[0]?.id===spec.worker&&(scripts[0].routes==null||empty(scripts[0].routes)));
+ check('schedules',()=>Array.isArray(schedules)&&eq(schedules.map(v=>v?.cron).sort(),[...publicCron,'*/5 * * * *'].sort()));
+ if(Object.values(fields).some(v=>v!=='MATCH'))bad();
+ flush();
  return Object.freeze({state:switched?(deployedAt<Date.parse(pins.activationAt)?'v16-active-observed':'v16-late-active-observed'):'v15-active-v16-retained-observed',
   activeVersion:active.number,activeVersionHash:versionPin(active.id),activeDeploymentHash:deploymentPin(dep.id),createdVersionHash:pins.createdVersionHash,
   deployedAt:new Date(deployedAt).toISOString(),observedAt:new Date(now).toISOString(),versionCount:vs.length,deploymentCount:ds.length,

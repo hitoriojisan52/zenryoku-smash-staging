@@ -20,6 +20,25 @@ const make=switched=>({versions:envelope(vs,15),deployments:{success:true,errors
 assert.equal(verify1121Readback(make(false)).state,'v15-active-v16-retained-observed');
 assert.equal(verify1121Readback(make(true)).state,'v16-active-observed');
 for(const fault of [x=>x.deployments.result.deployments[0].versions[0].percentage=50,x=>x.candidateView.resources.bindings.pop(),x=>x.settings.bindings=[],x=>x.versions.result_info.total_count=16,x=>x.schedules.pop(),x=>x.candidateVersion.modules[0].content_base64='YQ==',x=>x.now=pins.deployIntentAt+1000,x=>x.deployments.result.deployments[1].id=id(999)]){const x=same(make(true));fault(x);assert.throws(()=>verify1121Readback(x));}
+// All independent mismatch verdicts are emitted together; the successful
+// inventory snapshot alone cannot turn a failed observation into a pass.
+for(const switched of [false,true]){
+ const x=make(switched),events=[];x.settings.bindings=switched?priorBindings:newBindings;x.schedules=[];x.candidateVersion.created_on=new Date(pins.uploadIntentAt-1).toISOString();x.candidateVersion.modules[0].content_base64=Buffer.from('PRIVATE_FIXTURE').toString('base64');
+ assert.throws(()=>verify1121Readback(x,(name,data)=>events.push({name,data})),/ENTRY_1121_READBACK/);
+ const snap=events.find(e=>e.name==='INVENTORY_SNAPSHOT').data;
+ assert.deepEqual(snap,{activeVersion:switched?16:15,versionCount:15,deploymentCount:switched?14:13,provisional:true,stable:false,integrityVerified:false,deploymentAllowed:false});
+ assert.equal(events.find(e=>e.name==='SETTINGS_BINDING_VIEW').data.match,'INACTIVE');
+ const fields=events.find(e=>e.name==='OBSERVATION_FIELDS').data.fields;
+ for(const key of ['settingsBindings','schedules','candidateCreationAfterUploadIntent','candidateCodeDigest'])assert.equal(fields[key],'MISMATCH',key);
+ assert.equal(fields.priorCodeDigest,'MATCH');
+ assert.ok(!JSON.stringify(events).includes('PRIVATE_FIXTURE')&&!JSON.stringify(events).includes('TEST_SECRET'));
+}
+{
+ const x=make(true),events=[];x.deployments.result.deployments[0].versions[0].percentage=50;
+ assert.throws(()=>verify1121Readback(x,(name,data)=>events.push({name,data})));
+ assert.equal(events.some(e=>e.name==='INVENTORY_SNAPSHOT'),false);
+ assert.equal(events.find(e=>e.name==='OBSERVATION_FIELDS').data.fields.deploymentInventory,'MISMATCH');
+}
 const late=same(make(true));late.now=Date.parse(pins.activationAt)+120000;late.deployments.result.deployments[0].created_on=pins.activationAt;assert.equal(verify1121Readback(late).state,'v16-late-active-observed');
 assert.equal(w.selected({inputs:{v16_result_readback:'true'}}),true);assert.equal(w.selected({inputs:{ordinary_readback:'true'}}),false);assert.throws(()=>w.selected({inputs:{v16_result_readback:'true',entry_menu_inspect:'true'}}));
 const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ',p=w.pins,base={sourceVersionHash:p.priorVersionHash,sourceDeploymentHash:p.priorDeploymentHash,packageDigest:p.packageDigest,assetDigest:p.assetDigest,activationAt:p.activationAt};
