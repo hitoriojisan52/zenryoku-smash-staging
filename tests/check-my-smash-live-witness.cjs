@@ -120,7 +120,7 @@ module.exports=async function(){
  const {validateDrawPools,RARITIES,RATE_BASIS_POINTS}=await import('../d1-staging/app-native/my-smash-gacha-policy.mjs');
  const gameBefore=await readMySmashGameMetrics(db,'M-A');
  const walletBefore=await readMySmashWallet(ctx({offset:0}));
- assert.equal(gameBefore.catalogTotal,36);assert.equal(gameBefore.catalogOwned,walletBefore.catalogOwned);
+ assert.equal(gameBefore.catalogTotal,36);assert.deepEqual([gameBefore.catalogNTotal,gameBefore.catalogRTotal],[24,12]);assert.equal(gameBefore.catalogOwned,walletBefore.catalogOwned);
  const earnedBefore=mySmashTitles(gameBefore);
 
  const resultNr=await changeMySmashAdmin(nrCtx);assert.equal(resultNr.N,50);assert.equal(resultNr.R,30);ver++;
@@ -134,7 +134,7 @@ module.exports=async function(){
  assert.equal(walletAfter.cards.filter(c=>c.rarity==='N').length,50);assert.equal(walletAfter.cards.filter(c=>c.rarity==='R').length,30);
  assert.equal(walletAfter.cards.find(c=>c.cardId==='N-50').quantity,0);assert.equal(walletAfter.cards.find(c=>c.cardId==='R-30').quantity,0);
  const gameAfter=await readMySmashGameMetrics(db,'M-A');
- assert.deepEqual(gameAfter,{...gameBefore,catalogTotal:80,nrVersion:2});
+ assert.deepEqual(gameAfter,{...gameBefore,catalogTotal:80,catalogNTotal:50,catalogRTotal:30,nrVersion:2});
  assert.deepEqual(mySmashTitles(gameAfter),earnedBefore);
  const adminAfter=await readMySmashAdmin({...ctx({}),mySmashManagedEnabled:true});
  assert.equal(adminAfter.pools.N,50);assert.equal(adminAfter.pools.R,30);assert.equal(adminAfter.state.poolReady,1);
@@ -190,7 +190,7 @@ module.exports=async function(){
  assert.equal(gained.cards.find(c=>c.cardId==='N-50').name,'架空N50編集');
  const gameGained=await readMySmashGameMetrics(db,'M-A');
  assert.equal(gameGained.draws,gameBefore.draws+5);assert.equal(gameGained.lr,gameBefore.lr);
- assert.equal(gameGained.catalogOwned,gained.catalogOwned);assert.equal(gameGained.catalog,gameBefore.catalog);
+ assert.equal(gameGained.catalogOwned,gained.catalogOwned);assert.equal(gameGained.catalogNOwned+gameGained.catalogROwned,gameGained.catalogOwned);assert.equal(gameGained.catalog,gameBefore.catalog);
  const inventoryNew=await readMySmashAdminInventory({...ctx({mode:'card',target:'N-50',offset:0}),mySmashManagedEnabled:true});
  assert.equal(inventoryNew.rows[0].quantity,4);assert.equal(inventoryNew.rows[0].cardName,'架空N50編集');
  assert.equal(inventoryNew.choices.filter(c=>c.rarity==='N'||c.rarity==='R').length,80);
