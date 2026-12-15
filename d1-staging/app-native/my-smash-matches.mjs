@@ -1,4 +1,4 @@
-/** Read-only candidate: own completed doubles rounds, bounded per-practice pages.
+/** Read-only candidate: own completed singles/doubles/trio rounds, bounded per-practice pages.
  * The API/UI will combine pages; no incomplete total is presented as cumulative.
  * Reuse the exact active revision verifier, never parse unverified archive data.
  */
@@ -35,11 +35,11 @@ export async function readMyMatches({db,verifiedLineSubject:sub,body:b,now=new D
    if(!Array.isArray(round.courts)||round.courts.length<1||round.courts.length>25)fail('unavailable');
    const used=new Set(),courts=new Set();
    for(const c of round.courts){
-    if(!Number.isSafeInteger(c?.courtNumber)||c.courtNumber<1||courts.has(c.courtNumber)||!Array.isArray(c.teamA)||!Array.isArray(c.teamB)||c.teamA.length!==2||c.teamB.length!==2)fail('unavailable');
+    if(!Number.isSafeInteger(c?.courtNumber)||c.courtNumber<1||courts.has(c.courtNumber)||!Array.isArray(c.teamA)||!Array.isArray(c.teamB)||!((c.teamA.length===1&&c.teamB.length===1)||([2,3].includes(c.teamA.length)&&[2,3].includes(c.teamB.length))))fail('unavailable');
     courts.add(c.courtNumber);
     for(const x of [...c.teamA,...c.teamB]){if(!safeId(x)||!roster.has(x)||used.has(x))fail('unavailable');used.add(x);}
     const ownTeam=c.teamA.includes(id)?c.teamA:c.teamB.includes(id)?c.teamB:null;if(!ownTeam)continue;
-    ownMatches++;add(roster.get(ownTeam.find(x=>x!==id)),'pairs');for(const x of ownTeam===c.teamA?c.teamB:c.teamA)add(roster.get(x),'opponents');
+    ownMatches++;for(const x of ownTeam)if(x!==id)add(roster.get(x),'pairs');for(const x of ownTeam===c.teamA?c.teamB:c.teamA)add(roster.get(x),'opponents');
    }
   }
   matches+=ownMatches;if(ownMatches)sessions.push({date:ref.practice_date,matches:ownMatches});
