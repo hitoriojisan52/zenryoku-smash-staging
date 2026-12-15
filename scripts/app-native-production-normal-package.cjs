@@ -81,7 +81,7 @@ function materializeBundle(options){return buildBundle(options,false);}
  function materializeOfflineEntryReleaseBundle(options){return buildBundle(options,true,true);}
  function materializeOffline1121Bundle(options,activationAt){
  require('./app-native-production-1121.cjs').proposedBindings(activationAt);
- return buildBundle(options,true,true,activationAt);
+ return Object.freeze({...buildBundle(options,true,true,activationAt),activationAt});
 }
 function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false,activationAt=null){
  if(!path.isAbsolute(root)||!path.isAbsolute(dir)||!path.isAbsolute(runtimeDir)||!Number.isFinite(Date.parse(builtAt))||new Date(builtAt).toISOString()!==builtAt)fail('BUILD_CONFIG');

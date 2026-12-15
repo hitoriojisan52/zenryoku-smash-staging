@@ -442,6 +442,37 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const laterRollbackAt=laterDeployAt+1000,laterRolled={...cronAfter,versions:laterCreated.versions,deployments:deps([di(21,laterRollbackAt,781),...laterHistory]),now:laterRollbackAt};
  const laterRollback=pub.verifyOfflineEntryOrdinaryActivation({plan:laterObserved.rollbackPlan,observation:laterRolled,notBefore:laterDeployAt});
  assert.equal(laterRollback.activeVersion,21);assert.equal(laterRollback.schemaPreserved,true);assert.equal(laterRollback.state,'public-code-rollback-observed');
+ // #1121 distinct offline upload, activation and exact prior-version rollback.
+ const tools1121=require('../scripts/app-native-production-1121.cjs'),module1121=require('../scripts/app-native-production-normal-package.cjs').entry1121ModuleName,boundary1121='2030-01-01T15:00:00.000Z';
+ const code1121=laterCode+'\n// isolated 1121 fixture',pack1121={...laterPack,main:module1121,modules:{[module1121]:code1121},bytes:Buffer.byteLength(code1121),digest:hash(code1121),activationAt:boundary1121};
+ const args1121={...laterArgs,pack:pack1121,activationAt:boundary1121};
+ const pre1121=pub.prepareOffline1121Preflight(args1121),upload1121=pub.prepareOffline1121Upload(args1121),meta1121=JSON.parse(await upload1121.form.get('metadata').text());
+ const bindings1121=[...laterBindings,...Object.entries(tools1121.proposedBindings(boundary1121)).map(([name,text])=>({name,type:'plain_text',text}))].sort((a,b)=>a.name.localeCompare(b.name));
+ assert.deepEqual([...pre1121.changedBindingNames].sort(),['ZS_APP_PRODUCTION_REVISION',...Object.keys(tools1121.proposedBindings(boundary1121))].sort());
+ assert.equal(meta1121.keep_assets,true);assert.equal(meta1121.main_module,module1121);assert.equal(meta1121.bindings.filter(b=>b.type==='inherit').length,7);
+ assert.deepEqual(meta1121.bindings.filter(b=>b.type!=='inherit'),bindings1121.filter(b=>b.type!=='secret_text'));
+ assert.equal(await upload1121.form.get(module1121).text(),code1121);
+ assert.equal(pre1121.remoteAuthorized,false);assert.equal(upload1121.deploymentAllowed,false);
+ assert.throws(()=>pub.prepareOfflineEntryOrdinaryUpload(args1121),/PACKAGE/);
+ assert.throws(()=>pub.prepareOffline1121Upload(laterArgs),/PACKAGE/);
+ assert.throws(()=>pub.prepareOffline1121Preflight({...args1121,activationAt:'2030-01-02T15:00:00.000Z'}));
+ const version1121={...laterVersion,main_module:module1121,annotations:{'workers/tag':upload1121.tag},modules:[{...laterVersion.modules[0],name:module1121,content_base64:Buffer.from(code1121).toString('base64')}],resources:{bindings:bindings1121}};
+ const created1121={...laterCreated,created:version1121,createdBindings:bindings1121};
+ const after1121={...laterAfter,created:version1121,createdBindings:bindings1121,version:version1121,activeVersion:version1121,bindings:bindings1121,settings:{bindings:bindings1121}};
+ assert.equal(pub.verifyOffline1121Created({candidate:upload1121,observation:created1121}).createdVersion,22);
+ assert.throws(()=>pub.verifyOfflineEntryOrdinaryCreated({candidate:upload1121,observation:created1121}));
+ assert.throws(()=>pub.prepareOffline1121Activation({candidate:laterUpload,observation:laterCreated}));
+ assert.throws(()=>pub.prepareOffline1121Activation({candidate:upload1121,observation:{...created1121,createdBindings:laterBindings}}));
+ assert.throws(()=>pub.prepareOffline1121Activation({candidate:upload1121,observation:{...created1121,now:Date.parse(boundary1121)}}));
+ const activation1121=pub.prepareOffline1121Activation({candidate:upload1121,observation:created1121});
+ assert.deepEqual(JSON.parse(activation1121.body),JSON.parse(laterActivation.body));
+ assert.throws(()=>pub.verifyOfflineEntryOrdinaryActivation({plan:activation1121,observation:after1121,notBefore:laterCreatedAt}));
+ const observed1121=pub.verifyOffline1121Activation({plan:activation1121,observation:after1121,notBefore:laterCreatedAt});
+ assert.equal(observed1121.activeVersion,22);assert.equal(observed1121.schemaPreserved,true);
+ assert.throws(()=>pub.verifyOffline1121Activation({plan:observed1121.rollbackPlan,observation:{...laterRolled,bindings:bindings1121},notBefore:laterDeployAt}));
+ const rolled1121=pub.verifyOffline1121Activation({plan:observed1121.rollbackPlan,observation:laterRolled,notBefore:laterDeployAt});
+ assert.equal(rolled1121.activeVersion,21);assert.equal(rolled1121.schemaPreserved,true);assert.equal(rolled1121.remoteAuthorized,false);
+ console.log('PRODUCTION_1121_OFFLINE_TRANSITION: exact predecessor, four additions, inherited secrets, immutable version rollback and old mode isolation PASS');
  // Run the same bounded sequence with mocked quota/transport, never live.
  const {createOfflineEntryOrdinaryUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
  for(const scenario of ['success','deny-upload','deny-deploy','unknown-deploy','cron-drift']){
