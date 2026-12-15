@@ -76,19 +76,20 @@ function entryStageMenuOnlyFromSurface(surface){
  return true;
 }
 const {entryRewardActivationAt,benefitKeys}=require('../d1-staging/app-native/tournament-entry-release-policy.cjs');
-function entryStageBenefitsBindings(from){
- if(!entryRewardActivationAt(from))fail('BENEFITS_START');
- return benefitKeys.map((name,i)=>({name,type:'plain_text',text:i===2?from:'true'}));
+function entryStageBenefitsBindings(from,send='true',rewards='true'){
+ if(!entryRewardActivationAt(from)||!['true','false'].includes(send)||!['true','false'].includes(rewards))fail('BENEFITS_START');
+ const values=[send,rewards,from];return benefitKeys.map((name,i)=>({name,type:'plain_text',text:values[i]}));
 }
-function entryStageBenefitsFromSurface(surface){
+function entryStageBenefitsStateFromSurface(surface){
  const b=surface?.settings?.bindings;if(!Array.isArray(b))fail('SURFACE');
  const found=b.filter(x=>benefitKeys.includes(x.name));if(!found.length)return null;
- const from=found.find(x=>x.name===benefitKeys[2])?.text;
- if(found.length!==3||!entryRewardActivationAt(from)||!entryStageBenefitsBindings(from).every(y=>found.some(x=>x.name===y.name&&x.type===y.type&&x.text===y.text)))fail('BENEFITS_SURFACE');
+ const [send,rewards,from]=benefitKeys.map(k=>found.find(x=>x.name===k)?.text);
+ if(found.length!==3||!entryRewardActivationAt(from)||!['true','false'].includes(send)||!['true','false'].includes(rewards)||!entryStageBenefitsBindings(from,send,rewards).every(y=>found.some(x=>x.name===y.name&&x.type===y.type&&x.text===y.text)))fail('BENEFITS_SURFACE');
  const safe={settings:{bindings:b.filter(x=>!benefitKeys.includes(x.name))}};
  if(!(entryStageMenuOnlyFromSurface(safe)||entryCoreFromSurface(safe)))fail('BENEFITS_CORE_REQUIRED');
- return from;
+ return {from,send,rewards};
 }
+function entryStageBenefitsFromSurface(surface){return entryStageBenefitsStateFromSurface(surface)?.from??null;}
 function stageBaseSurface(surface){
  if(!entryStageBenefitsFromSurface(surface))return surface;
  return {settings:{bindings:surface.settings.bindings.filter(x=>!benefitKeys.includes(x.name))}};
@@ -103,4 +104,4 @@ function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryCoreRequest};
