@@ -34,7 +34,8 @@ function replay(op,actor,hash,eventId){
  if(v.cancelled===true)fail('conflict','TOURNAMENT_CANCELLED');
  if(op.request_hash!==hash)fail('conflict');return v;
 }
-export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=new Date(),auditHmacKey}={}){
+export async function changeTournament(args={}){return changeTournamentInternal(args,null);}
+async function changeTournamentInternal({db,verifiedLineSubject:sub,body:b,now=new Date(),auditHmacKey,retireLegacyTournamentWrites=false}={},linkedDuty){
  const deleting=b?.action==='delete';
  exact(b,deleting?['action','operationId','eventId','expectedVersion']:['action','operationId','eventId','expectedVersion','date','name','memo','memberIds']);
  if(!['save','delete'].includes(b.action)||!opOk(b.operationId)||!eventOk(b.eventId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0||b.expectedVersion>=Number.MAX_SAFE_INTEGER)fail('invalid_input');
@@ -43,7 +44,7 @@ export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=ne
  if(!deleting){
   name=typeof b.name==='string'?b.name.trim():'';
   memo=typeof b.memo==='string'?b.memo.trim():null;
-  if(!dateOk(b.date)||b.date>today||!name||name.length>100||memo===null||memo.length>200||!Array.isArray(b.memberIds)||!b.memberIds.length||b.memberIds.length>100||b.memberIds.some(x=>!idOk(x))||new Set(b.memberIds).size!==b.memberIds.length)fail('invalid_input');
+  if(!dateOk(b.date)||b.date>today||!name||name.length>100||memo===null||memo.length>200||!Array.isArray(b.memberIds)||(!linkedDuty&&!b.memberIds.length)||b.memberIds.length>100||b.memberIds.some(x=>!idOk(x))||new Set(b.memberIds).size!==b.memberIds.length)fail('invalid_input');
   ids=[...b.memberIds].sort();
  }
  const actor=await admin(db,sub),id=b.eventId,opId=b.operationId;
@@ -51,6 +52,8 @@ export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=ne
  const duplicateQuery=q(db,'SELECT event_id FROM app_tournament_events WHERE deleted=0 AND event_date=? AND name=? AND event_id<>? LIMIT 1',deleting?'':b.date,name,id);
  const [,ops,events,assignments,duplicates]=await batch(db,[authority(db,sub,actor),opQuery(db,opId),eventQuery(db,id),membersQuery(db,id),duplicateQuery]);
  if(ops.length)return replay(ops[0],actor,hash,id);
+ if(!linkedDuty&&(retireLegacyTournamentWrites||linkedEventOk(id)))fail('forbidden');
+ if(linkedDuty&&(deleting||linkedDuty.actor!==actor||linkedDuty.record.eventId!==id||linkedDuty.record.actualVersion!==b.expectedVersion+1||linkedDuty.record.actualDate!==b.date||JSON.stringify(linkedDuty.record.memberIds)!==JSON.stringify(ids)))fail('invalid_input');
  const old=events[0];
  if(old?(old.deleted!==0||old.version!==b.expectedVersion):(deleting||b.expectedVersion!==0))fail('conflict','TOURNAMENT_STALE');
  if(!deleting&&duplicates.length)fail('conflict','TOURNAMENT_DUPLICATE');
@@ -62,6 +65,7 @@ export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=ne
   guard(db,old?"EXISTS(SELECT 1 FROM app_tournament_events WHERE event_id=? AND deleted=0 AND version=?)":"NOT EXISTS(SELECT 1 FROM app_tournament_events WHERE event_id=?)",...(old?[id,b.expectedVersion]:[id])),
   guard(db,"NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=j.value AND m.active=1))",jsAdded),
   guard(db,"(SELECT json_group_array(json_array(member_id,credited)) FROM (SELECT member_id,credited FROM app_tournament_assignments WHERE event_id=? ORDER BY member_id))=?",id,JSON.stringify(assignments.map(x=>[x.member_id,x.credited])))];
+ if(linkedDuty)ss.push(...entryDutyGuards(db,linkedDuty));
  if(old){
   ss.push(deleting?q(db,'UPDATE app_tournament_events SET deleted=1,version=version+1 WHERE event_id=? AND version=?',id,b.expectedVersion):q(db,'UPDATE app_tournament_events SET event_date=?,name=?,memo=?,version=version+1 WHERE event_id=? AND version=?',b.date,name,memo,id,b.expectedVersion));
  }else{
@@ -78,6 +82,7 @@ export async function changeTournament({db,verifiedLineSubject:sub,body:b,now=ne
  ss.push(q(db,"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT ?,member_id,'tournament',event_id,credited,? FROM app_tournament_assignments WHERE event_id=? AND credited>0 AND member_id IN (SELECT value FROM json_each(?))",opId,at,id,jsAdded));
  const response={operationId:opId,eventId:id,version:b.expectedVersion+1,deleted:deleting};
  ss.push(q(db,"INSERT INTO app_tournament_operations(operation_id,actor_member_id,event_id,request_hash,at_raw,before_json,after_json,response_json) SELECT ?,?,?,?,?,?,json_object('event',json_object('date',event_date,'name',name,'memo',memo,'version',version,'deleted',deleted),'assignments',json((SELECT json_group_array(json_object('member_id',member_id,'credited',credited)) FROM (SELECT member_id,credited FROM app_tournament_assignments WHERE event_id=? ORDER BY member_id)))),? FROM app_tournament_events WHERE event_id=?",opId,actor,id,hash,at,JSON.stringify({event:old??null,assignments}),id,JSON.stringify(response),id),guard(db,'changes()=1'));
+ if(linkedDuty)ss.push(entryDutyReceipt(db,linkedDuty),guard(db,'changes()=1'));
  try{await batch(db,ss);}catch{
   // A lost reply may follow a committed transaction. First inspect the exact
   // operation receipt, then classify only independently verifiable conflicts.
@@ -98,6 +103,7 @@ export async function lookupTournament({db,verifiedLineSubject:sub,body:b,now=ne
  const actor=await admin(db,sub),id=b.operationId;
  let rows;
  if(cancel){
+  if(linkedEventOk(b.eventId))fail('forbidden');
   // A durable terminal receipt prevents a delayed original write from
   // committing after the user has abandoned it. Existing committed receipts
   // always win. No event, assignment or reward is deleted/modified.
@@ -123,4 +129,105 @@ export async function readTournaments({db,verifiedLineSubject:sub,body:b}={}){
  const byEvent=new Map(),counts=new Map();
  for(const a of assignments){if(!byEvent.has(a.event_id))byEvent.set(a.event_id,[]);byEvent.get(a.event_id).push({memberId:a.member_id,name:a.name,active:a.active===1});const c=counts.get(a.member_id)??{memberId:a.member_id,name:a.name,active:a.active===1,count:0};c.count++;counts.set(a.member_id,c);}
  return {years:yearRows.map(x=>Number(x.year)),events:events.map(e=>({eventId:e.event_id,date:e.event_date,name:e.name,memo:e.memo,version:e.version,members:byEvent.get(e.event_id)??[]})),members:[...counts.values()].sort((a,b)=>b.count-a.count||a.memberId.localeCompare(b.memberId)),available:available.map(m=>({memberId:m.member_id,name:m.display_name}))};
+}
+
+// #1121: entry duty plans use the existing typed, append-only tournament
+// operation journal (as do registration tombstones and document manifests).
+// Confirmed actuals reuse the old event/assignment/credit transaction. Neither
+// old names nor dates are used to link records; no schema/data migration.
+const linkedEventOk=x=>typeof x==='string'&&/^TE-ENTRY-[a-f0-9]{64}$/.test(x);
+const entryIdOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
+const revisionOk=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
+async function entryDutyEventId(tournamentId){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('entry-duty.v1:'+tournamentId));
+ return 'TE-ENTRY-'+Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+}
+const dutyKind=alias=>"json_extract("+alias+".response_json,'$.kind')='duty'";
+const latestDuty=(expr,field)=>"(SELECT "+field+" FROM app_entry_tournament_operations duty WHERE duty.tournament_id="+expr+" AND "+dutyKind('duty')+" ORDER BY duty.rowid DESC LIMIT 1)";
+const dutyRevisionSql=expr=>"COALESCE("+latestDuty(expr,"json_extract(duty.response_json,'$.dutyRevision')")+",0)";
+// Only an empty plan (or no plan) may be removed with a tournament. Confirmed
+// history, even a confirmed zero-person record, is not silently deleted.
+export const entryDutyDeleteSafeSql=expr=>"COALESCE("+latestDuty(expr,"CASE WHEN json_extract(duty.after_json,'$.duty.phase')='planned' AND json_type(duty.after_json,'$.duty.memberIds')='array' AND json_array_length(duty.after_json,'$.duty.memberIds')=0 THEN 1 ELSE 0 END")+",1)=1";
+export const entryDutyScheduleSafeSql=expr=>"COALESCE("+latestDuty(expr,"CASE WHEN json_extract(duty.after_json,'$.duty.phase')='planned' THEN 1 ELSE 0 END")+",1)=1";
+const liveEntry=expr=>"NOT EXISTS(SELECT 1 FROM app_entry_tournament_operations d WHERE d.tournament_id="+expr+" AND json_extract(d.after_json,'$.deleted')=1)";
+const lastDaySql=expr=>"(SELECT MAX(s.event_date) FROM app_entry_schedule_options s WHERE s.tournament_id="+expr+")";
+const dutyProjectionSql=(one=false)=>"WITH recent AS (SELECT o.*,ROW_NUMBER() OVER(PARTITION BY o.tournament_id ORDER BY o.rowid DESC) AS rn FROM app_entry_tournament_operations o WHERE "+dutyKind('o')+(one?" AND o.tournament_id=?":"")+") SELECT o.operation_id,o.tournament_id,o.after_json,o.response_json,e.event_id AS actual_id,e.version AS actual_version,e.event_date AS actual_date,e.memo AS actual_memo,e.deleted AS actual_deleted,(SELECT json_group_array(member_id) FROM (SELECT member_id FROM app_tournament_assignments a WHERE a.event_id=e.event_id ORDER BY member_id)) AS actual_members FROM recent o LEFT JOIN app_tournament_events e ON e.event_id=json_extract(o.after_json,'$.duty.eventId') WHERE o.rn=1 ORDER BY o.tournament_id LIMIT 1001";
+export const entryDutyListStatement=db=>q(db,dutyProjectionSql());
+function parseDutyRow(row){
+ let record,response,members;
+ try{record=JSON.parse(row.after_json).duty;response=JSON.parse(row.response_json);members=JSON.parse(row.actual_members);}catch{fail('unavailable');}
+ if(!record||!response||response.kind!=='duty'||response.operationId!==row.operation_id||response.tournamentId!==row.tournament_id||response.dutyRevision!==record.dutyRevision||response.phase!==record.phase||!revisionOk(record.dutyRevision)||record.dutyRevision<1||!linkedEventOk(record.eventId)||!['planned','confirmed'].includes(record.phase)||!Array.isArray(record.memberIds)||record.memberIds.length>100||record.memberIds.some(x=>!idOk(x))||JSON.stringify([...new Set(record.memberIds)].sort())!==JSON.stringify(record.memberIds)||typeof record.memo!=='string'||record.memo.length>200)fail('unavailable');
+ if(record.phase==='planned'){
+  if(record.actualVersion!==0||record.actualDate!==null||row.actual_id!==null||members.length!==0)fail('unavailable');
+ }else if(!revisionOk(record.actualVersion)||record.actualVersion<1||!dateOk(record.actualDate)||row.actual_id!==record.eventId||row.actual_version!==record.actualVersion||row.actual_date!==record.actualDate||row.actual_memo!==record.memo||row.actual_deleted!==0||JSON.stringify(members)!==JSON.stringify(record.memberIds))fail('unavailable');
+ return record;
+}
+export function projectEntryDuties(rows){
+ if(!Array.isArray(rows)||rows.length>1000)fail('unavailable');
+ const map=new Map();
+ for(const row of rows){if(!entryIdOk(row.tournament_id)||map.has(row.tournament_id))fail('unavailable');const r=parseDutyRow(row);map.set(row.tournament_id,{phase:r.phase,revision:r.dutyRevision,memberIds:r.memberIds,memo:r.memo,actualDate:r.actualDate});}
+ return map;
+}
+function entryDutyGuards(db,link){
+ const {tournamentId:tid,tournamentVersion,previousRevision,today,lastDay,record,operationId}=link;
+ const phase=record.phase==='confirmed'?"t.published=1 AND "+lastDaySql('t.tournament_id')+"<?":"(t.published=0 OR "+lastDaySql('t.tournament_id')+">=?)";
+ return [
+  guard(db,"EXISTS(SELECT 1 FROM app_entry_tournaments t WHERE t.tournament_id=? AND t.version=? AND "+liveEntry('t.tournament_id')+" AND "+lastDaySql('t.tournament_id')+"=? AND "+phase+")",tid,tournamentVersion,lastDay,today),
+  guard(db,dutyRevisionSql('?')+"=? AND NOT EXISTS(SELECT 1 FROM app_entry_tournament_operations WHERE operation_id=?)",tid,previousRevision,operationId)
+ ];
+}
+function entryDutyReceipt(db,link){
+ return q(db,"INSERT INTO app_entry_tournament_operations(operation_id,tournament_id,actor_member_id,request_hash,at_raw,before_json,after_json,response_json) VALUES(?,?,?,?,?,?,?,?)",link.operationId,link.tournamentId,link.actor,link.requestHash,link.at,JSON.stringify({duty:link.previous}),JSON.stringify({duty:link.record}),JSON.stringify({...link.response,_entryWriteVersion:2}));
+}
+const dutyReceiptQuery=(db,operationId)=>q(db,"SELECT actor_member_id,request_hash,response_json FROM app_entry_tournament_operations WHERE operation_id=?",operationId);
+function dutyReplay(row,actor,hash){
+ if(row.actor_member_id!==actor)fail('forbidden');
+ let v;try{v=JSON.parse(row.response_json);}catch{fail('unavailable');}
+ if(v.kind!=='duty'||hash!==undefined&&row.request_hash!==hash)fail('conflict');
+ delete v._entryWriteVersion;return v;
+}
+export async function lookupEntryDuty({db,verifiedLineSubject:sub,body:b,entryDutyEnabled=false}={}){
+ if(!entryDutyEnabled)fail('forbidden');
+ exact(b,['operationId','kind']);if(!opOk(b.operationId)||b.kind!=='duty')fail('invalid_input');
+ const a=await admin(db,sub),[,rows]=await batch(db,[authority(db,sub,a),dutyReceiptQuery(db,b.operationId)]);
+ return rows.length?{found:true,result:dutyReplay(rows[0],a)}:{found:false};
+}
+export async function saveEntryDuty({db,verifiedLineSubject:sub,body:b,now=new Date(),auditHmacKey,entryDutyEnabled=false}={}){
+ if(!entryDutyEnabled)fail('forbidden');
+ exact(b,['operationId','tournamentId','expectedVersion','expectedDutyRevision','phase','memberIds','memo']);
+ if(!opOk(b.operationId)||!entryIdOk(b.tournamentId)||!revisionOk(b.expectedVersion)||b.expectedVersion<1||!revisionOk(b.expectedDutyRevision)||!['planned','confirmed'].includes(b.phase)||!Array.isArray(b.memberIds)||b.memberIds.length>100||b.memberIds.some(x=>!idOk(x))||new Set(b.memberIds).size!==b.memberIds.length||typeof b.memo!=='string'||b.memo.trim().length>200)fail('invalid_input');
+ const tid=b.tournamentId,actor=await admin(db,sub),today=appNativeNowJst(now),at=now.toISOString(),eventId=await entryDutyEventId(tid),ids=[...b.memberIds].sort(),memo=b.memo.trim();
+ const requestHash=await appNativeHashRequest(auditHmacKey,['entry.duty.v1',actor,tid,b.expectedVersion,b.expectedDutyRevision,b.phase,ids,memo]);
+ const [,ops,ts,priorRows,events]=await batch(db,[authority(db,sub,actor),dutyReceiptQuery(db,b.operationId),q(db,"SELECT t.name,t.version,t.published,"+lastDaySql('t.tournament_id')+" AS last_day FROM app_entry_tournaments t WHERE t.tournament_id=? AND "+liveEntry('t.tournament_id'),tid),q(db,dutyProjectionSql(true),tid),eventQuery(db,eventId)]);
+ if(ops.length)return dutyReplay(ops[0],actor,requestHash);
+ const t=ts[0],previous=priorRows.length?parseDutyRow(priorRows[0]):null;
+ if(!t||t.version!==b.expectedVersion||(previous?.dutyRevision??0)!==b.expectedDutyRevision)fail('conflict');
+ if(!dateOk(t.last_day)||![0,1].includes(t.published)||typeof t.name!=='string'||!t.name.trim()||t.name.length>200)fail('unavailable');
+ if(previous&&previous.eventId!==eventId||events.length!==Number(previous?.phase==='confirmed'))fail('conflict');
+ const confirmed=t.published===1&&t.last_day<today;
+ if((b.phase==='confirmed')!==confirmed||previous?.phase==='confirmed'&&!confirmed||previous?.phase==='confirmed'&&previous.actualDate!==t.last_day)fail('conflict');
+ const record={eventId,phase:b.phase,dutyRevision:b.expectedDutyRevision+1,memberIds:ids,memo,actualVersion:confirmed?(previous?.actualVersion??0)+1:0,actualDate:confirmed?t.last_day:null};
+ if(!revisionOk(record.dutyRevision)||!revisionOk(record.actualVersion))fail('invalid_input');
+ const response={operationId:b.operationId,tournamentId:tid,kind:'duty',dutyRevision:record.dutyRevision,phase:b.phase};
+ const link={operationId:b.operationId,tournamentId:tid,tournamentVersion:t.version,previousRevision:b.expectedDutyRevision,today,lastDay:t.last_day,actor,at,requestHash,previous,record,response};
+ if(confirmed){
+  // The old actual table allows 100 characters. Preserve its historical label
+  // where possible; the entry screen always uses the full canonical name.
+  const name=t.name.length<=100?t.name:t.name.slice(0,80)+'…'+eventId.slice(-16);
+  await changeTournamentInternal({db,verifiedLineSubject:sub,now,auditHmacKey,body:{action:'save',operationId:b.operationId,eventId,expectedVersion:record.actualVersion-1,date:t.last_day,name,memo,memberIds:ids}},link);
+  // The linked receipt and old actual/ticket journal are committed together.
+  // A replay of an unrelated legacy receipt cannot be reported as success.
+  const [,saved]=await batch(db,[authority(db,sub,actor),dutyReceiptQuery(db,b.operationId)]);
+  if(!saved.length)fail('result_unknown');
+  return dutyReplay(saved[0],actor,requestHash);
+ }
+ // Plan writes never create an actual event or ticket journal entry. All
+ // selected members must be current; confirmed corrections retain the
+ // existing actual writer's protection for historical inactive assignments.
+ const ss=[authority(db,sub,actor),...entryDutyGuards(db,link),guard(db,"NOT EXISTS(SELECT 1 FROM app_tournament_events WHERE event_id=?)",eventId),guard(db,"NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.member_id=j.value AND m.active=1))",JSON.stringify(ids)),entryDutyReceipt(db,link),guard(db,'changes()=1')];
+ try{await batch(db,ss);return response;}catch{
+  let saved;try{[,saved]=await batch(db,[authority(db,sub,actor),dutyReceiptQuery(db,b.operationId)]);}catch{fail('result_unknown');}
+  if(saved.length)return dutyReplay(saved[0],actor,requestHash);
+  fail('result_unknown');
+ }
 }
