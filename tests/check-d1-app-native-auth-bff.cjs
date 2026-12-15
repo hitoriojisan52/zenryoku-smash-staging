@@ -746,6 +746,13 @@ const {DatabaseSync}=require('node:sqlite');
    const menuHttp=e=>handleBusinessStage(new Request(stageOrigin+P+'tournament-entry/list',{method:'POST',headers:{...anonymous,origin:stageOrigin},body:'{}'}),e,{...optMenu,fetchImpl:noUpstream});
    assert.equal((await menuHttp(menuStage)).status,401);
    for(const flag of ['APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED','APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED'])assert.equal((await menuHttp({...menuStage,[flag]:'true'})).status,404);
+   // #1121 exact staged benefits policy: real outer Worker, anonymous
+   // requests and partial/invalid bindings cannot send or grant anything.
+   const benefitEnv={...menuStage,APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MY_SMASH_STORE_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:'2026-12-15T15:00:00.000Z'};
+   const benefitHttp=e=>handleBusinessStage(new Request(stageOrigin+P+'tournament-entry/list',{method:'POST',headers:{...anonymous,origin:stageOrigin},body:'{}'}),e,{...optMenu,entryStageBenefitsValidation:true,fetchImpl:noUpstream});
+   assert.equal((await menuHttp(benefitEnv)).status,404,'old build cannot activate new effects');
+   assert.equal((await benefitHttp(benefitEnv)).status,401);
+   for(const patch of [{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:undefined},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:'invalid'},{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'false'}])assert.equal((await benefitHttp({...benefitEnv,...patch})).status,404);
    const rec=menuRecords.map(x=>({...x})),alias=[],byVersion={},linked=new Map(),tasks=[],png=new Uint8Array(128);png.set([137,80,78,71,13,10,26,10]);const pngView=new DataView(png.buffer);pngView.setUint32(16,1200);pngView.setUint32(20,810);
    let serial=100,menuWrites=0,providerCalls=0,messageCalls=0;
    for(const v of [10,11,12,14,15]){byVersion[v]={};for(const [k,d] of Object.entries(rm.tabbedDefinitions(rm.STAGE_LIFF,tallFixture,v))){const id='richmenu-'+(++serial).toString(16).padStart(32,'0');rec.push({...d,richMenuId:id});byVersion[v][k]=id;alias.push({richMenuAliasId:rm.tabAlias(k,v),richMenuId:id});}}
