@@ -788,6 +788,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    if(noticeAccess&&(!c.membersEnabled||m?.active!==1||m.is_admin!==1))deny(403,'forbidden');
    if(m?.active!==1||(!c.participationEnabled&&m?.is_admin!==1)){if(c.membersEnabled&&liffPage)return redirect('/d1-app/liff/registration.html');deny(403,'forbidden');}
    if(screen){const role=await one(c,'SELECT m.member_id,m.active,m.is_admin,CASE WHEN '+effectiveDutySql(c.pinAuthorityEnabled===true)+' THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?',s.sub);if(!c.participationEnabled||role?.active!==1||role.member_id!==s.memberBinding||!(role.is_admin===1||role.duty===1)||['tournament','adminManagement'].includes(screen)&&role.is_admin!==1||screen==='tournament'&&!tournamentEnabled(env,c)||['cash','ledger','reimbursement'].includes(screen)&&!c.collectionEnabled||['ledger','reimbursement'].includes(screen)&&!c.ledgerEnabled)deny(403,'forbidden');}
+   if(screen==='tournament'&&entryEnabled(env,c)&&tournamentEnabled(env,c))return redirect('/d1-app/liff/tournament-entry.html?view=manage&returnTo=management');
    const shareLiff=liffPage&&s.source==='liff'&&m?.is_admin===1&&c.liffId;
    let html=liffPage?options.legacyAssets['live.html'].replaceAll('href="/d1-app/"','href="/d1-app/liff/"').replace('<body','<body data-liff-id="'+(shareLiff?c.liffId:'')+'"'):options.legacyAssets['live.html'];
    if(liffPage&&m.is_admin===1&&entryEnabled(env,c))html=entryManagementHtml(html);
