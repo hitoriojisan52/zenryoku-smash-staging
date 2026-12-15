@@ -13,7 +13,7 @@
  function render(){rows.replaceChildren();let earned=0,pending=0,group=null;for(const x of data.titles){const v=x.metric==='matches'?matches:x.metric==='pairs'?peers.size:x.progress,wait=(x.metric==='matches'||x.metric==='pairs')&&!complete,ok=!wait&&v!==null&&v>=x.threshold;if(ok)earned++;if(wait||v===null)pending++;
    if(x.category!==group){group=x.category;const label=el('p',group);label.className='smash-title-group';rows.append(label);}
    const r=el('div');r.className='smash-title-row'+(ok?' earned':'');r.append(el('strong',(ok?'✓ ':'')+x.name),el('span',wait?'集計途中':v===null?'準備中':ok?'獲得済み':'未獲得'),el('small',x.condition+' ／ '+(v===null?'未集計':v+' / '+x.threshold)));rows.append(r);}
-  count.textContent=earned+'/30'+(pending?'（一部未集計）':'');}
+  count.textContent=earned+'/'+data.titles.length+(pending?'（一部未集計）':'');}
  async function matchPages(g){for(let i=0;i<4&&!complete;i++){const old=cursor,v=await call('matches',{year:null,before:old,...(old===null?{}:{peerRevision:revision})});if(g!==serial||!enabled)return;
    if(v?.year!==null||!num(v.matches)||!Array.isArray(v.peers)||v.peers.length>1000||! /^[a-f0-9]{64}$/.test(v.peerRevision||'')||revision!==null&&v.peerRevision!==revision||v.nextBefore!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(v.nextBefore)||old!==null&&v.nextBefore>=old))throw Error();
    for(const p of v.peers){if(!/^[a-f0-9]{64}$/.test(p.peerKey||'')||!num(p.pairs))throw Error();if(p.pairs>0)peers.add(p.peerKey);}
