@@ -205,5 +205,12 @@ async function main(){
  const result=await runFor({env,authorize,proveMain,fetcher:fetch,report});
  console.log('PRODUCTION_NORMAL_READBACK_RESULT '+JSON.stringify(result));
 }
-if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_READBACK_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={versionChecks,supplementalChecks,allMatch,checkBindings,priorSuffix,authorization,run,packageDigest,assetDigest,packageBytes,expectedTag};
+// Preserve only established, finite diagnostic codes; never emit raw errors or provider text.
+function safeFailureCode(error){
+ const m=error?.message||'';
+ const v16=/^PRODUCTION_1121_READBACK_NO_GO_(?:APPROVAL|AUTH|AUTH_TERMINAL|CONFIG|ENVIRONMENT|EXCLUSIVE|GITHUB_READ|HTTP|HTTP_SCOPE|HTTP_UNKNOWN_NO_RETRY|MAIN|MODE|OBSERVATION_CHANGED|PERMIT|PRODUCTION|QUOTA_SCOPE|REST_BRACKET|REUSE|RUN|SOURCE|SOURCE_LOG|SOURCE_PERMIT|TARGET|VERSION|WINDOW)$/;
+ const deployment=/^PRODUCTION_NORMAL_DEPLOYMENT_NO_GO_ENTRY_1121_(?:BINDINGS|BOUNDARY|DEPLOYMENT_BOUNDARY|READBACK|ROLLBACK_SCOPE)$/;
+ return typeof m==='string'&&(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(m)||v16.test(m)||deployment.test(m))?m:'PRODUCTION_NORMAL_READBACK_NO_GO_UNKNOWN';
+}
+if(require.main===module)main().catch(e=>{console.error(safeFailureCode(e));process.exitCode=1});
+module.exports={safeFailureCode,versionChecks,supplementalChecks,allMatch,checkBindings,priorSuffix,authorization,run,packageDigest,assetDigest,packageBytes,expectedTag};
