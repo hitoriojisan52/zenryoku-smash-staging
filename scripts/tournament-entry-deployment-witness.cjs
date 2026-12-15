@@ -122,11 +122,27 @@ function verifyEntryStageBenefitsInitialReadback(before,after,plan){
  if(!Array.isArray(before.cron)||!Array.isArray(after.cron)||JSON.stringify(before.cron.slice().sort())!==JSON.stringify(after.cron.slice().sort())||canonicalList([...before.settings.bindings,...plan.bindings])!==canonicalList(after.settings.bindings))fail('BENEFITS_INITIAL_READBACK');
  return true;
 }
-// No live permit is present. A later separately reviewed owner-approved
-// release must pin its exact main parent, merge subject, activation window,
-// and anonymous recipient scope; a marker by itself never authorizes upload.
+// #1121 owner execution approval 7733397611; normal stage run 49530763368
+// observed the five anonymous counts. This is a one-shot configuration permit,
+// not an ordinary deploy flag. Fixed future JST midnight reward cutoff;
+// notification settings take effect on verified upload, no retrospective sends.
+// The existing runtime guards recheck counts, target, quota and exact parent.
 const ENTRY_BENEFITS_MARKER='approved-entry-benefits-initial-1121';
-const ENTRY_BENEFITS_INITIAL_APPROVAL=null;
+const ENTRY_BENEFITS_INITIAL_APPROVAL=Object.freeze({
+ "record": 7733397611,
+ "parent": "dd2a06c94f64e7b85a109aec2ef1b27a6add5494",
+ "subject": "approved-entry-benefits-initial-1121: #1121 stage notifications and rewards only",
+ "notBefore": "2026-12-15T13:20:00.000Z",
+ "expires": "2026-12-15T14:50:00.000Z",
+ "from": "2026-12-15T15:00:00.000Z",
+ "counts": Object.freeze({
+  "active": 14,
+  "admins": 4,
+  "applicationRecipients": 0,
+  "invalidRecipients": 0,
+  "currentOwners": 1
+ })
+});
 const entryBenefitsCountKeys=Object.freeze(['active','admins','applicationRecipients','invalidRecipients','currentOwners']);
 function entryBenefitsInitialRequest(env,mode,commitText='',now=new Date(),approved=ENTRY_BENEFITS_INITIAL_APPROVAL){
  const marker=env?.ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL;

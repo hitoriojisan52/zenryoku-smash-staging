@@ -149,11 +149,23 @@ const releaseMarker=w.ENTRY_BENEFITS_MARKER,releaseParent='a'.repeat(40),release
 const releaseEnv={GITHUB_REPOSITORY:'hitoriojisan52/zenryoku-smash-staging',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:'hitoriojisan52/zenryoku-smash-staging/.github/workflows/app-native-business-stage.yml@refs/heads/main',GITHUB_RUN_ID:'12345',GITHUB_SHA:'b'.repeat(40),GITHUB_EVENT_NAME:'push',GITHUB_ACTOR_ID:'357278270',ZS_APP_STAGE_MODE:'update-schedule',ZS_APP_STAGE_SETUP_ACTIVATION:'20261124-schedule-test-approved',ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL:releaseMarker};
 const releaseCounts={active:3,admins:1,applicationRecipients:1,invalidRecipients:0,currentOwners:1},releasePermit={record:123,parent:releaseParent,subject:releaseSubject,notBefore:'2026-12-15T11:00:00.000Z',expires:'2026-12-15T13:00:00.000Z',from,counts:releaseCounts},releaseCommit='tree '+'d'.repeat(40)+'\nparent '+releaseParent+'\nparent '+'c'.repeat(40)+'\n\n'+releaseSubject+'\n';
 assert.equal(w.entryBenefitsInitialRequest({...releaseEnv,ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL:''},'update-schedule',releaseCommit,initialNow,releasePermit),null);
-assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,initialNow),/BENEFITS_APPROVAL_REQUIRED/);
+assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,initialNow,null),/BENEFITS_APPROVAL_REQUIRED/);
 assert.deepEqual(w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,initialNow,releasePermit),releasePermit);
 for(const extra of [{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_ACTOR_ID:'0'},{GITHUB_REF:'refs/heads/production'},{ZS_APP_STAGE_ENTRY_REV4_SYNC:'old'},{ZS_RECEIPT_RECOVERY_DIAGNOSE:'old'}])assert.throws(()=>w.entryBenefitsInitialRequest({...releaseEnv,...extra},'update-schedule',releaseCommit,initialNow,releasePermit),/ENTRY_DEPLOYMENT_/);
 for(const changed of [releaseCommit.replace(releaseParent,'f'.repeat(40)),releaseCommit.replace(releaseSubject,'unrelated')])assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',changed,initialNow,releasePermit),/BENEFITS_APPROVAL_COMMIT/);
 assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',releaseCommit,new Date(releasePermit.expires),releasePermit),/BENEFITS_APPROVAL_WINDOW/);
+// Actual fixed permit uses only the reviewed anonymous aggregate, not a live DB.
+// A different parent, replay, expired window or changed count remains rejected.
+const fixedPermit={"record":7733397611,"parent":"dd2a06c94f64e7b85a109aec2ef1b27a6add5494","subject":"approved-entry-benefits-initial-1121: #1121 stage notifications and rewards only","notBefore":"2026-12-15T13:20:00.000Z","expires":"2026-12-15T14:50:00.000Z","from":"2026-12-15T15:00:00.000Z","counts":{"active":14,"admins":4,"applicationRecipients":0,"invalidRecipients":0,"currentOwners":1}};
+const fixedCommit='tree '+'d'.repeat(40)+'\nparent '+fixedPermit.parent+'\nparent '+'c'.repeat(40)+'\n\n'+fixedPermit.subject+'\n';
+const fixedNow=new Date('2026-12-15T13:30:00.000Z');
+assert.deepEqual(w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',fixedCommit,fixedNow),fixedPermit);
+assert.equal(w.entryBenefitsInitialRequest({...releaseEnv,ZS_APP_STAGE_ENTRY_BENEFITS_INITIAL:''},'update-schedule',fixedCommit,fixedNow),null);
+for(const at of [new Date('2026-12-15T13:19:59.999Z'),new Date(fixedPermit.expires),new Date(fixedPermit.from)])assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',fixedCommit,at),/BENEFITS_APPROVAL_WINDOW/);
+assert.throws(()=>w.entryBenefitsInitialRequest(releaseEnv,'update-schedule',fixedCommit.replace(fixedPermit.parent,'f'.repeat(40)),fixedNow),/BENEFITS_APPROVAL_COMMIT/);
+assert.throws(()=>w.entryBenefitsInitialRequest({...releaseEnv,GITHUB_RUN_ATTEMPT:'2'},'update-schedule',fixedCommit,fixedNow),/BENEFITS_APPROVAL_REQUIRED/);
+assert.equal(w.verifyEntryBenefitsRecipientScope([fixedPermit.counts],fixedPermit.counts),true);
+assert.throws(()=>w.verifyEntryBenefitsRecipientScope([{...fixedPermit.counts,applicationRecipients:1}],fixedPermit.counts),/BENEFITS_RECIPIENT_CHANGED/);
 assert.equal(w.verifyEntryBenefitsRecipientScope([releaseCounts],releaseCounts),true);
 assert.deepEqual(w.inspectEntryBenefitsRecipientScope([releaseCounts]),{counts:releaseCounts,eligible:true});
 const invalidCounts={...releaseCounts,invalidRecipients:1};
@@ -191,7 +203,7 @@ const rosterDb=new DatabaseSync(':memory:');try{
  assert.equal(rows()[0].invalidRecipients,1);
  assert.throws(()=>w.verifyEntryBenefitsRecipientScope(rows(),releaseCounts),/ENTRY_DEPLOYMENT_/);
 }finally{rosterDb.close();}
-console.log('PASS fixed stage benefit authorization: absent real permit, first main merge only, scope and window, anonymous SQL recipient proof');
+console.log('PASS fixed stage benefit authorization: absent/actual fixed permit, first main merge only, scope and window, anonymous SQL recipient proof');
 
 
 const legacy=deploy.expectedSchema(...Array(15).fill(true)),withEntry=deploy.expectedSchema(...Array(16).fill(true));
