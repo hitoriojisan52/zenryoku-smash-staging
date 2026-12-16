@@ -225,7 +225,10 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   db.exec('SAVEPOINT qr_origin_fixture');
   try{
    const practiceId='PR-SYN-QR-1140',subject='U'+'a'.repeat(32),now=new Date('2026-12-16T00:00:00Z');
-   db.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,remark,version) VALUES(?,'2099-01-01','架空体育館','09:00','12:00',3,1,'',1)").run(practiceId);
+   db.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,remark,version) VALUES(?,'2099-01-01','架空体育館','09:00','12:00',3,0,'',1)").run(practiceId);
+   const {confirmAppNativeSchedule}=await import(pathToFileURL(path.join(dir,base,'schedule-confirm.mjs')).href);
+   const confirmation=await confirmAppNativeSchedule({db:qrDb,verifiedLineSubject:subject,body:{practiceId,operationId:'OP-SYN-QR-1140-CONFIRM',expectedVersion:1},auditHmacKey:'b'.repeat(64),now});
+   assert.equal(confirmation.data.version,2);
    const ctx={db:qrDb,verifiedLineSubject:subject,body:{practiceId,operationId:'OP-SYN-QR-1140-01'},auditHmacKey:'b'.repeat(64),now};
    const links=()=>db.prepare('SELECT COUNT(*) AS n FROM guest_links WHERE practice_id=?').get(practiceId).n;
    const audit=()=>db.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE target_id=? AND operation='match.share.issue'").get(practiceId).n;
