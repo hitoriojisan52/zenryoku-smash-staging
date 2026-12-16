@@ -209,6 +209,51 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.equal((await call('/d1-app/v1/health')).status,503);
   db.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN-TEST','2026-12-05','初期残高',0,0,0,'opening','confirmed',1,'M-TEST')").run();
   db.prepare("UPDATE app_setup_state SET state='ready',opening_row_id='OPEN-TEST',generation=2,operation_id='OPEN-OP',updated_at='2026-12-05T10:01:00Z' WHERE singleton_key='app'").run();
+  // #1140: execute the actual shared QR module with each build's identity.
+  // Only fictional SQLite rows; rollback the whole scenario before other tests.
+  const stageMatch=await import(pathToFileURL(path.join(root,base,'match-native.mjs')).href);
+  const prodMatch=await import(pathToFileURL(path.join(dir,base,'match-native.mjs')).href);
+  const qrDb={
+   prepare(query){const bound=(...args)=>({
+    isRead:/^SELECT /i.test(query),
+    async first(){return db.prepare(query).get(...args)??null;},
+    async all(){return {success:true,results:db.prepare(query).all(...args)};},
+    async run(){return {success:true,meta:{changes:Number(db.prepare(query).run(...args).changes)}};}
+   });return {...bound(),bind:bound};},
+   async batch(stmts){db.exec('SAVEPOINT qr_batch');try{const out=[];for(const stmt of stmts)out.push(stmt.isRead?await stmt.all():await stmt.run());db.exec('RELEASE qr_batch');return out;}catch(e){db.exec('ROLLBACK TO qr_batch; RELEASE qr_batch');throw e;}}
+  };
+  db.exec('SAVEPOINT qr_origin_fixture');
+  try{
+   const practiceId='PR-SYN-QR-1140',subject='U'+'a'.repeat(32),now=new Date('2026-12-16T00:00:00Z');
+   db.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,remark,version) VALUES(?,'2099-01-01','架空体育館','09:00','12:00',3,1,'',1)").run(practiceId);
+   const ctx={db:qrDb,verifiedLineSubject:subject,body:{practiceId,operationId:'OP-SYN-QR-1140-01'},auditHmacKey:'b'.repeat(64),now};
+   const links=()=>db.prepare('SELECT COUNT(*) AS n FROM guest_links WHERE practice_id=?').get(practiceId).n;
+   const audit=()=>db.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE target_id=? AND operation='match.share.issue'").get(practiceId).n;
+   for(const [module,accepted,opposite] of [[stageMatch,stageOrigin,input.origin],[prodMatch,input.origin,stageOrigin]]){
+    for(const origin of [opposite,accepted+'/',accepted+':8443',accepted.replace('https:','http:'),accepted+'.evil.invalid','https://example.invalid',undefined]){
+     await assert.rejects(()=>module.issueMatchGuest({...ctx,origin,db:{prepare(){throw Error('DB access before origin rejection');}}}),e=>e.code==='unavailable',String(origin));
+    }
+   }
+   assert.equal(links(),0);assert.equal(audit(),0);
+   const prod=(await prodMatch.issueMatchGuest({...ctx,origin:input.origin})).data;
+   assert.equal(new URL(prod.url).origin,input.origin);
+   assert.equal(new URL(prod.url).pathname,'/d1-app/guest.html');
+   assert.match(new URL(prod.url).hash,/^#t=[0-9a-f]{64}$/);
+   assert.equal(Date.parse(prod.expiresAt)-now.getTime(),8*3600000);
+   assert.deepEqual((await prodMatch.issueMatchGuest({...ctx,origin:input.origin})).data,prod);
+   assert.equal(links(),1);assert.equal(audit(),1);
+   const token=new URL(prod.url).hash.slice(3);
+   const guest=(await prodMatch.readMatchGuest({db:qrDb,body:{token},now})).data;
+   assert.equal(guest.state,'not_created');assert.deepEqual(guest.rounds,[]);
+   assert.deepEqual(Object.keys(guest).sort(),['currentRound','expiresAt','practice','rounds','state']);
+   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM guest_links WHERE practice_id=?').all(practiceId)).includes(token));
+   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM operation_audit WHERE target_id=?').all(practiceId)).includes(token));
+   const stage=(await stageMatch.issueMatchGuest({...ctx,body:{...ctx.body,operationId:'OP-SYN-QR-1140-02'},origin:stageOrigin})).data;
+   assert.equal(new URL(stage.url).origin,stageOrigin);
+   assert.notEqual(stage.url,prod.url);assert.equal(links(),2);assert.equal(audit(),2);
+   await assert.rejects(()=>prodMatch.readMatchGuest({db:qrDb,body:{token},now:new Date(prod.expiresAt)}),e=>e.code==='forbidden');
+  }finally{db.exec('ROLLBACK TO qr_origin_fixture; RELEASE qr_origin_fixture');}
+  console.log('#1140 generated production/stage QR origin, uncreated match, exact replay, expiry and token privacy PASS');
   const health=await call('/d1-app/v1/health');assert.equal(health.status,200);const h=await health.json();assert.equal(h.service,'production-normal-candidate');assert.equal(h.businessEnabled,true);assert.equal(h.scheduleEnabled,true);assert.equal(h.developerEnabled,true);assert.equal(h.developerMasterEnabled,true);assert.equal(h.lastAccessEnabled,undefined);
   assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").get(),undefined);
   // The historical 59-table schema must not enable the new access flag.
