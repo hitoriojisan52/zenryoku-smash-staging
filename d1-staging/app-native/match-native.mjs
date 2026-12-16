@@ -2,6 +2,7 @@ import {effectiveDutySql} from './effective-role.mjs';
 /** App-native match domain using the existing MatchEngine. No legacy data import.
  * All state versions, pointer, roster fence and audits commit in one D1 batch. */
 import Core from './match-engine.mjs';
+import {runtimeOriginMatches} from './runtime-identity.mjs';
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 export const matchErrorDetails=Object.freeze(['MATCH_INVALID_ROSTER','MATCH_INVALID_COURTS','MATCH_INVALID_GROUP','MATCH_INVALID_LOOKAHEAD','MATCH_GROUP_INFEASIBLE','MATCH_NO_FEASIBLE_MATCH','MATCH_NO_NEXT_ROUND','MATCH_LINEUP_PARTICIPANT','MATCH_LINEUP_COURT','MATCH_LINEUP_GROUP','MATCH_LINEUP_DUPLICATE','MATCH_INVALID_LINEUP','MATCH_INVALID_STATE','MATCH_VERSION_CONFLICT','MATCH_UNDO_NOT_ALLOWED','MATCH_OP_ID_REUSE','MATCH_BAD_REQUEST','MATCH_NOT_FOUND','MATCH_NOT_CREATED','MATCH_ALREADY_CREATED','MATCH_DATA_UNVERIFIED','MATCH_CAPACITY','MATCH_SHARE_LIMIT','MATCH_SHARE_EXPIRED','MATCH_RESTORE_ROSTER','MATCH_RESTORE_EXISTING','MATCH_RESTORE_UNAVAILABLE']);
 const fail=(c,detail)=>{const e=new ScheduleWriteError(c);if(matchErrorDetails.includes(detail))e.detail=detail;throw e;};
@@ -184,7 +185,7 @@ const guestPracticeGuard=(db,id)=>guard(db,"EXISTS(SELECT 1 FROM practices WHERE
 export async function issueMatchGuest({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,origin}={}){
  exact(b,['practiceId','operationId']);if(!idOk(b.practiceId)||!opOk(b.operationId))fail('invalid_input');
  let dest;try{dest=new URL(origin);}catch{fail('unavailable');}
- if(dest.protocol!=='https:'||dest.origin!==origin||!dest.hostname.startsWith('zenryoku-smash-app-native-business-stage.')||!dest.hostname.endsWith('.workers.dev'))fail('unavailable');
+ if(dest.protocol!=='https:'||dest.origin!==origin||!runtimeOriginMatches(origin))fail('unavailable');
  const m=await actor(db,sub),id=b.practiceId,operation='match.share.issue',at=now.toISOString();
  // Domain-separated HMAC derives a repeatable, unguessable token without storing it.
  const token=await appNativeHashRequest(auditHmacKey,['match.guest.bearer.v1',origin,m.member_id,id,b.operationId]);

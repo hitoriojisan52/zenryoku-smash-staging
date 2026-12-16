@@ -2,6 +2,8 @@
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
+- **#1140 閲覧QR本番環境判定 GEN1**：[障害・本人承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1140)、[専用PR #1141](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1141)、基準main `9b8636d775b95f6866f4a53d77472f4005c69809`。共通runtime-identityの固定origin判定をQR発行で再利用し、環境間・第三者URLを拒否。認証/CSRF/権限/8時間/上限/監査/同一操作ID/秘匿/UI/DB/本番・既存ゲート不変。初回CIで架空日程直接有効化と索引不足を検出し、既存日程確定関数と本索引へ是正。既存本番生成テストで未作成・両環境・再照合・期限/秘匿を回帰、既存BFF回帰も実施。最新CI/独立Codex評価/最終差分独立保全・統合/検証配備前。#1121固定V16/本番操作/実データ非変更。次は最新headの検証・指摘是正・統合可能性照合。
+
 - **#1121 GEN60**：#1139 GEN59全CI 3/3成功、Codex再評価P1 4935818439（source job終了後の遅延有効化）。保持V16専用rollbackのみ、失敗した復旧run/job/元upload/audit/別本人approval・permitに追加の不変owner観測記録IDを固定し、実配備hash・時刻・版・対象・時系列を二重の安定した本番読取で照合。実job終了時刻の改変禁止。既存通常rollback/前進境界/無料枠/非再送不変、遅延時も別本番承認必須。実本番操作なし。最新CI/独立再評価・保全・統合/検証配備を確認するまで未完成。
 
 - **#1121 GEN59**：GEN58 #1139 の固定基準から、旧#60 uploadと新規retained activationの別run証跡を検証する専用rollback契約を追加。既存v16_rollbackの別kind・本人approval/permit・元監査・新run/job/intent/ACKまたは明示失敗・全履歴・両不変版・schema/strict V15 settings・quota/REST/非再送。従来の同一run rollback契約は不変。実行は別承認、実本番未変更。最新CI・独立評価・独立保全・統合/検証配備を確認するまで未完成。
