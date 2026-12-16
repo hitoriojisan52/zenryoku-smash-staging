@@ -310,6 +310,7 @@ const {DatabaseSync}=require('node:sqlite');
     "developer/passphrase-change",
     "developer/passphrase-status",
     "developer/pin-change",
+    "developer/role-switch",
     "developer/system-status",
     "expense",
     "finance/recovery-close",

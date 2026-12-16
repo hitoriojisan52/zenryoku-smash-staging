@@ -54,3 +54,6 @@
 
 ## #838 任意領収書の監査分類（候補・未配備）
 新規 receipt/optional-stage は receipt.optional.stage と receipt.optional.ready を core/finance へ投影する。準備・保存済み準備を添付完了とみなさない。receipt/optional-attach の確定は既存 receipt.claim + receipt.attach を同一batchに記録する。準備失敗・期限切れ・応答消失を成功と表示しない。ファイルID、ticket、hash、原本JSONは返さない。ルート棚卸しと架空投影回帰を更新。実配備witnessと旧pending整理は別判定。
+
+## #1144 権限切替画面の監査分類（候補・未配備）
+`developer/role-switch` の status は本人の現在権限読取、begin は期限付き確認の準備、confirm は既存 `developer.self_role` の確定操作。LINEと同じpin state/試行イベント/操作監査の原子batchを使用し、別の履歴や成功扱いを追加しない。成功時だけ既存 `developer.self_role` をcoreへ投影し、開始/失敗/期限切れ/ロック/結果不明は成功として投影しない。パスフレーズ・セッション・ticket・event hashは既存の非公開扱い、履歴にはfrom/to/versionの既存投影のみ。ルート静的棚卸しを更新する。実配備・本番は別判定。
