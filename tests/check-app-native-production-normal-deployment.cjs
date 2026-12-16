@@ -579,6 +579,46 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   await assert.rejects(run,/REPEAT_NO_RETRY/);
  }
  console.log('PRODUCTION_V16_ORDINARY_RETAIN_OFFLINE: exact V16+ binding preservation, post-boundary update, rollback reconstruction, quota and no-retry PASS');
+ // ACKed candidate from a previous terminal run: no new upload, even hours later.
+ const resumeAt=retainCreatedAt+3600000,resumeDeployedAt=resumeAt+2000;
+ const resumeWitness={revision:retainRevision,activationAt:boundary1121,sourceVersionHash:retainPins.activeVersionHash,sourceDeploymentHash:retainPins.activeDeploymentHash,packageDigest:retainPack.digest,assetDigest:retainPack.pdf.digest,bytes:retainPack.bytes,createdVersionHash:retainObserved.versionHash,uploadIntentAt:retainStart,endedAt:retainCreatedAt+1000};
+ const resumeBefore={...retainCreated,now:resumeAt};
+ const resumeArgs={...retainArgs,observation:resumeBefore,witness:resumeWitness};
+ const resumePlan=pub.prepareOffline1121RetainResume(resumeArgs);
+ assert.equal(resumePlan.path,'workers/scripts/zenryoku-smash-app-prd/deployments');assert.equal(resumePlan.form,undefined);
+ const resumeHistory=[di(23,resumeDeployedAt,784),...laterHistory],resumeAfter={...retainAfter,deployments:deps(resumeHistory),now:resumeDeployedAt};
+ const resumed=pub.verifyOffline1121RetainActivation({plan:resumePlan,observation:resumeAfter,notBefore:resumeAt});
+ assert.equal(resumed.activeVersion,23);assert.equal(resumed.versionHash,resumeWitness.createdVersionHash);
+ for(const patch of [{created:{...retainVersion,created_on:new Date(retainStart-1000).toISOString()}},{created:{...retainVersion,annotations:{'workers/tag':'wrong'}}},{createdBindings:retainOld},{versions:vi([24,23,...retainBefore.versions.result.map(v=>v.number)])},{deployments:resumeAfter.deployments},{settings:{bindings:laterBindings}},{schedules:entryAfter.schedules},{schema:publicBefore.schema}]){
+  assert.throws(()=>pub.prepareOffline1121RetainResume({...resumeArgs,observation:{...resumeBefore,...patch}}));
+ }
+ for(const patch of [{createdVersionHash:'0'.repeat(64)},{packageDigest:'0'.repeat(64)},{bytes:1},{endedAt:retainStart},{activationAt:'2030-01-02T15:00:00.000Z'}])assert.throws(()=>pub.prepareOffline1121RetainResume({...resumeArgs,witness:{...resumeWitness,...patch}}));
+ const resumeSource={...retainSource,startedAt:resumeAt,uploadIntentAt:retainStart,deployIntentAt:resumeAt,endedAt:resumeDeployedAt,deploymentHash:resumed.deploymentHash};
+ const resumedRollback=pub.prepareOffline1121RetainRollbackFromObservation({...retainArgs,observation:resumeAfter,priorVersion:retainPrior,priorActiveVersion:retainPrior,source:resumeSource,resumeWitness});
+ const resumeRolled={...retainRolled,deployments:deps([di(22,resumeDeployedAt+1000,785),...resumeHistory]),now:resumeDeployedAt+1000};
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:resumedRollback.plan,observation:resumeRolled,notBefore:resumeDeployedAt}).activeVersion,22);
+ assert.throws(()=>pub.prepareOffline1121RetainRollbackFromObservation({...retainArgs,observation:resumeAfter,priorVersion:retainPrior,priorActiveVersion:retainPrior,source:resumeSource}));
+ const {createOffline1121RetainResumeSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+ for(const scenario of ['success','deny-deploy','quota-denied','unknown-deploy','binding-drift','history-drift','rest-reset-zero']){
+  let tick=resumeAt;const writes=[],permits=[],reports=[];
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const measure=async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:scenario==='quota-denied'?5000000:200,rowsWritten:10,withinReserve:scenario!=='quota-denied'},worker:{observedAt,day,requests:10,withinReserve:true}}};
+  const run=createOffline1121RetainResumeSequence({...retainArgs,retainResume:resumeWitness,authorize,measure,clock:()=>tick,report:(phase,data)=>reports.push({phase,data}),
+   authorizeEntryMutation:async(phase,w)=>{permits.push(phase);assert.equal(phase,'DEPLOY');assert.equal(w.createdVersionHash,resumeWitness.createdVersionHash);return scenario!=='deny-deploy';},
+   readBefore:async()=>scenario==='binding-drift'?{...resumeBefore,createdBindings:retainOld}:scenario==='history-drift'?{...resumeBefore,deployments:resumeAfter.deployments}:resumeBefore,
+   readCreated:async()=>assert.fail('upload readback forbidden'),readAfter:async()=>resumeAfter,
+   request:async(url,o,kind)=>{assert.equal(kind,'PUBLIC_DEPLOY');assert.equal(o.method,'POST');assert.equal(o.body,resumePlan.body);writes.push('DEPLOY');tick=resumeDeployedAt;
+    if(scenario==='unknown-deploy')throw Error('UNKNOWN');
+    return Response.json({success:true,errors:[],result:{id:resumeHistory[0].id}},{headers:scenario==='rest-reset-zero'?{'ratelimit':'"svc";r=179999;t=0','ratelimit-policy':'"svc";q=180000;w=300'}:{}});},
+   publicGet:async(url)=>url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}):Response.json({ok:false,error:'unauthorized'},{status:401}),
+   fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:tick}),reserve:()=>true});
+  if(scenario==='success'){const v=await run();assert.equal(v.state,'entry-1121-retain-resume-offline-verified');assert.equal(v.versionUploads,0);assert.equal(v.deploymentPosts,1);assert.equal(v.configurationWrites,0);assert.equal(v.rowsWritten,0);assert.deepEqual(permits,['DEPLOY']);}else await assert.rejects(run);
+  assert.deepEqual(writes,['success','unknown-deploy','rest-reset-zero'].includes(scenario)?['DEPLOY']:[]);
+  if(scenario!=='success'&&writes.length)assert.ok(reports.some(x=>x.phase==='PUBLIC_STOP_NO_RETRY'&&x.data.retryAllowed===false));
+  await assert.rejects(run,/REPEAT_NO_RETRY/);
+ }
+ console.log('PRODUCTION_V16_ORDINARY_RESUME: retained immutable candidate, delayed activation, separate rollback, exact single deploy and no retry PASS');
+
 
  // Same two-mutation bounded executor, with entirely fake I/O, no credentialed CLI path.
  const {createOffline1121UpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
