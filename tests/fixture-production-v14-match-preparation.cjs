@@ -42,8 +42,9 @@ function controls(scope,operation,clock,fault,source={},connected=false){
  let uploadLog=null,resumeLog=null;
  if(resuming){
   const f=Object.fromEntries(['uploadRunId','uploadJobId','uploadApprovalId','uploadPermitId','createdVersionHash','sourcePackageDigest','sourcePackageBytes'].map(k=>[k,source[k]]));
-  const old={...scope,revision:applicationRevision,workflowId,runNumber:59,targetHash:scope.targetHash??targetHash};
-  records['/actions/runs/'+f.uploadRunId]={...run,id:f.uploadRunId,run_number:59,head_sha:applicationRevision,created_at:iso(-720000),updated_at:iso(-700000),status:'completed',conclusion:fault==='upload-run-success'?'success':'failure'};
+  const uploadNumber=operation==='v16_ordinary_resume'&&fault!=='intervening-run'?60:59;
+  const old={...scope,revision:applicationRevision,workflowId,runNumber:uploadNumber,targetHash:scope.targetHash??targetHash};
+  records['/actions/runs/'+f.uploadRunId]={...run,id:f.uploadRunId,run_number:uploadNumber,head_sha:applicationRevision,created_at:iso(-720000),updated_at:iso(-700000),status:'completed',conclusion:fault==='upload-run-success'?'success':'failure'};
   records['/actions/jobs/'+f.uploadJobId]={id:f.uploadJobId,run_id:f.uploadRunId,run_attempt:fault==='upload-retry'?2:1,head_sha:applicationRevision,name:'deploy_closed',status:'completed',conclusion:'failure',started_at:iso(-710000),completed_at:iso(-700100)};
   records['/issues/comments/'+f.uploadApprovalId]=comment(f.uploadApprovalId,{...old,kind:'zs-prod-v16-ordinary-retain-approval-v1'},iso(-730000));
   records['/issues/comments/'+f.uploadPermitId]=comment(f.uploadPermitId,{...old,kind:'zs-prod-v16-ordinary-retain-permit-v1',approvalRecord:f.uploadApprovalId,validUntil:iso(-600000)},iso(-725000));
@@ -278,7 +279,7 @@ async function retainAuthorizationRegression(){
   if(fault)await assert.rejects(auth);else assert.equal(await auth(),true);
  }
  const uploaded={uploadRunId:90000301,uploadJobId:90000302,uploadApprovalId:90000303,uploadPermitId:90000304,createdVersionHash:'1'.repeat(64),sourcePackageDigest:'3'.repeat(64),sourcePackageBytes:7853436};
- for(const fault of [null,'other-owner','no-review','parallel','upload-run-success','upload-retry','upload-edited','upload-wrong-approval','upload-wrong-ack','upload-quota-reason','upload-deploy-intent']){
+ for(const fault of [null,'other-owner','no-review','parallel','upload-run-success','upload-retry','upload-edited','upload-wrong-approval','upload-wrong-ack','upload-quota-reason','upload-deploy-intent','intervening-run']){
   const f=controls({...scope,revision:'e'.repeat(40)},'v16_ordinary_resume',clock,fault,uploaded,true),auth=await live.connectedV14MatchAuthorization(f.options);
   if(fault)await assert.rejects(auth);else{assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);f.mainChanged();await assert.rejects(auth);}
  }
