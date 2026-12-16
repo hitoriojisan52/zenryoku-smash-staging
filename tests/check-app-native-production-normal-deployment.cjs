@@ -524,6 +524,62 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  }
  console.log('PRODUCTION_1121_OFFLINE_ROLLBACK_RECONSTRUCTED: exact historical versions, source commitments, late switch recovery-only, new approval required PASS');
  console.log('PRODUCTION_1121_OFFLINE_TRANSITION: exact predecessor, four additions, inherited secrets, immutable version rollback, cutoff and old mode isolation PASS');
+ // V16+ ordinary update must retain the four already-active benefit flags.
+ // Use a complete V16-shaped predecessor and exercise after the reward date.
+ const retainRevision='1'.repeat(40),retainCode=code1121+'\n// subsequent code-only fixture';
+ const retainOld=[...bindings1121,{name:'APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED',type:'plain_text',text:'true'}].sort((a,b)=>a.name.localeCompare(b.name));
+ const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+ const retainPrior={...version1121,annotations:{'workers/tag':'zs-entry-offline-'+hash(pack1121.digest+'\n'+pack1121.pdf.digest+'\n'+hash(JSON.stringify(canonical(retainOld)))).slice(0,40)},resources:{bindings:retainOld}};
+ const retainStart=cutoff1121+5000,retainCreatedAt=retainStart+1000,retainDeployAt=retainStart+2000;
+ const retainBefore={...after1121,created:undefined,createdBindings:undefined,version:retainPrior,activeVersion:retainPrior,bindings:retainOld,settings:{bindings:retainOld},now:retainStart};
+ const retainPins={...laterPins,sourceRevision:laterRevision,activeNumber:22,activeVersionHash:require('../scripts/app-native-production-version-reset.cjs').versionHash(retainPrior.id),activeDeploymentHash:require('../scripts/app-native-production-initialization-package.cjs').deploymentCommitment(laterHistory[0].id),packageDigest:pack1121.digest,versionCount:retainBefore.versions.result.length,deploymentCount:retainBefore.deployments.result.deployments.length,nrRefreshTransition:'retain'};
+ const retainPack={...pack1121,modules:{[module1121]:retainCode},bytes:Buffer.byteLength(retainCode),digest:hash(retainCode)};
+ const retainArgs={...args1121,input:{...args1121.input,revision:retainRevision},before:retainBefore,pack:retainPack,pins:retainPins};
+ const retainProof=pub.prepareOffline1121RetainPreflight(retainArgs);
+ assert.deepEqual(retainProof.changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
+ const retainUpload=pub.prepareOffline1121RetainUpload(retainArgs),retainMeta=JSON.parse(await retainUpload.form.get('metadata').text());
+ const retainedBindings=retainOld.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:retainRevision}:b);
+ assert.equal(retainMeta.main_module,module1121);assert.equal(retainMeta.keep_assets,true);assert.deepEqual(retainMeta.bindings.filter(b=>b.type!=='inherit'),retainedBindings.filter(b=>b.type!=='secret_text'));
+ assert.equal(retainMeta.bindings.filter(b=>b.type==='inherit').length,7);
+ for(const patch of [{bindings:retainOld.filter(b=>b.name!=='APP_NATIVE_MY_SMASH_SAMPLES_ENABLED')},{bindings:retainOld.map(b=>b.name==='APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM'?{...b,text:'2030-01-02T15:00:00.000Z'}:b)},{schedules:entryAfter.schedules},{schema:publicBefore.schema},{version:{...retainPrior,main_module:entryReleaseModuleName}},{settings:{bindings:laterBindings}}])assert.throws(()=>pub.prepareOffline1121RetainUpload({...retainArgs,before:{...retainBefore,...patch}}));
+ assert.throws(()=>pub.prepareOffline1121Upload(retainArgs));
+ assert.throws(()=>pub.prepareOfflineEntryOrdinaryUpload(retainArgs));
+ const retainVersion={...retainPrior,id:vId(23),number:23,created_on:new Date(retainCreatedAt).toISOString(),annotations:{'workers/tag':retainUpload.tag},modules:retainPrior.modules.map(m=>({...m,content_base64:Buffer.from(retainCode).toString('base64')})),resources:{bindings:retainedBindings}};
+ const retainCreated={...retainBefore,created:retainVersion,createdBindings:retainedBindings,versions:vi([23,...retainBefore.versions.result.map(v=>v.number)]),now:retainCreatedAt};
+ const retainHistory=[di(23,retainDeployAt,782),...laterHistory],retainAfter={...retainCreated,version:retainVersion,activeVersion:retainVersion,bindings:retainedBindings,settings:{bindings:retainedBindings},deployments:deps(retainHistory),now:retainDeployAt};
+ assert.equal(pub.verifyOffline1121RetainCreated({candidate:retainUpload,observation:retainCreated}).createdVersion,23);
+ assert.throws(()=>pub.verifyOffline1121Created({candidate:retainUpload,observation:retainCreated}));
+ assert.throws(()=>pub.verifyOffline1121RetainCreated({candidate:retainUpload,observation:{...retainCreated,createdBindings:retainOld}}));
+ const retainActivation=pub.prepareOffline1121RetainActivation({candidate:retainUpload,observation:retainCreated});
+ const retainObserved=pub.verifyOffline1121RetainActivation({plan:retainActivation,observation:retainAfter,notBefore:retainCreatedAt});
+ assert.equal(retainObserved.activeVersion,23);
+ const retainRolled={...retainBefore,versions:retainCreated.versions,deployments:deps([di(22,retainDeployAt+1000,783),...retainHistory]),now:retainDeployAt+1000};
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:retainObserved.rollbackPlan,observation:retainRolled,notBefore:retainDeployAt}).activeVersion,22);
+ const retainSource={runId:201,jobId:202,revision:retainRevision,activationAt:boundary1121,priorVersionHash:retainPins.activeVersionHash,priorDeploymentHash:retainPins.activeDeploymentHash,createdVersionHash:retainObserved.versionHash,deploymentHash:retainObserved.deploymentHash,packageDigest:retainPack.digest,assetDigest:retainPack.pdf.digest,startedAt:retainStart,uploadIntentAt:retainStart,deployIntentAt:retainCreatedAt,endedAt:retainDeployAt};
+ const restored=pub.prepareOffline1121RetainRollbackFromObservation({...retainArgs,observation:retainAfter,priorVersion:retainPrior,priorActiveVersion:retainPrior,source:retainSource});
+ assert.equal(restored.newApprovalRequired,true);assert.equal(restored.remoteAuthorized,false);
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:restored.plan,observation:retainRolled,notBefore:retainDeployAt}).activeVersion,22);
+ assert.throws(()=>pub.prepareOffline1121RetainRollbackFromObservation({...retainArgs,observation:retainAfter,priorVersion:retainPrior,priorActiveVersion:retainPrior,source:{...retainSource,deploymentHash:'0'.repeat(64)}}));
+ const {createOffline1121RetainUpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
+ for(const scenario of ['success','deny-upload','deny-deploy','quota-denied','unknown-upload','unknown-deploy','binding-drift']){
+  let tick=retainStart;const writes=[],permits=[],reports=[];
+  const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const measure=async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:scenario==='quota-denied'?5000000:200,rowsWritten:10,withinReserve:scenario!=='quota-denied'},worker:{observedAt,day,requests:10,withinReserve:true}}};
+  const run=createOffline1121RetainUpdateSequence({...retainArgs,authorize,measure,clock:()=>tick,report:(phase,data)=>reports.push({phase,data}),
+   authorizeEntryMutation:async(phase,w)=>{permits.push(phase);assert.equal(w.packageDigest,retainPack.digest);assert.equal(w.activationAt,boundary1121);return !(scenario==='deny-upload'&&phase==='UPLOAD'||scenario==='deny-deploy'&&phase==='DEPLOY')},
+   readBefore:async()=>retainBefore,readCreated:async()=>scenario==='binding-drift'?{...retainCreated,createdBindings:retainOld}:retainCreated,readAfter:async()=>retainAfter,
+   request:async(url,o,kind)=>{assert.equal(o.method,'POST');if(kind==='PUBLIC_UPLOAD'){writes.push('UPLOAD');assert.deepEqual(JSON.parse(await o.body.get('metadata').text()),retainMeta);tick=retainCreatedAt;if(scenario==='unknown-upload')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:vId(23),number:23}});}
+    assert.equal(kind,'PUBLIC_DEPLOY');writes.push('DEPLOY');assert.deepEqual(JSON.parse(o.body),{strategy:'percentage',versions:[{version_id:vId(23),percentage:100}]});tick=retainDeployAt;if(scenario==='unknown-deploy')throw Error('UNKNOWN');return Response.json({success:true,errors:[],result:{id:retainHistory[0].id}});},
+   publicGet:async(url)=>url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}):Response.json({ok:false,error:'unauthorized'},{status:401}),
+   fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:tick}),reserve:()=>true});
+  if(scenario==='success'){const v=await run();assert.equal(v.state,'entry-1121-retain-update-offline-verified');assert.equal(v.versionBindingAdditions,0);assert.equal(v.configurationWrites,0);assert.equal(v.rowsWritten,0);assert.deepEqual(permits,['UPLOAD','DEPLOY']);}
+  else await assert.rejects(run);
+  assert.deepEqual(writes,['deny-upload','quota-denied'].includes(scenario)?[]:['deny-deploy','unknown-upload','binding-drift'].includes(scenario)?['UPLOAD']:['UPLOAD','DEPLOY']);
+  if(scenario!=='success'&&writes.length)assert.ok(reports.some(x=>x.phase==='PUBLIC_STOP_NO_RETRY'&&x.data.retryAllowed===false));
+  await assert.rejects(run,/REPEAT_NO_RETRY/);
+ }
+ console.log('PRODUCTION_V16_ORDINARY_RETAIN_OFFLINE: exact V16+ binding preservation, post-boundary update, rollback reconstruction, quota and no-retry PASS');
+
  // Same two-mutation bounded executor, with entirely fake I/O, no credentialed CLI path.
  const {createOffline1121UpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
  for(const scenario of ['success','deny-upload','deny-deploy','unknown-upload','unknown-deploy','cron-drift','quota-denied','reserve-denied','deadline']){
@@ -575,6 +631,7 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   await assert.rejects(run,/REPEAT_NO_RETRY/);
  }
  await require('./fixture-production-v14-match-preparation.cjs')({...laterArgs,created:laterCreated,after:laterAfter,rolled:laterRolled,vi,di,deps});
+ await require('./fixture-production-v14-match-preparation.cjs').retainAuthorizationRegression();
  require('./check-production-v14-match-workflow.cjs');
  console.log('PRODUCTION_ENTRY_ORDINARY_UPDATE_OFFLINE: shared bounded code-only update, exact retained entry module/schema/Cron, rollback, distinct mode, no configuration/DB writes PASS');
 

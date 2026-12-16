@@ -23,7 +23,7 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-github-token-only'};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),...(connected?{v14_match_operation:operation}:{ordinary_public_update:'true'})},ref:'main'};
  const scopeFields={...scope,...source,revision,workflowId,runNumber:fault==='replayed-run'?runNumber-1:runNumber,targetHash:scope.targetHash??targetHash};
- const kind=operation.startsWith('v16_')?'zs-prod-1121-v16-'+operation.slice(4):(connected?'zs-prod-1091-v14-':'zs-prod-1091-offline-v14-')+operation,at=clock(),iso=ms=>new Date(at+ms).toISOString();
+ const kind=operation==='v16_ordinary'?'zs-prod-v16-ordinary-retain':operation==='v16_ordinary_rollback'?'zs-prod-v16-ordinary-retain-rollback':operation.startsWith('v16_')?'zs-prod-1121-v16-'+operation.slice(4):(connected?'zs-prod-1091-v14-':'zs-prod-1091-offline-v14-')+operation,at=clock(),iso=ms=>new Date(at+ms).toISOString();
  const person={id:ownerId,login:owner,type:'User'};
  const comment=(id,body,created_at)=>({id,body:JSON.stringify(body),created_at,updated_at:created_at,author_association:'OWNER',user:fault==='other-owner'?{...person,id:123}:person,issue_url:'https://api.github.com/repos/'+repo+'/issues/517'});
  const run={id:runId,run_number:runNumber,run_attempt:1,workflow_id:workflowId,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:person,triggering_actor:fault==='other-executor'?{...person,id:123}:person,repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:iso(-100)};
@@ -33,7 +33,7 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   ['/actions/runs/'+runId]:run,
   '/branches/production':{protected:fault!=='unprotected',commit:{sha:fault==='ref-drift'?'e'.repeat(40):previousProductionRevision}}
  };
- if(['rollback','v16_rollback'].includes(operation)){
+ if(['rollback','v16_rollback','v16_ordinary_rollback'].includes(operation)){
   records['/actions/runs/'+source.sourceRunId]={...run,id:source.sourceRunId,run_number:60,head_sha:source.sourceExecutionRevision??revision,created_at:iso(-900),updated_at:iso(-380),path:fault==='other-source-workflow'?workflow+'.other':workflow,status:'completed',conclusion:source.sourceConclusion};
   records['/actions/jobs/'+source.sourceJobId]={id:source.sourceJobId,run_id:source.sourceRunId,run_attempt:1,name:'deploy_closed',status:'completed',
    conclusion:fault==='failed-source'?'failure':source.sourceConclusion,head_sha:source.sourceExecutionRevision??revision,started_at:iso(-800),completed_at:iso(-400)};
@@ -50,11 +50,11 @@ function controls(scope,operation,clock,fault,source={},connected=false){
  }
  let main=true;
  return {options:{env,event,clock,proveMain:async sha=>main&&sha===revision,fetcher:async url=>{
-   if(connected&&operation==='v16_rollback'){
+   if(connected&&['v16_rollback','v16_ordinary_rollback'].includes(operation)){
     if(url==='https://fixture.actions.githubusercontent.com/source'){
      const base={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:source.sourcePackageDigest,assetDigest:scope.assetDigest};
      const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ';
-     const lines=[prefix+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({...base,intentAt:at-760,activationAt:scope.activationAt}),prefix+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:source.sourceVersionHash}),prefix+'V16_MATCH_DEPLOY_AUTHORIZED '+JSON.stringify({runId:source.sourceRunId,executionRevision:source.sourceExecutionRevision,applicationRevision,...base,createdVersionHash:source.sourceVersionHash,activationAt:scope.activationAt,intentAt:at-700}),prefix+'PUBLIC_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:fault==='wrong-ack'?'0'.repeat(64):source.sourceDeploymentHash})];
+     const lines=[prefix+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({...base,intentAt:at-760,activationAt:scope.activationAt}),prefix+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:source.sourceVersionHash}),prefix+(operation==='v16_ordinary_rollback'?'V16_ORDINARY_DEPLOY_AUTHORIZED ':'V16_MATCH_DEPLOY_AUTHORIZED ')+JSON.stringify({runId:source.sourceRunId,executionRevision:source.sourceExecutionRevision,applicationRevision,...base,createdVersionHash:source.sourceVersionHash,activationAt:scope.activationAt,intentAt:at-700}),prefix+'PUBLIC_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:fault==='wrong-ack'?'0'.repeat(64):source.sourceDeploymentHash})];
      return new Response(fault==='no-intent'?'wrong source':lines.join('\n'));
     }
     if(url.endsWith('/actions/jobs/'+source.sourceJobId+'/logs'))return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/source'}});
@@ -229,4 +229,24 @@ module.exports=async function testV14MatchPreparation({input,workerId,pack,befor
  console.log('PRODUCTION_1091_V14_PREPARATION_OFFLINE: fixed V14 and protected V13, distinct owner/run, bounded code-only update and V14 restoration, quota/drift/no replay PASS');
 };
 
+// Actual owner-gated authorization, no pin emulation and no live calls.
+async function retainAuthorizationRegression(){
+ const scope={...v14,applicationRevision:'d'.repeat(40),revision:'d'.repeat(40),priorRevision:'8ba56194bc7d87e05bd2fb8e836c44bb78d9de25',activeNumber:16,versionCount:15,deploymentCount:14,activationAt:'2026-12-16T15:00:00.000Z'};
+ const clock=()=>Date.parse('2026-12-17T01:00:00.000Z');
+ for(const fault of [null,'other-owner','other-executor','replayed-run','expired','unprotected','ref-drift','environment-bypass','no-review','parallel']){
+  const f=controls(scope,'v16_ordinary',clock,fault,{},true),auth=await live.connectedV14MatchAuthorization(f.options);
+  if(fault)await assert.rejects(auth);
+  else{assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);f.mainChanged();await assert.rejects(auth,/MAIN_CHANGED/);}
+ }
+ for(const changed of [{activationAt:'2026-12-17T15:00:00.000Z'},{activeNumber:15,versionCount:14,deploymentCount:13},{applicationRevision:'e'.repeat(40)}]){
+  const f=controls({...scope,...changed},'v16_ordinary',clock,null,{},true),auth=await live.connectedV14MatchAuthorization(f.options);await assert.rejects(auth);
+ }
+ const src={sourceRunId:90000201,sourceJobId:90000202,sourceConclusion:'success',sourceExecutionRevision:scope.applicationRevision,sourceVersionHash:'1'.repeat(64),sourceDeploymentHash:'2'.repeat(64),sourcePackageDigest:'3'.repeat(64)};
+ for(const fault of [null,'no-intent','wrong-ack','other-source-workflow','failed-source']){
+  const f=controls({...scope,revision:'f'.repeat(40)},'v16_ordinary_rollback',clock,fault,src,true),auth=await live.connectedV14MatchAuthorization(f.options);
+  if(fault)await assert.rejects(auth);else assert.equal(await auth(),true);
+ }
+ console.log('PRODUCTION_V16_ORDINARY_AUTH: exact owner/permit, current SHA, protected environment, isolated job, immutable reward boundary and rollback source PASS');
+}
+module.exports.retainAuthorizationRegression=retainAuthorizationRegression;
 module.exports.controls=controls;
