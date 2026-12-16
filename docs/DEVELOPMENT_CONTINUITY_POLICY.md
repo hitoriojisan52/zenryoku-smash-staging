@@ -221,3 +221,12 @@ ChatGPTのプロジェクト指示は安定した共通原則・固有保護条�
 - 実行経路ごとに直接・間接消費（配備後の起動・Cron・読戻しを含む）を実ソース/bindings/通信先で特定し、関連資源の実測・既存70/90基準/reserve・排他を維持する。関連しない資源の利用量取得を追加必須条件にしない。真正NO_DATAの非消費限定許容は個別承認と実装・回帰・独立評価が成立した経路のみ。欠測はゼロでもaccount-wide上界の証明でもない。
 - 既知超過・403/429・Retry-After・通信異常・不正応答・結果不明・非再送を維持。安全条件変更は個別承認を要する。LINE専用準備はCloudflare/D1/Workerを呼ばない固定transport・LINE固有上限・既存共有排他・単回認可で分離し、実行・認可が未実証なら完了扱いしない。
 - 実証記録：[#981 7508133548](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/981#issuecomment-7508133548)、[#517 7507792160](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-7507792160)。横断点検は本番稼働を優先し、関連工程から差分のみ確認する。
+
+## 2026/12/17 — 独立AI品質評価の既存起動経路と失念防止（#789）
+
+本人指示：独立AI評価の起動は過去ナレッジを参照し、繰り返し失念する問題を対策する。既存の承認・品質基準・無料運用・安全条件の明確化であり、評価必須範囲や権限を変更しない。
+
+- 実証済経路：通常ChatGPTから既存GitHub連携のPR conversationコメントに `@codex review` を先頭行として投稿し、次行以降に対象head完全SHA・承認仕様・差分/リスク・必要テスト/CI証跡・独立読取専用・変更/配備/実環境操作禁止・P0/P1/P2根拠報告を指定。原則1回・中以下（設定が制御不能なら明記）。専用Codex Cloud/Work起動ツールや別ユーザー操作は不要。GitHub Actionsの固定起動とは別経路。実績 [#1020依頼](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1020#issuecomment-7493175465)・[完了](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1020#issuecomment-7493184053)、[#1106完了](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1106#issuecomment-7665142538)。今回 [#1146 Draftへの依頼](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1146#issuecomment-7782193305) に👀反応を確認。Draft解除・起動専用コミット・新Workflow不要。
+- 評価開始前/再開時は最新PR head・既存PRコメント・Codex bot summary/review/指摘・実行中/上限・最新承認を照合し、同SHAの実行中/十分な完了評価を重複起動しない。投稿成功だけを起動成功としない。👀やbot runningを起動証拠、completedとreviewed commit一致を完了証拠にし、指摘/未解決・実際の評価範囲・CIを別確認。summaryのhead不一致や結果不明は再送せず照合する。指摘修正後は必要な差分のみ再評価し、重大/必須ゲートを省略しない。
+- 起動不能を報告する前に、この実証済経路と最新の対象PRの既存評価を必ず確認する。直接ツール不在・過去の制限だけで不能と断定しない。実際の利用枠/権限拒否/サービス障害が確認された場合は既存12/09承認の独立代替へ切替、代替不能なら必要評価に依存する作業のみ保留。コメントID・SHA・bot状態・未解決指摘/阻害理由・再開条件を既存PR/Issueに残す。自己レビュー/CIは独立評価とみなさない。追加費用・拡権・別アカウント迂回・不明結果の無条件再送禁止。通常チャットのバックグラウンド継続を実証済とみなさない。
+- 再発防止は必読AGENTS.mdの短い入口と本節の実手順、既存再開テンプレートから参照する。新規常時監視・評価管理DB・専用CIは作らない。起動不能と判断する際には実際に本節を参照した結果を既存記録に残し、解消済みの誤認を引継がない。
