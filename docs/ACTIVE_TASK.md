@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#1144 権限切替画面再開 GEN1**：[本人承認・範囲](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)、基準main `4bf88fbc521671f872dec4479142547c6f52c93b`、専用枝 `task/1144-role-screen`。現行開発者資格/PIN/master・同じ本人ロック/版/期限/監査/所属保護を再利用、LIFF session/CSRF/fresh proofを追加し開始tokenをsession/経路に束縛。LINE従来コマンド維持、画面とLINEの新規開始は旧pendingを置換、別経路確定拒否。BFF内部候補・架空回帰のみ。外側Worker routing、LINE単独リンク、旧画面候補再利用の実生成/UI、環境別接続、CI/独立評価/独立保全/配備は未完。旧#999/#1005/本番・権限拡大なし。Draft保持。
+
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
 - **#1140 GEN14 ACK済みV17通常配備再開**：[元#62](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/49697310135) upload ACK後REST reset=0停止、deploy intentなし。[復旧方針承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1140#issuecomment-7756732355)。固定app `bf3bdb4eafad8deccbf20e8d8d374951d386c628` を変更せず、専用branch `task/1140-retained-resume` で既存workflowの `v16_ordinary_resume` 限定経路、元owner/permit/run/job/ACK/停止ログ・完全inventory/全binding/schema/Cron/asset/moduleを再照合、upload0/deploy1、別承認rollback元履歴照合。旧条件（reset=0停止含む）維持、旧permit再使用禁止。CI・独立評価・独立復元後main統合、実本番は別承認。

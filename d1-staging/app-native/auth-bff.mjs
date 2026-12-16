@@ -40,7 +40,7 @@ import {readCollection,setPayment,setCategory,setAdjustment,setExpense,readCash,
 import {readAppNativeScheduleList,readAppNativeAttendanceCalendar} from './schedule-read.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {readAppNativeMemberManagement} from './member-read.mjs';
-import {developerEnabled,developerAuthorized,developerFence,developerCapabilities,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin,developerMasterEnabled,readDeveloperPassphrase,changeDeveloperPassphrase} from './developer-authority.mjs';
+import {developerEnabled,developerAuthorized,developerFence,developerCapabilities,developerEnrollmentPending,enrollDeveloper,developerPinEnabled,rotateDeveloperPin,developerMasterEnabled,readDeveloperPassphrase,changeDeveloperPassphrase,developerScreenRole} from './developer-authority.mjs';
 import {readMemberStatus,applyMember,memberChange,lookupMemberChange,manualRegisterMember,lookupManualRegistration} from './member-write.mjs';
 import {readProxyAttendanceCandidates,addProxyAttendance,lookupProxyAttendance,readAttendanceMine,submitAttendance,lookupAttendance,readParticipantList,readParticipantView,changeParticipant,lookupParticipantChange,readVisitorPractices,readVisitorMine,readVisitorAdmin,requestVisitor,decideVisitor,modifyVisitor,lookupVisitorChange} from './participation.mjs';
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
@@ -552,6 +552,17 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const after=await session(req,c,clock,true);
    if(after.sub!==s.sub||after.sh!==s.sh||after.memberBinding!==s.memberBinding||!await developerAuthorized(c.db,after.sub,after.memberBinding))deny(403,'forbidden');
    return json(200,{ok:true,data});
+  }
+  // Offline candidate: outer Worker routing and LIFF UI are added separately.
+  if(path===P+'developer/role-switch'){
+   if(!developerPinEnabled(env)||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
+   const s=await session(req,c,clock,true),body=await readBody(req,512);
+   const v=await developerScreenRole({db:sessionBoundDb(c,s,clock),session:s,body,now:clock(),key:c.auditKey,env});
+   if(v?.changed)queueRichMenu(env,s.sub,{fetchImpl,waitUntil});
+   if(v?.code==='result_unknown')deny(503,'result_unknown');
+   try{const after=await session(req,c,clock,true);if(after.sh!==s.sh||after.memberBinding!==s.memberBinding||after.sub!==s.sub)deny(403,'forbidden');}catch{deny(body.action==='status'?403:503,body.action==='status'?'forbidden':'result_unknown');}
+   return json(200,{ok:true,data:v});
   }
   if(path===P+'developer/passphrase-status'||path===P+'developer/passphrase-change'){
    if(!developerMasterEnabled(env)||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');

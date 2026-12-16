@@ -2193,6 +2193,32 @@ const {DatabaseSync}=require('node:sqlite');
  await send(event('権限切替 開発者'));for(let i=0;i<5;i++)await send(event('wrong-fictional-master'));assert.match(reply,/15分間/);await send(event(master));assert.match(reply,/ロック中/);
  now=new Date(now.getTime()+900000);await send(event('権限切替 開発者'));await send(event(master));assert.equal((await session(third,devEnv)).developerAvailable,true);
  assert.equal((await status()).status,403); // fresh proof expires; no secret on stale session
+ // Candidate screen shares the signed LINE PIN state; no credential is logged.
+ {accessToken='fictional-role-screen-fresh';const screenLogin=await newLong(),screenInfo=await session(screenLogin,devEnv),screenHead=headers(screenLogin,screenInfo.csrfToken),requestId=()=>require('node:crypto').randomUUID();
+  const screenCall=(body,h=screenHead)=>lc('developer/role-switch',h,body,devEnv),runScreen=async(body)=>{const result=await screenCall(body);assert.equal(result.status,200);return (await result.json()).data;};
+  assert.equal((await screenCall({action:'status'},headers(oidcDev,oidcInfo.csrfToken))).status,403);
+  assert.equal((await screenCall({action:'status'},th)).status,403);
+  assert.equal((await screenCall({action:'status'},{...screenHead,'x-csrf-token':'invalid'})).status,403);
+  assert.deepEqual(await runScreen({action:'status'}),{code:'ready',role:'developer',lockedUntil:0});
+  const begin=()=>runScreen({action:'begin',target:'member',requestId:requestId()});
+  const confirm=(ticket,secret,id=requestId())=>runScreen({action:'confirm',ticket,secret,requestId:id});
+  let ticket=(await begin()).ticket;assert.match(ticket,/^[a-f0-9]{64}$/);
+  await send(event(master));assert.equal((await session(screenLogin,devEnv)).developerAvailable,true);
+  assert.equal((await confirm(ticket,'wrong-fictional-master')).code,'credential_mismatch');
+  await send(event('権限切替 メンバー'));await send(event('wrong-fictional-master'));
+  assert.equal((await confirm(ticket,master)).code,'expired');
+  ticket=(await begin()).ticket;
+  assert.equal((await confirm(ticket,'wrong-fictional-master')).remaining,2);
+  assert.equal((await confirm(ticket,'wrong-fictional-master')).remaining,1);
+  assert.equal((await confirm(ticket,'wrong-fictional-master')).code,'locked');
+  await send(event('権限切替 メンバー'));assert.match(reply,/ロック中/);
+  now=new Date(now.getTime()+900000);accessToken='fictional-role-screen-unlocked';const screenLogin2=await newLong(),screenInfo2=await session(screenLogin2,devEnv),h2=headers(screenLogin2,screenInfo2.csrfToken);
+  const b=await screenCall({action:'begin',target:'member',requestId:requestId()},h2);assert.equal(b.status,200);const t=(await b.json()).data.ticket;
+  const changed=await screenCall({action:'confirm',ticket:t,secret:master,requestId:requestId()},h2);assert.equal(changed.status,200);assert.equal((await changed.json()).data.role,'member');
+  assert.equal((await session(screenLogin2,devEnv)).role,'member');assert.equal(JSON.stringify(sql.prepare('SELECT * FROM team_memberships WHERE member_id=? ORDER BY team_id').all(dev)),teamBefore);
+  await send(event('権限切替 開発者'));await send(event(master));assert.equal((await session(screenLogin2,devEnv)).developerAvailable,true);
+ }
+
  {let qCalls=[],qValue={type:'limited',value:200},qUsed={totalUsage:160},qStatus=200;
  const quotaFetch=async(url,opts)=>{qCalls.push(url);assert.equal(opts.redirect,'manual');assert.equal(opts.cache,'no-store');if(url.endsWith('/oauth2/v3/token')){assert.equal(opts.method,'POST');const p=new URLSearchParams(opts.body);assert.equal(p.get('client_id'),devEnv.APP_NATIVE_MESSAGING_CHANNEL_ID);return Response.json({access_token:'fictional-quota-token-'.repeat(3),token_type:'Bearer',expires_in:900});}assert.equal(opts.method,'GET');assert.match(opts.headers.authorization,/^Bearer fictional-quota-token/);assert.ok(['https://api.line.me/v2/bot/message/quota','https://api.line.me/v2/bot/message/quota/consumption'].includes(url));return Response.json(url.endsWith('/consumption')?qUsed:qValue,{status:qStatus});};
  const quota=(h=th,b={},e=devEnv)=>handle(req('developer/line-quota','POST',h,b),e,{fetchImpl:quotaFetch,clock:()=>now});
