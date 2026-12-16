@@ -751,11 +751,12 @@ function verifyRetainResumeUploadLog(log,scope,{start,end}){
   !Number.isSafeInteger(at)||at<start||at>end||end-at>300000)bad();
  return Object.freeze({revision:scope.applicationRevision,activationAt:scope.activationAt,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:scope.sourcePackageBytes,createdVersionHash:scope.createdVersionHash,uploadIntentAt:at,endedAt:end});
 }
-async function verifyRetainResumeSource({scope,get,comment,body,fetcher,token,approved,currentRun}){
+async function verifyRetainResumeSource({scope,get,comment,body,fetcher,token,approved,currentRun,immediate=false}){
  const f=retainResumeFields(scope),bad=()=>fail('ENTRY_1121_RETAIN_RESUME_SOURCE');
  if(f.uploadRunId===currentRun.id||f.sourcePackageDigest===scope.priorPackageDigest||f.createdVersionHash===scope.priorVersionHash)bad();
  const run=await get('/actions/runs/'+f.uploadRunId,'RETAIN_RESUME_RUN'),job=await get('/actions/jobs/'+f.uploadJobId,'RETAIN_RESUME_JOB');
  const start=Date.parse(job?.started_at),end=Date.parse(job?.completed_at),runStart=Date.parse(run?.created_at),runEnd=Date.parse(run?.updated_at);
+ if(immediate&&run?.run_number!==currentRun.run_number-1)fail('ENTRY_1121_RETAIN_RESUME_INTERVENING_RUN');
  if(run?.id!==f.uploadRunId||run.workflow_id!==ordinaryWorkflowId||run.run_attempt!==1||!pos(run.run_number)||run.run_number>=currentRun.run_number||
   run.head_sha!==scope.applicationRevision||run.head_branch!=='main'||run.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(run.path)||run.status!=='completed'||run.conclusion!=='failure'||
   run.actor?.id!==ownerId||run.triggering_actor?.id!==ownerId||run.repository?.id!==repositoryId||run.head_repository?.id!==repositoryId||
@@ -932,9 +933,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     // The same production workflow counts dispatches and production pushes.
     // Never resume an older source after any intervening run, even if the
     // candidate is still inactive: a prior deploy result may be unknown.
-    const sourceRun=await get('/actions/runs/'+approvalScope.uploadRunId,'RETAIN_RESUME_IMMEDIATE_SOURCE');
-    if(sourceRun?.run_number!==runNumber-1)fail('ENTRY_1121_RETAIN_RESUME_INTERVENING_RUN');
-    retainResumeWitness=await verifyRetainResumeSource({scope:approvalScope,get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,currentRun:r});
+    retainResumeWitness=await verifyRetainResumeSource({scope:approvalScope,get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,currentRun:r,immediate:true});
    }
    if(matchRollbackOperation(v14Operation)&&!pin){
     const source=await get('/actions/runs/'+p.sourceRunId,'ENTRY_V14_ROLLBACK_SOURCE');
