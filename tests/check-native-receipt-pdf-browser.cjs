@@ -1428,6 +1428,26 @@ throw Error('unexpected path '+path);}};`;
     assert.equal(result.denied,true);assert.ok(result.width>=width-18&&result.width<=width,JSON.stringify(result));assert.equal(result.overflow,false);assert.deepEqual(result.controls,['d1PersonalInfoRefresh','d1PersonalInfoClose']);assert.equal(result.icon,'access');assert.equal(result.loaded,true);assert.equal(result.calls,1);assert.equal(result.cleared,true);assert.equal(result.cardBorder,'1px');assert.equal(result.selected,true);assert.equal(result.changed,true);assert.equal(result.visible,true);assert.deepEqual(result.rankLabels,['性別','生年月日','協会登録年度','協会登録有無','シングルス個人ランク','ダブルス個人ランク']);assert.deepEqual(result.rankOptions,Array.from({length:2},()=>['未設定','1部','2部','3部','4部','5部']));assert.equal(result.updateCount,1);for(const k of ['updateLast','updateDisabled','rankFits','updateEnabled','updateBlue','updateReverted'])assert.equal(result[k],true,k);assert.equal(result.expandedOverflow,false);assert.ok(result.receiptWidth>=width-18&&result.receiptFits,JSON.stringify(result));assert.equal(result.menu,true);assert.equal(result.noDuplicate,true);
    }
    console.log('REV4 actual generated personal info ordinary screen: 360/400/680 width, shared icon/toolbar, permission, fictional load and close clear PASS');
+   // #1144 attributes on the actual generated dialog, including the JST
+   // fiscal-year/birthday boundary and all five chips at phone widths.
+   for(const width of [320,390]){
+    await setMetrics(width);
+    const v=await evalInPage(`(async()=>{
+     const RealDate=Date;let at='2027-03-31T14:59:59Z';window.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[at]))}static now(){return new RealDate(at).getTime()}};
+     const d=document.getElementById('d1PersonalInfoDialog'),open=document.getElementById('d1PersonalInfoOpen'),setup=${setup},r=rank=>({rank,source:rank?'manual':'unset',basis:{manualVersion:0,event:null}});
+     const row=(id,gender,birthDate,associationYears,s,d)=>({memberId:id,name:'架空'+id,nameKana:'カクウ',version:1,gender,birthDate,associationYears,ranks:{singles:r(s),doubles:r(d)}});
+     const rows=[row('a','male','1990-04-01',[{year:2026,status:'registered'},{year:2027,status:'unset'}],'4部','4部'),row('b','female','1990-01-01',[{year:2026,status:'registered'},{year:2027,status:'not_registered'}],null,null),row('c',null,null,[],null,null)];
+     const call=async()=>({actorMemberId:'fictional-dev',members:structuredClone(rows)}),c=id=>d.querySelector('[data-personal-member="'+id+'"]'),chips=id=>[...c(id).querySelectorAll('.entry-member-attribute')],labels=id=>chips(id).map(n=>n.textContent),tag=id=>c(id).querySelector('.entry-member-role').textContent;
+     try{setup({developerAvailable:true,tournamentEntryAvailable:true,memberId:'fictional-dev'},call);open.click();await new Promise(r=>setTimeout(r,30));const nodes=chips('a'),line=c('a').querySelector('.entry-member-attributes'),bounds=d.getBoundingClientRect();
+      const result={before:labels('a'),next:labels('b'),empty:labels('c'),statusB:tag('b'),sameRow:new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size===1,lineFits:line.scrollWidth<=line.clientWidth+1&&nodes.every(n=>n.getBoundingClientRect().right<=bounds.right+1),overflow:d.scrollWidth>d.clientWidth+1,colors:nodes.map(n=>getComputedStyle(n).backgroundColor),gray:getComputedStyle(chips('b').at(-1)).backgroundColor};
+      const only=d.querySelector('.member-roster-tools input[type=checkbox]');only.click();result.beforeFilter=[c('a').hidden,c('b').hidden,c('c').hidden];only.click();
+      at='2027-03-31T15:00:00Z';document.getElementById('d1PersonalInfoRefresh').click();await new Promise(r=>setTimeout(r,30));result.after=labels('a');result.afterStatus=tag('a');result.nextAfter=labels('b');d.querySelector('.member-roster-tools input[type=checkbox]').click();result.afterFilter=[c('a').hidden,c('b').hidden,c('c').hidden];return result;
+     }finally{document.getElementById('d1PersonalInfoClose').click();await new Promise(r=>setTimeout(r,30));setup(null,call);window.Date=RealDate}
+    })()`);
+    assert.deepEqual(v.before,['男性','36歳','2026年度○','S4','D4']);assert.deepEqual(v.next,['女性','37歳','2027年度×']);assert.deepEqual(v.empty,[]);assert.equal(v.statusB,'設定済み');assert.equal(v.sameRow,true);assert.equal(v.lineFits,true);assert.equal(v.overflow,false);assert.equal(new Set(v.colors).size,5);assert.equal(v.gray,'rgb(230, 232, 235)');assert.deepEqual(v.beforeFilter,[true,true,false]);assert.deepEqual(v.after,['男性','37歳','S4','D4']);assert.equal(v.afterStatus,'未設定あり');assert.deepEqual(v.nextAfter,v.next);assert.deepEqual(v.afterFilter,[false,true,false]);
+   }
+   console.log('#1144 actual generated personal attributes: 320/390 one row, five colors, rank optional, JST April 1 and birthday PASS');
+
   }
   // #731: actual generated menu CSS, all existing IDs and visibility states; no business operations.
   {
