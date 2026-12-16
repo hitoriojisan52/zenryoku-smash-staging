@@ -1,5 +1,6 @@
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
+import {PRODUCTION_NORMAL_RUNTIME,runtimeIdentityMatches,runtimeMySmashIdentityMatches,runtimeProductionLineIdentityMatches} from './runtime-identity.mjs';
 /** Existing signed LINE role switching; LIFF candidate reuses the same PIN state machine. */
 import {appNativeHashRequest} from './schedule-add.mjs';
 const enc=new TextEncoder(),subOk=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
@@ -73,6 +74,12 @@ const noChange='権限切替の結果を確認できませんでした。再送�
 
 export function developerPinEnabled(env){return developerEnabled(env)&&env?.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true';}
 export function developerMasterEnabled(env){return developerPinEnabled(env)&&env?.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';}
+// Reuse the existing fixed build identity. A LINE message or URL never chooses the environment.
+export function roleScreenLiffId(env){
+ if(!developerPinEnabled(env)||env?.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true')return null;
+ const matched=PRODUCTION_NORMAL_RUNTIME?runtimeProductionLineIdentityMatches(env):runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeMySmashIdentityMatches(env);
+ return matched?env.APP_NATIVE_LIFF_ID:null;
+}
 const pinNames={...names,member:'メンバー'};
 const pinFormat=v=>typeof v==='string'&&/^[0-9]{8}$/.test(v);
 const pinDigest=(key,id,pin)=>hash(key,'pin:'+id,pin);
@@ -256,6 +263,7 @@ async function recoverPin(db,key,a,sub,p,e,now,code,nextPin){
 export async function handleDeveloperCommand(env,e,now){
  if(!developerEnabled(env))return null;
  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!subOk(e.source.userId)||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||'')))return null;
+ if(e.message.text==='権限切替'){const id=roleScreenLiffId(env);return id?pinReply('権限切替はこちらから行ってください。\nhttps://liff.line.me/'+id+'?entry=roleSwitch'):null;}
  const text=e.message.text,confirm=/^権限切替確認 ([a-f0-9-]{36})$/.exec(text||''),start=/^([A-Za-z0-9_-]{24,128}) (一般|当番担当|管理者|開発者)$/.exec(text||'');
  const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),masterMode=developerMasterEnabled(env),digits=(pinFormat(text)||(masterMode&&masterFormat(text)))?text:null,pinEnabled=developerPinEnabled(env),recovery=/^パスフレーズ復旧 ([a-f0-9]{32}) ([0-9]{8})$/.exec(text||'');
  if(!confirm&&!start&&!(pinEnabled&&(pinStart||digits||recovery)))return null;

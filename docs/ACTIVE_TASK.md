@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1144 権限切替画面再開 GEN1**：[本人承認・範囲](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)、基準main `4bf88fbc521671f872dec4479142547c6f52c93b`、専用枝 `task/1144-role-screen`。現行開発者資格/PIN/master・同じ本人ロック/版/期限/監査/所属保護を再利用、LIFF session/CSRF/fresh proofを追加し開始tokenをsession/経路に束縛。LINE従来コマンド維持、画面とLINEの新規開始は旧pendingを置換、別経路確定拒否。BFF内部候補・架空回帰のみ。外側Worker routing、LINE単独リンク、旧画面候補再利用の実生成/UI、環境別接続、CI/独立評価/独立保全/配備は未完。旧#999/#1005/本番・権限拡大なし。Draft保持。
+- **#1144 権限切替画面再開 GEN1**：[本人承認・範囲](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)、基準main `4bf88fbc521671f872dec4479142547c6f52c93b`、専用枝 `task/1144-role-screen`。現行開発者資格/PIN/master・同じ本人ロック/版/期限/監査/所属保護を再利用、LIFF session/CSRF/fresh proofを追加し開始tokenをsession/経路に束縛。LINE従来コマンド維持、画面とLINEの新規開始は旧pendingを置換、別経路確定拒否。BFF候補・固定環境Workerルート/単独LINEリンク・旧画面構造再利用・別SDK close shell・共通CSSを追加。資格拡大なし、secret画面で外部SDK/保存なし。CI/実生成UI回帰/独立評価/独立保全/配備は未完。旧#999/#1005/本番・権限拡大なし。Draft保持。
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
