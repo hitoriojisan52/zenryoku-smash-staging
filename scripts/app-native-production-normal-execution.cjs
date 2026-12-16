@@ -929,6 +929,11 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null,lateWitness,lateSourceRunEndedAt,retainResumeWitness;
    if(is1121ResumeOperation(v14Operation)&&!pin){
     if([approvalScope.uploadApprovalId,approvalScope.uploadPermitId].some(x=>x===id||x===p.approvalRecord))fail('ENTRY_1121_RETAIN_RESUME_SOURCE');
+    // The same production workflow counts dispatches and production pushes.
+    // Never resume an older source after any intervening run, even if the
+    // candidate is still inactive: a prior deploy result may be unknown.
+    const sourceRun=await get('/actions/runs/'+approvalScope.uploadRunId,'RETAIN_RESUME_IMMEDIATE_SOURCE');
+    if(sourceRun?.run_number!==runNumber-1)fail('ENTRY_1121_RETAIN_RESUME_INTERVENING_RUN');
     retainResumeWitness=await verifyRetainResumeSource({scope:approvalScope,get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,currentRun:r});
    }
    if(matchRollbackOperation(v14Operation)&&!pin){
