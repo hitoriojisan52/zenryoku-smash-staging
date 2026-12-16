@@ -741,9 +741,19 @@ function verifyRetainResumeUploadLog(log,scope,{start,end}){
  const rate=phases('MUTATION_RATE_SHAPE').filter(x=>x.i>ack.i&&x.i<stop.i),err=lines.map((l,i)=>({l,i})).filter(x=>x.l==='PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE');
  if(!(pkg.i<intent.i&&intent.i<ack.i&&ack.i<stop.i)||rate.length!==1||err.length!==1||err[0].i<=stop.i||
   lines.some(l=>/^PRODUCTION_NORMAL_EXECUTION_PHASE (?:PUBLIC_DEPLOY_|V16_ORDINARY_DEPLOY_AUTHORIZED|PUBLIC_EXISTING_VERSION_VERIFIED)|^PRODUCTION_1121_V16_RESULT /.test(l)))bad();
- const rateData=entryLogJson(rate[0].l.slice('PRODUCTION_NORMAL_EXECUTION_PHASE MUTATION_RATE_SHAPE '.length));
- if(rateData.state!=='service-only'||rateData.globalPresent!==false||rateData.withinReserve!==false||rateData.reason!=='policy-validation-failed'||!Array.isArray(rateData.checks)||rateData.checks.length!==1||
-  rateData.checks[0].scope!=='service'||rateData.checks[0].resetSeconds!==0||!same(rateData.checks[0].reasons,['reset-not-positive']))bad();
+ // The runner's log masker replaces braces, including the single nested
+ // check object. Accept only that exact structural mask, not arbitrary
+ // replacement of redacted values or multiple/ambiguous objects.
+ let rateData;
+ try{
+  let v=rate[0].l.slice('PRODUCTION_NORMAL_EXECUTION_PHASE MUTATION_RATE_SHAPE '.length);
+  if(v.startsWith('***')&&v.endsWith('***'))v=v.replace('"checks":[***','"checks":[{').replace('***]***','}]***');
+  rateData=entryLogJson(v);
+ }catch{bad()}
+ const check=rateData?.checks?.[0];
+ if(!exactKeys(rateData,{state:'service-only',policies:1,globalPresent:false,withinReserve:false,reason:'policy-validation-failed',checks:rateData?.checks})||!Array.isArray(rateData.checks)||rateData.checks.length!==1||
+  !exactKeys(check,{scope:'service',remaining:check?.remaining,resetSeconds:0,quota:check?.quota,windowSeconds:check?.windowSeconds,requiredReserve:2,reasons:check?.reasons})||
+  ![check.remaining,check.quota,check.windowSeconds].every(Number.isSafeInteger)||check.remaining<2||check.remaining>check.quota||check.windowSeconds<=0||!same(check.reasons,['reset-not-positive']))bad();
  const at=intent.v.intentAt;
  if(!exactKeys(pkg.v,{revision:scope.applicationRevision,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:scope.sourcePackageBytes})||
   !exactKeys(intent.v,{sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,intentAt:at,activationAt:scope.activationAt})||
