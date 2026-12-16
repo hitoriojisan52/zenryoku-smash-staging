@@ -23,7 +23,7 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   GITHUB_SHA:revision,ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-github-token-only'};
  const event={repository:{id:repositoryId},sender:{id:ownerId,login:owner},inputs:{expected_sha:revision,permit_record:String(permitId),...(connected?{v14_match_operation:operation}:{ordinary_public_update:'true'})},ref:'main'};
  const scopeFields={...scope,...source,revision,workflowId,runNumber:fault==='replayed-run'?runNumber-1:runNumber,targetHash:scope.targetHash??targetHash};
- const kind=operation==='v16_ordinary'?'zs-prod-v16-ordinary-retain':operation==='v16_ordinary_rollback'?'zs-prod-v16-ordinary-retain-rollback':operation.startsWith('v16_')?'zs-prod-1121-v16-'+operation.slice(4):(connected?'zs-prod-1091-v14-':'zs-prod-1091-offline-v14-')+operation,at=clock(),iso=ms=>new Date(at+ms).toISOString();
+ const kind=operation==='v16_ordinary_resume'?'zs-prod-v16-ordinary-resume':operation==='v16_ordinary'?'zs-prod-v16-ordinary-retain':operation==='v16_ordinary_rollback'?'zs-prod-v16-ordinary-retain-rollback':operation.startsWith('v16_')?'zs-prod-1121-v16-'+operation.slice(4):(connected?'zs-prod-1091-v14-':'zs-prod-1091-offline-v14-')+operation,at=clock(),iso=ms=>new Date(at+ms).toISOString();
  const person={id:ownerId,login:owner,type:'User'};
  const comment=(id,body,created_at)=>({id,body:JSON.stringify(body),created_at,updated_at:created_at,author_association:'OWNER',user:fault==='other-owner'?{...person,id:123}:person,issue_url:'https://api.github.com/repos/'+repo+'/issues/517'});
  const run={id:runId,run_number:runNumber,run_attempt:1,workflow_id:workflowId,head_sha:revision,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:person,triggering_actor:fault==='other-executor'?{...person,id:123}:person,repository:{id:repositoryId,full_name:repo},head_repository:{id:repositoryId},created_at:iso(-100)};
@@ -38,6 +38,32 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   records['/actions/jobs/'+source.sourceJobId]={id:source.sourceJobId,run_id:source.sourceRunId,run_attempt:1,name:'deploy_closed',status:'completed',
    conclusion:fault==='failed-source'?'failure':source.sourceConclusion,head_sha:source.sourceExecutionRevision??revision,started_at:iso(-800),completed_at:iso(-400)};
  }
+ const resuming=operation==='v16_ordinary_resume'||operation==='v16_ordinary_rollback'&&source.resumeApprovalId!==undefined;
+ let uploadLog=null,resumeLog=null;
+ if(resuming){
+  const f=Object.fromEntries(['uploadRunId','uploadJobId','uploadApprovalId','uploadPermitId','createdVersionHash','sourcePackageDigest','sourcePackageBytes'].map(k=>[k,source[k]]));
+  const old={...scope,revision:applicationRevision,workflowId,runNumber:59,targetHash:scope.targetHash??targetHash};
+  records['/actions/runs/'+f.uploadRunId]={...run,id:f.uploadRunId,run_number:59,head_sha:applicationRevision,created_at:iso(-720000),updated_at:iso(-700000),status:'completed',conclusion:fault==='upload-run-success'?'success':'failure'};
+  records['/actions/jobs/'+f.uploadJobId]={id:f.uploadJobId,run_id:f.uploadRunId,run_attempt:fault==='upload-retry'?2:1,head_sha:applicationRevision,name:'deploy_closed',status:'completed',conclusion:'failure',started_at:iso(-710000),completed_at:iso(-700100)};
+  records['/issues/comments/'+f.uploadApprovalId]=comment(f.uploadApprovalId,{...old,kind:'zs-prod-v16-ordinary-retain-approval-v1'},iso(-730000));
+  records['/issues/comments/'+f.uploadPermitId]=comment(f.uploadPermitId,{...old,kind:'zs-prod-v16-ordinary-retain-permit-v1',approvalRecord:f.uploadApprovalId,validUntil:iso(-600000)},iso(-725000));
+  if(fault==='upload-edited')records['/issues/comments/'+f.uploadPermitId].updated_at=iso(-724999);
+  if(fault==='upload-wrong-approval')records['/issues/comments/'+f.uploadApprovalId].body=JSON.stringify({...old,kind:'zs-prod-v16-ordinary-retain-approval-v1',priorRevision:'0'.repeat(40)});
+  const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE ',base={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:f.sourcePackageDigest,assetDigest:scope.assetDigest};
+  const line=(n,v)=>prefix+n+' '+JSON.stringify(v),intentAt=at-705000;
+  uploadLog=[line('PUBLIC_PACKAGE_VERIFIED',{revision:applicationRevision,packageDigest:f.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:f.sourcePackageBytes}),
+   line('PUBLIC_UPLOAD_INTENT',{...base,intentAt,activationAt:scope.activationAt}),line('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:fault==='upload-wrong-ack'?'0'.repeat(64):f.createdVersionHash}),
+   line('MUTATION_RATE_SHAPE',{state:'service-only',globalPresent:false,withinReserve:false,reason:'policy-validation-failed',checks:[{scope:'service',resetSeconds:0,reasons:fault==='upload-quota-reason'?['remaining-below-reserve']:['reset-not-positive']}]}),
+   line('PUBLIC_STOP_NO_RETRY',{phase:'UPLOAD',mutationAttempts:1,retryAllowed:false}),'PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE'].join('\n');
+  if(fault==='upload-deploy-intent')uploadLog+='\n'+line('PUBLIC_DEPLOY_INTENT',{...base,intentAt:at-704000,activationAt:scope.activationAt});
+  if(operation==='v16_ordinary_rollback'){
+   const resumed={...scope,revision:source.sourceExecutionRevision,workflowId,runNumber:60,targetHash:scope.targetHash??targetHash,...f};
+   records['/issues/comments/'+source.resumeApprovalId]=comment(source.resumeApprovalId,{...resumed,kind:'zs-prod-v16-ordinary-resume-approval-v1'},iso(-1200));
+   records['/issues/comments/'+source.resumePermitId]=comment(source.resumePermitId,{...resumed,kind:'zs-prod-v16-ordinary-resume-permit-v1',approvalRecord:source.resumeApprovalId,validUntil:iso(500000)},iso(-1100));
+   resumeLog=[line('PUBLIC_EXISTING_VERSION_VERIFIED',{versionHash:f.createdVersionHash,packageDigest:f.sourcePackageDigest,assetDigest:scope.assetDigest}),line('PUBLIC_DEPLOY_INTENT',{...base,intentAt:at-750,activationAt:scope.activationAt}),line('V16_ORDINARY_DEPLOY_AUTHORIZED',{runId:source.sourceRunId,executionRevision:source.sourceExecutionRevision,applicationRevision,...base,createdVersionHash:f.createdVersionHash,activationAt:scope.activationAt,intentAt:at-700}),line('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:fault==='resume-wrong-ack'?'0'.repeat(64):source.sourceDeploymentHash})].join('\n');
+   if(fault==='resume-upload-intent')resumeLog+='\n'+line('PUBLIC_UPLOAD_INTENT',{...base,intentAt:at-760,activationAt:scope.activationAt});
+  }
+ }
  if(connected){
   const names=['offline','deploy_closed','deploy_production_candidate','prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'];
   const name='app-native-business-production',environmentId=9199,reviewer={type:'User',reviewer:person};
@@ -50,6 +76,11 @@ function controls(scope,operation,clock,fault,source={},connected=false){
  }
  let main=true;
  return {options:{env,event,clock,proveMain:async sha=>main&&sha===revision,fetcher:async url=>{
+   if(resuming){
+    if(url==='https://fixture.actions.githubusercontent.com/upload')return new Response(uploadLog);
+    if(url.endsWith('/actions/jobs/'+source.uploadJobId+'/logs'))return new Response(null,{status:302,headers:{location:'https://fixture.actions.githubusercontent.com/upload'}});
+    if(resumeLog&&url==='https://fixture.actions.githubusercontent.com/source')return new Response(resumeLog);
+   }
    if(connected&&['v16_rollback','v16_ordinary_rollback'].includes(operation)){
     if(url==='https://fixture.actions.githubusercontent.com/source'){
      const base={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:source.sourcePackageDigest,assetDigest:scope.assetDigest};
@@ -246,6 +277,17 @@ async function retainAuthorizationRegression(){
   const f=controls({...scope,revision:'f'.repeat(40)},'v16_ordinary_rollback',clock,fault,src,true),auth=await live.connectedV14MatchAuthorization(f.options);
   if(fault)await assert.rejects(auth);else assert.equal(await auth(),true);
  }
+ const uploaded={uploadRunId:90000301,uploadJobId:90000302,uploadApprovalId:90000303,uploadPermitId:90000304,createdVersionHash:'1'.repeat(64),sourcePackageDigest:'3'.repeat(64),sourcePackageBytes:7853436};
+ for(const fault of [null,'other-owner','no-review','parallel','upload-run-success','upload-retry','upload-edited','upload-wrong-approval','upload-wrong-ack','upload-quota-reason','upload-deploy-intent']){
+  const f=controls({...scope,revision:'e'.repeat(40)},'v16_ordinary_resume',clock,fault,uploaded,true),auth=await live.connectedV14MatchAuthorization(f.options);
+  if(fault)await assert.rejects(auth);else{assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);f.mainChanged();await assert.rejects(auth);}
+ }
+ const resumed={...src,...uploaded,sourceExecutionRevision:'e'.repeat(40),resumeApprovalId:90000401,resumePermitId:90000402};
+ for(const fault of [null,'upload-wrong-ack','resume-wrong-ack','resume-upload-intent','failed-source']){
+  const f=controls({...scope,revision:'f'.repeat(40)},'v16_ordinary_rollback',clock,fault,resumed,true),auth=await live.connectedV14MatchAuthorization(f.options);
+  if(fault)await assert.rejects(auth);else assert.equal(await auth(),true);
+ }
+ console.log('PRODUCTION_V16_ORDINARY_RESUME_AUTH: exact terminal upload source, old owner records, new protected permit, deploy-only source and separate rollback PASS');
  console.log('PRODUCTION_V16_ORDINARY_AUTH: exact owner/permit, current SHA, protected environment, isolated job, immutable reward boundary and rollback source PASS');
 }
 module.exports.retainAuthorizationRegression=retainAuthorizationRegression;
