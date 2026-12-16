@@ -54,8 +54,10 @@ function controls(scope,operation,clock,fault,source={},connected=false){
   const line=(n,v)=>prefix+n+' '+JSON.stringify(v),intentAt=at-705000;
   uploadLog=[line('PUBLIC_PACKAGE_VERIFIED',{revision:applicationRevision,packageDigest:f.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:f.sourcePackageBytes}),
    line('PUBLIC_UPLOAD_INTENT',{...base,intentAt,activationAt:scope.activationAt}),line('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:fault==='upload-wrong-ack'?'0'.repeat(64):f.createdVersionHash}),
-   line('MUTATION_RATE_SHAPE',{state:'service-only',globalPresent:false,withinReserve:false,reason:'policy-validation-failed',checks:[{scope:'service',resetSeconds:0,reasons:fault==='upload-quota-reason'?['remaining-below-reserve']:['reset-not-positive']}]}),
+   line('MUTATION_RATE_SHAPE',{state:'service-only',policies:1,globalPresent:false,withinReserve:false,reason:'policy-validation-failed',checks:[{scope:'service',remaining:179999,resetSeconds:0,quota:180000,windowSeconds:300,requiredReserve:2,reasons:fault==='upload-quota-reason'?['remaining-below-reserve']:['reset-not-positive']}]}),
    line('PUBLIC_STOP_NO_RETRY',{phase:'UPLOAD',mutationAttempts:1,retryAllowed:false}),'PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE'].join('\n');
+  if(fault==='masked-log'||fault==='masked-log-bad')uploadLog=uploadLog.replace(/[{}]/g,'***');
+  if(fault==='masked-log-bad')uploadLog=uploadLog.replace('"remaining":179999','"remaining":***');
   if(fault==='upload-deploy-intent')uploadLog+='\n'+line('PUBLIC_DEPLOY_INTENT',{...base,intentAt:at-704000,activationAt:scope.activationAt});
   if(operation==='v16_ordinary_rollback'){
    const resumed={...scope,revision:source.sourceExecutionRevision,workflowId,runNumber:60,targetHash:scope.targetHash??targetHash,...f};
@@ -279,9 +281,9 @@ async function retainAuthorizationRegression(){
   if(fault)await assert.rejects(auth);else assert.equal(await auth(),true);
  }
  const uploaded={uploadRunId:90000301,uploadJobId:90000302,uploadApprovalId:90000303,uploadPermitId:90000304,createdVersionHash:'1'.repeat(64),sourcePackageDigest:'3'.repeat(64),sourcePackageBytes:7853436};
- for(const fault of [null,'other-owner','no-review','parallel','upload-run-success','upload-retry','upload-edited','upload-wrong-approval','upload-wrong-ack','upload-quota-reason','upload-deploy-intent','intervening-run']){
+ for(const fault of [null,'masked-log','masked-log-bad','other-owner','no-review','parallel','upload-run-success','upload-retry','upload-edited','upload-wrong-approval','upload-wrong-ack','upload-quota-reason','upload-deploy-intent','intervening-run']){
   const f=controls({...scope,revision:'e'.repeat(40)},'v16_ordinary_resume',clock,fault,uploaded,true),auth=await live.connectedV14MatchAuthorization(f.options);
-  if(fault)await assert.rejects(auth);else{assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);f.mainChanged();await assert.rejects(auth);}
+  if(fault&&fault!=='masked-log')await assert.rejects(auth);else{assert.equal(await auth(),true);assert.equal(auth.assertLocal(),true);f.mainChanged();await assert.rejects(auth);}
  }
  const resumed={...src,...uploaded,sourceExecutionRevision:'e'.repeat(40),resumeApprovalId:90000401,resumePermitId:90000402};
  for(const fault of [null,'upload-wrong-ack','resume-wrong-ack','resume-upload-intent','failed-source']){
