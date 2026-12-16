@@ -1004,7 +1004,7 @@ function verifyOffline1121RetainActivation(options){return verifyPublicOrdinaryA
 // be possible once its exact identity and history have been established.
 function prepareOffline1121RollbackFromObservation(options){return prepare1121RollbackFromObservation(options,false)}
 function prepareOffline1121RetainRollbackFromObservation(options){return prepare1121RollbackFromObservation(options,true)}
-function prepare1121RollbackFromObservation({input,workerId,pack,pins,activationAt,observation:x,priorVersion,priorActiveVersion,source}={},retain1121){
+function prepare1121RollbackFromObservation({input,workerId,pack,pins,activationAt,observation:x,priorVersion,priorActiveVersion,source,resumeWitness}={},retain1121){
  const ds=x?.deployments?.result?.deployments,vs=x?.versions?.result,active=ds?.[0];
  const createdAt=Date.parse(x?.version?.created_on),deployedAt=Date.parse(active?.created_on),boundary=Date.parse(activationAt);
  const expected={runId:source?.runId,jobId:source?.jobId,revision:input?.revision,activationAt,
@@ -1016,8 +1016,9 @@ function prepare1121RollbackFromObservation({input,workerId,pack,pins,activation
   ![source.createdVersionHash,source.deploymentHash].every(hex)||!uuid(x?.version?.id)||!uuid(active?.id)||
   versionPin(x.version.id)!==source.createdVersionHash||deploymentPin(active.id)!==source.deploymentHash||
   ![source.startedAt,source.uploadIntentAt,createdAt,source.deployIntentAt,deployedAt,source.endedAt,x?.now,boundary].every(Number.isSafeInteger)||
-  !(source.startedAt<=source.uploadIntentAt&&source.uploadIntentAt<=createdAt&&createdAt<=source.deployIntentAt&&source.deployIntentAt<=deployedAt&&deployedAt<=source.endedAt&&source.endedAt<=x.now)||
-  !retain1121&&source.deployIntentAt+60000>=boundary||source.deployIntentAt-createdAt>300000||
+  !(source.uploadIntentAt<=createdAt&&createdAt<=source.deployIntentAt&&source.startedAt<=source.deployIntentAt&&source.deployIntentAt<=deployedAt&&deployedAt<=source.endedAt&&source.endedAt<=x.now)||
+  (resumeWitness?(!retain1121||resumeWitness.uploadIntentAt!==source.uploadIntentAt||resumeWitness.createdVersionHash!==source.createdVersionHash||resumeWitness.endedAt>source.startedAt):source.startedAt>source.uploadIntentAt)||
+  !retain1121&&source.deployIntentAt+60000>=boundary||!resumeWitness&&source.deployIntentAt-createdAt>300000||
   !Array.isArray(ds)||ds.length!==pins.deploymentCount+1||!Array.isArray(vs)||vs.length!==pins.versionCount+1||
   x.version.number!==pins.activeNumber+1||!uuid(priorVersion?.id)||priorVersion.id!==priorActiveVersion?.id||priorVersion.number!==pins.activeNumber||priorActiveVersion.number!==pins.activeNumber||versionPin(priorVersion.id)!==pins.activeVersionHash)fail('ENTRY_1121_ROLLBACK_SCOPE');
  const historicalVersions={...x.versions,result:vs.filter(v=>v.id!==x.version.id),result_info:{page:1,count:pins.versionCount,total_count:pins.versionCount,total_pages:1}};
@@ -1027,8 +1028,10 @@ function prepare1121RollbackFromObservation({input,workerId,pack,pins,activation
  const before={...x,versions:historicalVersions,deployments:historicalDeployments,version:priorVersion,activeVersion:priorActiveVersion,
   runtimeVersions:[priorVersion,priorActiveVersion],created:undefined,bindings,settings:{...x.settings,bindings},now:createdAt};
  const created={...before,versions:x.versions,created:x.version,createdBindings:x.bindings};
- const candidate=(retain1121?prepareOffline1121RetainUpload:prepareOffline1121Upload)({input,workerId,pack,pins,activationAt,before});
- const activation=(retain1121?prepareOffline1121RetainActivation:prepareOffline1121Activation)({candidate,observation:created});
+ const activation=resumeWitness?prepareOffline1121RetainResume({input,workerId,pack,pins,activationAt,observation:{...created,now:source.deployIntentAt},witness:resumeWitness}):(()=>{
+  const candidate=(retain1121?prepareOffline1121RetainUpload:prepareOffline1121Upload)({input,workerId,pack,pins,activationAt,before});
+  return (retain1121?prepareOffline1121RetainActivation:prepareOffline1121Activation)({candidate,observation:created});
+ })();
  // Only this private recovery invocation may reconstruct a late switch.
  // Its output is solely an offline rollback plan, never a forward success.
  const observed=retain1121?verifyOffline1121RetainActivation({plan:activation,observation:x,notBefore:source.deployIntentAt}):verifyPublicOrdinaryActivationFor({plan:activation,observation:x,notBefore:source.deployIntentAt},true,true,true);
