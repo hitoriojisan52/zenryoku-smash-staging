@@ -612,6 +612,25 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const v16Env={...rev4Env,...v16.proposedBindings(boundary),...Object.fromEntries(['ENABLED','STORE_ENABLED','MANAGED_ENABLED','IMAGE_ENABLED','MUTATIONS_ENABLED'].map(k=>['APP_NATIVE_MY_SMASH_'+k,'true']))};
   assert.equal(v16Worker.initialReleaseReady(v16Env),true);
   assert.equal(v16Identity.productionEntryMenuReady(v16Env),true);
+  // #1140: the actual V16+ generated runtime must use the same QR origin.
+  const v16Match=await loadV16('match-native.mjs');
+  db.exec('SAVEPOINT qr_v16_fixture');
+  try{
+   const practiceId='PR-SYN-QR-V16',subject='U'+'a'.repeat(32),now=new Date('2026-12-16T00:00:00Z');
+   db.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,remark,version) VALUES(?,'2099-01-02','架空体育館','09:00','12:00',3,0,'',1)").run(practiceId);
+   const {confirmAppNativeSchedule}=await loadV16('schedule-confirm.mjs');
+   await confirmAppNativeSchedule({db:qrDb,verifiedLineSubject:subject,body:{practiceId,operationId:'OP-SYN-QR-V16-CONFIRM',expectedVersion:1},auditHmacKey:'b'.repeat(64),now});
+   const ctx={db:qrDb,verifiedLineSubject:subject,body:{practiceId,operationId:'OP-SYN-QR-V16-ISSUE'},auditHmacKey:'b'.repeat(64),now};
+   await assert.rejects(()=>v16Match.issueMatchGuest({...ctx,origin:stageOrigin}),e=>e.code==='unavailable');
+   const issued=(await v16Match.issueMatchGuest({...ctx,origin:input.origin})).data;
+   assert.equal(new URL(issued.url).origin,input.origin);
+   assert.equal(Date.parse(issued.expiresAt)-now.getTime(),8*3600000);
+   assert.deepEqual((await v16Match.issueMatchGuest({...ctx,origin:input.origin})).data,issued);
+   const token=new URL(issued.url).hash.slice(3);
+   assert.equal((await v16Match.readMatchGuest({db:qrDb,body:{token},now})).data.state,'not_created');
+  }finally{db.exec('ROLLBACK TO qr_v16_fixture; RELEASE qr_v16_fixture');}
+  console.log('#1140 V16+ generated production QR issue and readback PASS');
+
   assert.equal(v16Worker.initialReleaseReady(rev4Env),false);
   assert.equal(rev4Worker.initialReleaseReady(v16Env),false);
   for(const patch of [{APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED:undefined},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_REWARDS_FROM:'2030-01-02T15:00:00.000Z'},{APP_NATIVE_MY_SMASH_SAMPLES_ENABLED:'false'},{APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED:'false'},{APP_NATIVE_TOURNAMENT_ENTRY_UNKNOWN_ENABLED:'true'},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{ZS_APP_STAGE_CRON_ENABLED:'true'},{APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED:'false'}]){
