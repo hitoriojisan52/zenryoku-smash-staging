@@ -1,5 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+- **#1144 個人情報設定属性 GEN1**：本人承認 [Issue #1144](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)、基準main `4bf88fbc521671f872dec4479142547c6f52c93b`、専用枝 `task/1144-personal-attributes` / [PR #1145](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1145)。既存JS/共通CSS/架空browser回帰のみ。氏名/カナ下に性別・JST満年齢・最新設定済当年度以降○/灰×・S/Dの1行、ランクを未設定判定対象外。既存API/DB/認可/操作/監査不変。初回CIの継続索引不足を本追記で是正。最新CI・実生成狭幅・独立保全・検証配備・実機未完。別権限切替・#1102未統合候補・本番は変更しない。
+
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
 - **#1140 GEN14 ACK済みV17通常配備再開**：[元#62](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/49697310135) upload ACK後REST reset=0停止、deploy intentなし。[復旧方針承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1140#issuecomment-7756732355)。固定app `bf3bdb4eafad8deccbf20e8d8d374951d386c628` を変更せず、専用branch `task/1140-retained-resume` で既存workflowの `v16_ordinary_resume` 限定経路、元owner/permit/run/job/ACK/停止ログ・完全inventory/全binding/schema/Cron/asset/moduleを再照合、upload0/deploy1、別承認rollback元履歴照合。旧条件（reset=0停止含む）維持、旧permit再使用禁止。CI・独立評価・独立復元後main統合、実本番は別承認。
