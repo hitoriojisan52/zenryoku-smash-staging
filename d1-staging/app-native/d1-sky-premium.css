@@ -516,7 +516,16 @@ body[data-sky-theme] #d1PersonalInfoDialog .member-roster-kana{display:grid;grid
 body[data-sky-theme] #d1PersonalInfoDialog .member-roster-kana button{min-width:0;min-height:40px;padding:3px 0;font-size:14px;line-height:1.2;}
 body[data-sky-theme] #d1PersonalInfoDialog .member-roster-kana button[aria-pressed=true]{background:#1765a0;background-image:none;color:#fff;border-color:#1765a0;font-weight:700;}
 body[data-sky-theme] #d1PersonalInfoDialog .member-roster-count{font-size:12px;color:#526779;text-align:right;}
-body[data-sky-theme] #d1PersonalInfoDialog .entry-member-summary{display:flex;align-items:center;gap:6px;min-height:42px;list-style:none;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:2px 6px;min-height:42px;list-style:none;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-summary::after{grid-row:1;grid-column:3;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attributes{grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:3px;min-width:0;white-space:nowrap;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attribute{font-size:clamp(10px,3vw,12px);font-weight:600;line-height:1.3;padding:2px 4px;border-radius:4px;white-space:nowrap;flex:none;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attribute--gender{background:#eee5f8;color:#65428d;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attribute--age{background:#dceefb;color:#174d7a;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attribute--registered{background:#e0f2e5;color:#25623c;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attribute--not-registered{background:#e6e8eb;color:#60666d;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attribute--singles{background:#ffe8cd;color:#9b530c;}
+body[data-sky-theme] #d1PersonalInfoDialog .entry-member-attribute--doubles{background:#d4efed;color:#17665e;}
 body[data-sky-theme] #d1PersonalInfoDialog .entry-member-summary::-webkit-details-marker{display:none;}
 body[data-sky-theme] #d1PersonalInfoDialog .entry-member-summary::after{content:'▾';flex:none;margin-inline-start:auto;color:#174d7a;}
 body[data-sky-theme] #d1PersonalInfoDialog details[open]>.entry-member-summary::after{content:'▴';}

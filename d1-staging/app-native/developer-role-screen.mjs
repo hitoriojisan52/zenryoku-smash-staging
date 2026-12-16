@@ -9,7 +9,7 @@ const button=(id,label,primary=false,disabled=false)=>'<button type="button" id=
 const row=body=>'<div class="modal-actions">'+body+'</div>';
 export function renderDeveloperRoleScreen(nonce){
  if(!nonceOK(nonce))throw Error('invalid_nonce');
- const html='<header class="app-header"><h1 data-sky-icon="access"><span class="sky-legacy-symbol">🔐 </span>権限切替</h1><div class="header-btns">'+button('refresh','🔄 更新',true)+button('close','✕ 閉じる')+'</div></header><div class="stage-message-region"><p id="message" class="stage-system-message stage-system-message--info" role="status" aria-live="polite">本人認証を確認しています…</p></div><section class="sky-role-card"><h2>現在の権限：<span id="role">確認中</span></h2><small>画面から切り替える場合は、この画面でパスフレーズを入力してください。</small><div id="reauthRow" class="modal-actions" hidden><button type="button" id="reauth" class="btn-blue">本人認証を更新</button></div></section><section id="switcher" class="sky-role-card" hidden><h2>切替先</h2><label class="dialog-label" for="target">変更する権限</label><select class="dialog-select" id="target"><option value="">選択してください</option><option value="member">メンバー</option><option value="duty">当番担当</option><option value="admin">管理者</option><option value="developer">開発者</option></select>'+row(button('begin','権限切替',true,true))+'<div id="challenge" hidden><p id="summary"></p><label class="dialog-label" for="secret">通常またはマスターパスフレーズ</label><input id="secret" class="dialog-input" type="password" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false">'+row(button('cancel','キャンセル')+button('confirm','確定',true,true))+'</div></section>';
+ const html='<header class="app-header"><h1 data-sky-icon="access"><span class="sky-legacy-symbol">🔐 </span>権限切替</h1><div class="header-btns">'+button('refresh','🔄 更新',true)+button('close','✕ 閉じる')+'</div></header><div class="stage-message-region"><p id="message" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">本人認証を確認しています…</p></div><section class="sky-role-card"><h2>現在の権限：<span id="role">確認中</span></h2><small>画面から切り替える場合は、この画面でパスフレーズを入力してください。</small><div id="reauthRow" class="modal-actions" hidden><button type="button" id="reauth" class="btn-blue">本人認証を更新</button></div></section><section id="switcher" class="sky-role-card" hidden><h2>切替先</h2><label class="dialog-label" for="target">変更する権限</label><select class="dialog-select" id="target"><option value="">選択してください</option><option value="member">メンバー</option><option value="duty">当番担当</option><option value="admin">管理者</option><option value="developer">開発者</option></select>'+row(button('begin','権限切替',true,true))+'<div id="challenge" hidden><p id="summary"></p><label class="dialog-label" for="secret">通常またはマスターパスフレーズ</label><input id="secret" class="dialog-input" type="password" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false">'+row(button('cancel','キャンセル')+button('confirm','確定',true,true))+'</div></section>';
  return shell(html,'<script src="d1-ui-interaction.js" nonce="'+nonce+'"></script><script nonce="'+nonce+'">('+client.toString()+')();</script>',nonce);
 }
 // SDK only in a separate close shell; never in the credential document.
@@ -21,7 +21,7 @@ function client(){
  'use strict';
  const by=id=>document.getElementById(id),names={member:'メンバー',duty:'当番担当',admin:'管理者',developer:'開発者'},roleOK=r=>typeof r==='string'&&Object.hasOwn(names,r);
  let csrf='',state=null,ticket=null,busy=false,blocked=true,reauth=false,unknown=false,epoch=0,restore=false,timer;
- const message=(text,kind='info')=>{const n=by('message');n.textContent=text;n.className='stage-system-message stage-system-message--'+kind;n.hidden=!text};
+ const message=(text,kind='neutral')=>{const n=by('message');n.textContent=text.replace(/^(?:⚠️|❌|✅)\s*/u,'');n.className='stage-system-message stage-system-message--'+kind;n.hidden=!text};
  const clear=()=>{clearTimeout(timer);ticket=null;by('secret').value='';by('summary').textContent='';};
  const validSecret=()=>/^[0-9]{8}$/.test(by('secret').value)||/^[A-Za-z0-9_-]{12,128}$/.test(by('secret').value);
  function paint(){
@@ -58,7 +58,7 @@ function client(){
  }
  function refresh(){
   return run(async current=>{
-   clear();state=null;blocked=true;reauth=false;csrf='';by('target').value='';paint();message('現在の権限を確認しています…','info');
+   clear();state=null;blocked=true;reauth=false;csrf='';by('target').value='';paint();message('現在の権限を確認しています…','processing');
    const s=await rpc('auth/session');if(!current())return;if(s?.active!==true||typeof s.csrfToken!=='string')throw Error('auth');csrf=s.csrfToken;
    const v=await call({action:'status'});if(!current())return;
    if(v?.code!=='ready'||!roleOK(v.role)||!Number.isSafeInteger(v.lockedUntil)||v.lockedUntil<0)throw Error('result_unknown');
@@ -80,7 +80,7 @@ function client(){
  by('refresh').addEventListener('click',()=>{void refresh()});
  by('target').addEventListener('change',paint);by('secret').addEventListener('input',paint);
  by('begin').addEventListener('click',()=>{if(by('begin').disabled)return;const target=by('target').value;void run(async current=>{
-  const v=await call({action:'begin',target,requestId:crypto.randomUUID()});if(!current()){unknown=true;return}
+  message('権限切替の準備をしています…','processing');const v=await call({action:'begin',target,requestId:crypto.randomUUID()});if(!current()){unknown=true;return}
   if(outcome(v))return;
   if(v?.code==='unchanged'&&roleOK(v.role)){state.role=v.role;by('target').value='';message(v.text);return}
   if(v?.code!=='pending'||!roleOK(v.role)||v.target!==target||!/^[a-f0-9]{64}$/.test(v.ticket||'')||!Number.isSafeInteger(v.expiresAt))throw Error('result_unknown');
@@ -88,7 +88,7 @@ function client(){
  },true)});
  by('cancel').addEventListener('click',()=>{if(busy)return;clear();by('target').value='';message('権限切替を取り消しました。');paint()});
  by('confirm').addEventListener('click',()=>{if(by('confirm').disabled)return;const selected=ticket,secret=by('secret').value;by('secret').value='';void run(async current=>{
-  const v=await call({action:'confirm',ticket:selected.ticket,secret,requestId:crypto.randomUUID()});if(!current()){unknown=true;return}
+  message('権限切替を確認しています…','processing');const v=await call({action:'confirm',ticket:selected.ticket,secret,requestId:crypto.randomUUID()});if(!current()){unknown=true;return}
   if(outcome(v))return;
   if(v?.code==='credential_mismatch'&&Number.isSafeInteger(v.remaining)){message(v.text,'warning');return}
   if(v?.code!=='changed'||v.changed!==true||v.role!==selected.target||!Number.isSafeInteger(v.version))throw Error('result_unknown');

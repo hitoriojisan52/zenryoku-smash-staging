@@ -184,9 +184,34 @@ throw Error('unexpected path '+path);}};`;
  const entryTournament=()=>({tournamentId:'fixture-cup',version:entryVersion,name:'架空大会',published:true,simpleRegistration:true,canDelete:false,canDeleteRelated:entryRole==='admin',eventDate:'2099-01-10',venue:'架空体育館',recruitmentOpen:entryAccepting,accepting:entryAccepting,recruitmentDeadline:entryCommonDeadline,associationDeadline:'2099-01-02',associationDeadlineAt:'2099-01-02T00:00:00.000Z',eligibilityNotice:'架空共通案内',multipleCategoriesAllowed:false,scheduleOverrides:[],categories:entryCats,documents:entryDocs,applications:entryRole==='admin'?entryAdminApps:entryApps,...(entryRole==='admin'&&entryHistoryFixture?{duty:entryDutyFixture}:{})});
  const entryPastTournament=()=>({...entryTournament(),tournamentId:'fixture-past',name:'架空開催済大会',eventDate:'2026-11-01',recruitmentOpen:false,accepting:false,categories:entryCats.map(c=>({...c,options:c.options.map(o=>({...o,eventDate:'2026-11-01',accepting:false}))})),applications:[],duty:{phase:'confirmed',revision:1,memberIds:['other'],memo:'',actualDate:'2026-11-01'}});
  function entryReply(res,data,status=200){res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(status===200?{ok:true,data}:{ok:false,error:'invalid_input'}));}
+ // #1144 standalone authority screen with the actual renderer, generated CSS
+ // and same-origin CSP. This HTTP fixture does not perform real role changes.
+ const roleNonce='fictionalRoleNonce123456',roleHtml=(await import('../d1-staging/app-native/developer-role-screen.mjs')).renderDeveloperRoleScreen(roleNonce);
+ const roleFixture={role:'developer',mode:'ok',lockedUntil:0,calls:[]};
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
+  if(req.url==='/role-screen-test'){
+   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+roleNonce+"'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+   res.setHeader('content-type','text/html');return res.end(roleHtml);
+  }
+  if(req.url==='/d1-app/liff/role-switch-close.html'){res.setHeader('content-type','text/html');return res.end('<p>架空の閉じる導線</p>');}
+  if(req.url==='/d1-app/v1/developer/role-switch'){
+   let raw='';req.on('data',b=>raw+=b.toString());req.on('end',()=>{try{
+    const body=JSON.parse(raw);if(req.method!=='POST'||req.headers['x-csrf-token']!=='fictional-token')return entryReply(res,null,403);
+    roleFixture.calls.push(body.action);const now=Math.floor(Date.now()/1000);
+    if(roleFixture.mode==='denied')return entryReply(res,null,403);
+    if(body.action==='status')return entryReply(res,{code:'ready',role:roleFixture.role,lockedUntil:roleFixture.lockedUntil});
+    if(body.action==='begin')return entryReply(res,{code:'pending',role:roleFixture.role,target:body.target,ticket:'a'.repeat(64),expiresAt:now+180});
+    if(body.action!=='confirm'||body.ticket!=='a'.repeat(64)||body.secret!=='12345678')return entryReply(res,null,400);
+    if(roleFixture.mode==='wrong')return entryReply(res,{code:'credential_mismatch',remaining:4,text:'❌ パスフレーズが一致しません'});
+    if(roleFixture.mode==='expired')return entryReply(res,{code:'expired',text:'有効期限が切れました'});
+    if(roleFixture.mode==='locked'){roleFixture.lockedUntil=now+900;return entryReply(res,{code:'locked',lockedUntil:roleFixture.lockedUntil,text:'⚠️ 15分間ロック'});}
+    roleFixture.role='member';
+    if(roleFixture.mode==='unknown')return entryReply(res,null,503);
+    return entryReply(res,{code:'changed',changed:true,role:'member',version:2,text:'✅ 変更しました'});
+   }catch{return entryReply(res,null,400);}});return;
+  }
   if(req.url.split('?')[0]==='/entry-rev4-test'){
    res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+entryNonce+"'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; font-src 'self' blob: data:;");
    res.setHeader('content-type','text/html');return res.end(entryHtml);
@@ -1428,6 +1453,26 @@ throw Error('unexpected path '+path);}};`;
     assert.equal(result.denied,true);assert.ok(result.width>=width-18&&result.width<=width,JSON.stringify(result));assert.equal(result.overflow,false);assert.deepEqual(result.controls,['d1PersonalInfoRefresh','d1PersonalInfoClose']);assert.equal(result.icon,'access');assert.equal(result.loaded,true);assert.equal(result.calls,1);assert.equal(result.cleared,true);assert.equal(result.cardBorder,'1px');assert.equal(result.selected,true);assert.equal(result.changed,true);assert.equal(result.visible,true);assert.deepEqual(result.rankLabels,['性別','生年月日','協会登録年度','協会登録有無','シングルス個人ランク','ダブルス個人ランク']);assert.deepEqual(result.rankOptions,Array.from({length:2},()=>['未設定','1部','2部','3部','4部','5部']));assert.equal(result.updateCount,1);for(const k of ['updateLast','updateDisabled','rankFits','updateEnabled','updateBlue','updateReverted'])assert.equal(result[k],true,k);assert.equal(result.expandedOverflow,false);assert.ok(result.receiptWidth>=width-18&&result.receiptFits,JSON.stringify(result));assert.equal(result.menu,true);assert.equal(result.noDuplicate,true);
    }
    console.log('REV4 actual generated personal info ordinary screen: 360/400/680 width, shared icon/toolbar, permission, fictional load and close clear PASS');
+   // #1144 attributes on the actual generated dialog, including the JST
+   // fiscal-year/birthday boundary and all five chips at phone widths.
+   for(const width of [320,390]){
+    await setMetrics(width);
+    const v=await evalInPage(`(async()=>{
+     const RealDate=Date;let at='2027-03-31T14:59:59Z';window.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[at]))}static now(){return new RealDate(at).getTime()}};
+     const d=document.getElementById('d1PersonalInfoDialog'),open=document.getElementById('d1PersonalInfoOpen'),setup=${setup},r=rank=>({rank,source:rank?'manual':'unset',basis:{manualVersion:0,event:null}});
+     const row=(id,gender,birthDate,associationYears,s,d)=>({memberId:id,name:'架空'+id,nameKana:'カクウ',version:1,gender,birthDate,associationYears,ranks:{singles:r(s),doubles:r(d)}});
+     const rows=[row('a','male','1990-04-01',[{year:2026,status:'registered'},{year:2027,status:'unset'}],'4部','4部'),row('b','female','1990-01-01',[{year:2026,status:'registered'},{year:2027,status:'not_registered'}],null,null),row('c',null,null,[],null,null)];
+     const call=async()=>({actorMemberId:'fictional-dev',members:structuredClone(rows)}),c=id=>d.querySelector('[data-personal-member="'+id+'"]'),chips=id=>[...c(id).querySelectorAll('.entry-member-attribute')],labels=id=>chips(id).map(n=>n.textContent),tag=id=>c(id).querySelector('.entry-member-role').textContent;
+     try{setup({developerAvailable:true,tournamentEntryAvailable:true,memberId:'fictional-dev'},call);open.click();await new Promise(r=>setTimeout(r,30));const nodes=chips('a'),line=c('a').querySelector('.entry-member-attributes'),bounds=d.getBoundingClientRect();
+      const result={before:labels('a'),next:labels('b'),empty:labels('c'),statusB:tag('b'),sameRow:new Set(nodes.map(n=>Math.round(n.getBoundingClientRect().top))).size===1,lineFits:line.scrollWidth<=line.clientWidth+1&&nodes.every(n=>n.getBoundingClientRect().right<=bounds.right+1),overflow:d.scrollWidth>d.clientWidth+1,colors:nodes.map(n=>getComputedStyle(n).backgroundColor),gray:getComputedStyle(chips('b').at(-1)).backgroundColor};
+      const only=d.querySelector('.member-roster-tools input[type=checkbox]');only.click();result.beforeFilter=[c('a').hidden,c('b').hidden,c('c').hidden];only.click();
+      at='2027-03-31T15:00:00Z';document.getElementById('d1PersonalInfoRefresh').click();await new Promise(r=>setTimeout(r,30));result.after=labels('a');result.afterStatus=tag('a');result.nextAfter=labels('b');d.querySelector('.member-roster-tools input[type=checkbox]').click();result.afterFilter=[c('a').hidden,c('b').hidden,c('c').hidden];return result;
+     }finally{document.getElementById('d1PersonalInfoClose').click();await new Promise(r=>setTimeout(r,30));setup(null,call);window.Date=RealDate}
+    })()`);
+    assert.deepEqual(v.before,['男性','36歳','2026年度○','S4','D4']);assert.deepEqual(v.next,['女性','37歳','2027年度×']);assert.deepEqual(v.empty,[]);assert.equal(v.statusB,'設定済み');assert.equal(v.sameRow,true);assert.equal(v.lineFits,true);assert.equal(v.overflow,false);assert.equal(new Set(v.colors).size,5);assert.equal(v.gray,'rgb(230, 232, 235)');assert.deepEqual(v.beforeFilter,[true,true,false]);assert.deepEqual(v.after,['男性','37歳','S4','D4']);assert.equal(v.afterStatus,'未設定あり');assert.deepEqual(v.nextAfter,v.next);assert.deepEqual(v.afterFilter,[false,true,false]);
+   }
+   console.log('#1144 actual generated personal attributes: 320/390 one row, five colors, rank optional, JST April 1 and birthday PASS');
+
   }
   // #731: actual generated menu CSS, all existing IDs and visibility states; no business operations.
   {
@@ -1456,6 +1501,42 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('Sky generated sprite: 768x576 asset, application header, six V8 and twelve REV4 V14/V15 preview layouts and exact labels/bounds PASS');
+  // #1144 role switch: real rendered HTML, generated theme assets, strict CSP,
+  // fictional authenticated status, normal/cancel/conflict/recovery UI paths.
+  {
+   const storageBefore=await evalInPage("JSON.stringify([Object.entries(localStorage).sort(),Object.entries(sessionStorage).sort()])");
+   await evalInPage("location.href='/role-screen-test';true");
+   const get=(expr)=>evalInPage("(()=>{const q=id=>document.getElementById(id);return ("+expr+");})()");
+   const wait=(expr)=>until(async()=>{try{return await get(expr)}catch{return false}});
+   const exec=(script)=>evalInPage("(()=>{const q=id=>document.getElementById(id);"+script+";return true;})()");
+   await wait("location.pathname==='/role-screen-test'&&q('role')?.textContent==='開発者'&&!q('target').disabled");
+   const begin=async()=>{await exec("q('target').value='member';q('target').dispatchEvent(new Event('change'));q('begin').click()");await wait("!q('challenge').hidden&&!q('secret').disabled");assert.equal(await get("q('confirm').disabled"),true);};
+   const confirm=async(mode)=>{roleFixture.mode=mode;await exec("q('secret').value='12345678';q('secret').dispatchEvent(new Event('input'));q('confirm').click()");await wait("q('secret').value===''&&!q('refresh').disabled");};
+   const refresh=async()=>{roleFixture.mode='ok';await exec("q('refresh').click()");await wait("!q('target').disabled");};
+   for(const width of [320,390,680]){
+    const id=++seq;const r=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:844,deviceScaleFactor:1,mobile:false}}));});assert.ok(!r.error);
+    assert.equal(await get("document.documentElement.scrollWidth<=innerWidth+1&&['refresh','close','target','begin'].every(id=>{const r=q(id).getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.height>=40})"),true);
+    assert.equal(await get("document.querySelector('h1').dataset.skyIcon==='access'&&getComputedStyle(document.querySelector('h1'),'::before').backgroundImage.includes('sky-premium-icons.webp')&&getComputedStyle(document.querySelector('h1')).fontSize==='20px'"),true);
+    await begin();
+    assert.equal(await get("['secret','cancel','confirm'].every(id=>{const r=q(id).getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.height>=40})&&q('message').classList.contains('stage-system-message--neutral')"),true);
+    await exec("q('secret').value='12345678';q('secret').dispatchEvent(new Event('input'));q('cancel').click()");
+    assert.equal(await get("q('challenge').hidden&&q('secret').value===''&&q('begin').disabled"),true);
+   }
+   await begin();await confirm('wrong');assert.equal(await get("!q('challenge').hidden&&q('message').classList.contains('stage-system-message--warning')"),true);
+   await confirm('expired');assert.equal(await get("q('challenge').hidden&&q('target').disabled"),true);
+   await refresh();await begin();await confirm('locked');assert.equal(await get("q('challenge').hidden&&q('target').disabled&&q('message').textContent.includes('15分')"),true);
+   roleFixture.lockedUntil=0;await refresh();await begin();await confirm('unknown');assert.equal(await get("q('begin').disabled&&q('message').textContent.includes('再送せず')"),true);
+   const attempted=roleFixture.calls.filter(x=>x==='confirm').length;
+   await refresh();assert.equal(await get("q('role').textContent==='メンバー'&&q('message').textContent.includes('再送せず')"),true);assert.equal(roleFixture.calls.filter(x=>x==='confirm').length,attempted);
+   roleFixture.role='developer';await refresh();await begin();await confirm('ok');assert.equal(await get("q('role').textContent==='メンバー'&&q('message').classList.contains('stage-system-message--success')&&q('begin').disabled"),true);
+   roleFixture.mode='denied';await exec("q('refresh').click()");await wait("!q('reauthRow').hidden&&q('switcher').hidden");
+   assert.equal(await get("q('message').classList.contains('stage-system-message--error')&&q('secret').value===''"),true);
+   assert.equal(await evalInPage("JSON.stringify([Object.entries(localStorage).sort(),Object.entries(sessionStorage).sort()])"),storageBefore);
+   await exec("q('close').click()");await until(async()=>{try{return await evalInPage("location.pathname==='/d1-app/liff/role-switch-close.html'")}catch{return false}});
+   console.log('#1144 actual role screen 320/390/680, theme/controls, cancel, wrong/expired/lock, unknown/no resend/readback, success, denied, close PASS');
+  }
+
+
 
 
 
