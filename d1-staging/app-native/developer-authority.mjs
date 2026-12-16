@@ -1,6 +1,7 @@
 import {revokeAdminNotices} from './admin-notice-role.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
-/** Candidate. Only signed one-to-one LINE webhook calls may switch roles. */
+import {PRODUCTION_NORMAL_RUNTIME,runtimeIdentityMatches,runtimeMySmashIdentityMatches,runtimeProductionLineIdentityMatches} from './runtime-identity.mjs';
+/** Existing signed LINE role switching; LIFF candidate reuses the same PIN state machine. */
 import {appNativeHashRequest} from './schedule-add.mjs';
 const enc=new TextEncoder(),subOk=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
@@ -73,6 +74,12 @@ const noChange='権限切替の結果を確認できませんでした。再送�
 
 export function developerPinEnabled(env){return developerEnabled(env)&&env?.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true';}
 export function developerMasterEnabled(env){return developerPinEnabled(env)&&env?.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';}
+// Reuse the existing fixed build identity. A LINE message or URL never chooses the environment.
+export function roleScreenLiffId(env){
+ if(!developerPinEnabled(env)||env?.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true')return null;
+ const matched=PRODUCTION_NORMAL_RUNTIME?runtimeProductionLineIdentityMatches(env):runtimeIdentityMatches(env.LINE_LOGIN_CHANNEL_ID,env.APP_NATIVE_BFF_ORIGIN)&&runtimeMySmashIdentityMatches(env);
+ return matched?env.APP_NATIVE_LIFF_ID:null;
+}
 const pinNames={...names,member:'メンバー'};
 const pinFormat=v=>typeof v==='string'&&/^[0-9]{8}$/.test(v);
 const pinDigest=(key,id,pin)=>hash(key,'pin:'+id,pin);
@@ -165,36 +172,42 @@ export async function changeDeveloperPassphrase({db,session:s,body,now,key,seal}
  return {changed:true,current:body.next};
 }
 
-async function pinCommand(db,key,a,sub,p,e,now,start,digits,masterMode=false,k=null,noticeEnabled=false){
- const at=Math.floor(now.getTime()/1000),event=await hash(key,'event',e.webhookEventId);
- if(await q(db,'SELECT event_hash FROM app_developer_pin_events WHERE event_hash=?',event).first())return null;
- if(p.locked_until>at)return pinReply(lockedText);
+async function pinCommand(db,key,a,sub,p,e,now,start,digits,masterMode=false,k=null,noticeEnabled=false,screen=null){
+ const at=Math.floor(now.getTime()/1000),event=screen?await hash(key,'screen-event',screen.session.sh+':'+screen.requestId):await hash(key,'event',e.webhookEventId);
+ const proof=screen?[guard(db,recentProof,screen.session.sh,screen.session.bh,a.member_id,at,at-300,at)]:[];
+ const reply=(code,text,changed=false,extra={})=>screen?{code,text,changed,...extra}:pinReply(text,changed);
+ const tokenFor=request=>screen?hash(key,'screen-request',screen.session.sh+':'+request):hash(key,'pin-request',request);
+ if(await q(db,'SELECT event_hash FROM app_developer_pin_events WHERE event_hash=?',event).first())return screen?reply('result_unknown',noChange):null;
+ if(p.locked_until>at)return reply('locked',lockedText,false,{lockedUntil:p.locked_until});
  const failures=p.locked_until?0:p.failures;
  if(start){
   const to=Object.keys(pinNames).find(k=>pinNames[k]===start[1]);
-  const st=[pinPreimage(db,a,sub,p),...pinEvent(db,a,event,'start',at)];
-  if(to!==a.role&&['member','duty'].includes(to)&&!(masterMode?k:p.recovery_hash))return pinReply(masterMode?'開発者メニューでマスターパスフレーズの初回設定が必要です。':'開発者に戻り、パスフレーズ設定で新しい復旧コードを保存してください。');
+  const st=[...proof,pinPreimage(db,a,sub,p),...pinEvent(db,a,event,'start',at)];
+  if(to!==a.role&&['member','duty'].includes(to)&&!(masterMode?k:p.recovery_hash))return reply('setup_required',masterMode?'開発者メニューでマスターパスフレーズの初回設定が必要です。':'開発者に戻り、パスフレーズ設定で新しい復旧コードを保存してください。');
   if(to!==a.role){
-   const token=await hash(key,'pin-request',event);
+   const token=await tokenFor(event);
    st.push(q(db,'INSERT INTO app_developer_switches(request_event,member_id,token_hash,from_role,to_role,expected_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)',event,a.member_id,token,a.role,to,a.role_version,at,at+180),changed(db));
   }
   st.push(q(db,'UPDATE app_developer_pin_state SET revision=revision+1,failures=?,locked_until=0,pending_event=? WHERE member_id=? AND revision=?',failures,to===a.role?null:event,a.member_id,p.revision),changed(db));
-  try{await batch(db,st);}catch{return pinReply(noChange);}
-  return pinReply(to===a.role?'現在の権限は'+pinNames[a.role]+'です。':'現在：'+pinNames[a.role]+' → '+pinNames[to]+(masterMode?'\n3分以内にパスフレーズを送信してください。':'\n3分以内に8桁のパスフレーズを送信してください。'));
+  try{await batch(db,st);}catch{return reply('result_unknown',noChange);}
+  return reply(to===a.role?'unchanged':'pending',to===a.role?'現在の権限は'+pinNames[a.role]+'です。':'現在：'+pinNames[a.role]+' → '+pinNames[to]+(screen?'\n3分以内にパスフレーズを入力してください。':masterMode?'\n3分以内にパスフレーズを送信してください。':'\n3分以内に8桁のパスフレーズを送信してください。'),false,to===a.role?{role:a.role}:{ticket:event,expiresAt:at+180,role:a.role,target:to});
  }
- if(!digits||!p.pending_event)return null;
+ if(!digits||!p.pending_event)return screen?reply('expired','権限切替の有効期限が切れました。最初からやり直してください。'):null;
  const x=await q(db,"SELECT * FROM app_developer_switches WHERE request_event=? AND member_id=? AND state='pending' AND expires_at>? AND created_at<=?",p.pending_event,a.member_id,at,at).first();
- if(!x||x.expected_version!==a.role_version||x.from_role!==a.role||!Object.hasOwn(pinNames,x.to_role))return pinReply('権限切替の有効期限が切れました。最初からやり直してください。');
+ if(!x||x.expected_version!==a.role_version||x.from_role!==a.role||!Object.hasOwn(pinNames,x.to_role))return reply('expired','権限切替の有効期限が切れました。最初からやり直してください。');
+ // A new start on either channel supersedes the old pending request, but
+ // confirmation never crosses channels or authenticated LIFF sessions.
+ if((screen&&screen.ticket!==x.request_event)||!equal(x.token_hash,await tokenFor(x.request_event)))return reply('expired','切替先を指定し直してください。');
  const regularOk=pinFormat(digits)&&equal(await pinDigest(key,a.member_id,digits),a.phrase_hash);
  const masterOk=masterMode&&k&&masterFormat(digits)&&equal(await masterDigest(key,a.member_id,digits),k.master_hash);
  if(!regularOk&&!masterOk){
-  const f=pinFailure(db,a,sub,p,at,event);try{await batch(db,f.statements);}catch{return pinReply(noChange);}
-  return pinReply(f.locked?lockText:'❌ パスフレーズが一致しません。\n残り試行回数：'+(5-f.failures)+'回');
+  const f=pinFailure(db,a,sub,p,at,event);try{await batch(db,[...proof,...f.statements]);}catch{return reply('result_unknown',noChange);}
+  return reply(f.locked?'locked':'credential_mismatch',f.locked?lockText:'❌ パスフレーズが一致しません。\n残り試行回数：'+(5-f.failures)+'回',false,f.locked?{lockedUntil:at+900}:{remaining:5-f.failures});
  }
  const to=x.to_role,admin=['admin','developer'].includes(to)?1:0,op='DEV-'+x.request_event;
- if(['member','duty'].includes(to)&&!(masterMode?k:p.recovery_hash))return pinReply(masterMode?'マスターパスフレーズの初回設定が必要です。':'復旧コードの再発行が必要です。開発者に戻ってください。');
- const st=[pinPreimage(db,a,sub,p),...(masterMode&&k?[guard(db,'EXISTS(SELECT 1 FROM app_developer_master_credentials WHERE member_id=? AND pin_version=? AND master_hash=?)',a.member_id,k.pin_version,k.master_hash)]:[]),...pinEvent(db,a,event,'verified',at),
-  guard(db,"EXISTS(SELECT 1 FROM app_developer_pin_state p JOIN app_developer_switches x ON x.request_event=p.pending_event WHERE p.member_id=? AND x.request_event=? AND x.state='pending' AND x.expires_at>? AND x.expected_version=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",a.member_id,x.request_event,at,a.role_version,op)];
+ if(['member','duty'].includes(to)&&!(masterMode?k:p.recovery_hash))return reply('setup_required',masterMode?'マスターパスフレーズの初回設定が必要です。':'復旧コードの再発行が必要です。開発者に戻ってください。');
+ const st=[...proof,pinPreimage(db,a,sub,p),...(masterMode&&k?[guard(db,'EXISTS(SELECT 1 FROM app_developer_master_credentials WHERE member_id=? AND pin_version=? AND master_hash=?)',a.member_id,k.pin_version,k.master_hash)]:[]),...pinEvent(db,a,event,'verified',at),
+  guard(db,"EXISTS(SELECT 1 FROM app_developer_pin_state p JOIN app_developer_switches x ON x.request_event=p.pending_event WHERE p.member_id=? AND x.request_event=? AND x.state='pending' AND x.expires_at>? AND x.expected_version=? AND x.token_hash=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",a.member_id,x.request_event,at,a.role_version,x.token_hash,op)];
  st.push(q(db,"UPDATE app_developer_switches SET state='processing',confirmation_event=? WHERE request_event=? AND state='pending'",event,x.request_event),changed(db));
  // Membership is never mutated. Keep the separate permission override in the same atomic batch.
  if(['member','duty'].includes(to))st.push(q(db,'UPDATE app_developer_pin_state SET duty_override=? WHERE member_id=? AND revision=?',to==='duty'?1:0,a.member_id,p.revision),changed(db));
@@ -206,8 +219,30 @@ async function pinCommand(db,key,a,sub,p,e,now,start,digits,masterMode=false,k=n
   q(db,"UPDATE app_developer_pin_state SET revision=revision+1,failures=0,locked_until=0,pending_event=NULL WHERE member_id=? AND revision=?",a.member_id,p.revision),changed(db),
   q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'developer.self_role',?,?,?,?)",op,a.member_id,now.toISOString(),a.member_id,JSON.stringify({requestHash,response:{from:x.from_role,to,version:a.role_version+1}})),changed(db));
  if(noticeEnabled&&a.is_admin===1&&admin===0)st.push(...revokeAdminNotices(db,{actor:a.member_id,memberId:a.member_id,at:now.toISOString(),roleOperationId:op,requestHash}));
- try{await batch(db,st);}catch{return pinReply(noChange);}
- return pinReply('✅ '+pinNames[to]+'に権限を変更しました。LINEから画面を開き直してください。',true);
+ try{await batch(db,st);}catch{return reply('result_unknown',noChange);}
+ return reply('changed','✅ '+pinNames[to]+'に権限を変更しました。LINEから画面を開き直してください。',true,{role:to,version:a.role_version+1});
+}
+
+/** Candidate LIFF adapter. The BFF supplies a verified session, CSRF and
+ * session-fenced binding; it never constructs a fictional LINE webhook. */
+export async function developerScreenRole({db,session:s,body,now,key,env}){
+ const deny=(status,code)=>{throw Object.assign(Error(code),{status,code});};
+ if(!developerPinEnabled(env)||s.source!=='liff'||!s.memberBinding)deny(403,'forbidden');
+ const at=Math.floor(now.getTime()/1000);
+ if(!(await q(db,'SELECT '+recentProof+' AS ok',s.sh,s.bh,s.memberBinding,at,at-300,at).first())?.ok)deny(403,'forbidden');
+ const a=await account(db,s.sub,true);
+ if(!a||a.member_id!==s.memberBinding||a.phrase_hash===null)deny(403,'forbidden');
+ const p=await pinState(db,a.member_id),masterMode=developerMasterEnabled(env),k=masterMode&&p?await masterState(db,a.member_id):null;
+ if(!p||masterMode&&!k||k&&(k.pin_version!==p.pin_version||p.recovery_hash!==null))deny(403,'forbidden');
+ if(!body||typeof body!=='object'||Array.isArray(body))deny(400,'invalid_input');
+ if(body.action==='status'&&Object.keys(body).length===1)return {code:'ready',role:a.role,lockedUntil:p.locked_until>at?p.locked_until:0};
+ if(typeof body.requestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(body.requestId))deny(400,'invalid_input');
+ const screen={session:s,requestId:body.requestId};
+ let start=null,digits=null;
+ if(body.action==='begin'&&Object.keys(body).length===3&&typeof body.target==='string'&&Object.hasOwn(pinNames,body.target))start=[null,pinNames[body.target]];
+ else if(body.action==='confirm'&&Object.keys(body).length===4&&typeof body.ticket==='string'&&/^[a-f0-9]{64}$/.test(body.ticket)&&(pinFormat(body.secret)||masterMode&&masterFormat(body.secret))){screen.ticket=body.ticket;digits=body.secret;}
+ else deny(400,'invalid_input');
+ return pinCommand(db,key,a,s.sub,p,null,now,start,digits,masterMode,k,env.APP_NATIVE_NOTIFICATION_ENABLED==='true',screen);
 }
 
 
@@ -228,6 +263,7 @@ async function recoverPin(db,key,a,sub,p,e,now,code,nextPin){
 export async function handleDeveloperCommand(env,e,now){
  if(!developerEnabled(env))return null;
  if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!subOk(e.source.userId)||e.message?.type!=='text'||e.deliveryContext?.isRedelivery!==false||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[0-9A-HJKMNP-TV-Z]{26}$/.test(e.webhookEventId||'')))return null;
+ if(e.message.text==='権限切替'){const id=roleScreenLiffId(env);return id?pinReply('権限切替はこちらから行ってください。\nhttps://liff.line.me/'+id+'?entry=roleSwitch'):null;}
  const text=e.message.text,confirm=/^権限切替確認 ([a-f0-9-]{36})$/.exec(text||''),start=/^([A-Za-z0-9_-]{24,128}) (一般|当番担当|管理者|開発者)$/.exec(text||'');
  const pinStart=/^権限切替 (メンバー|当番担当|管理者|開発者)$/.exec(text||''),masterMode=developerMasterEnabled(env),digits=(pinFormat(text)||(masterMode&&masterFormat(text)))?text:null,pinEnabled=developerPinEnabled(env),recovery=/^パスフレーズ復旧 ([a-f0-9]{32}) ([0-9]{8})$/.exec(text||'');
  if(!confirm&&!start&&!(pinEnabled&&(pinStart||digits||recovery)))return null;

@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1144 個人情報設定・権限切替**：[承認・最新証跡・残工程](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)・[#1145](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1145)・[#1146](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1146)。個別枝、既存権限/LINE・UI・DB・監査維持。検証版のみ。本番別承認。
+- **#1144 個人情報設定・権限切替**：[承認・最新証跡・残工程](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)・[#1145](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1145)・[#1146](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1146)。個人情報 #1145 main統合済・配備個別照合。権限切替 #1146 は既存独立評価を維持し、共通通知・実生成ブラウザ回帰を追加、最新SHAのCI/差分評価/配備を照合。既存権限/LINE・UI・DB・監査維持。検証版のみ。本番別承認。
 
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 

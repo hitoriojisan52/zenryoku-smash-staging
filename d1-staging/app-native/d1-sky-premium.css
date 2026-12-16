@@ -562,3 +562,10 @@ body.stage-ui[data-sky-theme] .home-footer-buttons{display:flex;justify-content:
 body.stage-ui[data-sky-theme] .home-footer-buttons button{white-space:nowrap;min-width:0;}
 body[data-sky-theme] #d1AuditDialog .member-roster-kana button[aria-pressed=true]:not(:disabled):not([aria-disabled=true]){background:#1765a0;background-image:none;color:#fff;border-color:#1765a0;font-weight:700;}
 #d1SystemStatusList .native-system-item[data-entry-menu] p{white-space:pre-line;overflow-wrap:anywhere;}
+
+/* #1144: reuse the shared sky palette and standard controls on the standalone role screen. */
+body[data-sky-theme] .sky-role-card{margin:8px 0;padding:10px;border:1px solid var(--sky-border);border-radius:10px;background:var(--sky-card);}
+body[data-sky-theme] .sky-role-card h2{font-size:16px;margin:0 0 5px;color:#174d7a;}
+body[data-sky-theme] .sky-role-card small{color:#526779;line-height:1.4;}
+body[data-sky-theme] .sky-role-card .modal-actions[hidden],body[data-sky-theme] .sky-role-card[hidden],body[data-sky-theme] .sky-role-card [hidden]{display:none!important;}
+body[data-sky-theme] .sky-role-card #summary{margin:8px 0;color:#174d7a;font-weight:700;}

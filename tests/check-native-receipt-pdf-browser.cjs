@@ -184,9 +184,34 @@ throw Error('unexpected path '+path);}};`;
  const entryTournament=()=>({tournamentId:'fixture-cup',version:entryVersion,name:'架空大会',published:true,simpleRegistration:true,canDelete:false,canDeleteRelated:entryRole==='admin',eventDate:'2099-01-10',venue:'架空体育館',recruitmentOpen:entryAccepting,accepting:entryAccepting,recruitmentDeadline:entryCommonDeadline,associationDeadline:'2099-01-02',associationDeadlineAt:'2099-01-02T00:00:00.000Z',eligibilityNotice:'架空共通案内',multipleCategoriesAllowed:false,scheduleOverrides:[],categories:entryCats,documents:entryDocs,applications:entryRole==='admin'?entryAdminApps:entryApps,...(entryRole==='admin'&&entryHistoryFixture?{duty:entryDutyFixture}:{})});
  const entryPastTournament=()=>({...entryTournament(),tournamentId:'fixture-past',name:'架空開催済大会',eventDate:'2026-11-01',recruitmentOpen:false,accepting:false,categories:entryCats.map(c=>({...c,options:c.options.map(o=>({...o,eventDate:'2026-11-01',accepting:false}))})),applications:[],duty:{phase:'confirmed',revision:1,memberIds:['other'],memo:'',actualDate:'2026-11-01'}});
  function entryReply(res,data,status=200){res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(status===200?{ok:true,data}:{ok:false,error:'invalid_input'}));}
+ // #1144 standalone authority screen with the actual renderer, generated CSS
+ // and same-origin CSP. This HTTP fixture does not perform real role changes.
+ const roleNonce='fictionalRoleNonce123456',roleHtml=(await import('../d1-staging/app-native/developer-role-screen.mjs')).renderDeveloperRoleScreen(roleNonce);
+ const roleFixture={role:'developer',mode:'ok',lockedUntil:0,calls:[]};
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
+  if(req.url==='/role-screen-test'){
+   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+roleNonce+"'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+   res.setHeader('content-type','text/html');return res.end(roleHtml);
+  }
+  if(req.url==='/d1-app/liff/role-switch-close.html'){res.setHeader('content-type','text/html');return res.end('<p>架空の閉じる導線</p>');}
+  if(req.url==='/d1-app/v1/developer/role-switch'){
+   let raw='';req.on('data',b=>raw+=b.toString());req.on('end',()=>{try{
+    const body=JSON.parse(raw);if(req.method!=='POST'||req.headers['x-csrf-token']!=='fictional-token')return entryReply(res,null,403);
+    roleFixture.calls.push(body.action);const now=Math.floor(Date.now()/1000);
+    if(roleFixture.mode==='denied')return entryReply(res,null,403);
+    if(body.action==='status')return entryReply(res,{code:'ready',role:roleFixture.role,lockedUntil:roleFixture.lockedUntil});
+    if(body.action==='begin')return entryReply(res,{code:'pending',role:roleFixture.role,target:body.target,ticket:'a'.repeat(64),expiresAt:now+180});
+    if(body.action!=='confirm'||body.ticket!=='a'.repeat(64)||body.secret!=='12345678')return entryReply(res,null,400);
+    if(roleFixture.mode==='wrong')return entryReply(res,{code:'credential_mismatch',remaining:4,text:'❌ パスフレーズが一致しません'});
+    if(roleFixture.mode==='expired')return entryReply(res,{code:'expired',text:'有効期限が切れました'});
+    if(roleFixture.mode==='locked'){roleFixture.lockedUntil=now+900;return entryReply(res,{code:'locked',lockedUntil:roleFixture.lockedUntil,text:'⚠️ 15分間ロック'});}
+    roleFixture.role='member';
+    if(roleFixture.mode==='unknown')return entryReply(res,null,503);
+    return entryReply(res,{code:'changed',changed:true,role:'member',version:2,text:'✅ 変更しました'});
+   }catch{return entryReply(res,null,400);}});return;
+  }
   if(req.url.split('?')[0]==='/entry-rev4-test'){
    res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+entryNonce+"'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; font-src 'self' blob: data:;");
    res.setHeader('content-type','text/html');return res.end(entryHtml);
@@ -1476,6 +1501,44 @@ throw Error('unexpected path '+path);}};`;
    }
   }
   console.log('Sky generated sprite: 768x576 asset, application header, six V8 and twelve REV4 V14/V15 preview layouts and exact labels/bounds PASS');
+  // #1144 role switch: real rendered HTML, generated theme assets, strict CSP,
+  // fictional authenticated status, normal/cancel/conflict/recovery UI paths.
+  {
+   const storageBefore=await evalInPage("JSON.stringify([Object.entries(localStorage).sort(),Object.entries(sessionStorage).sort()])");
+   await evalInPage("location.href='/role-screen-test';true");
+   const get=(expr)=>evalInPage("(()=>{const q=id=>document.getElementById(id);return ("+expr+");})()");
+   const wait=(expr)=>until(async()=>{try{return await get(expr)}catch{return false}});
+   const exec=(script)=>evalInPage("(()=>{const q=id=>document.getElementById(id);"+script+";return true;})()");
+   await wait("location.pathname==='/role-screen-test'&&q('role')?.textContent==='開発者'&&!q('target').disabled");
+   const begin=async()=>{await exec("q('target').value='member';q('target').dispatchEvent(new Event('change'));q('begin').click()");await wait("!q('challenge').hidden&&!q('secret').disabled");assert.equal(await get("q('confirm').disabled"),true);};
+   const confirm=async(mode)=>{roleFixture.mode=mode;await exec("q('secret').value='12345678';q('secret').dispatchEvent(new Event('input'));q('confirm').click()");await wait("q('secret').value===''&&!q('refresh').disabled");};
+   const refresh=async()=>{roleFixture.mode='ok';await exec("q('refresh').click()");await wait("!q('target').disabled");};
+   // stage-ui v0.16.63 final generated cascade: ordinary buttons >=30px,
+   // inputs/selects >=28px. Preserve actual shared compact controls.
+   for(const width of [320,390,680]){
+    const id=++seq;const r=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:844,deviceScaleFactor:1,mobile:false}}));});assert.ok(!r.error);
+    const readyGeometry=await get("({viewport:innerWidth,scroll:document.documentElement.scrollWidth,controls:['refresh','close','target','begin'].map(id=>{const r=q(id).getBoundingClientRect();return {id,left:r.left,right:r.right,height:r.height}})})");assert.ok(readyGeometry.scroll<=readyGeometry.viewport+1&&readyGeometry.controls.every(r=>r.left>=0&&r.right<=readyGeometry.viewport+1&&r.height>=(r.id==='target'?28:30)),JSON.stringify(readyGeometry));
+    assert.equal(await get("document.querySelector('h1').dataset.skyIcon==='access'&&getComputedStyle(document.querySelector('h1'),'::before').backgroundImage.includes('sky-premium-icons.webp')&&getComputedStyle(document.querySelector('h1')).fontSize==='20px'"),true);
+    await begin();
+    const challengeGeometry=await get("({viewport:innerWidth,neutral:q('message').classList.contains('stage-system-message--neutral'),controls:['secret','cancel','confirm'].map(id=>{const r=q(id).getBoundingClientRect();return {id,left:r.left,right:r.right,height:r.height}})})");assert.ok(challengeGeometry.neutral&&challengeGeometry.controls.every(r=>r.left>=0&&r.right<=challengeGeometry.viewport+1&&r.height>=(r.id==='secret'?28:30)),JSON.stringify(challengeGeometry));
+    await exec("q('secret').value='12345678';q('secret').dispatchEvent(new Event('input'));q('cancel').click()");
+    assert.equal(await get("q('challenge').hidden&&q('secret').value===''&&q('begin').disabled"),true);
+   }
+   await begin();await confirm('wrong');assert.equal(await get("!q('challenge').hidden&&q('message').classList.contains('stage-system-message--warning')"),true);
+   await confirm('expired');assert.equal(await get("q('challenge').hidden&&q('target').disabled"),true);
+   await refresh();await begin();await confirm('locked');assert.equal(await get("q('challenge').hidden&&q('target').disabled&&q('message').textContent.includes('15分')"),true);
+   roleFixture.lockedUntil=0;await refresh();await begin();await confirm('unknown');assert.equal(await get("q('begin').disabled&&q('message').textContent.includes('再送せず')"),true);
+   const attempted=roleFixture.calls.filter(x=>x==='confirm').length;
+   await refresh();assert.equal(await get("q('role').textContent==='メンバー'&&q('message').textContent.includes('再送せず')"),true);assert.equal(roleFixture.calls.filter(x=>x==='confirm').length,attempted);
+   roleFixture.role='developer';await refresh();await begin();await confirm('ok');assert.equal(await get("q('role').textContent==='メンバー'&&q('message').classList.contains('stage-system-message--success')&&q('begin').disabled"),true);
+   roleFixture.mode='denied';await exec("q('refresh').click()");await wait("!q('reauthRow').hidden&&q('switcher').hidden");
+   assert.equal(await get("q('message').classList.contains('stage-system-message--error')&&q('secret').value===''"),true);
+   assert.equal(await evalInPage("JSON.stringify([Object.entries(localStorage).sort(),Object.entries(sessionStorage).sort()])"),storageBefore);
+   await exec("q('close').click()");await until(async()=>{try{return await evalInPage("location.pathname==='/d1-app/liff/role-switch-close.html'")}catch{return false}});
+   console.log('#1144 actual role screen 320/390/680, theme/controls, cancel, wrong/expired/lock, unknown/no resend/readback, success, denied, close PASS');
+  }
+
+
 
 
 
