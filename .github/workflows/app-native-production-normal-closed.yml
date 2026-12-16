@@ -37,7 +37,7 @@ on:
         required: false
         type: choice
         default: 'none'
-        options: ['none', 'update', 'rollback', 'v16_update', 'v16_rollback', 'v16_recover', 'v16_ordinary', 'v16_ordinary_rollback']
+        options: ['none', 'update', 'rollback', 'v16_update', 'v16_rollback', 'v16_recover', 'v16_ordinary', 'v16_ordinary_resume', 'v16_ordinary_rollback']
       ordinary_public_update:
         description: 'One separately approved ordinary public code update; existing public URL, Cron, D1 and LINE settings unchanged.'
         required: false
@@ -161,7 +161,7 @@ jobs:
       github.run_attempt == '1' &&
       inputs.expected_sha == github.sha &&
       (inputs.v14_match_operation == 'none' ||
-        ((inputs.v14_match_operation == 'update' || inputs.v14_match_operation == 'rollback' || inputs.v14_match_operation == 'v16_update' || inputs.v14_match_operation == 'v16_rollback' || inputs.v14_match_operation == 'v16_recover' || inputs.v14_match_operation == 'v16_ordinary' || inputs.v14_match_operation == 'v16_ordinary_rollback') &&
+        ((inputs.v14_match_operation == 'update' || inputs.v14_match_operation == 'rollback' || inputs.v14_match_operation == 'v16_update' || inputs.v14_match_operation == 'v16_rollback' || inputs.v14_match_operation == 'v16_recover' || inputs.v14_match_operation == 'v16_ordinary' || inputs.v14_match_operation == 'v16_ordinary_resume' || inputs.v14_match_operation == 'v16_ordinary_rollback') &&
          inputs.entry_menu_recovery == 'none' && inputs.entry_line_catalog == 'none' &&
          !inputs.entry_recovery && !inputs.entry_public_update &&
          !inputs.ordinary_public_update && !inputs.ordinary_closed_update &&
