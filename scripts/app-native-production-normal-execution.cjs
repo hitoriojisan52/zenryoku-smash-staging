@@ -396,7 +396,7 @@ function publicNrPurpose(p,scope,v14Operation,connected){
  if(v14Operation){
   const prefix=connected&&v14Operation==='v16_rollback'&&scope.retainedApprovalId!==undefined?'zs-prod-1121-v16-retained-rollback':(connected?connectedV14MatchKinds:offlineV14MatchKinds)[v14Operation];
   if(is1121RetainOperation(v14Operation)){
-   if(!connected||kind!==prefix+'-permit-v1'||scope.activeNumber<16||scope.activationAt!=='2026-12-16T15:00:00.000Z'||scope.priorTagPrefix!=='zs-entry-offline-'||(!is1121ResumeOperation(v14Operation)&&scope.applicationRevision!==(matchRollbackOperation(v14Operation)?scope.sourceExecutionRevision:scope.revision)||is1121ResumeOperation(v14Operation)&&scope.applicationRevision===scope.revision)||!sha40(scope.applicationRevision)||scope.applicationRevision===scope.priorRevision)fail('ENTRY_1121_RETAIN_SCOPE');
+   if(!connected||kind!==prefix+'-permit-v1'||scope.activeNumber<16||scope.activationAt!=='2026-12-16T15:00:00.000Z'||scope.priorTagPrefix!=='zs-entry-offline-'||(!is1121ResumeOperation(v14Operation)&&scope.applicationRevision!==(matchRollbackOperation(v14Operation)?scope.sourceExecutionRevision:scope.revision)&&!(v14Operation==='v16_ordinary_rollback'&&scope.resumeApprovalId!==undefined)||is1121ResumeOperation(v14Operation)&&scope.applicationRevision===scope.revision)||!sha40(scope.applicationRevision)||scope.applicationRevision===scope.priorRevision)fail('ENTRY_1121_RETAIN_SCOPE');
    return {approval:prefix+'-approval-v1',transition:'retain',entryRetain:true};
   }
   if(!prefix||is1121Operation(v14Operation)&&!connected||kind!==prefix+'-permit-v1'||Object.entries(is1121Operation(v14Operation)?fixed1121Pins:offlineV14MatchPins).some(([key,value])=>scope[key]!==value))fail('ENTRY_V14_FIXED_SCOPE');
@@ -774,6 +774,25 @@ async function verifyRetainResumeSource({scope,get,comment,body,fetcher,token,ap
  if(witness.uploadIntentAt>=expiry)bad();
  return witness;
 }
+function verifyRetainResumeDeployLog(log,expected,{start,end,deploymentHash,conclusion}){
+ const bad=()=>fail('ENTRY_1121_RETAIN_RESUME_DEPLOY_LOG');
+ if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024||![start,end].every(Number.isSafeInteger)||end<start||!['success','failure'].includes(conclusion))bad();
+ const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
+ const phase=(name,required=true)=>{
+  const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' ',a=lines.map((l,i)=>({l,i})).filter(x=>x.l.startsWith(prefix));
+  if(a.length>1||required&&a.length!==1)bad();if(!a.length)return null;
+  try{return {i:a[0].i,v:entryLogJson(a[0].l.slice(prefix.length))}}catch{bad()}
+ };
+ const existing=phase('PUBLIC_EXISTING_VERSION_VERIFIED'),intent=phase('PUBLIC_DEPLOY_INTENT'),deploy=phase('V16_ORDINARY_DEPLOY_AUTHORIZED'),ack=phase('PUBLIC_DEPLOY_ACK_NOT_FINAL',false),stop=phase('PUBLIC_STOP_NO_RETRY',false),at=intent.v.intentAt;
+ if(phase('PUBLIC_UPLOAD_INTENT',false)||phase('PUBLIC_UPLOAD_ACK_NOT_FINAL',false)||
+  !exactKeys(existing.v,{versionHash:expected.createdVersionHash,packageDigest:expected.packageDigest,assetDigest:expected.assetDigest})||
+  !exactKeys(intent.v,{sourceVersionHash:expected.sourceVersionHash,sourceDeploymentHash:expected.sourceDeploymentHash,packageDigest:expected.packageDigest,assetDigest:expected.assetDigest,intentAt:at,activationAt:expected.activationAt})||
+  !exactKeys(deploy.v,{...expected,intentAt:deploy.v.intentAt})||!Number.isSafeInteger(deploy.v.intentAt)||deploy.v.intentAt<at||deploy.v.intentAt-at>15000||
+  !Number.isSafeInteger(at)||at<start||deploy.v.intentAt>end||!(existing.i<intent.i&&intent.i<deploy.i)||
+  ack&&(!exactKeys(ack.v,{digest:deploymentHash})||ack.i<=deploy.i)||
+  conclusion==='success'&&(!ack||stop)||conclusion==='failure'&&(!stop||stop.i<=(ack??deploy).i||!exactKeys(stop.v,{phase:stop.v.phase,mutationAttempts:1,retryAllowed:false})||!['DEPLOY','FINAL_READBACK','HEALTH','FINAL_QUOTA'].includes(stop.v.phase)))bad();
+ return Object.freeze({deployIntentAt:at});
+}
 function verify1121SourceLog(log,expected,{start,end,deploymentHash},retain1121=false){
  const bad=()=>fail('ENTRY_1121_SOURCE_INTENT');
  if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024||![start,end].every(Number.isSafeInteger)||end<start)bad();
@@ -865,6 +884,11 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
      if(connected&&!sha40(deployed.sourceExecutionRevision)||!['success','failure'].includes(deployed.sourceConclusion)||!pos(deployed.sourceRunId)||!pos(deployed.sourceJobId)||deployed.sourceRunId===runId||![deployed.sourceVersionHash,deployed.sourceDeploymentHash,deployed.sourcePackageDigest].every(hex64)||
       deployed.sourceVersionHash===p.priorVersionHash||deployed.sourceDeploymentHash===p.priorDeploymentHash||deployed.sourcePackageDigest===p.priorPackageDigest)fail('ENTRY_V14_ROLLBACK_SCOPE');
      Object.assign(approvalScope,deployed);
+     if(v14Operation==='v16_ordinary_rollback'&&p.resumeApprovalId!==undefined){
+      const f=retainResumeFields(p);
+      if(!pos(p.resumeApprovalId)||!pos(p.resumePermitId)||new Set([p.resumeApprovalId,p.resumePermitId,f.uploadApprovalId,f.uploadPermitId,id,p.approvalRecord]).size!==6||f.uploadRunId===p.sourceRunId||f.uploadJobId===p.sourceJobId||f.createdVersionHash!==p.sourceVersionHash||p.applicationRevision===p.sourceExecutionRevision)fail('ENTRY_1121_RETAIN_RESUME_ROLLBACK_SCOPE');
+      Object.assign(approvalScope,f,{resumeApprovalId:p.resumeApprovalId,resumePermitId:p.resumePermitId});
+     }
      if(v14Operation==='v16_rollback'&&p.kind==='zs-prod-1121-v16-retained-rollback-permit-v1'){
       const f=retained1121SourceFields();
       if(!pos(p.retainedApprovalId)||!pos(p.retainedPermitId)||new Set([p.retainedApprovalId,p.retainedPermitId,id,p.approvalRecord,f.sourceApprovalId,f.sourcePermitId]).size!==6||deployed.sourceRunId===f.sourceRunId||deployed.sourceJobId===f.sourceJobId||deployed.sourceVersionHash!==f.createdVersionHash||deployed.sourcePackageDigest!==f.sourcePackageDigest)fail('ENTRY_1121_RETAINED_ROLLBACK_SCOPE');
@@ -941,6 +965,16 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
        lateSourceRunEndedAt=runEndedAt;
        lateWitness=await verifyRetained1121LateWitness({get,comment,body,scope:approvalScope,sourceEndedAt:ended,sourceRunEndedAt:runEndedAt,approved});
       }
+     }else if(approvalScope.resumeApprovalId!==undefined){
+      const f=retainResumeFields(approvalScope),sa=await get('/issues/comments/'+p.resumeApprovalId,'RETAIN_RESUME_ROLLBACK_APPROVAL'),sp=await get('/issues/comments/'+p.resumePermitId,'RETAIN_RESUME_ROLLBACK_PERMIT');
+      const priorScope={revision:sourceRevision,workflowId:ordinaryWorkflowId,runNumber:source.run_number,targetHash,applicationRevision:p.applicationRevision,activationAt:p.activationAt,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,priorRevision:p.priorRevision,priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,...f};
+      if(!comment(sa,p.resumeApprovalId)||!comment(sp,p.resumePermitId)||!exactKeys(body(sa),{kind:'zs-prod-v16-ordinary-resume-approval-v1',...priorScope}))fail('ENTRY_1121_RETAIN_RESUME_ROLLBACK_APPROVAL');
+      const pp=body(sp),expiry=Date.parse(pp.validUntil),saAt=Date.parse(sa.created_at),spAt=Date.parse(sp.created_at);
+      if(!exactKeys(pp,{kind:'zs-prod-v16-ordinary-resume-permit-v1',approvalRecord:p.resumeApprovalId,...priorScope,validUntil:pp.validUntil})||![expiry,saAt,spAt].every(Number.isSafeInteger)||new Date(expiry).toISOString()!==pp.validUntil||!(saAt<=spAt&&spAt<=runStartedAt&&startedAt<expiry&&expiry-spAt<=3600000))fail('ENTRY_1121_RETAIN_RESUME_ROLLBACK_PERMIT');
+      retainResumeWitness=await verifyRetainResumeSource({scope:priorScope,get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved:saAt,currentRun:source});
+      const proof=verifyRetainResumeDeployLog(log.content,{...scope,activationAt:p.activationAt},{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash,conclusion:p.sourceConclusion});
+      if(proof.deployIntentAt>=expiry)fail('ENTRY_1121_RETAIN_RESUME_ROLLBACK_PERMIT');
+      sourceIntentAt=proof.deployIntentAt;sourceUploadIntentAt=retainResumeWitness.uploadIntentAt;
      }else if(has1121Boundary(v14Operation)){
       const proof=verify1121SourceLog(log.content,{...scope,activationAt:p.activationAt},{start:startedAt,end:ended,deploymentHash:p.sourceDeploymentHash},is1121RetainOperation(v14Operation));
       sourceIntentAt=proof.deployIntentAt;sourceUploadIntentAt=proof.uploadIntentAt;
@@ -1292,7 +1326,7 @@ async function executeV14MatchRollback({pin,input,workerId,pack,before,created,p
   const current=snapshot(await readCurrent());
   if(entry1121){
    const source={runId:w.sourceRunId,jobId:w.sourceJobId,revision:w.applicationRevision,activationAt:w.activationAt,priorVersionHash:w.priorVersionHash,priorDeploymentHash:w.priorDeploymentHash,createdVersionHash:w.sourceVersionHash,deploymentHash:w.sourceDeploymentHash,packageDigest:w.sourcePackageDigest,assetDigest:w.assetDigest,startedAt:pin.sourceStartedAt,uploadIntentAt:pin.sourceUploadIntentAt,deployIntentAt:pin.sourceIntentAt,endedAt:pin.sourceEndedAt};
-   return (retain1121?v16.prepareOffline1121RetainRollbackFromObservation:v16.prepareOffline1121RollbackFromObservation)({input,workerId,pack,pins,activationAt:w.activationAt,observation:current,priorVersion,priorActiveVersion,source}).plan;
+   return (retain1121?v16.prepareOffline1121RetainRollbackFromObservation:v16.prepareOffline1121RollbackFromObservation)({input,workerId,pack,pins,activationAt:w.activationAt,observation:current,priorVersion,priorActiveVersion,source,...(pin.retainResumeWitness?{resumeWitness:pin.retainResumeWitness}:{})}).plan;
   }
   const observed=verifyOfflineEntryOrdinaryActivation({plan:activation,observation:current,notBefore:created.now});
   if(observed.versionHash!==w.sourceVersionHash||observed.deploymentHash!==w.sourceDeploymentHash)fail('ENTRY_V14_ROLLBACK_CURRENT');
@@ -3262,5 +3296,5 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,verifyRetainResumeDeployLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
 Object.assign(module.exports,{verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
