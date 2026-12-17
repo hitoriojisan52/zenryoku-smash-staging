@@ -2,6 +2,8 @@
 
 - **#1144 個人情報設定・権限切替**：[承認・証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)・[#1145](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1145) 個人情報＝実機合格。権限切替 #1146 検証配備済、本人実機で起動停止。[#1148 GEN6](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1148) 基準 b0f5af5、hidden起動停止再現・初回復帰/ブラウザコード分離、個人情報・CSP・認証/権限/DB/監査/LINE/UI維持。CI/独立差分評価→検証配備→実機確認。本番禁止。
 
+- **#1144 本番復旧（GEN11、上記初回検証記録より新しい）**：[検証実機合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7796390184)、[別途本番反映承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7797093987)、[本番#64停止証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7797620848)。検証済みアプリは固定 `407a8b36627e079f91754b173c83bc089a43aff7`。本番は未反映。#64は候補アップロード応答後に予備枠判定で停止、元runとpermitの再送禁止。[#1149](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1149)は前回#62と今回#64のログ順の違いだけを扱う復旧実行器。旧版・候補の実照合、CI、固定HEAD独立評価、独立保全、本人単回認可を維持。実行結果、担当、次の手順は[GEN11](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7797737435)と最新Issueを優先。業務コード・本番環境の追加変更なし。
+
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
 - **#789 独立AI評価の起動失念対策**：必読AGENTS.md・[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)・再開テンプレート。既存PRコメント `@codex review` を利用し、対象SHA・bot状態・重複を確認。[#1147](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1147)。
