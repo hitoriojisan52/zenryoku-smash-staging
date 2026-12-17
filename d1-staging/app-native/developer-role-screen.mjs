@@ -10,14 +10,16 @@ const row=body=>'<div class="modal-actions">'+body+'</div>';
 export function renderDeveloperRoleScreen(nonce){
  if(!nonceOK(nonce))throw Error('invalid_nonce');
  const html='<header class="app-header"><h1 data-sky-icon="access"><span class="sky-legacy-symbol">🔐 </span>権限切替</h1><div class="header-btns">'+button('refresh','🔄 更新',true)+button('close','✕ 閉じる')+'</div></header><div class="stage-message-region"><p id="message" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">本人認証を確認しています…</p></div><section class="sky-role-card"><h2>現在の権限：<span id="role">確認中</span></h2><small>画面から切り替える場合は、この画面でパスフレーズを入力してください。</small><div id="reauthRow" class="modal-actions" hidden><button type="button" id="reauth" class="btn-blue">本人認証を更新</button></div></section><section id="switcher" class="sky-role-card" hidden><h2>切替先</h2><label class="dialog-label" for="target">変更する権限</label><select class="dialog-select" id="target"><option value="">選択してください</option><option value="member">メンバー</option><option value="duty">当番担当</option><option value="admin">管理者</option><option value="developer">開発者</option></select>'+row(button('begin','権限切替',true,true))+'<div id="challenge" hidden><p id="summary"></p><label class="dialog-label" for="secret">通常またはマスターパスフレーズ</label><input id="secret" class="dialog-input" type="password" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false">'+row(button('cancel','キャンセル')+button('confirm','確定',true,true))+'</div></section>';
- return shell(html,'<script src="d1-ui-interaction.js" nonce="'+nonce+'"></script><script nonce="'+nonce+'">('+client.toString()+')();</script>',nonce);
+ return shell(html,'<script src="d1-ui-interaction.js" nonce="'+nonce+'"></script><script nonce="'+nonce+'">'+clientScript+'</script>',nonce);
 }
 // SDK only in a separate close shell; never in the credential document.
 export function renderDeveloperRoleClose(nonce,id){
  if(!nonceOK(nonce)||!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(id||''))throw Error('invalid_close');
  return shell('<header class="app-header"><h1 data-sky-icon="access">権限切替</h1></header><p role="status">画面を閉じてLINEトークに戻ってください。</p><p><a href="/d1-app/liff/?entry=management">運用管理ツールを開く</a></p>','<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="'+nonce+'">(async()=>{try{await Promise.race([liff.init({liffId:'+JSON.stringify(id)+'}),new Promise((_,reject)=>setTimeout(()=>reject(Error()),15000))]);if(liff.isInClient()){liff.closeWindow();return;}}catch{}try{window.close()}catch{}})();</script>',nonce);
 }
-function client(){
+// Keep browser code as source text: Worker bundling may inject name helpers
+// into function bodies, which are not available in the isolated LIFF document.
+const clientScript=String.raw`(function client(){
  'use strict';
  const by=id=>document.getElementById(id),names={member:'メンバー',duty:'当番担当',admin:'管理者',developer:'開発者'},roleOK=r=>typeof r==='string'&&Object.hasOwn(names,r);
  let csrf='',state=null,ticket=null,busy=false,blocked=true,reauth=false,unknown=false,epoch=0,restore=false,timer;
@@ -57,6 +59,9 @@ function client(){
   finally{busy=false;paint();if(restore&&!document.hidden){restore=false;void refresh()}}
  }
  function refresh(){
+  // LIFF can start the document while its WebView is still hidden.
+  // Queue one read-only refresh for the next visible lifecycle event.
+  if(document.hidden){restore=true;return;}
   return run(async current=>{
    clear();state=null;blocked=true;reauth=false;csrf='';by('target').value='';paint();message('現在の権限を確認しています…','processing');
    const s=await rpc('auth/session');if(!current())return;if(s?.active!==true||typeof s.csrfToken!=='string')throw Error('auth');csrf=s.csrfToken;
@@ -99,6 +104,6 @@ function client(){
  by('reauth').addEventListener('click',()=>leave('/d1-app/liff/?entry=roleSwitch'));
  function invalidate(){epoch++;if(busy)unknown=true;clear();csrf='';state=null;blocked=true;restore=true;paint()}
  document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidate();else if(!busy&&restore){restore=false;void refresh()}});
- window.addEventListener('pagehide',invalidate);window.addEventListener('pageshow',e=>{if(e.persisted&&!busy){restore=false;void refresh()}});
+ window.addEventListener('pagehide',invalidate);window.addEventListener('pageshow',e=>{if(!document.hidden&&!busy&&(e.persisted||restore)){restore=false;void refresh()}});
  void refresh();
-}
+})();`;

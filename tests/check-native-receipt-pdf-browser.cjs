@@ -191,9 +191,11 @@ throw Error('unexpected path '+path);}};`;
  const server=http.createServer((req,res)=>{
   const n=req.url.slice('/d1-app/'.length);
   res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' blob: data:; img-src 'self' data: blob:");
-  if(req.url==='/role-screen-test'){
+  if(req.url.split('?')[0]==='/role-screen-test'){
    res.setHeader('content-security-policy',"default-src 'none'; script-src 'self' 'nonce-"+roleNonce+"'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-   res.setHeader('content-type','text/html');return res.end(roleHtml);
+   res.setHeader('content-type','text/html');
+   const initialHidden='<script nonce="'+roleNonce+'">window.__roleHidden=true;Object.defineProperty(document,"hidden",{configurable:true,get:()=>window.__roleHidden});</script>';
+   return res.end(req.url.endsWith('?hidden=1')?roleHtml.replace('<script src="d1-ui-interaction.js"',initialHidden+'<script src="d1-ui-interaction.js"'):roleHtml);
   }
   if(req.url==='/d1-app/liff/role-switch-close.html'){res.setHeader('content-type','text/html');return res.end('<p>架空の閉じる導線</p>');}
   if(req.url==='/d1-app/v1/developer/role-switch'){
@@ -1505,11 +1507,17 @@ throw Error('unexpected path '+path);}};`;
   // fictional authenticated status, normal/cancel/conflict/recovery UI paths.
   {
    const storageBefore=await evalInPage("JSON.stringify([Object.entries(localStorage).sort(),Object.entries(sessionStorage).sort()])");
-   await evalInPage("location.href='/role-screen-test';true");
+   const statusBefore=roleFixture.calls.filter(x=>x==='status').length;
+   await evalInPage("location.href='/role-screen-test?hidden=1';true");
    const get=(expr)=>evalInPage("(()=>{const q=id=>document.getElementById(id);return ("+expr+");})()");
    const wait=(expr)=>until(async()=>{try{return await get(expr)}catch{return false}});
    const exec=(script)=>evalInPage("(()=>{const q=id=>document.getElementById(id);"+script+";return true;})()");
+   await wait("location.pathname==='/role-screen-test'&&window.__roleHidden===true&&q('role')?.textContent==='確認中'&&document.readyState==='complete'");
+   assert.equal(roleFixture.calls.filter(x=>x==='status').length,statusBefore,'hidden startup must not issue status');
+   await exec("window.__roleHidden=false;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('pageshow'))");
    await wait("location.pathname==='/role-screen-test'&&q('role')?.textContent==='開発者'&&!q('target').disabled");
+   assert.equal(roleFixture.calls.filter(x=>x==='status').length,statusBefore+1,'first visible startup must resume exactly once');
+   console.log('#1144 LIFF initially hidden then visible: status read resumes once PASS');
    const begin=async()=>{await exec("q('target').value='member';q('target').dispatchEvent(new Event('change'));q('begin').click()");await wait("!q('challenge').hidden&&!q('secret').disabled");assert.equal(await get("q('confirm').disabled"),true);};
    const confirm=async(mode)=>{roleFixture.mode=mode;await exec("q('secret').value='12345678';q('secret').dispatchEvent(new Event('input'));q('confirm').click()");await wait("q('secret').value===''&&!q('refresh').disabled");};
    const refresh=async()=>{roleFixture.mode='ok';await exec("q('refresh').click()");await wait("!q('target').disabled");};
