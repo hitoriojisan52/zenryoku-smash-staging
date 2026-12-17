@@ -23,6 +23,20 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   // Execute the exact bundled module with a trap asset service. A closed
   // request must never call it, even when the path exactly matches the manifest.
   const actual=(await import(require('node:url').pathToFileURL(file).href)).default;
+  // #1144: exercise the same pinned Wrangler dry-run transformation on
+  // the role renderer only; no credentials/providers or actual deployment.
+  const roleDir=path.join(tmp,'role-probe');fs.mkdirSync(roleDir);
+  const roleEntry=path.join(roleDir,'entry.mjs'),roleConf=path.join(roleDir,'wrangler.json'),roleOut=path.join(roleDir,'out');
+  fs.writeFileSync(roleEntry,'import {renderDeveloperRoleScreen} from '+JSON.stringify(path.join(root,'d1-staging/app-native/developer-role-screen.mjs'))+';export default {fetch(){return new Response(renderDeveloperRoleScreen("fictionalRoleNonce123456"))}};');
+  fs.writeFileSync(roleConf,JSON.stringify({name:'zs-role-offline-probe',main:roleEntry,compatibility_date:'2026-11-24',workers_dev:false}));
+  const roleBuild=require('node:child_process').spawnSync(path.join(deps,'node_modules','.bin','wrangler'),['deploy','--dry-run','--config',roleConf,'--outdir',roleOut],{cwd:roleDir,env:{PATH:process.env.PATH,HOME:roleDir,CI:'true',WRANGLER_SEND_METRICS:'false'},encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024});
+  assert.equal(roleBuild.status,0,String(roleBuild.stderr||'').slice(-1000));
+  const roleModules=fs.readdirSync(roleOut).filter(f=>/\.(?:js|mjs)$/.test(f));assert.equal(roleModules.length,1);
+  const roleProbe=(await import(require('node:url').pathToFileURL(path.join(roleOut,roleModules[0])).href)).default;
+  const sourceRole=(await import('../d1-staging/app-native/developer-role-screen.mjs')).renderDeveloperRoleScreen;
+  assert.equal(await (await roleProbe.fetch()).text(),sourceRole('fictionalRoleNonce123456'),'bundled role HTML must be byte-identical to source rendering');
+  console.log('#1144 pinned Wrangler dry-run role HTML equals browser-tested source PASS');
+
   const assetPath='/d1-app/receipt-pdf-6.5.438/build/pdf.mjs';
   let calls=0;const asset={fetch:async()=>{calls++;return new Response('fixture-pdf')}};
   const baseEnv={APP_NATIVE_PDF_ASSETS:asset,APP_NATIVE_BFF_ORIGIN:input.origin,ZS_APP_PRODUCTION_REVISION:input.revision,LINE_LOGIN_CHANNEL_ID:input.loginChannelId,APP_NATIVE_SETUP_ENABLED:'false'};
