@@ -739,7 +739,9 @@ function verifyRetainResumeUploadLog(log,scope,{start,end}){
  const one=n=>{const a=phases(n);if(a.length!==1)bad();try{return {i:a[0].i,v:entryLogJson(a[0].l.slice(('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' ').length))}}catch{bad()}};
  const pkg=one('PUBLIC_PACKAGE_VERIFIED'),intent=one('PUBLIC_UPLOAD_INTENT'),ack=one('PUBLIC_UPLOAD_ACK_NOT_FINAL'),stop=one('PUBLIC_STOP_NO_RETRY');
  const rate=phases('MUTATION_RATE_SHAPE').filter(x=>x.i>ack.i&&x.i<stop.i),err=lines.map((l,i)=>({l,i})).filter(x=>x.l==='PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE');
- if(!(pkg.i<intent.i&&intent.i<ack.i&&ack.i<stop.i)||rate.length!==1||err.length!==1||err[0].i<=stop.i||
+ // GitHub can capture stderr (NO_GO) before or after stdout (STOP).
+ // Both terminal markers must follow the same post-upload rate observation.
+ if(!(pkg.i<intent.i&&intent.i<ack.i&&ack.i<stop.i)||rate.length!==1||err.length!==1||err[0].i<=rate[0].i||
   lines.some(l=>/^PRODUCTION_NORMAL_EXECUTION_PHASE (?:PUBLIC_DEPLOY_|V16_ORDINARY_DEPLOY_AUTHORIZED|PUBLIC_EXISTING_VERSION_VERIFIED)|^PRODUCTION_1121_V16_RESULT /.test(l)))bad();
  // The runner's log masker replaces braces, including the single nested
  // check object. Accept only that exact structural mask, not arbitrary
