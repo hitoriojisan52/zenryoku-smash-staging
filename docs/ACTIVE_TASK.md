@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1150 忖度モード**：[確定仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)・[PR #1151](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1151)。担当Dot GEN2、基準 `44db804b3eb4bdba71fc262f90a3d3e7d5ebd90f`、実装候補 `6a41767c8cc34ae06c4f12d5a2b5a48f5f6a1c82`（この記録は文書のみ）。成立面数最優先、ON時だけ配点で平準化。2対3は2人側各1／3人側各0.75。既存権限・保存・過去対戦・配備ゲートを保護。実装候補の業務・スキーマCI成功。次は本PR固定最終HEADのCI、承認済み独立評価1回、既存条件に従う検証配備・実機。本番禁止。
+- **#1150 忖度モード**：[仕様・履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)・[初回PR #1151](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1151)。検証版 `30c8a86cfd3aa3a0c726369591d820fe324cd905` は配備済み、12/18 01:15 JST の実機確認はチェック欄の位置以外合格。Dot担当の追補ブランチ `fix/1150-weighted-checkbox-placement`（基準 `30c8a86cfd3aa3a0c726369591d820fe324cd905`、実装 `424d87fef925ea23ed5f1ce632b6d2f89db6e621`）：先行生成数の下でラベル→チェック欄にする表示のみ。ID・挙動・配点・マッチング・権限・保存・配備条件は不変。CIと既存の品質条件に従い検証配備し、位置のみ実機確認。本番禁止。
 
 - **#1144 個人情報設定・権限切替**：[承認・証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)・[#1145](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1145) 個人情報＝実機合格。権限切替 #1146 検証配備済、本人実機で起動停止。[#1148 GEN6](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1148) 基準 b0f5af5、hidden起動停止再現・初回復帰/ブラウザコード分離、個人情報・CSP・認証/権限/DB/監査/LINE/UI維持。CI/独立差分評価→検証配備→実機確認。本番禁止。
 
