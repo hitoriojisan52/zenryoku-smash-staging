@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1150 忖度モード**：[仕様・履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)・[初回PR #1151](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1151)。検証版 `30c8a86cfd3aa3a0c726369591d820fe324cd905` は配備済み、12/18 01:15 JST の実機確認はチェック欄の位置以外合格。Dot担当の追補ブランチ `fix/1150-weighted-checkbox-placement`（基準 `30c8a86cfd3aa3a0c726369591d820fe324cd905`、実装 `424d87fef925ea23ed5f1ce632b6d2f89db6e621`）：先行生成数の下でラベル→チェック欄にする表示のみ。ID・挙動・配点・マッチング・権限・保存・配備条件は不変。CIと既存の品質条件に従い検証配備し、位置のみ実機確認。本番禁止。
+- **#1150 忖度モード**：[仕様・履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)・[#1151](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1151)・[チェック欄配置 #1152](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1152)。検証版 `bd671cac1765e64b23a6aa4519859925d3acf3bb` 配備済み。12/18 01:28 JST の要望で「対戦表削除」を先行生成数の次の最下行、左の「忖度モード □」と同じ行の右へ移す。Dot追補 `fix/1150-delete-button-settings-row`・実装 `12d4d151ddad3f71118aaef4f0f304501ccdffc3`。操作・削除確認・権限・ポイント・保存は変更しない。CI・検証配備後に最下行のみ確認。本番禁止。
 
 - **#1144 個人情報設定・権限切替**：[承認・証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)・[#1145](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1145) 個人情報＝実機合格。権限切替 #1146 検証配備済、本人実機で起動停止。[#1148 GEN6](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1148) 基準 b0f5af5、hidden起動停止再現・初回復帰/ブラウザコード分離、個人情報・CSP・認証/権限/DB/監査/LINE/UI維持。CI/独立差分評価→検証配備→実機確認。本番禁止。
 
