@@ -80,6 +80,26 @@ const engineScope={};
     return {singles:singles, groups:eligibleGroups, eligible:eligible, eligibleSet:new Set(eligible)};
   }
   function roundPeople(r) {var ids=[]; (r.courts || []).forEach(function(c){ids.push.apply(ids,c.teamA);ids.push.apply(ids,c.teamB);});return ids;}
+  // One integer unit is 0.25 pt. Mixed courts score each side separately.
+  function roundPointUnits(round) {
+    var units=new Map();
+    for(var court of round.courts||[])for(var team of [court.teamA,court.teamB]){
+      var weight=team.length===1?5:team.length===3?3:4;
+      for(var player of team)if(!units.has(player))units.set(player,weight);
+    }
+    return units;
+  }
+  function weightedHistory(history) {
+    var units=new Map();
+    for(var round of history||[])if(round.state!=='not_played'){
+      for(var [player,weight] of roundPointUnits(round))units.set(player,(units.get(player)||0)+weight);
+    }
+    return units;
+  }
+  function pointRank(eligible,prior,round) {
+    var current=roundPointUnits(round);
+    return eligible.map(p=>(prior.get(p)||0)+(current.get(p)||0)).sort((a,b)=>a-b).map(n=>-n);
+  }
   function opponentPairCounts(history) {
     var plays={}, pairs={}, opponents={}, pastRounds=[];
     (history||[]).forEach(function(r){
@@ -167,7 +187,8 @@ const engineScope={};
       }
       streak.set(p,run);
     }
-    var count=p=>prepared.plays[p]||0,asc=(a,b)=>a-b;
+    var points=settings.weightedFairness===true?weightedHistory(history):null;
+    var count=p=>points?(points.get(p)||0):(prepared.plays[p]||0),asc=(a,b)=>a-b;
     var byPriority=(a,b)=>count(a)-count(b)||streak.get(a)-streak.get(b);
     // Within each team size, picking the least-played members first maximizes
     // the sorted post-round counts. Compare every member of a saved group:
@@ -219,7 +240,7 @@ const engineScope={};
         }
         // Lexicographic max-min fairness sees improvements to any underserved
         // participant, even when a different resting player pins the global minimum.
-        var rank=after.sort(asc).map(n=>-n);
+        var rank=points?pointRank(eligible,points,candidate):after.sort(asc).map(n=>-n);
         rank.push(maxRest,restDebt,maxRun);
         var totals={...formats};
         for(var c of courts)totals[courtFormat(c)]++;
@@ -243,17 +264,25 @@ const engineScope={};
     var best=null,bestScore=Infinity;
     // History is immutable within this candidate loop; calculate its statistics once.
     var prepared=opponentPairCounts(history),previousPlayCount=prepared.plays;
+    var points=settings.weightedFairness===true?weightedHistory(history):null,bestRank=null;
     tries=Math.min(400,Math.max(1,Number(tries)||90));
     for(var iter=0;iter<tries;iter++){
       var loose=shuffle(context.singles,random),teams=fixedTeams.map(function(t){return {members:t.members.slice(),fixed:t.fixed};});
+      if(points)loose.sort((a,b)=>(points.get(a)||0)-(points.get(b)||0));
       for(var i=0;i+1<loose.length;i+=2){teams.push({members:[loose[i],loose[i+1]],fixed:false});}
       // Fairness-first team selection with randomized tie-breaking, while the
       // complete scoring function still chooses among many candidate rounds.
       teams=teams.map(function(t){return Object.assign({},t,{
-        selectionScore:t.members.reduce(function(acc,p){return acc+(previousPlayCount[p]||0);},0)/t.members.length + random()*1.1
+        selectionScore:t.members.reduce(function(acc,p){return acc+(points?(points.get(p)||0):(previousPlayCount[p]||0));},0)/t.members.length + random()*1.1
       });}).sort(function(a,b){return a.selectionScore-b.selectionScore;});
       // Vary court/team placement without changing the chosen participant set.
       var chosen=shuffle(teams.slice(0,2*courtCount),random);
+      if(points){
+        // Choose who plays by points first, then let the existing repeat
+        // penalties compare different free partnerships. Never split a fixed pair.
+        var free=shuffle(chosen.filter(t=>!t.fixed).flatMap(t=>t.members),random);
+        chosen=chosen.map(t=>t.fixed?t:{members:[free.pop(),free.pop()],fixed:false});
+      }
       var enabled=validCourts(settings.enabledCourts);
       var courts=[];
       for(var c=0;c<courtCount;c++){
@@ -263,7 +292,10 @@ const engineScope={};
       }
       var round={roundNumber:roundNumber,state:'planned',courts:courts};
       var sc=scoreCandidate(round,history,context.eligible,prepared);
-      if(sc<bestScore){best=round;bestScore=sc;}
+      if(points){
+        var rank=pointRank(context.eligible,points,round).concat(sc);
+        if(!bestRank||compareRanks(rank,bestRank)<0){best=round;bestRank=rank;}
+      }else if(sc<bestScore){best=round;bestScore=sc;}
     }
     return best;
   }
@@ -273,6 +305,7 @@ const engineScope={};
     if(!Number.isInteger(count)||count<1||count>10)fail('INVALID_LOOKAHEAD','先行生成数は1～10で指定してください');
     var settings={enabledCourts:courts,lookaheadCount:count,excludedIds:(input.excludedIds||[]).slice(),fixedGroups:clone(input.fixedGroups||[])};
     if(input.singlesIds!==undefined)settings.singlesIds=clone(input.singlesIds);
+    if(input.weightedFairness===true)settings.weightedFairness=true;
     return settings;
   }
   function appendPlanned(state, input) {
@@ -356,6 +389,7 @@ const engineScope={};
       before={excludedIds:clone(s.settings.excludedIds)};
     }else if(kind==='courts'){
       before={enabledCourts:clone(s.settings.enabledCourts)};
+      if(input.weightedFairness!==undefined)before.weightedFairness=s.settings.weightedFairness===true;
     }else if(kind==='groups'){
       before={fixedGroups:clone(s.settings.fixedGroups)};
     }else if(kind==='singles'){
@@ -388,6 +422,8 @@ const engineScope={};
       s.settings.excludedIds=clone(b.excludedIds);
     }else if(k==='courts'){
       s.settings.enabledCourts=clone(b.enabledCourts);
+      if(b.weightedFairness===true)s.settings.weightedFairness=true;
+      if(b.weightedFairness===false)delete s.settings.weightedFairness;
     }else if(k==='groups'){
       s.settings.fixedGroups=clone(b.fixedGroups);
     }else if(k==='singles'){
@@ -463,6 +499,8 @@ const engineScope={};
       s.settings.excludedIds=Array.from(excluded);s.settingsVersion++;
     }else if(kind==='courts'){
       s.settings.enabledCourts=validCourts(input.enabledCourts);s.settingsVersion++;
+      if(input.weightedFairness===true)s.settings.weightedFairness=true;
+      if(input.weightedFairness===false)delete s.settings.weightedFairness;
     }else if(kind==='groups'){
       var groups=validGroups(input.fixedGroups,new Set(s.people.map(id)));
       validSingles(s.settings.singlesIds,new Set(s.people.map(id)),groups);
@@ -500,7 +538,7 @@ const engineScope={};
     return active.slice(0,state.settings.lookaheadCount).map(function(r){return clone(r);});
   }
   var api={normalizeName:name,numbered:numbered,create:create,action:action,visible:visible,
-    checkLineup:checkLineup,generateOne:generateOne,scoreCandidate:scoreCandidate,
+    checkLineup:checkLineup,generateOne:generateOne,scoreCandidate:scoreCandidate,roundPointUnits:roundPointUnits,
     undoAvailable:undoAvailable};
   root.SMMatchCore=api;
 })(engineScope);
