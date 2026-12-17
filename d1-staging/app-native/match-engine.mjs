@@ -277,6 +277,12 @@ const engineScope={};
       });}).sort(function(a,b){return a.selectionScore-b.selectionScore;});
       // Vary court/team placement without changing the chosen participant set.
       var chosen=shuffle(teams.slice(0,2*courtCount),random);
+      if(points){
+        // Choose who plays by points first, then let the existing repeat
+        // penalties compare different free partnerships. Never split a fixed pair.
+        var free=shuffle(chosen.filter(t=>!t.fixed).flatMap(t=>t.members),random);
+        chosen=chosen.map(t=>t.fixed?t:{members:[free.pop(),free.pop()],fixed:false});
+      }
       var enabled=validCourts(settings.enabledCourts);
       var courts=[];
       for(var c=0;c<courtCount;c++){

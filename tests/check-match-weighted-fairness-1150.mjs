@@ -32,3 +32,19 @@ const off=update(on,'courts','disable1150',{enabledCourts:on.settings.enabledCou
 assert.equal(off.settings.weightedFairness,undefined);
 assert.equal(update(off,'undo','undooff1150').settings.weightedFairness,true);
 console.log('Weighted fairness: points, mixed capacity, OFF parity, setting and undo passed');
+
+function doublesPairingsAfterSingles(core,weightedFairness) {
+ const roster='ABCD'.split('').map(participationId=>({participationId,attending:true}));
+ const history=[{state:'completed',courts:[{teamA:['A'],teamB:['B']}]}];
+ const seen=new Set();
+ for(let n=2;n<=7;n++){
+  const round=core.generateOne(roster,{enabledCourts:[1],weightedFairness},history,n,17+n*7919,60);
+  assert.equal(round.courts.length,1);
+  const {teamA,teamB}=round.courts[0];
+  seen.add([teamA.slice().sort().join(''),teamB.slice().sort().join('')].sort().join('/'));
+  history.push({...round,state:'completed'});
+ }
+ return seen.size;
+}
+assert.ok(doublesPairingsAfterSingles(core,true)>1,'ON must not lock all doubles into the same free pairs');
+assert.ok(doublesPairingsAfterSingles(core,false)>1,'OFF must still rotate free pairs');
