@@ -1048,7 +1048,10 @@ function filterMatchPeople_(){`);
   if(!deletion||html.match(new RegExp(deleteRow.source,'g')).length!==1)throw Error('native match delete row contract');
   const lookahead=/<div class="settings-row">(<label for="lookahead">[\s\S]*?<button[^>]*id="saveLookahead"[^>]*>[\s\S]*?<\/button>)<\/div>/;
   if(!lookahead.test(html))throw Error('native match lookahead row contract');
-  assets['match.html']=html.replace(deleteRow,'').replace(lookahead,(_,row)=>'<div class="settings-row native-match-lookahead-row">'+row+deletion[1]+'</div>')
+  const weightedRow='<div class="settings-row"><label class="court-chips" for="matchWeightedFairness">忖度モード<input type="checkbox" id="matchWeightedFairness"></label></div>';
+  if(html.split(weightedRow).length!==2)throw Error('native match weighted settings row contract');
+  assets['match.html']=html.replace(deleteRow,'').replace(lookahead,(_,row)=>'<div class="settings-row native-match-lookahead-row">'+row+'</div>')
+   .replace(weightedRow,()=>'<div class="settings-row native-match-weighted-row">'+weightedRow.slice('<div class="settings-row">'.length,-6)+deletion[1]+'</div>')
    .replace('<summary>参加者・固定ペア設定</summary>','<summary>参加者・シングルス設定</summary>')
    .replace('<h2>固定ペア・トリオ</h2><div id="currentGroups">','</section></details><details class="match-settings" id="fixedGroupSettings"><summary>固定ペア設定</summary><section class="match-settings-body"><h2>固定ペア・トリオ</h2><div id="currentGroups">');
   if(!assets['match.html'].includes('id="fixedGroupSettings"')||!assets['match.html'].includes('native-match-lookahead-row'))throw Error('native match settings split contract');
@@ -1070,7 +1073,8 @@ body[data-match-mode="management"] #currentGroups{max-height:var(--match-groups-
 body[data-match-mode="management"] .native-match-lookahead-row{flex-wrap:nowrap;gap:4px;min-width:0;margin-bottom:0}
 body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:48px;min-width:36px;flex:0 1 48px}
 body[data-match-mode="management"] .native-match-lookahead-row #saveLookahead{flex:none;white-space:nowrap}
-body[data-match-mode="management"] .native-match-lookahead-row #deleteMatch{margin-inline-start:auto;flex:none;white-space:nowrap;min-width:0;font-size:12px;padding-inline:6px}
+body[data-match-mode="management"] .native-match-weighted-row{margin-top:8px;gap:8px}
+body[data-match-mode="management"] .native-match-weighted-row #deleteMatch{margin-inline-start:auto;flex:none;white-space:nowrap;min-width:0;font-size:12px;padding-inline:6px}
 @media(max-width:350px){body[data-match-mode="management"] .native-match-lookahead-row{gap:3px;font-size:11px}body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:38px;flex-basis:38px}body[data-match-mode="management"] .native-match-lookahead-row button{font-size:11px;padding-inline:4px}}
 `;
  // Measure only visible layout, never touch business settings, focus or scroll position.
