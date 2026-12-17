@@ -924,27 +924,36 @@ function legacyAssets(root){
  replaceAsset("match.js","select.value=cfg.excludedIds.includes(p.participationId)?'exclude':'include';select.disabled=finished;","select.value=cfg.excludedIds.includes(p.participationId)?'exclude':'include';row.dataset.status=select.value;select.disabled=finished;");
  replaceAsset("match.js","row.append(select);people.append(row);});","row.append(select);people.append(row);});\n const state=$('matchPeopleState');if(state){if(state.dataset.practiceId!==S.practiceId){state.dataset.practiceId=S.practiceId;state.value='all';}state.disabled=!s;state.onchange=filterMatchPeople_;filterMatchPeople_();}");
  assets['match.css']+="\n.native-match-person-tools{display:flex;justify-content:flex-end;align-items:center;gap:5px}.match-person[hidden]{display:none!important}.match-person[data-status=\"exclude\"] .match-person-name{text-decoration:line-through;color:#64748b}";
+ // #1150: Extend the native court settings without changing the legacy API.
+ replaceAsset('match.html','<div id="courtChips" class="court-chips"></div>', '<div class="court-chips"><div id="courtChips" class="court-chips"></div><label><input type="checkbox" id="matchWeightedFairness">忖度モード</label></div>');
+ replaceAsset('match.js', "$('lookahead').value=cfg.lookaheadCount;", "$('lookahead').value=cfg.lookaheadCount;const weighted=$('matchWeightedFairness');if(weighted){weighted.checked=cfg.weightedFairness===true;weighted.disabled=!!finished;}");
+ replaceAsset('match.js', "if(safeState()){await change('courts',{enabledCourts});notice('コート設定を変更しました');}else draftEdit(d=>{d.enabledCourts=enabledCourts;});", "const weightedFairness=$('matchWeightedFairness')?.checked??(settings().weightedFairness===true);if(safeState()){await change('courts',{enabledCourts,weightedFairness});notice('コート設定を変更しました');}else draftEdit(d=>{d.enabledCourts=enabledCourts;d.weightedFairness=weightedFairness;});");
+ replaceAsset('match.js', "$('saveCourts').addEventListener", "$('matchWeightedFairness')?.addEventListener('change',()=>{const weightedFairness=$('matchWeightedFairness')?.checked??(settings().weightedFairness===true);guard(async()=>{if(safeState())await change('courts',{enabledCourts:settings().enabledCourts,weightedFairness});else draftEdit(d=>{d.weightedFairness=weightedFairness;});});});\n$('saveCourts').addEventListener");
  // #1091: count started rounds from the full session, once per participant per round.
  replaceAsset('match.js',"function filterMatchPeople_(){",`function matchAppearances_(rounds){
- const counts=new Map();
+ const counts=new Map(),points=new Map();
  let total=0;
  for(const round of rounds||[]){
   if(round.state!=='completed'&&round.state!=='running')continue;
   total++;
   const players=new Set();
-  for(const court of round.courts){
-   for(const id of [...court.teamA,...court.teamB])players.add(id);
+  for(const court of round.courts)for(const team of [court.teamA,court.teamB]){
+   const units=team.length===1?5:team.length===3?3:4;
+   for(const id of team)if(!players.has(id)){
+    players.add(id);
+    points.set(id,(points.get(id)||0)+units);
+   }
   }
   for(const id of players)counts.set(id,(counts.get(id)||0)+1);
  }
- return {counts,total};
+ return {counts,points,total};
 }
 function filterMatchPeople_(){`);
- replaceAsset('match.js',"people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');row.append(el('span','match-person-name',`${p.number} ${p.displayName}`));",`const {counts,total}=matchAppearances_(s?.rounds);
+ replaceAsset('match.js',"people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');row.append(el('span','match-person-name',`${p.number} ${p.displayName}`));",`const {counts,points,total}=matchAppearances_(s?.rounds);
  people.style.setProperty('--match-count-number-width', (2*String(total).length+1)+'ch');
  people.replaceChildren();roster.forEach(p=>{const row=el('div','match-person');
  const count=counts.get(p.participationId)||0;
- const appearance=el('span','match-person-appearances',\`\${count}/\${total}試合\`);
+ const appearance=el('span','match-person-appearances',cfg.weightedFairness===true?((points.get(p.participationId)||0)/4)+'pt':\`\${count}/\${total}試合\`);
  row.append(el('span','match-person-name',\`\${p.number} \${p.displayName}\`),appearance);`);
  // Reuse the Sky palette and flat treatment of the passive labels in court cards.
  assets['match.css']+='\n.match-person-appearances{box-sizing:content-box;min-inline-size:calc(2em + var(--match-count-number-width,3ch));padding:2px 3px;border-radius:5px;background:var(--sky-air,#eaf8ff);color:var(--sky-ink,#173452);text-align:center;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}';
