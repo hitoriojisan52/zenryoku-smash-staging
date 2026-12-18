@@ -35,6 +35,14 @@
 .stage-ui .schedule-card-detail{display:flex;flex-direction:column;gap:2px;margin:6px 0;color:#465460;font-size:13px}
 .stage-ui .schedule-card-actions{display:flex;justify-content:flex-end;gap:5px;margin-top:6px}
 .stage-ui .schedule-card-actions button{min-height:40px;font-size:13px;padding:6px 10px}
+.stage-ui .schedule-card-actions--with-lock{align-items:center;flex-wrap:nowrap}
+.stage-ui .schedule-card-actions .schedule-card-lock{flex:none;flex-direction:row;align-items:center;gap:4px;margin:0 auto 0 0;min-height:40px;white-space:nowrap}
+.stage-ui .schedule-card-lock input{width:16px;height:16px;margin:0}
+.stage-ui .schedule-card-actions--with-lock > button{flex:0 1 auto;min-width:0;white-space:nowrap}
+@media(max-width:390px){
+  .stage-ui .schedule-card-actions--with-lock{gap:4px}
+  .stage-ui .schedule-card-actions--with-lock > button{padding-inline:5px}
+}
 .stage-ui .schedule-note{font-size:12px;color:#65737c;margin:7px 0}
 .stage-ui #scheduleEditDialog{max-width:390px}
 .stage-ui #scheduleEditForm .dialog-label{margin-top:6px}

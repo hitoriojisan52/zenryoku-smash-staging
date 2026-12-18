@@ -1309,7 +1309,7 @@ function renderScheduleMaster_(){
   }
   card.append(head,details);
   if(D1_STANDARD_PATH&&typeof row.participationLocked==='boolean'&&S.actor?.role==='admin'){
-   const label=document.createElement('label');label.className='schedule-card-detail';
+   const label=document.createElement('label');label.className='schedule-card-detail schedule-card-lock';
    const input=document.createElement('input');input.type='checkbox';input.checked=row.participationLocked;
    input.disabled=D1_TRANSPORT.pending();
    input.addEventListener('change',()=>{
@@ -1325,8 +1325,9 @@ function renderScheduleMaster_(){
      }finally{input.disabled=D1_TRANSPORT.pending();}
     },'参加者ロックを保存しています…');
    });
-   const line=document.createElement('span');line.append(document.createTextNode('参加者ロック '),input);
-   label.append(line);card.append(label);
+   label.append(document.createTextNode('参加者ロック'),input);
+   actions.classList.add('schedule-card-actions--with-lock');
+   actions.prepend(label);
   }
   card.append(actions);list.append(card);
  }

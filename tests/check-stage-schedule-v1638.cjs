@@ -160,8 +160,33 @@ ok(ui.includes("'/api/schedule/list'")&&ui.includes("'/api/schedule/change'"),'U
 ok(ui.includes("SC.rows=d.schedules.slice()"),'schedule UI uses server result, not demo data');
 ok(ui.includes("btn.disabled=row.enabled&&action!=='delete'"),'delete remains enabled after schedule confirmation');
 const cardSource=ui.slice(ui.indexOf('function renderScheduleMaster_(){'),ui.indexOf('async function loadScheduleMaster_('));
-const lockPlacement=['card.append(head,details);','label.append(line);card.append(label);','card.append(actions);'].map(part=>cardSource.indexOf(part));
-ok(lockPlacement[0]>=0&&lockPlacement[0]<lockPlacement[1]&&lockPlacement[1]<lockPlacement[2], 'participation lock follows the schedule details and sits immediately above the action row');
+const makeScheduleNode=tag=>({
+ tag,children:[],classList:{add(){}},
+ append(...children){this.children.push(...children);},
+ prepend(...children){this.children.unshift(...children);},
+ replaceChildren(){this.children=[];},
+ addEventListener(){},setAttribute(){},style:{},
+});
+const scheduleList=makeScheduleNode('list');
+const renderScheduleCard=new Function('$','SC','document','D1_STANDARD_PATH','S','D1_TRANSPORT','scheduleDateLabel_',cardSource+'\nreturn renderScheduleMaster_();');
+const scheduleRow={date:'2026-12-19',startTime:'09:00',endTime:'13:00',hours:4,place:'体育館',enabled:false,participationLocked:true};
+const fakeScheduleDocument={createElement:makeScheduleNode,createTextNode:text=>({textContent:text})};
+const readScheduleActions=role=>{
+ renderScheduleCard(()=>scheduleList,{rows:[scheduleRow]},fakeScheduleDocument,true,{actor:{role,scheduleDeleteAvailable:true}},{pending:()=>false},date=>date);
+ return scheduleList.children[0].children[2].children;
+};
+const scheduleAdminActions=readScheduleActions('admin');
+ok(scheduleAdminActions.map(el=>el.tag).join(',')==='label,button,button,button'
+ &&scheduleAdminActions[0].children[0].textContent==='参加者ロック'
+ &&scheduleAdminActions[0].children[1].checked===true
+ &&scheduleAdminActions.slice(1).map(el=>el.textContent).join('/')==='修正/削除/確定',
+ 'participation lock is first in the same action row and preserves the buttons and checked state');
+ok(readScheduleActions('member').map(el=>el.tag).join(',')==='button,button,button',
+ 'participation lock is not shown on the action row for non-admins');
+ok(html.includes('.schedule-card-actions--with-lock{align-items:center;flex-wrap:nowrap}')
+ &&html.includes('margin:0 auto 0 0;min-height:40px;white-space:nowrap')
+ &&html.includes('schedule-card-actions--with-lock > button{padding-inline:5px}'),
+ 'the left-anchored participation lock and actions keep a compact single row on narrow screens');
 ok(ui.includes("S.updateEpoch++"),'schedule change invalidates stale overview reads');
 ok(ui.includes("'前回確認後に帳簿残金が変わりました'"),'cash warning shortened');
 ok(!ui.includes('前回の現金確認後に帳簿残金が変更されています。内容を確認してください。'),
