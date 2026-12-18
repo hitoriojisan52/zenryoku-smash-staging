@@ -38,6 +38,13 @@ export async function readAuditMembers({db,verifiedLineSubject:sub,body,develope
  const latest=mergeAuditLastOperations(sources,batch.slice(2).map(x=>x.results));
  try{return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:latest.get(x.member_id)||null,...(lastAccessEnabled?combineLastAccess(latest.get(x.member_id),x.last_access_at):{})}))}};}catch{fail('unavailable','AUDIT_ROW_SHAPE');}
 }
+function selfAttendanceChange(v){
+ const a=v?.response,t=v?.attendanceTransition,states=['attend','undecided','absent'];
+ if(a?.action!=='edit'||!t||!states.includes(a.attendanceStatus))return '';
+ if(states.includes(t.from)&&t.from!==a.attendanceStatus)return category(t.from)+'→'+category(a.attendanceStatus);
+ const fields=[...(t.memoChanged===true?['備考']:[]),...(t.categoryChanged===true?['区分']:[])];
+ return fields.join('・');
+}
 function describe(x){
  let v;try{v=JSON.parse(x.result_json);}catch{v={};}
  const a=v?.response||{},before=v?.before||{},after=v?.after||{};
@@ -48,7 +55,7 @@ function describe(x){
  if(x.operation==='developer.pin_change'||x.operation==='developer.enroll')return {at:time(x.timestamp_raw),label,details:[]};
  if(x.operation==='notification.setting'){push('通知区分',a.kind==='group'?'グループ':a.kind==='follow'?'個別フォロー':a.kind==='application'?'利用申請':a.kind==='visitor'?'ビジター申請':'');push('設定',typeof a.enabled==='boolean'?(a.enabled?'ON':'OFF'):'');}
  if(x.operation==='developer.self_role'){const from=category(a.from),to=category(a.to);if(from&&to)details.push(from+' → '+to);}
- if(['attendance.submit','attendance.proxy','participant.change'].includes(x.operation)){const status=category(a.attendanceStatus)||(typeof a.attending==='boolean'?(a.attending?'参加':'欠席'):'');if(a.action==='delete')label='参加者回答削除';else push('出欠',status);}
+ if(['attendance.submit','attendance.proxy','participant.change'].includes(x.operation)){const status=category(a.attendanceStatus)||(typeof a.attending==='boolean'?(a.attending?'参加':'欠席'):'');if(a.action==='delete')label='参加者回答削除';else {const change=x.operation==='attendance.submit'?selfAttendanceChange(v):'';if(change)push('変更',change);else push('出欠',status);}}
  if(x.operation==='visitor.decide'||x.operation==='visitor.modify')push('状態',category(a.status));
  if(x.operation==='ledger.change'||x.operation==='match.change')push('操作',category(a.action));
  if(x.operation==='ledger.change'){

@@ -10,10 +10,11 @@
  const states={attend:'参加',undecided:'未定',absent:'欠席'},categories={member:'メンバー',student:'学生',visitor:'ビジター',duty:'当番担当',shuttle:'シャトル担当'};
  function render(){
   if(!active())return;cards.replaceChildren();
+  window.SMD1LocalUI.sizeParticipantNumbers(cards,people);
   const rows=window.SMD1LocalUI.participantFilter(tabs,people,render);
   if(!rows.length){cards.append(text('p','該当する回答はありません。'));return;}
   for(const p of rows){
-   const card=window.SMD1LocalUI.participantCard(p,categories[p.category]);if(p.memo)card.append(text('div','📝 '+p.memo,'participant-card-memo'));cards.append(card);
+   cards.append(window.SMD1LocalUI.participantCard(p,categories[p.category]));
   }
  }
  async function load(){

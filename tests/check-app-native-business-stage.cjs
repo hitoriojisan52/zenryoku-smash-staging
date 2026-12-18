@@ -1027,7 +1027,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/developer-candidate.sql'),'utf8'));
  const devId=db.prepare('SELECT bootstrap_admin_member_id AS id FROM app_setup_state').get().id;
  db.prepare('INSERT INTO app_developer_accounts VALUES(?,?,1,1)').run(devId,'a'.repeat(64));
- const nativeDb={prepare(s){const bind=(...v)=>({s,v,first:async()=>db.prepare(s).get(...v)||null,all:async()=>({success:true,results:db.prepare(s).all(...v)})});return {...bind(),bind};},async batch(ss){db.exec('BEGIN');try{const out=ss.map(({s,v})=>{const st=db.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ const nativeDb={prepare(s){const bind=(...v)=>({s,v,first:async()=>db.prepare(s).get(...v)||null,all:async()=>({success:true,results:db.prepare(s).all(...v)})});return {...bind(),bind};},async batch(ss){db.exec('SAVEPOINT native_batch');try{const out=ss.map(({s,v})=>{const st=db.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});db.exec('RELEASE native_batch');return out;}catch(e){db.exec('ROLLBACK TO native_batch; RELEASE native_batch');throw e;}}};
  const {manualRegisterMember,memberChange,applyMember}=await import('../d1-staging/app-native/member-write.mjs');
  const now=new Date('2026-11-29T08:00:00Z'),opt={db:nativeDb,verifiedLineSubject:subject,session:{source:'liff',sub:subject,memberBinding:devId},auditHmacKey:'b'.repeat(64),now,developerEnabled:true};
  const body={operationId:'TEST-MANUAL-REG-12345',lineUserId:'U'+'e'.repeat(32),displayName:'架空直接登録',nameKana:'カクウトウロク',identityConfirmed:true};
@@ -1092,9 +1092,48 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  // proxy after that demotion must fail, even if its actor matches.
  db.exec('SAVEPOINT proxy_role');try{demote();assert.equal(ready(),'ready');invalidProxy(()=>{const v=JSON.parse(proof.result_json);v.response.operationId='TEST-PROXY-DENIED-001';v.response.reportedAt='2026-11-29T10:00:00.000Z';db.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.proxy',?,?,?,?)").run(v.response.operationId,devId,v.response.reportedAt,target,JSON.stringify(v));});}finally{db.exec('ROLLBACK TO proxy_role; RELEASE proxy_role');}
  const {runAttendanceAutoAbsent}=await import('../d1-staging/app-native/attendance-auto-absent.mjs');
+ const {projectAuditV2}=await import('../d1-staging/app-native/developer-audit.mjs');
+ const selfArgs={...opt,verifiedLineSubject:normalSub};
+ const selfBase={practiceId:proxyId,attendanceStatus:'undecided',attending:false,category:'member',memo:'架空代理回答',expectedVersion:0};
+ const auditRow=operationId=>db.prepare('SELECT * FROM operation_audit WHERE operation_id=?').get(operationId);
+ const detail=row=>projectAuditV2({...row,source:'core',actor_name:'架空通常申請',practice_date:practice.practice_date}).details;
+ const editSelf=(operationId,patch={})=>submitAttendance({...selfArgs,body:{...selfBase,operationId,...patch}});
+ db.exec('SAVEPOINT self_audit1168');try{
+  const memoOp='TEST-SELF-AUDIT-MEMO';await editSelf(memoOp,{memo:'架空備考本文は非表示'});
+  assert.ok(detail(auditRow(memoOp)).includes('変更：備考'));
+  assert.ok(!JSON.stringify(detail(auditRow(memoOp))).includes('架空備考本文'));
+  const changeOp='TEST-SELF-AUDIT-CHANGE';
+  const patch={attendanceStatus:'absent',expectedVersion:1,memo:'架空備考本文は非表示'};
+  const changed=await editSelf(changeOp,patch);assert.deepEqual(await editSelf(changeOp,patch),changed);
+  assert.ok(detail(auditRow(changeOp)).includes('変更：未定→欠席'));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM operation_audit WHERE operation_id=?').get(changeOp).n,1);
+  const attendOp='TEST-SELF-AUDIT-FROM-ABSENT';
+  await editSelf(attendOp,{attendanceStatus:'attend',attending:true,expectedVersion:2});
+  assert.ok(detail(auditRow(attendOp)).includes('変更：欠席→参加'));
+  const categoryOp='TEST-SELF-AUDIT-CATEGORY';
+  await editSelf(categoryOp,{attendanceStatus:'attend',attending:true,expectedVersion:3,category:'student'});
+  assert.ok(detail(auditRow(categoryOp)).includes('変更：区分'));
+  const noopOp='TEST-SELF-AUDIT-NOOP';
+  await editSelf(noopOp,{attendanceStatus:'attend',attending:true,expectedVersion:4,category:'student'});
+  assert.ok(detail(auditRow(noopOp)).includes('出欠：参加'));
+  await assert.rejects(()=>editSelf('TEST-SELF-AUDIT-STALE',{expectedVersion:4}),e=>e.code==='conflict');
+  assert.equal(auditRow('TEST-SELF-AUDIT-STALE'),undefined);
+  const legacy=auditRow(attendOp),v=JSON.parse(legacy.result_json);delete v.attendanceTransition;legacy.result_json=JSON.stringify(v);
+  assert.ok(detail(legacy).includes('出欠：参加'));
+  const unknowable=auditRow(changeOp),unknown=JSON.parse(unknowable.result_json);unknown.attendanceTransition={from:'untrusted free text',memoChanged:false,categoryChanged:false};unknowable.result_json=JSON.stringify(unknown);
+  assert.ok(detail(unknowable).includes('出欠：欠席'));
+  // Actual delete and re-register must start a new history, with no transition.
+  db.prepare('DELETE FROM attendances WHERE practice_id=? AND participant_id=?').run(proxyId,normalId);
+  const newOp='TEST-SELF-AUDIT-NEW';
+  await editSelf(newOp,{attendanceStatus:'attend',attending:true,expectedVersion:null});
+  assert.equal(JSON.parse(auditRow(newOp).result_json).attendanceTransition,undefined);
+  assert.ok(detail(auditRow(newOp)).includes('出欠：参加'));
+  assert.ok(detail(proof).includes('出欠：未定'));
+ }finally{db.exec('ROLLBACK TO self_audit1168; RELEASE self_audit1168');}
  const midnight=new Date(practice.practice_date+'T00:00:01+09:00');const auto=await runAttendanceAutoAbsent({...opt,now:midnight});assert.equal(auto.committed,1);assert.equal(db.prepare(d.attendanceAutoWitnessSql()).get().n,0);assert.equal(ready(),'ready');
  const edited=await submitAttendance({...opt,now:midnight,verifiedLineSubject:normalSub,body:{operationId:'TEST-PROXY-SELF-EDIT-01',practiceId:proxyId,attendanceStatus:'attend',attending:true,category:'member',memo:'本人修正',expectedVersion:0}});
  assert.equal(edited.data.version,1);assert.equal(ready(),'ready');
+ assert.ok(detail(auditRow('TEST-PROXY-SELF-EDIT-01')).includes('変更：欠席→参加'));
  assert.equal(db.prepare('SELECT registered_by_member_id FROM attendances WHERE practice_id=? AND participant_id=?').get(proxyId,normalId).registered_by_member_id,devId);
  console.log('Developer proxy deployment witness: real API/role history/auto absence/self edit, forged receipts rejected PASS');
  const dutyProxy={...proxyBody,operationId:'TEST-DUTY-PROXY-001',participantId:devId,attendanceStatus:'attend',memo:''};

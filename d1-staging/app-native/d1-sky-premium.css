@@ -224,7 +224,6 @@ body[data-sky-theme] .manage-section-heading[data-sky-icon]::before{width:24px;h
 body[data-sky-theme] #participantViewCards .participant-card-person{display:grid;grid-template-columns:3ch minmax(0,1fr);column-gap:5px;row-gap:2px;align-items:baseline;}
 body[data-sky-theme] #participantViewCards .participant-card-number{grid-column:1;grid-row:1;text-align:right;font-variant-numeric:tabular-nums;}
 body[data-sky-theme] #participantViewCards .participant-card-name-group{grid-column:2;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-width:0;}
-body[data-sky-theme] #participantViewCards .participant-card-memo{padding-inline-start:calc(3ch + 5px);}
 body[data-sky-theme] #list .type.long-press-type{background:#e8edf2;color:#435361;border:1px solid #d8e2e9;border-radius:4px;font-size:11px;line-height:1.35;}
 body.stage-ui[data-sky-theme].access-v2-active #memberAccessDialog{max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;}
 body[data-sky-theme] :is(#memberAccessDialog,#d1PersonalInfoDialog) .sky-access-section,body[data-sky-theme] #memberAccessDialog .access-history-v2{border:1px solid var(--sky-border);border-radius:8px;padding:6px 8px;margin:6px 0;}
@@ -291,16 +290,11 @@ body[data-sky-theme] #skyPendingSummary{overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] :is(.native-notice-card,.native-audit-card){font:inherit;color:#243b53;background:#fff;border:1px solid var(--sky-border);border-radius:8px;padding:8px 10px;box-sizing:border-box;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] :is(.native-notice-card,.native-audit-card) strong{font-size:15px;color:#174d7a;}
 body.stage-ui[data-sky-theme] :is(.native-notice-card,.native-audit-card) p{font-size:13px;line-height:1.4;margin:3px 0;}
-body.stage-ui[data-sky-theme] #participantViewCards .participant-card-memo{font-size:12px;}
-body.stage-ui[data-sky-theme] #participantViewCards .participant-card-number{min-width:3ch;}
 
 /* Override the older auto margin with its actual selector specificity. */
 body.stage-ui[data-sky-theme] > main.container .expense-box > .expense-actions > .stage-money-save-pair{margin-inline-start:0;margin-left:0;}
 
 /* Earlier flex rule has greater specificity than the original grid declaration. */
-body.stage-ui[data-sky-theme] #participantViewCards .participant-card-person{display:grid;grid-template-columns:2rem minmax(0,1fr);column-gap:5px;row-gap:2px;align-items:baseline;}
-body.stage-ui[data-sky-theme] #participantViewCards .participant-card-number{min-width:2rem;}
-body.stage-ui[data-sky-theme] #participantViewCards .participant-card-memo{padding-inline-start:calc(2rem + 5px);}
 body[data-sky-theme] :is(h1,h2)[data-sky-icon]::before,body[data-sky-theme] .stage-dialog-toolbar>h2[data-sky-icon]::before{width:clamp(29px,1.8em,40px);height:clamp(29px,1.8em,40px);}
 
 /* Match attendance's category to the same neutral category token, without changing status colors. */
@@ -365,16 +359,15 @@ body.stage-ui[data-sky-theme] :is(#participantTabs,#participantViewTabs,#d1Colle
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards){display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start;min-width:0;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-item{background:#fff;border:1px solid var(--sky-border);border-radius:10px;padding:8px 10px;margin:0;box-sizing:border-box;min-width:0;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-title{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin:0;font-size:13px;font-weight:700;color:var(--sky-ink);}
-body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-person{display:grid;grid-template-columns:2rem minmax(0,1fr);column-gap:5px;row-gap:2px;align-items:baseline;min-width:0;}
-body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-number{grid-column:1;grid-row:1;text-align:right;min-width:2rem;font-variant-numeric:tabular-nums;}
+body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-person{display:grid;grid-template-columns:var(--roster-number-width,2.7ch) minmax(0,1fr);column-gap:var(--roster-number-gap,4px);row-gap:2px;align-items:baseline;min-width:0;}
+body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-number{grid-column:1;grid-row:1;text-align:right;min-width:0;font-variant-numeric:tabular-nums;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-name-group{grid-column:2;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-width:0;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-name{min-width:0;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-attendance{flex:none;white-space:nowrap;padding:2px 5px;border-radius:5px;font-size:12px;font-weight:700;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-attendance.is-attending{background:#e6f5e9;color:#196d3c;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-attendance.is-undecided{background:#e6f1ff;color:#12589e;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-attendance.is-absent{background:#fde9e9;color:#b4242d;}
-body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-memo{font-size:12px;color:#536477;margin:3px 0 0;overflow-wrap:anywhere;}
-body.stage-ui[data-sky-theme] #participantViewCards .participant-card-memo{padding-inline-start:calc(2rem + 5px);}
+body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-name-group > .participant-card-memo{flex:0 0 100%;min-width:0;font-size:12px;font-weight:400;line-height:1.28;color:#c62828;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] #participantCards .participant-card-content{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:3px;min-width:0;}
 body.stage-ui[data-sky-theme] #participantCards .participant-card-info{padding-inline-start:calc(2rem + 5px);min-width:0;}
 body.stage-ui[data-sky-theme] #participantCards .participant-card-buttons{justify-content:flex-end;}
