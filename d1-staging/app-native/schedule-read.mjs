@@ -24,7 +24,7 @@ WHERE practice_date >= ?
 ORDER BY practice_date ASC, start_time ASC, practice_id ASC`;
 const ADMIN_MEMBER_SQL = MEMBER_SQL + ' AND is_admin = 1';
 const MONTHS_SQL="SELECT DISTINCT substr(practice_date,1,7) AS month FROM practices WHERE EXISTS(SELECT 1 FROM members WHERE line_user_id=? AND active=1 AND is_admin=1) ORDER BY month";
-const MONTH_SQL = SCHEDULE_SQL.replace('practice_date >= ?', 'practice_date >= ? AND practice_date < ?').replace('active = 1)', 'active = 1 AND is_admin = 1)');
+const MONTH_SQL = SCHEDULE_SQL.replace(/SELECT practice_id,[\s\S]*?FROM practices/,'SELECT practices.*\nFROM practices').replace('practice_date >= ?', 'practice_date >= ? AND practice_date < ?').replace('active = 1)', 'active = 1 AND is_admin = 1)');
 const lineSub = value => typeof value === 'string' && /^U[0-9a-f]{32}$/i.test(value);
 const dateOk = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -43,6 +43,7 @@ function mapRow(row) {
       || !Number.isSafeInteger(row.hours) || ![2, 3, 4].includes(row.hours)
       || ![0, 1].includes(row.enabled)
       || typeof row.remark !== 'string'
+      || (Object.hasOwn(row,'participation_locked')&&![0,1].includes(row.participation_locked))
       || !Number.isSafeInteger(row.version) || row.version < 0)
     deny('schedule_read_data_invalid');
   return {
@@ -54,7 +55,8 @@ function mapRow(row) {
     hours: row.hours,
     enabled: row.enabled === 1,
     remark: row.remark,
-    version: row.version
+    version: row.version,
+    ...(Object.hasOwn(row,'participation_locked')?{participationLocked:row.participation_locked===1}:{})
   };
 }
 /**

@@ -385,6 +385,8 @@ const {DatabaseSync}=require('node:sqlite');
     "schedule/lookup-confirm",
     "schedule/lookup-delete",
     "schedule/lookup-edit",
+    "schedule/lookup-participation-lock",
+    "schedule/participation-lock",
     "setup/admin",
     "setup/lookup",
     "setup/opening",

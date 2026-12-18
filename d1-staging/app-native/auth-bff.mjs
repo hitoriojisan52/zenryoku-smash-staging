@@ -47,6 +47,7 @@ import {readProxyAttendanceCandidates,addProxyAttendance,lookupProxyAttendance,r
 import {addAppNativeSchedule,lookupAppNativeScheduleAdd} from './schedule-add.mjs';
 import {confirmAppNativeSchedule,lookupAppNativeScheduleConfirm} from './schedule-confirm.mjs';
 import {editAppNativeSchedule,lookupAppNativeScheduleEdit} from './schedule-edit.mjs';
+import {setScheduleParticipationLock,lookupScheduleParticipationLock} from './schedule-participation-lock.mjs';
 import {previewAppNativeScheduleDelete,deleteAppNativeSchedule,lookupAppNativeScheduleDelete,readAppNativeDeletedPracticeList} from './schedule-delete.mjs';
 import {queueRichMenu,queueEntryMenuSync,sendVisitorNotification,messagingReady,readMessageQuota,issueMessagingToken} from './line-messaging.mjs';
 import {menuReady,participantTallId} from './rich-menu.mjs';
@@ -386,6 +387,8 @@ const routes=new Map([
  [P+'schedule/lookup-confirm',lookupAppNativeScheduleConfirm],
  [P+'schedule/edit',editAppNativeSchedule],
  [P+'schedule/lookup-edit',lookupAppNativeScheduleEdit],
+ [P+'schedule/participation-lock',setScheduleParticipationLock],
+ [P+'schedule/lookup-participation-lock',lookupScheduleParticipationLock],
  [P+'schedule/delete-preview',previewAppNativeScheduleDelete],
  [P+'schedule/delete',deleteAppNativeSchedule],
  [P+'schedule/lookup-delete',lookupAppNativeScheduleDelete],
@@ -715,7 +718,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // Recheck session before returning reads and receipts, including replay results.
   try{const after=await session(req,c,clock,true,allowStatus);if(entryRoute)await entryRecheck(c.db,s,after,entryRoute,entryActorRole);if(path===P+'member/manage/list'&&(entryEnabled(env,c)||memberFriendshipEnabled(env,c)))await entryRole(c.db,after,{admin:true});if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');if((tournamentRoutes.has(path)||path===P+'receipt/review-close'||financeRecoveryPaths.has(path))&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch(e){
    // A business write might already be committed; never signal a safe resend.
-   if(entryRoute?.write||mySmashWrites.has(path)||(path===P+'tournament/change'||path===P+'tournament/lookup'&&body.cancel===true)||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||optionalReceiptPaths.has(path)||path===P+'receipt/review-close'||path===P+'finance/recovery-close'||path===P+'receipt/lookup'&&receiptRecoveryStage(env,c)&&env.APP_NATIVE_RECEIPT_RECOVERY_V2==='true'||receiptManagementWrites.has(path)||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete'].includes(path))deny(503,'result_unknown');
+   if(entryRoute?.write||mySmashWrites.has(path)||(path===P+'tournament/change'||path===P+'tournament/lookup'&&body.cancel===true)||memberWrites.has(path)||participationWrites.has(path)||collectionWrites.has(path)||path===P+'ledger/change'||path===P+'receipt/upload'||optionalReceiptPaths.has(path)||path===P+'receipt/review-close'||path===P+'finance/recovery-close'||path===P+'receipt/lookup'&&receiptRecoveryStage(env,c)&&env.APP_NATIVE_RECEIPT_RECOVERY_V2==='true'||receiptManagementWrites.has(path)||matchWrites.has(path)||[P+'schedule/add',P+'schedule/confirm',P+'schedule/edit',P+'schedule/delete',P+'schedule/participation-lock'].includes(path))deny(503,'result_unknown');
    throw e;
   }
   return json(200,value);
@@ -731,7 +734,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // Only fixed diagnostic enums; never serialize exception text or input values.
   const errorPath=new URL(req.url).pathname;
   const reasonByGroup={
-   attendance:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','UNDECIDED_TODAY','PARTICIPANT_STATE','PAID_CATEGORY','DUTY_CATEGORY'],
+   attendance:['PARTICIPATION_LOCKED','FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','UNDECIDED_TODAY','PARTICIPANT_STATE','PAID_CATEGORY','DUTY_CATEGORY'],
    participant:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_DELETE_ROUTE','PARTICIPANT_STATE'],
    visitor:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_STATE','PARTICIPANT_STATE','PAST_PRACTICE','VISITOR_NAME','VISITOR_KANA','PARTICIPATION_MEMO','VISITOR_CONTACT'],
    schedule:['OPERATION_MISMATCH','SCHEDULE_DUPLICATE','SCHEDULE_DATE','SCHEDULE_TEXT','SCHEDULE_TIME','SCHEDULE_ALREADY_PUBLISHED','VERSION_CHANGED','SCHEDULE_EDIT_CONDITIONS','SCHEDULE_DELETE_LOCKED'],

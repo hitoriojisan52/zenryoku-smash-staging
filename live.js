@@ -1307,6 +1307,26 @@ function renderScheduleMaster_(){
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
    actions.append(btn);
   }
+  if(D1_STANDARD_PATH&&typeof row.participationLocked==='boolean'&&S.actor?.role==='admin'){
+   const label=document.createElement('label');label.className='schedule-card-detail';
+   const input=document.createElement('input');input.type='checkbox';input.checked=row.participationLocked;
+   input.disabled=D1_TRANSPORT.pending();
+   input.addEventListener('change',()=>{
+    const participationLocked=input.checked;input.checked=row.participationLocked;
+    void guard(async()=>{
+     gateEdit();input.disabled=true;
+     try{
+      const result=await call('/api/schedule/change',{action:'participation-lock',operationId:uuid(),
+       practiceId:row.practiceId,expectedVersion:row.version,participationLocked});
+      if(result?.participationLocked!==participationLocked)throw Error('参加者ロックの保存結果を確認できません。');
+      await loadScheduleMaster_();
+      toast(participationLocked?'参加者ロックを設定しました。':'参加者ロックを解除しました。');
+     }finally{input.disabled=D1_TRANSPORT.pending();}
+    },'参加者ロックを保存しています…');
+   });
+   const line=document.createElement('span');line.append(document.createTextNode('参加者ロック '),input);
+   label.append(line);card.append(label);
+  }
   card.append(head,details,actions);list.append(card);
  }
 }

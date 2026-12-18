@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {DatabaseSync}=require('node:sqlite');
+const {DatabaseSync,backup}=require('node:sqlite');
+const os=require('node:os');
 (async()=>{
  await require('./check-my-smash-tournament.cjs')();
  await require('./check-my-smash-activity.cjs')();
@@ -908,6 +909,42 @@ const {DatabaseSync}=require('node:sqlite');
  const {readAppNativeScheduleList}=await import('../d1-staging/app-native/schedule-read.mjs');const historic=(await readAppNativeScheduleList({...adminCtx,now:new Date('2027-01-01T00:00:00Z'),body:{month:'2026-12'}})).data;assert.ok(historic.schedules.some(p=>p.practiceId===lAdd.practiceId));const future=(await readAppNativeScheduleList({...adminCtx,now:new Date('2027-01-01T00:00:00Z')})).data;assert.ok(!future.schedules.some(p=>p.practiceId===lAdd.practiceId));
  const confirmP=await mData('schedule/confirm',ah,{operationId:'OP-SYN-ATTEND-CONF1',practiceId:lAdd.practiceId,expectedVersion:1});
  assert.equal(confirmP.ledgerCreated,true);
+ const originalLockFixture=sql,lockTemp=fs.mkdtempSync(path.join(os.tmpdir(),'zs-lock-')),lockFile=path.join(lockTemp,'fixture.sqlite');
+ try{
+ await backup(sql,lockFile);
+ sql=new DatabaseSync(lockFile);sql.exec('PRAGMA foreign_keys=ON');
+ sql.exec(fs.readFileSync(path.join(root,'d1-staging/app-native/schedule-participation-lock-migration-candidate.sql'),'utf8'));
+ const lockId='PR-SYN-PARTICIPATION-LOCK';
+ const lockDay='2027-09-19';
+ await mData('schedule/add',ah,{operationId:'OP-SYN-LOCK-ADD-01',practiceId:lockId,date:lockDay,place:'架空体育館',startTime:'09:00',endTime:'13:00',hours:4,remark:''});
+ await mData('schedule/confirm',ah,{operationId:'OP-SYN-LOCK-CONFIRM-01',practiceId:lockId,expectedVersion:1});
+ const loadLockAnswer=async()=> (await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===lockId);
+ const setLock={operationId:'OP-SYN-LOCK-SET-ON',practiceId:lockId,expectedVersion:2,participationLocked:true};
+ const self={operationId:'OP-SYN-LOCK-SELF-01',practiceId:lockId,attending:true,memo:'架空',expectedVersion:null};
+ assert.equal((await loadLockAnswer()).participationLocked,false);
+ await mData('schedule/participation-lock',jh,setLock,403);
+ assert.equal((await mData('schedule/participation-lock',ah,setLock)).participationLocked,true);
+ assert.equal((await loadLockAnswer()).locked,true);
+ const lockedResponse=await doM('attendance/submit',jh,self);assert.equal(lockedResponse.status,409);
+ assert.equal((await lockedResponse.json()).detail,'PARTICIPATION_LOCKED');
+ assert.equal((await mData('attendance/mine',jh,{})).answers.find(a=>a.practiceId===lAdd.practiceId).participationLocked,false);
+ await mData('schedule/participation-lock',ah,{...setLock,operationId:'OP-SYN-LOCK-STALE'},409);
+ const {participationLocked:_,...lookupLock}=setLock;
+ assert.equal((await mData('schedule/lookup-participation-lock',ah,lookupLock)).status,'committed');
+ await mData('schedule/participation-lock',ah,{...setLock,operationId:'OP-SYN-LOCK-OFF',expectedVersion:3,participationLocked:false});
+ assert.equal((await mData('attendance/submit',jh,self)).version,0);
+ await mData('schedule/participation-lock',ah,{...setLock,operationId:'OP-SYN-LOCK-ON2',expectedVersion:4});
+ const showing=await loadLockAnswer();assert.equal(showing.attending,true);assert.equal(showing.memo,'架空');
+ await mData('attendance/submit',jh,{...self,operationId:'OP-SYN-LOCK-SELF-02',attending:false,expectedVersion:0},409);
+ await mData('participant/change',ah,{operationId:'OP-SYN-LOCK-DUTY-01',practiceId:lockId,participantId:rejoined.memberId,
+  action:'edit',expectedVersion:0,name:'架空次郎',nameKana:'カクウジロウ',category:'member',attending:false,memo:'当番入力'});
+ assert.equal((await loadLockAnswer()).attending,false);
+ assert.equal((await mData('schedule/list',ah,{month:'2027-09'})).schedules.find(p=>p.practiceId===lockId).participationLocked,true);
+ }finally{
+  if(sql!==originalLockFixture)sql.close();
+  sql=originalLockFixture;fs.rmSync(lockTemp,{recursive:true,force:true});
+ }
+ console.log('Participation lock: existing default, admin-only, stale writes, new/change rejection, override and unlock PASS');
  const finance=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
  assert.equal((await readAttendanceMine({...ctx,body:{}})).data.answers.find(a=>a.practiceId===lAdd.practiceId).version,null);
  const created=await mData('attendance/submit',jh,attempt);

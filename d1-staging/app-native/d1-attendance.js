@@ -85,11 +85,12 @@
    head.append(top,node('span','attendance-detail','📍 '+p.place));
    if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
    if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));
-   if(a.locked)head.append(node('span','attendance-hint','変更できない日程です'));
+   if(a.locked)head.append(node('span','attendance-hint',a.participationLocked?'受付終了':'変更できない日程です'));
    head.addEventListener('click',()=>select(p.practiceId));headers.push(head);card.append(head);
    if(open){
     openCard=card;editor.hidden=false;
     $('attendanceTodayHint').hidden=a.canChooseUndecided;$('attendanceLocked').hidden=!a.locked;
+    $('attendanceLocked').textContent=a.participationLocked?'受付終了のため、参加連絡は変更できません。':'収支確定済み、または保存状況の確認が必要なため変更できません。';
     save.textContent=a.registered?'回答を変更する':'回答する';
     const first=a.reportedAt?window.SMDate.dateTimeJst(a.reportedAt,false):'未記録',latest=a.lastReportedAt?window.SMDate.dateTimeJst(a.lastReportedAt,false):first;
     $('attendanceLastDate').textContent=a.registered?'初回参加連絡：'+first+(first!==latest?'　最終連絡：'+latest:''):'';
@@ -228,7 +229,10 @@
    const r=await call('attendance/submit',request);
    if(r?.operationId!==request.operationId||r.practiceId!==request.practiceId||r.participantId!==actor.memberId||r.version!==(request.expectedVersion===null?0:request.expectedVersion+1)||r.attendanceStatus!==request.attendanceStatus||(choice==='attend'&&r.category!==request.category)||typeof r.reportedAt!=='string')throw Error('結果不明');
    committed=true;if(closed)return;await read();if(!closed)readyStatus(true);
-  }catch(e){failed(e,true,committed);}finally{busy=false;controls();}
+  }catch(e){
+   if(e?.detail==='PARTICIPATION_LOCKED'){uncertain=true;drafts.delete(selected);try{await read();if(!closed)setStatus('warning','受付終了のため、参加連絡は変更されませんでした。');}catch(error){failed(error,false);}}
+   else failed(e,true,committed);
+  }finally{busy=false;controls();}
  }
  async function closeScreen(){
   if(closed)return;closed=true;resetCalendarInteraction();drafts.clear();calendar=null;controls();notice.hidden=true;reload.hidden=true;$('attendanceNameRow').hidden=true;auth.hidden=true;$('attendanceClosed').hidden=false;
