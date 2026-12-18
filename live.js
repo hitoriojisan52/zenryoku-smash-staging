@@ -1307,6 +1307,7 @@ function renderScheduleMaster_(){
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
    actions.append(btn);
   }
+  card.append(head,details);
   if(D1_STANDARD_PATH&&typeof row.participationLocked==='boolean'&&S.actor?.role==='admin'){
    const label=document.createElement('label');label.className='schedule-card-detail';
    const input=document.createElement('input');input.type='checkbox';input.checked=row.participationLocked;
@@ -1327,7 +1328,7 @@ function renderScheduleMaster_(){
    const line=document.createElement('span');line.append(document.createTextNode('参加者ロック '),input);
    label.append(line);card.append(label);
   }
-  card.append(head,details,actions);list.append(card);
+  card.append(actions);list.append(card);
  }
 }
 async function loadScheduleMaster_(isCurrent=()=>true){
