@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1154 参加者ロック**：検証動作OK・配置 #1160 に持越し。[本番DB #77](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/50292051683) の列追加は成功・既定OFF。[アプリ配備 #67](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/50292926665) はV19照合値の不一致で変更前停止、稼働V19維持。両実行を再送しない。[#1162](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1162) はDB手順とV19照合値の定義を共用し #77 の証跡を再利用する。誤記・別DB・異なるスキーマ証跡はテストで拒否を確認する。CI・独立評価・本番ゲートを維持。統合時はスクワッシュを使用し、配備前に元SHAからの限定差分を照合する。
+- **#1154 参加者ロック**：検証動作OK・配置 #1160 に持越し。[本番DB #77](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/50292051683) の列追加は成功・既定OFF。[アプリ配備 #67](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/50292926665) はV19照合値の不一致で変更前停止、稼働V19維持。両実行を再送しない。[#1162](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1162) はDB手順とV19照合値の定義を共用し #77 の証跡を再利用する。誤記・別DB・異なるスキーマ証跡に加え、#77 の復旧地点ログと照合値が一致しなければ停止する。比較の対象はスクワッシュ後の限定差分のみ。CI・独立評価・本番ゲートを維持。統合時はスクワッシュを使用し、配備前に元SHAからの限定差分を照合する。
 
 - **#1150 忖度モード**：本番 V19 反映・実機 OK・完了。[Issueと証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)。旧実行は再送しない。
 
