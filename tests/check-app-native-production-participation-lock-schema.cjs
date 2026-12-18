@@ -65,8 +65,17 @@ const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.quer
  assert.throws(()=>verifyParticipationLockAck(ack,reserve),/DDL_ACK/);
 }
 {
- const {participationLockRepairCompare}=require('../scripts/app-native-production-normal-execution.cjs');
+ const {participationLockScopeMatches,participationLockRepairCompare}=require('../scripts/app-native-production-normal-execution.cjs');
  const base='91f4c9b56c940450ea66158085865af4da8cb3c5',head='a'.repeat(40);
+ const schema=require('../scripts/app-native-production-receipt-schema-execution.cjs').lock.scopeFor(base,77);
+ // The good deployment hash is also observed in the immutable #66 success receipt.
+ assert.equal(schema.activeDeploymentHash,'7e0f6e813cc789a31cd12282fa1271f91f82f3ba037256f3f2ba240f9437b8c5');
+ const permit={activeNumber:schema.activeVersion,priorRevision:schema.activeRevision,priorVersionHash:schema.activeVersionHash,
+  priorDeploymentHash:schema.activeDeploymentHash,targetHash:schema.targetHash,participationLockSchemaDigest:schema.afterDigest};
+ assert.equal(participationLockScopeMatches(permit),true);
+ assert.equal(participationLockScopeMatches({...permit,priorDeploymentHash:'7e0f6e813cc789a31cd12282fa1271f91f82f3ae037256f3f2ba240f9437b8c5'}),false);
+ assert.equal(participationLockScopeMatches({...permit,participationLockSchemaDigest:'0'.repeat(64)}),false);
+ assert.equal(participationLockScopeMatches({...permit,targetHash:'0'.repeat(64)}),false);
  const files=['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs','docs/ACTIVE_TASK.md'].map(filename=>({filename,status:'modified'}));
  const c={status:'ahead',behind_by:0,ahead_by:1,total_commits:1,base_commit:{sha:base},
   merge_base_commit:{sha:base},commits:[{sha:head}],files};

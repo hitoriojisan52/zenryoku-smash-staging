@@ -896,6 +896,14 @@ const participationLockRepair=Object.freeze({
  revision:'91f4c9b56c940450ea66158085865af4da8cb3c5',runId:50292051683,jobId:155124657389,runNumber:77,
  files:Object.freeze(['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs','docs/ACTIVE_TASK.md'])
 });
+function participationLockScopeMatches(p){
+ // Read the same V19 pins that the completed, separately authorized DDL used.
+ // Lazy import: the schema executor uses this module's rate-limit helpers.
+ const w=participationLockRepair;
+ const a=require('./app-native-production-receipt-schema-execution.cjs').lock.scopeFor(w.revision,w.runNumber);
+ return p?.activeNumber===a.activeVersion&&p.priorRevision===a.activeRevision&&p.priorVersionHash===a.activeVersionHash&&
+  p.priorDeploymentHash===a.activeDeploymentHash&&p.targetHash===a.targetHash&&p.participationLockSchemaDigest===a.afterDigest;
+}
 function participationLockRepairCompare(c,revision){
  const w=participationLockRepair;
  return sha40(revision)&&c?.status==='ahead'&&c.behind_by===0&&[1,2].includes(c.ahead_by)&&
@@ -979,10 +987,8 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    const lockFields=['participationLockSchemaRunId','participationLockSchemaJobId','participationLockSchemaDigest'];
    if(lockFields.some(k=>Object.hasOwn(p,k))){
-    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||p.activeNumber!==19||p.priorRevision!=='832f226eba74da5dfc97c81c9a2bcb2ff19575e8'||
-      p.priorVersionHash!=='d3e8a6ad5ce7780c64e36951eed52b80cb017f92d6fb33590279f5532a41e731'||p.priorDeploymentHash!=='7e0f6e813cc789a31cd12282fa1271f91f82f3ba037256f3f2ba240f9437b8c5'||
-      !pos(p.participationLockSchemaRunId)||!pos(p.participationLockSchemaJobId)||
-      p.participationLockSchemaDigest!==require('./app-native-production-participation-lock-schema.cjs').participationLockPlan().afterDigest)
+    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||!participationLockScopeMatches(p)||
+      !pos(p.participationLockSchemaRunId)||!pos(p.participationLockSchemaJobId))
      fail('PARTICIPATION_LOCK_SCHEMA_SCOPE');
     for(const k of lockFields)approvalScope[k]=p[k];
    }
@@ -3387,4 +3393,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,verifyRetainResumeDeployLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
-Object.assign(module.exports,{v14MatchRuntimePins,participationLockRepairCompare,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
+Object.assign(module.exports,{v14MatchRuntimePins,participationLockScopeMatches,participationLockRepairCompare,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
