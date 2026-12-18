@@ -60,12 +60,13 @@
   if(!allowed||busy||open.disabled||!dlg.open)return;
   if(active){leave(true);return;}
   active=true;open.setAttribute('aria-pressed','true');panel.hidden=false;cards.hidden=true;
+  for(const b of tabs.children)b.setAttribute('aria-pressed','false');
   search.oninput=render;void load(current);
  });
  dlg.addEventListener('cancel',e=>{if(active&&busy)e.preventDefault();});
  dlg.addEventListener('close',()=>{leave(false);current='';pending=null;refreshNeeded=false;});
  refresh.addEventListener('click',()=>{if(active&&!busy)refreshNeeded=true;},true);
- tabs.addEventListener('click',()=>{if(active&&!busy)leave(true);},true);
+ tabs.addEventListener('click',e=>{if(active&&!busy&&e.target.closest('button')?.parentElement===tabs)leave(false);},true);
  for(const b of choices)b.addEventListener('click',()=>{if(!b.disabled){choice=b.dataset.proxyChoice;controls();}});
  category.addEventListener('change',controls);
  $(prefix+'Cancel').addEventListener('click',()=>{clearSelection();render();});

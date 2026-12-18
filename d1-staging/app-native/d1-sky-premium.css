@@ -359,8 +359,8 @@ body[data-sky-theme] .d1-section-heading h3{flex:1;min-width:0;margin:0;overflow
 body[data-sky-theme] .d1-section-heading button{flex:none;margin:0;white-space:nowrap;}
 
 /* Unified participant roster (management, LIFF and embedded). */
-body.stage-ui[data-sky-theme] :is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs) button.btn-outline[aria-pressed="true"]:not(:disabled):not([aria-disabled=true]){background:var(--sky-action);color:#fff;border:2px solid #07518d;font-weight:700;box-shadow:var(--sky-shadow);padding:2px;}
-body.stage-ui[data-sky-theme] :is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs) button.btn-outline[aria-pressed="false"]:not(:disabled):not([aria-disabled=true]){background:var(--sky-neutral);color:var(--sky-ink);border:1px solid #aac8dc;}
+body.stage-ui[data-sky-theme] :is(:is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs,#participantTabsKana) button.btn-outline,button#d1ProxyAttendanceOpen)[aria-pressed="true"]:not(:disabled):not([aria-disabled=true]){background:var(--sky-action);color:#fff;border:2px solid #07518d;font-weight:700;box-shadow:var(--sky-shadow);padding:2px;}
+body.stage-ui[data-sky-theme] :is(:is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs,#participantTabsKana) button.btn-outline,button#d1ProxyAttendanceOpen)[aria-pressed="false"]:not(:disabled):not([aria-disabled=true]){background:var(--sky-neutral);color:var(--sky-ink);border:1px solid #aac8dc;}
 body.stage-ui[data-sky-theme] :is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs) button:focus-visible{outline:2px solid #07518d;outline-offset:2px;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards){display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start;min-width:0;}
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-item{background:#fff;border:1px solid var(--sky-border);border-radius:10px;padding:8px 10px;margin:0;box-sizing:border-box;min-width:0;}
@@ -385,8 +385,8 @@ body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-tool
 body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-search{display:flex;gap:5px;align-items:center;}
 body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-search input{flex:1;min-width:0;width:100%;margin:0;font-size:16px;box-sizing:border-box;}
 body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-search button{flex:none;min-height:40px;padding:3px 8px;}
-body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-kana{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;}
-body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-kana button{min-width:0;min-height:40px;padding:3px 0;font-size:14px;line-height:1.2;}
+body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog,#participantDialog) .member-roster-kana{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;}
+body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog,#participantDialog) .member-roster-kana button{min-width:0;min-height:40px;padding:3px 0;font-size:14px;line-height:1.2;}
 body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-kana button[aria-pressed=true]{background:#1765a0;background-image:none;color:#fff;border-color:#1765a0;font-weight:700;}
 body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-count{font-size:12px;color:#526779;text-align:right;}
 body[data-sky-theme] :is(#memberAccessDialog details[data-entry-member],#d1PersonalInfoDialog details[data-personal-member]){margin:0;padding:3px 7px;}
@@ -401,7 +401,7 @@ body[data-sky-theme] #memberAccessDialog details[data-entry-member][hidden],body
 
 /* Consistent small reading under the name; no change to roster order or numbers. */
 body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-kana{flex:0 0 100%;font-size:11px;line-height:1.2;font-weight:400;color:#526779;overflow-wrap:anywhere;}
-body.stage-ui[data-sky-theme] :is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs) button.btn-outline[aria-pressed="true"]:not(:disabled):not([aria-disabled=true]){background:#1769aa;background-image:none!important;color:#fff;}
+body.stage-ui[data-sky-theme] :is(:is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs,#participantTabsKana) button.btn-outline,button#d1ProxyAttendanceOpen)[aria-pressed="true"]:not(:disabled):not([aria-disabled=true]){background:#1769aa;background-image:none!important;color:#fff;}
 
 /* #892: ordinary selector rows use the remaining content width. Preserve the
  * money/status pair, special gacha layout, existing disabled state and buttons. */
@@ -567,3 +567,11 @@ body[data-sky-theme] .sky-role-card h2{font-size:16px;margin:0 0 5px;color:#174d
 body[data-sky-theme] .sky-role-card small{color:#526779;line-height:1.4;}
 body[data-sky-theme] .sky-role-card .modal-actions[hidden],body[data-sky-theme] .sky-role-card[hidden],body[data-sky-theme] .sky-role-card [hidden]{display:none!important;}
 body[data-sky-theme] .sky-role-card #summary{margin:8px 0;color:#174d7a;font-weight:700;}
+
+/* #1163: keep the existing roster controls and mobile editor in one card. */
+body.stage-ui[data-sky-theme] #participantTabsKana{flex:none;margin-block:4px;}
+body.stage-ui[data-sky-theme] #participantCards .participant-card-content > :is(.participant-card-info,.participant-card-buttons):empty{display:none;}
+body.stage-ui[data-sky-theme] #participantEditForm .participant-card-details{margin:6px 0;text-align:left;}
+body.stage-ui[data-sky-theme] #participantCards #participantEditForm .modal-actions{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:4px;}
+body.stage-ui[data-sky-theme] #participantCards #participantEditForm .modal-actions button{width:auto;min-width:0;white-space:nowrap;flex:0 1 auto;padding-inline:clamp(4px,2vw,12px);}
+body.stage-ui[data-sky-theme] #participantCards #participantEditForm .modal-actions .participant-btn-delete{margin-inline-end:auto;}
