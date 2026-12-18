@@ -537,6 +537,33 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const retainArgs={...args1121,input:{...args1121.input,revision:retainRevision},before:retainBefore,pack:retainPack,pins:retainPins};
  const retainProof=pub.prepareOffline1121RetainPreflight(retainArgs);
  assert.deepEqual(retainProof.changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
+ // #1154: exact approved extra column is checked in all snapshots, not
+ // accepted as arbitrary catalog drift on the legacy route.
+ const lockPlan=require('../scripts/app-native-production-participation-lock-schema.cjs').participationLockPlan();
+ const lockResult={state:'participation-lock-schema-verified',activeVersion:19,applicationRevision:'8d7ae6622c831c98bdd322ccdbbd55a1a1672c51',
+  planDigest:lockPlan.digest,beforeDigest:lockPlan.beforeDigest,afterDigest:lockPlan.afterDigest,rowsRead:2800,rowsWritten:0,
+  ddlBatches:1,defaultOff:true,existingPracticesAndAttendancesPreserved:true,bookmarkVerified:true,
+  workerInvocations:0,deploymentPosts:0,retryAllowed:false,apiCalls:40};
+ const parseLock=require('../scripts/app-native-production-normal-execution.cjs').verifyParticipationLockSchemaReleaseLog;
+ const intent='PRODUCTION_PARTICIPATION_LOCK_SCHEMA_PHASE DDL_INTENT {"statements":3}';
+ const receipt='PRODUCTION_PARTICIPATION_LOCK_SCHEMA_RESULT '+JSON.stringify(lockResult);
+ assert.equal(parseLock(intent+'\n'+receipt),lockPlan.afterDigest);
+ for(const invalid of [receipt,intent+'\n'+intent+'\n'+receipt,intent+'\n'+receipt+'\n'+receipt,
+  intent+'\n'+receipt.replace(lockPlan.afterDigest,lockPlan.beforeDigest),
+  intent+'\nPRODUCTION_PARTICIPATION_LOCK_SCHEMA_PHASE STOP {}\n'+receipt])
+  assert.throws(()=>parseLock(invalid),/PARTICIPATION_LOCK_SCHEMA_LOG/);
+ const lockSchema={success:true,result:[{success:true,results:lockPlan.objects,meta:{rows_read:310,rows_written:0}}]};
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...retainArgs,before:{...retainBefore,schema:lockSchema}}),/CATALOG/);
+ const ns19=Array.from({length:18},(_,i)=>19-i),history19=ns19.slice(0,-1).map((n,i)=>di(n,retainStart-10000-i*1000));
+ const p19={...retainPrior,id:vId(19),number:19};
+ const args19={...retainArgs,pins:{...retainPins,activeNumber:19,versionCount:18,deploymentCount:17,
+  activeVersionHash:require('../scripts/app-native-production-version-reset.cjs').versionHash(p19.id),
+  activeDeploymentHash:require('../scripts/app-native-production-initialization-package.cjs').deploymentCommitment(history19[0].id),
+  participationLockSchemaDigest:lockPlan.afterDigest},
+  before:{...retainBefore,version:p19,activeVersion:p19,schema:lockSchema,versions:vi(ns19),deployments:deps(history19)}};
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...args19,before:{...args19.before,schema:retainBefore.schema}}),/CATALOG/);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...args19,pins:{...args19.pins,participationLockSchemaDigest:'0'.repeat(64)}}),/ENTRY_PARTICIPATION_LOCK_SCHEMA/);
+ assert.equal(pub.prepareOffline1121RetainPreflight(args19).schemaDigest,lockPlan.afterDigest);
  const retainUpload=pub.prepareOffline1121RetainUpload(retainArgs),retainMeta=JSON.parse(await retainUpload.form.get('metadata').text());
  const retainedBindings=retainOld.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:retainRevision}:b);
  assert.equal(retainMeta.main_module,module1121);assert.equal(retainMeta.keep_assets,true);assert.deepEqual(retainMeta.bindings.filter(b=>b.type!=='inherit'),retainedBindings.filter(b=>b.type!=='secret_text'));
@@ -550,6 +577,39 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.equal(pub.verifyOffline1121RetainCreated({candidate:retainUpload,observation:retainCreated}).createdVersion,23);
  assert.throws(()=>pub.verifyOffline1121Created({candidate:retainUpload,observation:retainCreated}));
  assert.throws(()=>pub.verifyOffline1121RetainCreated({candidate:retainUpload,observation:{...retainCreated,createdBindings:retainOld}}));
+ const lockCandidate=pub.prepareOffline1121RetainUpload(args19);
+ const lockCreatedVersion={...retainVersion,id:vId(20),number:20,annotations:{'workers/tag':lockCandidate.tag}};
+ const lockCreated={...args19.before,versions:vi([20,...ns19]),created:lockCreatedVersion,
+  createdBindings:retainedBindings,now:retainCreatedAt};
+ assert.equal(pub.verifyOffline1121RetainCreated({candidate:lockCandidate,observation:lockCreated}).createdVersion,20);
+ assert.throws(()=>pub.verifyOffline1121RetainCreated({candidate:lockCandidate,observation:{...lockCreated,schema:retainBefore.schema}}),/CATALOG/);
+ const lockActivation=pub.prepareOffline1121RetainActivation({candidate:lockCandidate,observation:lockCreated});
+ const lockHistory=[di(20,retainDeployAt,900),...history19];
+ const lockAfter={...lockCreated,version:lockCreatedVersion,activeVersion:lockCreatedVersion,bindings:retainedBindings,
+  settings:{bindings:retainedBindings},deployments:deps(lockHistory),now:retainDeployAt};
+ const lockActivated=pub.verifyOffline1121RetainActivation({plan:lockActivation,observation:lockAfter,notBefore:retainCreatedAt});
+ assert.equal(lockActivated.activeVersion,20);
+ const lockRolled={...args19.before,versions:lockCreated.versions,deployments:deps([di(19,retainDeployAt+1000,901),...lockHistory]),now:retainDeployAt+1000};
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:lockActivated.rollbackPlan,observation:lockRolled,notBefore:retainDeployAt}).activeVersion,19);
+ const lockSource={runId:301,jobId:302,revision:retainRevision,activationAt:boundary1121,
+  priorVersionHash:args19.pins.activeVersionHash,priorDeploymentHash:args19.pins.activeDeploymentHash,
+  createdVersionHash:lockActivated.versionHash,deploymentHash:lockActivated.deploymentHash,
+  packageDigest:retainPack.digest,assetDigest:retainPack.pdf.digest,startedAt:retainStart,
+  uploadIntentAt:retainStart,deployIntentAt:retainCreatedAt,endedAt:retainDeployAt};
+ // Rebuild these pins with the exact adapter that executeV14MatchRollback uses;
+ // directly supplying preflight pins would miss dropped permit fields.
+ const runtimePinMapper=require('../scripts/app-native-production-normal-execution.cjs').v14MatchRuntimePins;
+ const w19={...args19.pins,priorRevision:args19.pins.sourceRevision,priorVersionHash:args19.pins.activeVersionHash,
+  priorDeploymentHash:args19.pins.activeDeploymentHash,priorPackageDigest:args19.pins.packageDigest};
+ const runtimePins19=runtimePinMapper(w19,args19.pins.targetHash);
+ assert.equal(runtimePins19.participationLockSchemaDigest,lockPlan.afterDigest);
+ const reconstruct=pins=>pub.prepareOffline1121RetainRollbackFromObservation({input:args19.input,workerId:args19.workerId,pack:retainPack,
+  pins,activationAt:boundary1121,observation:lockAfter,priorVersion:p19,priorActiveVersion:p19,source:lockSource});
+ const priorPermit={...w19};delete priorPermit.participationLockSchemaDigest;
+ assert.throws(()=>reconstruct(runtimePinMapper(priorPermit,args19.pins.targetHash)),/CATALOG/);
+ const lockRestore=reconstruct(runtimePins19);
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:lockRestore.plan,observation:lockRolled,notBefore:retainDeployAt}).activeVersion,19);
+ console.log('#1154 verified catalog: eligible V19 to V20 transition and in-memory V19 rollback retain the new column PASS');
  const retainActivation=pub.prepareOffline1121RetainActivation({candidate:retainUpload,observation:retainCreated});
  const retainObserved=pub.verifyOffline1121RetainActivation({plan:retainActivation,observation:retainAfter,notBefore:retainCreatedAt});
  assert.equal(retainObserved.activeVersion,23);
