@@ -235,7 +235,7 @@ const releaseUiEdits=[
   ],
   [
     "PM.matchLocked?'対戦表がある日程は修正・削除できません':",
-    "PM.matchLocked?'対戦表の保存状況を確認できないため修正・削除できません':"
+    "PM.matchLocked?'対戦表の履歴保存が完了するまで修正・削除できません':"
   ],
   [
     "function openLedger(){\n gateEdit();close('manageDialog');",
@@ -378,7 +378,6 @@ const usabilityUiEdits=[
  [" const visible=window.SMD1LocalUI.participantFilter", " if(window.SMD1ProxyAttendance?.sync({practiceId:PM.practiceId,available:!blocked&&PM.practices.some(p=>p.practiceId===PM.practiceId&&p.date>=today()),refresh:renderParticipantManager_,reload:loadParticipants_}))return;\n const visible=window.SMD1LocalUI.participantFilter"],
  [' for(const p of PM.people){',' for(const p of visible){'],
  ["empty.textContent='この開催日の回答データはありません。';","empty.textContent='該当する回答はありません。';"],
- ["対戦表がある日程は修正・削除できません","対戦表の履歴保存が完了するまで修正・削除できません"],
  ["$('participantDeleteText').textContent=p.name+'さんの回答行を本当に削除しますか？'+\n  (p.collectionCompleted?'集金・帳簿残金も更新されます。':'');","$('participantDeleteText').textContent=p.name+'さんの回答と備考を削除しますか？ 作成済みの対戦表には反映されません。';"],
  ["btn.disabled=blocked||(action==='delete'&&isVisitorParticipant_(p));","btn.disabled=blocked||(action==='delete'&&(isVisitorParticipant_(p)||p.collectionCompleted));"],
  ["if(action==='delete'&&isVisitorParticipant_(p))","if(action==='delete'&&p.collectionCompleted)btn.title='集金済みの回答は削除できません';\n   if(action==='delete'&&isVisitorParticipant_(p))"],
