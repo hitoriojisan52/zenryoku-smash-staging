@@ -440,7 +440,7 @@ body[data-sky-theme] .match-app-titlebar > h1{flex:1 0 auto;white-space:nowrap;}
 body[data-sky-theme] .match-app-titlebar > .native-match-header-actions{margin-inline-start:auto;max-width:100%;justify-content:flex-end;}
 
 /* #896: shared Sky roster/attendance card language, scoped to management. */
-body.stage-ui[data-sky-theme] :is(#participantDialog,#d1ProxyAttendanceDialog){box-sizing:border-box;width:calc(100% - 16px);max-width:920px;background:linear-gradient(180deg,#f0faff,#fff);}
+body.stage-ui[data-sky-theme] #participantDialog{box-sizing:border-box;width:calc(100% - 16px);max-width:920px;background:linear-gradient(180deg,#f0faff,#fff);}
 body.stage-ui[data-sky-theme] #participantDialog .participant-controls{width:100%;min-width:0;box-sizing:border-box;}
 body.stage-ui[data-sky-theme] #participantDialog .participant-controls > select{width:100%;max-width:none;min-width:0;flex:1 1 0;margin:0;}
 body.stage-ui[data-sky-theme] #participantCards{display:grid;gap:8px;}
@@ -451,8 +451,6 @@ body.stage-ui[data-sky-theme] #participantCards .participant-card-attendance{bor
 body.stage-ui[data-sky-theme] #participantCards .participant-card-attendance.is-attending{background:#e6f4e9;color:#226632;}
 body.stage-ui[data-sky-theme] #participantCards .participant-card-attendance.is-undecided{background:#e6f1fc;color:#12589e;}
 body.stage-ui[data-sky-theme] #participantCards .participant-card-attendance.is-absent{background:#fce8e8;color:#a32424;}
-body.stage-ui[data-sky-theme] #d1ProxyAttendancePractice{width:100%;min-width:0;box-sizing:border-box;margin:0;}
-body.stage-ui[data-sky-theme] .native-proxy-summary{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,#e2f5ff,#f5fcff);border:1px solid #dce5ee;border-radius:10px;padding:10px;margin-top:8px;color:#174d7a;}
 body.stage-ui[data-sky-theme] .native-proxy-cards{display:grid;gap:8px;}
 body.stage-ui[data-sky-theme] .native-proxy-card-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;padding:12px 8px;box-sizing:border-box;background:transparent;color:#243b53;text-align:left;border:0;min-height:44px;}
 body.stage-ui[data-sky-theme] .native-proxy-card-toggle .participant-card-name-group{min-width:0;display:grid;gap:3px;overflow-wrap:anywhere;}

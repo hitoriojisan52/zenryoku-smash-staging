@@ -235,7 +235,7 @@ const releaseUiEdits=[
   ],
   [
     "PM.matchLocked?'対戦表がある日程は修正・削除できません':",
-    "PM.matchLocked?'対戦表の保存状況を確認できないため修正・削除できません':"
+    "PM.matchLocked?'対戦表の履歴保存が完了するまで修正・削除できません':"
   ],
   [
     "function openLedger(){\n gateEdit();close('manageDialog');",
@@ -375,11 +375,29 @@ const usabilityUiEdits=[
  ["const D1_STANDARD_PATH=['/d1-app/live.html','/d1-app/liff/live.html'].includes(location.pathname);","const D1_STANDARD_PATH=['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html'].includes(location.pathname);"],
  ['function renderScheduleMaster_(){','function renderScheduleMaster_(){\n window.SMD1LocalUI?.schedule(SC.rows,$("scheduleMonth").value);'],
  [' if(!PM.people.length){',' const visible=window.SMD1LocalUI.participantFilter($("participantTabs"),PM.people,renderParticipantManager_);\n if(!visible.length){'],
+ [" const visible=window.SMD1LocalUI.participantFilter", " if(window.SMD1ProxyAttendance?.sync({practiceId:PM.practiceId,available:!blocked&&PM.practices.some(p=>p.practiceId===PM.practiceId&&p.date>=today()),refresh:renderParticipantManager_,reload:loadParticipants_}))return;\n const visible=window.SMD1LocalUI.participantFilter"],
  [' for(const p of PM.people){',' for(const p of visible){'],
  ["empty.textContent='この開催日の回答データはありません。';","empty.textContent='該当する回答はありません。';"],
+ ["$('participantDeleteText').textContent=p.name+'さんの回答行を本当に削除しますか？'+\n  (p.collectionCompleted?'集金・帳簿残金も更新されます。':'');","$('participantDeleteText').textContent=p.name+'さんの回答と備考を削除しますか？ 作成済みの対戦表には反映されません。';"],
+ ["btn.disabled=blocked||(action==='delete'&&isVisitorParticipant_(p));","btn.disabled=blocked||(action==='delete'&&(isVisitorParticipant_(p)||p.collectionCompleted));"],
+ ["if(action==='delete'&&isVisitorParticipant_(p))","if(action==='delete'&&p.collectionCompleted)btn.title='集金済みの回答は削除できません';\n   if(action==='delete'&&isVisitorParticipant_(p))"],
+ ["if(PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p))return;","if(PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p)||p.collectionCompleted)return;"],
+ ["if(!p||PM.uncertain||isVisitorParticipant_(p))return;","if(!p||PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p)||p.collectionCompleted)return;"],
+ ["function renderParticipantManager_(){","function restoreParticipantEditor_(){const form=$('participantEditForm');if(!form)return;const owner=form.closest('details');if(owner){$('participantEditDialog').append(form);owner.open=false;}PM.editing=null;}\nfunction renderParticipantManager_(){\n restoreParticipantEditor_();"],
+ ["    ['edit','修正','participant-btn-edit'],\n    ['delete','削除','participant-btn-delete']","    ['delete','削除','participant-btn-delete']"],
  // Reuse the LIFF roster header and keep management-only details/actions.
  ["  const card=document.createElement('div');card.className='participant-card-item';\n  const head=document.createElement('div');head.className='participant-card-title';\n  const person=document.createElement('span');person.className='participant-card-person';\n  const name=document.createElement('span');name.className='participant-card-name';\n  name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;\n  const category=document.createElement('span');category.className='participant-card-category';\n  category.textContent=PM_CATEGORIES[p.category]||p.category;\n  person.append(name,category);\n  const attending=document.createElement('span');\n  attending.className='participant-card-attendance '+(p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attending?'参加':'欠席';\n  head.append(person,attending);","  const card=window.SMD1LocalUI.participantCard(p,PM_CATEGORIES[p.category]||p.category);"],
- ["content.append(info,actions);card.append(head,content);list.append(card);","content.append(info,actions);window.SMD1LocalUI.participantManagementDetails(card,content);list.append(card);"],
+ ["content.append(info,actions);card.append(head,content);list.append(card);","content.append(info,actions);window.SMD1LocalUI.participantManagementDetails(card,content);const detail=card.querySelector('details'),note=info.querySelector('.participant-card-memo');if(note)detail.querySelector('summary').append(note);detail.addEventListener('toggle',()=>{if(!detail.isConnected)return;if(!detail.open){if(detail.contains($('participantEditForm')))restoreParticipantEditor_();return;}if(!blocked){restoreParticipantEditor_();openParticipantEditor_(p,content,actions);}});list.append(card);"],
+ ["if(!raw)return '未記録';","if(!raw)return '－';"],
+ ["test(value)?value:'未記録';","test(value)?value:'－';"],
+ ["registered.textContent='📅 登録日：'+displayDate(p.registeredAt);","registered.textContent='登録日時：'+displayDate(p.registeredAt)+' ／ 登録者：'+(p.registeredByName||'－');"],
+ ["updated.textContent='🕒 更新日：'+\n   (!p.updatedAt?'未記録':p.updatedAt===p.registeredAt?'未更新':displayDate(p.updatedAt));","updated.textContent='更新日時：'+displayDate(p.updatedAt)+' ／ 更新者：'+(p.updatedByName||'－');"],
+ ["action:'edit',expectedVersion:p.version,name,nameKana,","action:'edit',expectedVersion:p.version,...(p.registrationId?{registrationId:p.registrationId}:{}),name,nameKana,"],
+ ["action:'delete',practiceId:p.practiceId,participantId:p.participantId,\n    expectedVersion:p.version});","action:'delete',practiceId:p.practiceId,participantId:p.participantId,\n    expectedVersion:p.version,...(p.registrationId?{registrationId:p.registrationId}:{})});"],
+ ["function openParticipantEditor_(p){","function openParticipantEditor_(p,content,actions){"],
+ [" dialog('participantEditDialog');"," content.insertBefore($('participantEditForm'),actions);"],
+ [" close('participantEditDialog');PM.editing=null;"," restoreParticipantEditor_(); // Saved inline editor."],
+ [" $('participantEditCancel').addEventListener('click',()=>close('participantEditDialog'));"," $('participantEditCancel').addEventListener('click',restoreParticipantEditor_);"],
  ["function switchParticipantDate_(){","function switchParticipantDate_(){\n window.SMD1LocalUI.resetParticipantFilter($(\"participantTabs\"));"],
  ["async function loadParticipants_(isCurrent=()=>true){","async function loadParticipants_(isCurrent=()=>true){\n window.SMD1LocalUI.suspendParticipantFilter($(\"participantTabs\"));$(\"participantTabs\")?.replaceChildren();"],
  ['PM.people=target?answer.participants:[];','PM.people=target?answer.participants.map(p=>({...p,attendanceStatus:p.attendanceStatus||(p.attending?"attend":"absent")})):[];'],
@@ -870,12 +888,14 @@ function legacyAssets(root){
  replaceAsset('live.html','<h2>📊 全体収支管理表</h2>','<h2>📊 全体収支管理表</h2><p class="registration-description">収支の確定は、古い日付から順に行ってください。</p>');
  replaceAsset('live.html','<div class="cash-summary">','<p id="cashDisabledReason" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div class="cash-summary">');
  const takeButton=id=>{const rx=new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>[^<]*<\\/button>','g'),hits=assets['live.html'].match(rx);if(hits?.length!==1)throw Error('native menu tile '+id);assets['live.html']=assets['live.html'].replace(hits[0],'');return hits[0];};
+ replaceAsset('live.html','>👥 参加者一覧</button>','>👥 参加者管理</button>');
+ replaceAsset('live.html','id="participantTitle">👥 参加者一覧</h2>','id="participantTitle">👥 参加者管理</h2>');
  const dutyTiles=['cashCounter','openLedger','managePeople','matchManage'].map(takeButton).join('');
  const legacyVisitor=takeButton('visitorRegisterMenu');
  replaceAsset('live.html','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>'+dutyTiles+'<div hidden style="display:none">'+legacyVisitor+'</div>');
  const pinTiles=['d1DeveloperPinOpen','d1DeveloperMasterOpen'].map(takeButton).join('').replaceAll('>パスフレーズ設定<','>🔑 パスフレーズ設定<');
  const perfTile=takeButton('d1PerfOpen').replace('>通信時間の計測<','>⏱️ 通信時間の計測<'),receiptTile=takeButton('d1ReceiptReviewOpen').replace(/>[^<]*<\/button>/,'>📁 領収書管理</button>'),archiveTiles=['d1ArchiveOpen','d1MatchArchiveOpen'].map(takeButton).join('');
- const devButtons='<button id="d1AuditOpen" class="btn-blue" type="button" hidden disabled>📋 操作ログの確認</button><button id="d1NoticeOpen" class="btn-blue" type="button" hidden disabled>📨 LINE通知履歴</button>'+pinTiles+perfTile+receiptTile+'<button id="d1PersonalInfoOpen" class="btn-blue" type="button" hidden disabled>個人情報設定</button><button id="d1ProxyAttendanceOpen" class="btn-blue" type="button" hidden disabled>👥 参加者追加</button><button id="d1LineQuotaOpen" class="btn-blue" type="button" hidden disabled>📊 LINE利用状況</button><button id="d1SystemStatusOpen" class="btn-blue" type="button" hidden disabled>🖥️ システム稼働状況</button><button id="d1GroupConfigOpen" class="btn-blue" type="button" hidden disabled>📨 配信グループ名</button><button id="d1ManualMemberOpen" class="btn-blue" type="button" hidden disabled>📝 手動利用者登録</button>';
+ const devButtons='<button id="d1AuditOpen" class="btn-blue" type="button" hidden disabled>📋 操作ログの確認</button><button id="d1NoticeOpen" class="btn-blue" type="button" hidden disabled>📨 LINE通知履歴</button>'+pinTiles+perfTile+receiptTile+'<button id="d1PersonalInfoOpen" class="btn-blue" type="button" hidden disabled>個人情報設定</button><button id="d1LineQuotaOpen" class="btn-blue" type="button" hidden disabled>📊 LINE利用状況</button><button id="d1SystemStatusOpen" class="btn-blue" type="button" hidden disabled>🖥️ システム稼働状況</button><button id="d1GroupConfigOpen" class="btn-blue" type="button" hidden disabled>📨 配信グループ名</button><button id="d1ManualMemberOpen" class="btn-blue" type="button" hidden disabled>📝 手動利用者登録</button>';
  replaceAsset('live.html','>開発者メニュー</span>','>🛠️ 開発者メニュー</span>'+devButtons);
  const toolbar=(title,id)=>'<div class="stage-dialog-toolbar"><h2>'+title+'</h2><div class="stage-dialog-toolbar-actions"><button id="'+id+'" class="btn-outline stage-dialog-top-close" type="button">✕ 閉じる</button></div></div>';
  const hub='<dialog id="d1ArchiveHub" class="stage-has-toolbar" data-popup-kind="screen">'+toolbar('🗑️ 削除履歴','d1ArchiveHubClose')+'<div class="manage-grid">'+archiveTiles+'</div></dialog>';
@@ -959,7 +979,16 @@ function filterMatchPeople_(){`);
 
  // Local read-only filter requires no API or storage; later status changes
  // reuse the same helper.
- replaceAsset('live.html','<div id="participantCards"','<input id="participantTabsSearch" class="native-roster-search" type="search" placeholder="氏名・フリガナで検索" aria-label="氏名・フリガナで検索" autocomplete="off" disabled><div id="participantTabs" class="native-filter-tabs" aria-label="出欠状態"></div><div id="participantCards"');
+ replaceAsset('live.html','<div id="participantCards"','<div class="native-participant-search-row"><input id="participantTabsSearch" class="native-roster-search" type="search" placeholder="氏名・フリガナで検索" aria-label="氏名・フリガナで検索" autocomplete="off" disabled><button id="d1ProxyAttendanceOpen" class="btn-blue" type="button" aria-pressed="false" disabled>＋追加</button></div><div id="participantTabsKana" class="native-filter-tabs" aria-label="五十音"></div><div id="participantTabs" class="native-filter-tabs" aria-label="出欠状態"></div><div id="participantCards"');
+ replaceAsset('live.html','<div id="participantCards" class="participant-cards" aria-live="polite"></div>',`<div id="participantCards" class="participant-cards" aria-live="polite"></div><section id="d1ProxyAttendancePanel" hidden><p id="d1ProxyAttendanceStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p><div id="d1ProxyAttendanceCards" class="participant-cards native-proxy-cards"></div>
+ <form id="d1ProxyAttendanceForm" class="native-proxy-editor" autocomplete="off" hidden>
+  <div class="native-proxy-choices" role="group" aria-label="出欠回答"><button type="button" data-proxy-choice="attend" aria-pressed="false">✓ 参加</button><button type="button" data-proxy-choice="undecided" aria-pressed="false">？ 未定</button><button type="button" data-proxy-choice="absent" aria-pressed="false">✕ 欠席</button></div>
+  <div id="d1ProxyAttendanceCategoryRow" hidden><label class="dialog-label" for="d1ProxyAttendanceCategory">参加区分</label><select id="d1ProxyAttendanceCategory" class="dialog-select"></select></div>
+  <label class="dialog-label" for="d1ProxyAttendanceMemo">備考（任意）</label><textarea id="d1ProxyAttendanceMemo" class="dialog-input" maxlength="200"></textarea>
+  <div class="modal-actions"><button id="d1ProxyAttendanceCancel" type="button" class="btn-outline">キャンセル</button><button id="d1ProxyAttendanceSave" type="submit" class="btn-green" disabled>登録</button></div>
+ </form>
+</section>`);
+ assets['stage-ui.css']+='\n.native-participant-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}.native-participant-search-row>button{white-space:nowrap}.stage-ui #participantDialog .native-participant-management-details>summary{flex-wrap:wrap}.stage-ui #participantDialog summary>.participant-card-memo{order:1;flex:0 0 100%;overflow-wrap:anywhere}.stage-ui #d1ProxyAttendancePanel{min-height:0;overflow:auto}.stage-ui #d1ProxyAttendancePanel[hidden],.stage-ui #participantDialog #participantCards[hidden]{display:none!important}';
  assets['stage-ui.css']+='\n.stage-ui .native-roster-search{width:100%;min-width:0;box-sizing:border-box;min-height:40px;margin:4px 0;padding:6px 10px}.stage-ui .native-participant-management-details>summary{display:flex;align-items:center;cursor:pointer;gap:5px;min-height:40px}.stage-ui .native-participant-management-details>summary::after{content:"▾";flex:none;color:#1768a6}.stage-ui .native-participant-management-details[open]>summary::after{transform:rotate(180deg)}.stage-ui .native-participant-management-details>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}';
  // Initialize only the dedicated controls, keeping former handlers and
  // state for the existing archive screens.

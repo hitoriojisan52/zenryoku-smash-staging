@@ -1,31 +1,32 @@
-/* Developer-only proxy attendance UI. Names/kana remain in memory and textContent. */
+/* Participant management add mode. Reuses the guarded attendance proxy form. */
 (function(w){
  'use strict';
- const $=id=>document.getElementById(id),open=$('d1ProxyAttendanceOpen'),dlg=$('d1ProxyAttendanceDialog');
- if(!open||!dlg)return;
- const prefix='d1ProxyAttendance',pick=$(prefix+'Practice'),search=$(prefix+'Search'),list=$(prefix+'Cards'),count=$(prefix+'Count'),status=$(prefix+'Status'),form=$(prefix+'Form'),category=$(prefix+'Category'),memo=$(prefix+'Memo'),save=$(prefix+'Save'),close=$(prefix+'Close'),refresh=$(prefix+'Refresh'),confirm=$(prefix+'Confirm');
+ const $=id=>document.getElementById(id),open=$('d1ProxyAttendanceOpen'),dlg=$('participantDialog'),panel=$('d1ProxyAttendancePanel');
+ if(!open||!dlg||!panel)return;
+ const prefix='d1ProxyAttendance',search=$('participantTabsSearch'),kana=$('participantTabsKana'),tabs=$('participantTabs'),cards=$('participantCards'),list=$(prefix+'Cards'),status=$(prefix+'Status'),form=$(prefix+'Form'),category=$(prefix+'Category'),memo=$(prefix+'Memo'),save=$(prefix+'Save'),close=$('participantClose'),pick=$('participantPractice'),refresh=$('participantReload'),confirm=$(prefix+'Confirm');
  const choices=[...form.querySelectorAll('[data-proxy-choice]')],labels={attend:'参加',undecided:'未定',absent:'欠席'},cats={member:'メンバー',student:'学生',duty:'当番担当',shuttle:'シャトル担当'};
- let allowed=false,busy=false,data=null,selected='',choice='',pending=null;
- const call=(path,body)=>w.SMD1Transport.call('/api/developer/attendance-'+path,body);
+ let allowed=false,active=false,busy=false,data=null,selected='',choice='',pending=null,current='',priorRefresh=null,reloadAnswered=null,refreshNeeded=false;
+ const call=(path,body)=>w.SMD1Transport.call(path==='add'?'/api/participant/add':'/api/participant/add-candidates',body);
  const node=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n;};
  function message(kind,text){status.className='stage-system-message stage-system-message--'+kind;status.textContent=text;status.hidden=!text;}
  const target=()=>data?.members.find(m=>m.memberId===selected);
- const practice=()=>data?.practices.find(p=>p.practiceId===pick.value);
+ const practice=()=>data?.practices.find(p=>p.practiceId===current);
  function controls(){
-  refresh.disabled=busy||!allowed;close.disabled=busy;pick.disabled=busy||!allowed||pick.options.length<=1;search.disabled=busy||!allowed||!data?.practiceId;
+  if(active){refresh.disabled=busy;close.disabled=busy;pick.disabled=busy||pick.options.length<=1;search.disabled=busy||!data?.practiceId;open.disabled=busy;for(const b of tabs.children)b.disabled=busy;}
   const member=target(),blocked=busy||!allowed||!member||!practice();
   for(const b of choices){const v=b.dataset.proxyChoice;b.disabled=blocked||v==='undecided'&&!data?.canChooseUndecided;b.setAttribute('aria-pressed',String(v===choice));}
   category.disabled=blocked||choice!=='attend';$(prefix+'CategoryRow').hidden=choice!=='attend';memo.disabled=blocked;$(prefix+'Cancel').disabled=blocked;
   save.disabled=blocked||!Object.hasOwn(labels,choice)||choice==='undecided'&&!data?.canChooseUndecided||choice==='attend'&&!Object.hasOwn(cats,category.value);
   for(const b of list.querySelectorAll('.native-proxy-card-toggle'))b.disabled=busy||!allowed;
  }
- function clearSelection(){selected='';choice='';memo.value='';category.replaceChildren();form.hidden=true;dlg.append(form);}
+ function clearSelection(){selected='';choice='';memo.value='';category.replaceChildren();form.hidden=true;panel.append(form);}
  const normalized=v=>String(v||'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');
  function render(){
-  dlg.append(form);list.replaceChildren();
-  const members=data?.members||[],term=normalized(search.value),visible=members.filter(m=>!term||[m.name,m.nameKana].some(x=>normalized(x).includes(term)));
+  if(!active)return;
+  panel.append(form);list.replaceChildren();
+  const members=data?.members||[],term=normalized(search.value),filter=w.SMD1LocalUI.memberKana,key=kana.dataset.kana||'全',visible=members.filter(m=>(key==='全'||filter.group(m.nameKana)===key)&&(!term||[m.name,m.nameKana].some(x=>normalized(x).includes(term))));
+  kana.replaceChildren();for(const k of filter.keys){const b=node('button','btn-outline',k);b.type='button';b.disabled=busy;b.setAttribute('aria-label',k==='全'?'全件':k==='他'?'カナ未登録・その他':k+'行');b.setAttribute('aria-pressed',String(k===key));b.addEventListener('click',()=>{kana.dataset.kana=k;render();});kana.append(b);}
   if(selected&&!visible.some(m=>m.memberId===selected))clearSelection();
-  count.textContent=term?visible.length+' / '+members.length+'名':members.length+'名';
   if(data?.practiceId&&!visible.length)list.append(node('p','native-entry-description',term?'該当するメンバーはいません。':'未回答メンバーはいません。'));
   for(const m of visible){
    const card=node('article','participant-card-item'),toggle=node('button','native-proxy-card-toggle'),names=node('span','participant-card-name-group');
@@ -41,23 +42,30 @@
   return v&&v.practiceId===id&&Array.isArray(v.practices)&&Array.isArray(v.members)&&typeof v.canChooseUndecided==='boolean'&&v.practices.every(p=>typeof p.practiceId==='string'&&typeof p.date==='string'&&Number.isSafeInteger(p.version)&&p.version>=0)&&new Set(v.practices.map(p=>p.practiceId)).size===v.practices.length&&(!id||v.practices.some(p=>p.practiceId===id))&&v.members.every(m=>typeof m.memberId==='string'&&typeof m.name==='string'&&typeof m.nameKana==='string'&&typeof m.canChooseDuty==='boolean')&&new Set(v.members.map(m=>m.memberId)).size===v.members.length;
  }
  async function load(id='',afterSave=false){
-  if(busy||!allowed)return;
+  if(busy||!allowed||!active||!id)return;
   busy=true;data=null;clearSelection();render();message('processing','未回答メンバーを確認しています…');
   try{
    const v=await call('candidates',{practiceId:id});if(!valid(v,id))throw Error('取得結果を確認できません');
-   if(!allowed)return;
-   data=v;pick.replaceChildren(new Option('日程を選択してください',''));for(const p of v.practices)pick.append(new Option(w.SMDate.practiceLabel(p),p.practiceId));pick.value=id;
+   if(!allowed||!active||current!==id)return;
+   data=v;
    message(afterSave||v.recovered?'success':'neutral',afterSave||v.recovered?'参加者を登録しました。':!v.practices.length?'受付中の日程はありません。':'');
   }catch(e){message(afterSave?'warning':'error',afterSave?'参加者は登録済みですが一覧の更新に失敗しました。更新してください。':w.SMD1Errors?.rejectedMessage(e)||'取得結果または登録結果を確認できません。再登録せず更新してください。');}
-  finally{busy=false;render();if(!allowed&&dlg.open)dlg.close();}
+  finally{busy=false;close.disabled=false;render();}
  }
- open.addEventListener('click',()=>{if(!allowed||busy||w.SMStageUX?.isBusy()||dlg.open)return;pick.replaceChildren(new Option('日程を選択してください',''));search.value='';dlg.showModal();void load();});
- close.addEventListener('click',()=>{if(!busy)dlg.close();});
- dlg.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
- dlg.addEventListener('close',()=>{data=null;pending=null;clearSelection();search.value='';list.replaceChildren();message('neutral','');});
- refresh.addEventListener('click',()=>void load(pick.value));
- pick.addEventListener('change',()=>{search.value='';void load(pick.value);});
- search.addEventListener('input',render);
+ function leave(repaint){
+  active=false;data=null;clearSelection();message('neutral','');panel.hidden=true;cards.hidden=false;
+  open.setAttribute('aria-pressed','false');if(repaint)priorRefresh?.();
+ }
+ open.addEventListener('click',()=>{
+  if(!allowed||busy||open.disabled||!dlg.open)return;
+  if(active){leave(true);return;}
+  active=true;open.setAttribute('aria-pressed','true');panel.hidden=false;cards.hidden=true;
+  search.oninput=render;void load(current);
+ });
+ dlg.addEventListener('cancel',e=>{if(active&&busy)e.preventDefault();});
+ dlg.addEventListener('close',()=>{leave(false);current='';pending=null;refreshNeeded=false;});
+ refresh.addEventListener('click',()=>{if(active&&!busy)refreshNeeded=true;},true);
+ tabs.addEventListener('click',()=>{if(active&&!busy)leave(true);},true);
  for(const b of choices)b.addEventListener('click',()=>{if(!b.disabled){choice=b.dataset.proxyChoice;controls();}});
  category.addEventListener('change',controls);
  $(prefix+'Cancel').addEventListener('click',()=>{clearSelection();render();});
@@ -74,7 +82,23 @@
   if(!pending||busy||!allowed)return;const body={...pending,operationId:crypto.randomUUID()};pending=null;confirm.close();busy=true;controls();message('processing','参加者を登録しています…');
   try{const v=await call('add',body);if(v?.operationId!==body.operationId||v.participantId!==body.participantId||v.practiceId!==body.practiceId||v.version!==0||v.attendanceStatus!==body.attendanceStatus||v.category!==body.category)throw Error('結果不明');}
   catch(e){busy=false;data=null;clearSelection();render();message('error',w.SMD1Errors?.rejectedMessage(e)||'登録結果が不明です。再登録せず更新してください。');return;}
-  busy=false;search.value='';await load(body.practiceId,true);
+  busy=false;await load(body.practiceId,true);
+  try{await reloadAnswered?.(()=>active&&current===body.practiceId&&dlg.open);}catch{message('warning','登録済みです。回答一覧を更新できなかったため、更新してください。');}
  });
- w.SMD1ProxyAttendance=Object.freeze({setup(a){allowed=a?.developerAvailable===true&&a?.participationAvailable===true;open.hidden=!allowed;open.disabled=!allowed;controls();if(!allowed){if(confirm.open)confirm.close();if(dlg.open&&!busy)dlg.close();}}});
+ w.SMD1ProxyAttendance=Object.freeze({
+  setup(a){allowed=['admin','duty'].includes(a?.role)&&a?.participationAvailable===true;if(!allowed){if(confirm.open)confirm.close();leave(false);open.disabled=true;}},
+  sync(ctx){
+   priorRefresh=ctx.refresh;reloadAnswered=ctx.reload;
+   const id=ctx.practiceId,changed=id!==current;current=id;
+   const selectable=allowed&&ctx.available&&!!id&&pick.selectedOptions.length>0;
+   open.disabled=!selectable||busy;
+   if(!selectable&&active){leave(false);return false;}
+   if(!active)return false;
+   cards.hidden=true;panel.hidden=false;search.oninput=render;
+   // Keep the state tabs usable as an explicit exit from add mode.
+   for(const b of tabs.children){b.setAttribute('aria-pressed','false');b.disabled=busy;}
+   if(changed||refreshNeeded){refreshNeeded=false;void load(id);}else render();
+   return true;
+  }
+ });
 })(window);

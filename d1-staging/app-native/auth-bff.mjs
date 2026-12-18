@@ -503,15 +503,21 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    try{const after=await session(req,c,clock,true);if(after.memberBinding!==s.memberBinding||!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub)||history&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,v);
   }
-  if([P+'developer/attendance-candidates',P+'developer/attendance-add',P+'developer/attendance-lookup'].includes(path)){
-   if(!c.developerEnabled||!c.membersEnabled||!c.participationEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+  const managedProxy=[P+'participant/add-candidates',P+'participant/add',P+'participant/add-lookup'].includes(path);
+  if(managedProxy){
+   if(!c.membersEnabled||!c.participationEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
    if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
-   const s=await session(req,c,clock,true),writing=path.endsWith('-add');
-   if(s.source!=='liff'||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');
-   const body=await readBody(req,2048),db=sessionBoundDb(c,s,clock,false,true);
+   const s=await session(req,c,clock,true),writing=path.endsWith('/add');
+   const allowed=async x=>{
+    if(x.source!=='liff')return false;
+    const row=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySql(c.pinAuthorityEnabled===true)+")",x.sub);
+    return !!row&&row.member_id===x.memberBinding;
+   };
+   if(!await allowed(s))deny(403,'forbidden');
+   const body=await readBody(req,2048),db=sessionBoundDb(c,s,clock);
    const action=writing?addProxyAttendance:path.endsWith('-lookup')?lookupProxyAttendance:readProxyAttendanceCandidates;
-   const value=await action({db,verifiedLineSubject:s.sub,body,developerEnabled:c.developerEnabled,auditHmacKey:c.auditKey,now:clock()});
-   try{const after=await session(req,c,clock,true);if(after.sh!==s.sh||after.sub!==s.sub||after.memberBinding!==s.memberBinding||!await developerAuthorized(c.db,after.sub,after.memberBinding))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
+   const value=await action({db,verifiedLineSubject:s.sub,body,developerEnabled:c.developerEnabled,auditHmacKey:c.auditKey,now:clock()},true);
+   try{const after=await session(req,c,clock,true);if(after.sh!==s.sh||after.sub!==s.sub||after.memberBinding!==s.memberBinding||!await allowed(after))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,value);
   }
   if([P+'developer/manual-member-register',P+'developer/manual-member-lookup'].includes(path)){
@@ -735,7 +741,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   const errorPath=new URL(req.url).pathname;
   const reasonByGroup={
    attendance:['PARTICIPATION_LOCKED','FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','UNDECIDED_TODAY','PARTICIPANT_STATE','PAID_CATEGORY','DUTY_CATEGORY'],
-   participant:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_DELETE_ROUTE','PARTICIPANT_STATE'],
+   participant:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_DELETE_ROUTE','PARTICIPANT_PAID_DELETE','PARTICIPANT_STATE'],
    visitor:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_STATE','PARTICIPANT_STATE','PAST_PRACTICE','VISITOR_NAME','VISITOR_KANA','PARTICIPATION_MEMO','VISITOR_CONTACT'],
    schedule:['OPERATION_MISMATCH','SCHEDULE_DUPLICATE','SCHEDULE_DATE','SCHEDULE_TEXT','SCHEDULE_TIME','SCHEDULE_ALREADY_PUBLISHED','VERSION_CHANGED','SCHEDULE_EDIT_CONDITIONS','SCHEDULE_DELETE_LOCKED'],
    member:['MEMBER_NAME','MEMBER_KANA','MEMBER_KANA_OPTIONAL','MEMBER_REQUEST_STATE','MEMBER_DEVELOPER_PROTECTED','MEMBER_SELF_ROLE','MEMBER_WITHDRAW_PROTECTED','VERSION_CHANGED'],

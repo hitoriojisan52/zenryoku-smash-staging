@@ -44,6 +44,15 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   ui.resetParticipantFilter(el);render();assert.equal(el.children[1].attributes['aria-pressed'],'true');
   assert.equal(ui.participantFilter(el,[],render).length,0);assert.equal(el.children[1].attributes['aria-pressed'],'true');
   const many=Array.from({length:100},(_,i)=>({name:'架空利用者'+i,attendanceStatus:i%2?'attend':'absent'}));let found;const find=()=>{found=ui.participantFilter(el,many,find)};find();assert.equal(found.length,50);search.value='架空 利用者９９';search.oninput();assert.equal(found.length,1);assert.equal(found[0].name,'架空利用者99');assert.equal(el.children[1].children[0].textContent,'50');search.value='架空利用者98';search.oninput();assert.equal(found.length,0);el.children[0].click();assert.equal(found[0].name,'架空利用者98');ui.suspendParticipantFilter(el);assert.equal(search.disabled,true);assert.equal(search.oninput,null);ui.resetParticipantFilter(el);assert.equal(search.value,'');
+  const managed=Object.assign(node(),{id:'participantTabs'}),kana=node(),oldGet=document.getElementById;
+  document.getElementById=id=>id==='participantTabsKana'?kana:id==='participantTabsSearch'?search:oldGet(id);
+  const managedRows=[...rows,{name:'佐藤欠席',nameKana:'サトウ',attendanceStatus:'absent'},{name:'加藤未定',nameKana:'カトウ',attendanceStatus:'undecided'}];
+  let matched;const rm=()=>{matched=ui.participantFilter(managed,managedRows,rm);};ui.resetParticipantFilter(managed);rm();
+  assert.equal(matched.length,5);kana.children[2].click();assert.equal(matched.length,2);
+  managed.children[2].click();assert.equal(matched[0].name,'加藤未定');
+  search.value='ｶﾄｳ';search.oninput();assert.equal(matched.length,1);
+  search.value='架空';search.oninput();assert.equal(matched.length,0);
+  ui.resetParticipantFilter(managed);rm();assert.equal(matched.length,5);
   for(const p of rows){const c=ui.participantCard(p,'メンバー'),h=c.children[0];assert.equal(h.children[0].children[0].textContent,p.number?'1.':'');assert.equal(h.children[0].children[1].children[0].textContent,p.name);assert.equal(h.children[0].children[1].children[2].textContent,p.nameKana||'カナ未登録');assert.equal(h.children[1].textContent,({attend:'参加',undecided:'未定',absent:'欠席'})[p.attendanceStatus]);}
  }
  assert.match(assets['live.html'],/id="participantTabsSearch"[^>]*type="search"/);assert.match(assets['live.js'],/SMD1LocalUI\.participantManagementDetails\(card,content\)/);
