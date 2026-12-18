@@ -119,14 +119,14 @@ window.SMD1Transport={call:async(path,body)=>{
  const $=id=>document.getElementById(id),today=()=> '2099-12-25',PM={},PM_CATEGORIES={member:'メンバー',visitor:'ビジター'};
  const practices=[{practiceId:'PR-roster-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00'},{practiceId:'PR-roster-two',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'13:00'}];
  const S={overview:{practices,confirmedPracticeIds:[]}},gateEdit=()=>{},close=()=>{};
- const rosterTest=window.rosterTest={calls:[],busy:false,locked:false};
+ const rosterTest=window.rosterTest={calls:[],busy:false,locked:false,candidateReads:0};
  const rows=[{participantId:'P1',name:'架空参加者',category:'member',attendanceStatus:'attend',attending:true,number:1,memo:'架空備考',registeredAt:'2026-11-25T00:00:00Z',updatedAt:'2026-11-26T00:00:00Z',version:0},{participantId:'PV-2',name:'架空ビジター',category:'visitor',attendanceStatus:'attend',attending:true,number:2,version:0},{participantId:'P3',name:'架空未定者',category:'member',attendanceStatus:'undecided',attending:false,version:0},{participantId:'P4',name:'架空欠席者',category:'member',attendanceStatus:'absent',attending:false,version:0}];
  const call=async(path,body)=>{rosterTest.calls.push([path,body]);if(path!=='/api/participant/list')throw Error('unexpected path');return {practices,practiceId:body.practiceId||practices[0].practiceId,confirmedPracticeIds:[],participants:body.practiceId===practices[1].practiceId?rows.slice(2):rows,financeLocked:rosterTest.locked,matchLocked:false,readOnly:false};};
  async function readScreen_(id,label,load,done){rosterTest.busy=true;const dialog=$(id);if(!dialog.open)dialog.showModal();try{await load(()=>true);if(done)done();}finally{rosterTest.busy=false;}}
  const confirmParticipantDelete_=p=>{rosterTest.del=p.participantId;};
  let candidates=[{memberId:'M-unanswered',name:'佐藤未回答',nameKana:'サトウミカイトウ',canChooseDuty:false}];
  window.SMD1Transport={call:async(path,body)=>{
-  if(path.endsWith('add-candidates'))return {practiceId:body.practiceId,practices:practices.map(p=>({...p,version:1})),members:candidates,canChooseUndecided:true};
+  if(path.endsWith('add-candidates')){rosterTest.candidateReads++;return {practiceId:body.practiceId,practices:practices.map(p=>({...p,version:1})),members:candidates,canChooseUndecided:true};}
   candidates=[];rows.push({participantId:body.participantId,name:'佐藤登録済み',nameKana:'サトウトウロクズミ',category:body.category,attendanceStatus:body.attendanceStatus,attending:body.attendanceStatus==='attend',version:0});
   return {...body,version:0};
  }};
@@ -659,16 +659,17 @@ throw Error('unexpected path '+path);}};`;
    assert.equal(await evalInPage(`(async()=>{
     const by=id=>document.getElementById(id),add=by('d1ProxyAttendanceOpen'),kana=by('participantTabsKana');
     const visible=e=>e.getBoundingClientRect().width>0;
-    if(add.textContent.trim()!=='追加'||add.dataset.skyIcon!=='participants'||add.getAttribute('aria-pressed')!=='false'||new Set([...kana.children].map(b=>b.offsetTop)).size!==2)return false;
-    kana.children[3].click();
+    for(let n=0;n<10&&add.textContent.trim()!=='追加(1)';n++)await new Promise(r=>setTimeout(r,20));
+    if(add.textContent.trim()!=='追加(1)'||add.hasAttribute('data-sky-icon')||add.getAttribute('aria-pressed')!=='false'||new Set([...kana.children].map(b=>b.offsetTop)).size!==2)return false;
+    const reads=rosterTest.candidateReads;kana.children[3].click();
     if(kana.children[3].getAttribute('aria-pressed')!=='true'||getComputedStyle(kana.children[3]).backgroundColor!==getComputedStyle(by('participantTabs').children[0]).backgroundColor)return false;
     add.click();await new Promise(r=>setTimeout(r,0));
-    if(add.getAttribute('aria-pressed')!=='true'||![...by('participantTabs').children].every(b=>b.getAttribute('aria-pressed')==='false'&&visible(b)))return false;
+    if(rosterTest.candidateReads!==reads||add.getAttribute('aria-pressed')!=='true'||![...by('participantTabs').children].every(b=>b.getAttribute('aria-pressed')==='false'&&visible(b)))return false;
     by('d1ProxyAttendanceCards').querySelector('button').click();
     by('d1ProxyAttendanceForm').querySelector('[data-proxy-choice="attend"]').click();
     by('d1ProxyAttendanceSave').click();by('d1ProxyAttendanceConfirmOk').click();await new Promise(r=>setTimeout(r,0));
     const updated=[...by('participantTabs').children];
-    if(updated.length!==4||!updated.every(b=>b.getAttribute('aria-pressed')==='false'&&visible(b))||add.getAttribute('aria-pressed')!=='true'||by('d1ProxyAttendanceCards').querySelector('article'))return false;
+    if(rosterTest.candidateReads!==reads+1||add.textContent.trim()!=='追加(0)'||updated.length!==4||!updated.every(b=>b.getAttribute('aria-pressed')==='false'&&visible(b))||add.getAttribute('aria-pressed')!=='true'||by('d1ProxyAttendanceCards').querySelector('article'))return false;
     updated[1].click();
     return add.getAttribute('aria-pressed')==='false'&&by('participantTabs').children[1].getAttribute('aria-pressed')==='true'&&by('participantCards').textContent.includes('佐藤登録済み');
    })()`),true,'add mode, kana, real refresh, then attendance selection');
