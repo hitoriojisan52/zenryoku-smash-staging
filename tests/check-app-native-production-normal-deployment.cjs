@@ -596,8 +596,18 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   createdVersionHash:lockActivated.versionHash,deploymentHash:lockActivated.deploymentHash,
   packageDigest:retainPack.digest,assetDigest:retainPack.pdf.digest,startedAt:retainStart,
   uploadIntentAt:retainStart,deployIntentAt:retainCreatedAt,endedAt:retainDeployAt};
- const lockRestore=pub.prepareOffline1121RetainRollbackFromObservation({input:args19.input,workerId:args19.workerId,pack:retainPack,
-  pins:args19.pins,activationAt:boundary1121,observation:lockAfter,priorVersion:p19,priorActiveVersion:p19,source:lockSource});
+ // Rebuild these pins with the exact adapter that executeV14MatchRollback uses;
+ // directly supplying preflight pins would miss dropped permit fields.
+ const runtimePinMapper=require('../scripts/app-native-production-normal-execution.cjs').v14MatchRuntimePins;
+ const w19={...args19.pins,priorRevision:args19.pins.sourceRevision,priorVersionHash:args19.pins.activeVersionHash,
+  priorDeploymentHash:args19.pins.activeDeploymentHash,priorPackageDigest:args19.pins.packageDigest};
+ const runtimePins19=runtimePinMapper(w19,args19.pins.targetHash);
+ assert.equal(runtimePins19.participationLockSchemaDigest,lockPlan.afterDigest);
+ const reconstruct=pins=>pub.prepareOffline1121RetainRollbackFromObservation({input:args19.input,workerId:args19.workerId,pack:retainPack,
+  pins,activationAt:boundary1121,observation:lockAfter,priorVersion:p19,priorActiveVersion:p19,source:lockSource});
+ const priorPermit={...w19};delete priorPermit.participationLockSchemaDigest;
+ assert.throws(()=>reconstruct(runtimePinMapper(priorPermit,args19.pins.targetHash)),/CATALOG/);
+ const lockRestore=reconstruct(runtimePins19);
  assert.equal(pub.verifyOffline1121RetainActivation({plan:lockRestore.plan,observation:lockRolled,notBefore:retainDeployAt}).activeVersion,19);
  console.log('#1154 verified catalog: eligible V19 to V20 transition and in-memory V19 rollback retain the new column PASS');
  const retainActivation=pub.prepareOffline1121RetainActivation({candidate:retainUpload,observation:retainCreated});
