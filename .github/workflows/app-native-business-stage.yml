@@ -12,6 +12,8 @@ on:
       - 'tests/check-tournament-entry-deployment.cjs'
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/stage-participation-lock-schema.cjs'
+      - 'tests/check-stage-participation-lock-schema.cjs'
       - 'scripts/tournament-entry-deployment-witness.cjs'
       - 'scripts/cron-invocation-inspect.cjs'
       - 'scripts/my-smash-admin-read-inspect.cjs'
@@ -98,6 +100,8 @@ on:
     paths:
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/stage-participation-lock-schema.cjs'
+      - 'tests/check-stage-participation-lock-schema.cjs'
       - 'scripts/tournament-entry-deployment-witness.cjs'
       - 'scripts/cron-invocation-inspect.cjs'
       - 'scripts/my-smash-admin-read-inspect.cjs'
@@ -233,6 +237,7 @@ jobs:
           node tests/check-shared-role-stage-inspect.cjs
           node --check scripts/app-native-business-stage.cjs
           node tests/check-app-native-business-stage.cjs
+          node tests/check-stage-participation-lock-schema.cjs
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
@@ -397,7 +402,7 @@ jobs:
           RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
         run: bash scripts/native-receipt-helper-discover.sh
   manual-new-business-stage-only:
-    if: always() && (github.event_name != 'workflow_dispatch' || inputs.mode != 'inspect-shared-role') && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || (needs.offline-safety.outputs.quota_queue_only == 'false' && needs.offline-safety.outputs.shared_inspect_only == 'false')) && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    if: always() && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-1154-stage-participation-lock-schema:')) && (github.event_name != 'workflow_dispatch' || inputs.mode != 'inspect-shared-role') && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || (needs.offline-safety.outputs.quota_queue_only == 'false' && needs.offline-safety.outputs.shared_inspect_only == 'false')) && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
     needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -553,6 +558,30 @@ jobs:
         run: |
           if [ -n "$ZS_APP_STAGE_ENTRY_HEADROOM" ] || { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$ZS_APP_STAGE_MODE" = update-schedule ]; }; then test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"; fi
           node scripts/app-native-business-stage.cjs "$ZS_APP_STAGE_MODE"
+
+  # #1154: one exact stage-only push; serialized with normal stage deployments.
+  stage-participation-lock-schema:
+    needs: offline-safety
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'approved-1154-stage-participation-lock-schema:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: app-native-business-stage
+    env:
+      ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+      ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+      ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+      ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+      ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+      ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+      ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/stage-participation-lock-schema.cjs
 
   # Fixed, already-reviewed candidate; no deployment, setup or generic command.
   shared-role-current-inspection:

@@ -1,5 +1,8 @@
 # 全力☆スマッシュ — 開発継続・現行仕様保護（SESSION_HANDOFF）
 
+## #1154 検証DB専用の単回追加（GEN4、2026/12/18）
+ユーザーは16:05 JSTに検証DBへの手順整備と適用のみ承認。本番・認証・既存業務行・共有ゲート変更は対象外。作業枝 `feat/1154-isolated-stage-schema`、実装PR #1155とは分離。業務検証D1の名前・UUID・Worker binding、復旧点、通常利用枠、共有排他、現行main・所有者・初回run・専用差分を照合する。許可されるDDLは `practices.participation_locked` の既定値OFFの列1つだけ。結果不明時は再送せず読戻す。専用PRのCI・独立評価が揃うまで実行禁止。単回適用を読戻してから #1155 を通常検証配備へ進める。未適用。
+
 > **2026/11/23現行入口**：[機能単位の計画](FEATURE_DELIVERY_PLAN.md)。第1〜124工程の履歴は残すが次の「工程125」は作らない。旧Sheets/Form→D1移行禁止・47 GAS_ONLY・実環境個別承認を維持。過去の同ファイル内「最優先」「最新」は当時の記録で現行仕様の優先順位を上書きしない。
 
 > **新しいチャットでまず読む短い入口**：[ACTIVE_TASK.md](ACTIVE_TASK.md) と [DEVELOPMENT_CONTINUITY_POLICY.md](DEVELOPMENT_CONTINUITY_POLICY.md)。この文書は累積履歴であり、以下の旧い「更新日／最新検証用main」は当時の記録であって今日の最新SHAを保証しない。最新のGitHub main・未統合PR/Issueと第127・128節を必ず照合する。
