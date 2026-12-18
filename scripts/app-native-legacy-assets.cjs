@@ -377,6 +377,10 @@ const usabilityUiEdits=[
  [' if(!PM.people.length){',' const visible=window.SMD1LocalUI.participantFilter($("participantTabs"),PM.people,renderParticipantManager_);\n if(!visible.length){'],
  [' for(const p of PM.people){',' for(const p of visible){'],
  ["empty.textContent='この開催日の回答データはありません。';","empty.textContent='該当する回答はありません。';"],
+ ["btn.disabled=blocked||(action==='delete'&&isVisitorParticipant_(p));","btn.disabled=blocked||(action==='delete'&&(isVisitorParticipant_(p)||p.collectionCompleted));"],
+ ["if(action==='delete'&&isVisitorParticipant_(p))","if(action==='delete'&&p.collectionCompleted)btn.title='集金済みの回答は削除できません';\n   if(action==='delete'&&isVisitorParticipant_(p))"],
+ ["if(PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p))return;","if(PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p)||p.collectionCompleted)return;"],
+ ["if(!p||PM.uncertain||isVisitorParticipant_(p))return;","if(!p||PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p)||p.collectionCompleted)return;"],
  // Reuse the LIFF roster header and keep management-only details/actions.
  ["  const card=document.createElement('div');card.className='participant-card-item';\n  const head=document.createElement('div');head.className='participant-card-title';\n  const person=document.createElement('span');person.className='participant-card-person';\n  const name=document.createElement('span');name.className='participant-card-name';\n  name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;\n  const category=document.createElement('span');category.className='participant-card-category';\n  category.textContent=PM_CATEGORIES[p.category]||p.category;\n  person.append(name,category);\n  const attending=document.createElement('span');\n  attending.className='participant-card-attendance '+(p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attending?'参加':'欠席';\n  head.append(person,attending);","  const card=window.SMD1LocalUI.participantCard(p,PM_CATEGORIES[p.category]||p.category);"],
  ["content.append(info,actions);card.append(head,content);list.append(card);","content.append(info,actions);window.SMD1LocalUI.participantManagementDetails(card,content);list.append(card);"],
@@ -870,6 +874,8 @@ function legacyAssets(root){
  replaceAsset('live.html','<h2>📊 全体収支管理表</h2>','<h2>📊 全体収支管理表</h2><p class="registration-description">収支の確定は、古い日付から順に行ってください。</p>');
  replaceAsset('live.html','<div class="cash-summary">','<p id="cashDisabledReason" class="stage-system-message stage-system-message--warning" role="status" aria-live="polite" hidden></p><div class="cash-summary">');
  const takeButton=id=>{const rx=new RegExp('<button\\b[^>]*\\bid="'+id+'"[^>]*>[^<]*<\\/button>','g'),hits=assets['live.html'].match(rx);if(hits?.length!==1)throw Error('native menu tile '+id);assets['live.html']=assets['live.html'].replace(hits[0],'');return hits[0];};
+ replaceAsset('live.html','>👥 参加者一覧</button>','>👥 参加者管理</button>');
+ replaceAsset('live.html','id="participantTitle">👥 参加者一覧</h2>','id="participantTitle">👥 参加者管理</h2>');
  const dutyTiles=['cashCounter','openLedger','managePeople','matchManage'].map(takeButton).join('');
  const legacyVisitor=takeButton('visitorRegisterMenu');
  replaceAsset('live.html','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>','<span class="manage-section-heading" role="heading" aria-level="3">当番担当メニュー</span>'+dutyTiles+'<div hidden style="display:none">'+legacyVisitor+'</div>');
@@ -959,7 +965,7 @@ function filterMatchPeople_(){`);
 
  // Local read-only filter requires no API or storage; later status changes
  // reuse the same helper.
- replaceAsset('live.html','<div id="participantCards"','<input id="participantTabsSearch" class="native-roster-search" type="search" placeholder="氏名・フリガナで検索" aria-label="氏名・フリガナで検索" autocomplete="off" disabled><div id="participantTabs" class="native-filter-tabs" aria-label="出欠状態"></div><div id="participantCards"');
+ replaceAsset('live.html','<div id="participantCards"','<input id="participantTabsSearch" class="native-roster-search" type="search" placeholder="氏名・フリガナで検索" aria-label="氏名・フリガナで検索" autocomplete="off" disabled><div id="participantTabsKana" class="native-filter-tabs" aria-label="五十音"></div><div id="participantTabs" class="native-filter-tabs" aria-label="出欠状態"></div><div id="participantCards"');
  assets['stage-ui.css']+='\n.stage-ui .native-roster-search{width:100%;min-width:0;box-sizing:border-box;min-height:40px;margin:4px 0;padding:6px 10px}.stage-ui .native-participant-management-details>summary{display:flex;align-items:center;cursor:pointer;gap:5px;min-height:40px}.stage-ui .native-participant-management-details>summary::after{content:"▾";flex:none;color:#1768a6}.stage-ui .native-participant-management-details[open]>summary::after{transform:rotate(180deg)}.stage-ui .native-participant-management-details>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}';
  // Initialize only the dedicated controls, keeping former handlers and
  // state for the existing archive screens.

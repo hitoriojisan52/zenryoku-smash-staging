@@ -15,15 +15,30 @@
  const rosterOptions=[['all','全件'],['attend','参加'],['undecided','未定'],['absent','欠席']];
  function participantSearch(el){return el?.id?$(el.id+'Search'):null;}
  function normalizeRosterSearch(value){return String(value??'').normalize('NFKC').replace(/\s/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).toLocaleLowerCase('ja');}
+ const kanaGroups=[['あ','あいうえおぁぃぅぇぉゔ'],['か','かきくけこがぎぐげごゕゖ'],['さ','さしすせそざじずぜぞ'],['た','たちつてとだぢづでどっ'],['な','なにぬねの'],['は','はひふへほばびぶべぼぱぴぷぺぽ'],['ま','まみむめも'],['や','やゆよゃゅょ'],['ら','らりるれろ'],['わ','わをんゎ']];
+ const memberKana=Object.freeze({keys:Object.freeze(['全',...kanaGroups.map(([k])=>k),'他']),group:value=>{const first=normalizeRosterSearch(value)[0];return (first&&kanaGroups.find(([,chars])=>chars.includes(first))?.[0])||'他';}});
  function participantFilter(el,rows,rerender){
-  const visible=filter(el,rows,'attendanceStatus',rosterOptions,rerender,'attend'),search=participantSearch(el);
-  if(!search)return visible;
-  search.disabled=false;search.oninput=rerender;
-  const term=normalizeRosterSearch(search.value);
-  return term?visible.filter(p=>[p.name,p.nameKana].some(v=>normalizeRosterSearch(v).includes(term))):visible;
+  const search=participantSearch(el),kana=el?.id?$(el.id+'Kana'):null;
+  if(search){search.disabled=false;search.oninput=rerender;}
+  const term=normalizeRosterSearch(search?.value);
+  if(!kana){
+   const visible=filter(el,rows,'attendanceStatus',rosterOptions,rerender,'attend');
+   return term?visible.filter(p=>[p.name,p.nameKana].some(v=>normalizeRosterSearch(v).includes(term))):visible;
+  }
+  const focusIndex=Array.from(kana.children).indexOf(document.activeElement);
+  const key=memberKana.keys.includes(kana.dataset.kana)?kana.dataset.kana:'全';kana.dataset.kana=key;
+  kana.replaceChildren();
+  for(const v of memberKana.keys){
+   const b=document.createElement('button');b.type='button';b.className='btn-outline';b.textContent=v;
+   b.setAttribute('aria-label',v==='全'?'全件':v==='他'?'カナ未登録・その他':v+'行');b.setAttribute('aria-pressed',String(v===key));
+   b.addEventListener('click',()=>{kana.dataset.kana=v;rerender();});kana.append(b);
+  }
+  if(focusIndex>=0)kana.children[focusIndex]?.focus({preventScroll:true});
+  const visible=rows.filter(p=>(key==='全'||memberKana.group(p.nameKana)===key)&&(!term||[p.name,p.nameKana].some(v=>normalizeRosterSearch(v).includes(term))));
+  return filter(el,visible,'attendanceStatus',rosterOptions,rerender,'all');
  }
- function suspendParticipantFilter(el){const search=participantSearch(el);if(search){search.disabled=true;search.oninput=null;}}
- function resetParticipantFilter(el){if(el){suspendParticipantFilter(el);const search=participantSearch(el);if(search)search.value='';el.dataset.filter='attend';el.replaceChildren();}}
+ function suspendParticipantFilter(el){const search=participantSearch(el);if(search){search.disabled=true;search.oninput=null;}const kana=el?.id?$(el.id+'Kana'):null;if(kana)kana.replaceChildren();}
+ function resetParticipantFilter(el){if(el){suspendParticipantFilter(el);const search=participantSearch(el),kana=$(el.id+'Kana');if(search)search.value='';if(kana)kana.dataset.kana='全';el.dataset.filter=kana?'all':'attend';el.replaceChildren();}}
  function visitorSearch(target,rows){
   const prefix='visitorAdmin',search=$(prefix+'Search'),count=$(prefix+'SearchCount'),practice=$(prefix+'Practice');
   if(!search||!count)return;
@@ -131,6 +146,6 @@
   $('d1ArchiveHubOpen')?.addEventListener('click',()=>$('d1ArchiveHub').showModal());
   $('d1ArchiveHubClose')?.addEventListener('click',()=>$('d1ArchiveHub').close());
  }
- w.SMD1LocalUI=Object.freeze({filter,participantFilter,suspendParticipantFilter,resetParticipantFilter,participantCard,participantManagementDetails,visitorSearch,suspendVisitorSearch,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
+ w.SMD1LocalUI=Object.freeze({filter,memberKana,participantFilter,suspendParticipantFilter,resetParticipantFilter,participantCard,participantManagementDetails,visitorSearch,suspendVisitorSearch,schedule,scheduleText,setup,scheduleShareReady,bindScheduleShare});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })(window);

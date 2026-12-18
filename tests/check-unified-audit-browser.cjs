@@ -48,7 +48,7 @@ const runner=String.raw`(async()=>{
  }catch(e){document.getElementById('testResult').textContent='FAIL: '+e.message;}
 })()
 `;
-const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']+'\n'+assets['d1-sky-premium.css']+'</style><body class="stage-ui" data-sky-theme="premium-sport"><button id="d1AuditOpen" hidden disabled>操作履歴</button>'+dialog('d1AuditDialog')+dialog('d1AuditHistoryDialog')+'<pre id="testResult">PENDING</pre><script>'+fixture+'</script><script>'+assets['d1-audit-ui.js']+'</script><script>'+runner+'</script>';
+const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']+'\n'+assets['d1-sky-premium.css']+'</style><body class="stage-ui" data-sky-theme="premium-sport"><button id="d1AuditOpen" hidden disabled>操作履歴</button>'+dialog('d1AuditDialog')+dialog('d1AuditHistoryDialog')+'<pre id="testResult">PENDING</pre><script>'+fixture+'</script><script>'+assets['d1-local-ui.js']+'</script><script>'+assets['d1-audit-ui.js']+'</script><script>'+runner+'</script>';
 (async()=>{
  let chrome,ws;try{
  const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);

@@ -270,6 +270,8 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
   next={name,kana:visitor?kana:old.name_kana,category:b.category,attending:b.attending,memo:b.memo};
  }
  const payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',b.practiceId,b.participantId).first();
+ // The transaction also verifies the exact payment snapshot before deleting.
+ if(b.action==='delete'&&payment?.completed===1)fail('conflict','PARTICIPANT_PAID_DELETE');
  const plan=await participantPlan(db,p,old,payment,next,b.action,b.operationId,m.member_id,now);
  const stmts=[identity(db,sub,m.member_id,true),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId)];
  if(master)stmts.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND display_name=? AND name_kana=?)',b.participantId,master.display_name,master.name_kana));

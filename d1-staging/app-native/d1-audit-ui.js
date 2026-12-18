@@ -17,10 +17,9 @@
   group.value='all';detail.showModal();void history(false);
  }
  const normalize=x=>String(x??'').normalize('NFKC').replace(/\s/g,'').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
- const kanaGroups=[['あ','あいうえおぁぃぅぇぉゔ'],['か','かきくけこがぎぐげごゕゖ'],['さ','さしすせそざじずぜぞ'],['た','たちつてとだぢづでどっ'],['な','なにぬねの'],['は','はひふへほばびぶべぼぱぴぷぺぽ'],['ま','まみむめも'],['や','やゆよゃゅょ'],['ら','らりるれろ'],['わ','わをんゎ']];
- const kanaGroup=k=>kanaGroups.find(([,chars])=>normalize(k)&&chars.includes(normalize(k)[0]))?.[0]??'他';
+ const {keys:kanaKeys,group:kanaGroup}=w.SMD1LocalUI.memberKana;
  let kana='全';const kanaButtons=new Map();
- for(const key of ['全',...kanaGroups.map(([k])=>k),'他']){
+ for(const key of kanaKeys){
   const b=el('button',key,'btn-outline');b.type='button';b.setAttribute('aria-label',key==='全'?'全件':key==='他'?'カナ未登録・その他':key+'行');
   b.addEventListener('click',()=>{if(!allowed||membersLoading||!dlg.open)return;kana=key;renderMembers();});$('d1AuditKana').append(b);kanaButtons.set(key,b);
  }
