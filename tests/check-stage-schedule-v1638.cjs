@@ -159,6 +159,9 @@ ok(!html.includes('部内戦候補日 など'),'remark placeholder removed');
 ok(ui.includes("'/api/schedule/list'")&&ui.includes("'/api/schedule/change'"),'UI calls schedule APIs');
 ok(ui.includes("SC.rows=d.schedules.slice()"),'schedule UI uses server result, not demo data');
 ok(ui.includes("btn.disabled=row.enabled&&action!=='delete'"),'delete remains enabled after schedule confirmation');
+const cardSource=ui.slice(ui.indexOf('function renderScheduleMaster_(){'),ui.indexOf('async function loadScheduleMaster_('));
+const lockPlacement=['card.append(head,details);','label.append(line);card.append(label);','card.append(actions);'].map(part=>cardSource.indexOf(part));
+ok(lockPlacement[0]>=0&&lockPlacement[0]<lockPlacement[1]&&lockPlacement[1]<lockPlacement[2], 'participation lock follows the schedule details and sits immediately above the action row');
 ok(ui.includes("S.updateEpoch++"),'schedule change invalidates stale overview reads');
 ok(ui.includes("'前回確認後に帳簿残金が変わりました'"),'cash warning shortened');
 ok(!ui.includes('前回の現金確認後に帳簿残金が変更されています。内容を確認してください。'),
