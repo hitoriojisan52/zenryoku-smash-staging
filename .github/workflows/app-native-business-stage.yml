@@ -237,7 +237,6 @@ jobs:
           node tests/check-shared-role-stage-inspect.cjs
           node --check scripts/app-native-business-stage.cjs
           node tests/check-app-native-business-stage.cjs
-          node tests/check-stage-participation-lock-schema.cjs
       - name: Prepare pinned build-only artwork encoder
         run: |
           python3 -m venv "$RUNNER_TEMP/nr-art-venv"
@@ -255,6 +254,7 @@ jobs:
           node tests/check-my-smash-movie-browser.cjs
       - name: New environment and existing business regression
         run: |
+          node tests/check-stage-participation-lock-schema.cjs
           node --check scripts/app-native-business-stage.cjs
           node tests/check-app-native-build-assets.cjs
           node --check scripts/d1-quota-preflight.cjs
