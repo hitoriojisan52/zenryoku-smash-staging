@@ -94,3 +94,10 @@ export async function handleMiniAppProof(req,{db,subjectSha256,pinAuthority=fals
  const result=await inspectIdentity({idToken:data.idToken,channelId:CHANNEL,fetchImpl,lookup});
  return out(200,result);
 }
+
+// The production entry builder never imports this module.
+export function probeStageRequest(req,env,options){
+ const {pathname}=new URL(req.url);
+ if(pathname!==base&&!pathname.startsWith(base+'/'))return null;
+ return handleMiniAppProof(req,{...options,db:env.APP_NATIVE_BFF_DB,subjectSha256:env.ZS_APP_MINIAPP_PROOF_TESTER_SHA256});
+}

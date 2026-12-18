@@ -1,6 +1,5 @@
 /** Dedicated new business validation Worker. Auth-only until separate approval. */
 import {handleAppNativeWorker,receiptLegacyCloseStage,financeRecoveryStage,receiptOptionalStage} from './auth-bff.mjs';
-import {handleMiniAppProof, MINI_APP_PROOF_PATH} from './miniapp-proof-stage.mjs';
 import {roleScreenLiffId,developerPinEnabled} from './developer-authority.mjs';
 import {lineLastAccessEnabled} from './member-last-access.mjs';
 import releasePolicy from './tournament-entry-release-policy.cjs';
@@ -62,9 +61,10 @@ export async function handleBusinessStage(req,env,options={}){
   if(devEnabled&&!pinEnabled){const p=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_pin_state'").first();if(p?.name==='app_developer_pin_state')return reply(503,{ok:false,error:'unavailable'});}
   if(PRODUCTION_NORMAL_RUNTIME?(!devEnabled||!pinEnabled||!masterEnabled||!longEnabled||!scheduleOnly):(env.APP_NATIVE_DEVELOPER_ENABLED!==undefined&&(!devEnabled||!longEnabled||!scheduleOnly||!messagingReady(env))))return reply(503,{ok:false,error:'unavailable'});
   if(env.APP_NATIVE_LONG_SESSION_ENABLED!==undefined&&(!longEnabled||!scheduleOnly||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||env.ZS_APP_STAGE_RECEIPT_ENABLED!=='true'))return reply(503,{ok:false,error:'unavailable'});
-  if(u.pathname===MINI_APP_PROOF_PATH||u.pathname.startsWith(MINI_APP_PROOF_PATH+'/')){
-   if(PRODUCTION_NORMAL_RUNTIME||!scheduleOnly||u.origin!=='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev')return reply(404,{ok:false,error:'not_found'});
-   return await handleMiniAppProof(req,{db:env.APP_NATIVE_BFF_DB,subjectSha256:env.ZS_APP_MINIAPP_PROOF_TESTER_SHA256,pinAuthority:developerPinEnabled(env),theme:options.legacyAssets?.['d1-sky-premium.css']});
+  // Only the dedicated stage entry imports and provides the optional dev handler.
+  if(!PRODUCTION_NORMAL_RUNTIME&&scheduleOnly&&typeof options.miniAppProof==='function'){
+   const proof=await options.miniAppProof(req,env,{pinAuthority:developerPinEnabled(env),theme:options.legacyAssets?.['d1-sky-premium.css']});
+   if(proof)return proof;
   }
   if(u.pathname===P+'health'&&req.method==='GET'&&!u.search){
    if(longEnabled){const table=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_session_windows'").first();if(table?.name!=='app_session_windows')return reply(503,{ok:false,error:'unavailable'});}
