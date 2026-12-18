@@ -6,6 +6,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {productionEntrySchemaPlan}=require('./app-native-production-entry-schema.cjs');
 const {verifyExactCatalog}=require('./app-native-production-last-access-schema.cjs');
 const {schemaSql}=require('./app-native-production-schema.cjs');
+const {plan:tablePlan,normalize}=require('./app-native-production-apac-migration.cjs');
 const DDL="ALTER TABLE practices ADD COLUMN participation_locked INTEGER NOT NULL DEFAULT 0 CHECK (participation_locked IN (0, 1))";
 const fail=c=>{throw Error('PRODUCTION_PARTICIPATION_LOCK_SCHEMA_NO_GO_'+c)};
 const need=(x,c)=>{if(!x)fail(c)};
@@ -54,4 +55,46 @@ function participationLockPlan(){
 function verifyParticipationLockCatalog(body){
  return verifyExactCatalog(body,participationLockPlan().objects);
 }
-module.exports={DDL,participationLockPlan,verifyParticipationLockCatalog};
+// Same bounded, typed, ordered projection before and after: only the
+// existing fields are hashed. No practice or attendance rows enter logs.
+function participationLockReadPlan(after=false){
+ const p=participationLockPlan();
+ const tables=tablePlan().filter(x=>['practices','attendances'].includes(x.name));
+ need(tables.length===2&&tables.every(t=>!t.columns.includes('participation_locked')),'ROW_SCOPE');
+ return {tables,batch:[p.query,...tables.map(t=>q(t.sql)),...(after?[q("SELECT CASE WHEN "+defaultOff+" THEN 1 ELSE 0 END AS default_off")]:[])]};
+}
+function verifyParticipationLockRead(body,after=false){
+ const p=participationLockPlan(),{tables,batch}=participationLockReadPlan(after),rs=body?.result;
+ need(body?.success===true&&(body.errors==null||Array.isArray(body.errors)&&body.errors.length===0)&&
+  Array.isArray(rs)&&rs.length===batch.length,'READ_SHAPE');
+ let rowsRead=0;
+ for(const r of rs){
+  need(r?.success===true&&Array.isArray(r.results)&&Number.isSafeInteger(r.meta?.rows_read)&&r.meta.rows_read>=0&&r.meta.rows_written===0,'READ_METRICS');
+  rowsRead+=r.meta.rows_read;
+ }
+ need(rowsRead<24000,'READ_BUDGET');
+ const {catalogDigest}=verifyExactCatalog({success:true,result:[rs[0]]},after?p.objects:p.before);
+ const old=rs.slice(1,3).map((r,i)=>{
+  const data=normalize(r.results);
+  need(data.every(x=>x.length===tables[i].columns.length),'ROW_SCOPE');
+  return data;
+ });
+ if(after)need(same(rs[3].results,[{default_off:1}]),'NOT_ALL_OFF');
+ return Object.freeze({catalogDigest,dataDigest:hash(old),counts:old.map(x=>x.length),rowsRead});
+}
+function verifyParticipationLockAck(body,{rowsReadLimit,rowsWrittenLimit}={}){
+ const limit=(v,n)=>Number.isSafeInteger(v)&&v>=0&&v<n;
+ need(limit(rowsReadLimit,50000)&&limit(rowsWrittenLimit,2000),'DDL_BUDGET');
+ const rs=body?.result;
+ need(body?.success===true&&(body.errors==null||Array.isArray(body.errors)&&body.errors.length===0)&&Array.isArray(rs)&&rs.length===3,'DDL_RESULT');
+ let rowsRead=0,rowsWritten=0;
+ for(const [i,r] of rs.entries()){
+  const guard=i!==1;
+  need(r?.success===true&&same(r.results,guard?[{authorized:1}]:[])&&Number.isSafeInteger(r.meta?.rows_read)&&r.meta.rows_read>=0&&
+   Number.isSafeInteger(r.meta?.rows_written)&&r.meta.rows_written>=0&&(!guard||r.meta.rows_written===0),'DDL_ACK');
+  rowsRead+=r.meta.rows_read;rowsWritten+=r.meta.rows_written;
+ }
+ need(rowsRead<=rowsReadLimit&&rowsWritten<=rowsWrittenLimit,'DDL_BUDGET');
+ return Object.freeze({rowsRead,rowsWritten,ddlAcknowledged:true,final:false,retryAllowed:false});
+}
+module.exports={DDL,participationLockPlan,verifyParticipationLockCatalog,participationLockReadPlan,verifyParticipationLockRead,verifyParticipationLockAck};
