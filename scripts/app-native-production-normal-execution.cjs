@@ -894,7 +894,7 @@ function verifyParticipationLockSchemaReleaseLog(log){
 // release-check repair. Do not accept app, workflow, or schema changes.
 const participationLockRepair=Object.freeze({
  revision:'91f4c9b56c940450ea66158085865af4da8cb3c5',runId:50292051683,jobId:155124657389,runNumber:77,
- files:Object.freeze(['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs'])
+ files:Object.freeze(['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs','docs/ACTIVE_TASK.md'])
 });
 function participationLockRepairCompare(c,revision){
  const w=participationLockRepair;

@@ -67,7 +67,7 @@ const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.quer
 {
  const {participationLockRepairCompare}=require('../scripts/app-native-production-normal-execution.cjs');
  const base='91f4c9b56c940450ea66158085865af4da8cb3c5',head='a'.repeat(40);
- const files=['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs'].map(filename=>({filename,status:'modified'}));
+ const files=['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs','docs/ACTIVE_TASK.md'].map(filename=>({filename,status:'modified'}));
  const c={status:'ahead',behind_by:0,ahead_by:1,total_commits:1,base_commit:{sha:base},
   merge_base_commit:{sha:base},commits:[{sha:head}],files};
  assert.equal(participationLockRepairCompare(c,head),true);
@@ -76,7 +76,7 @@ const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.quer
  assert.equal(participationLockRepairCompare({...c,merge_base_commit:{sha:'b'.repeat(40)}},head),false);
  assert.equal(participationLockRepairCompare({...c,commits:[{sha:'b'.repeat(40)}]},head),false);
  assert.equal(participationLockRepairCompare({...c,files:[...files,{filename:'d1-staging/app-native/schedule-participation-lock.mjs',status:'modified'}]},head),false);
- assert.equal(participationLockRepairCompare({...c,files:[files[0],{...files[1],status:'renamed',previous_filename:'other'}]},head),false);
- assert.equal(participationLockRepairCompare({...c,files:[files[0],files[0]]},head),false);
+ assert.equal(participationLockRepairCompare({...c,files:[files[0],{...files[1],status:'renamed',previous_filename:'other'},files[2]]},head),false);
+ assert.equal(participationLockRepairCompare({...c,files:[files[0],files[0],files[2]]},head),false);
 }
 console.log('PASS #1154 production catalog delta, default-off, legacy insert, replay/drift rejection and SQLite rollback');
