@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite');
-const {participationLockPlan,verifyParticipationLockCatalog}=require('../scripts/app-native-production-participation-lock-schema.cjs');
+const {participationLockPlan,verifyParticipationLockCatalog,participationLockReadPlan,verifyParticipationLockRead,verifyParticipationLockAck}=require('../scripts/app-native-production-participation-lock-schema.cjs');
 const p=participationLockPlan();
 const fixture=()=>{
  const db=new DatabaseSync(':memory:');
@@ -15,13 +15,21 @@ const write=(db,batch=p.batch)=>{
 };
 const beforeInsert="INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,remark,version) VALUES(?,?,?,?,?,?,?,?,?)";
 const add=(db,id)=>db.prepare(beforeInsert).run(id,id==='fixture-old-worker'?'2026-12-20':'2026-12-19','fixture','10:00','12:00',2,0,'fixture',1);
+const readBack=(db,after)=>({success:true,result:participationLockReadPlan(after).batch.map(x=>({
+ success:true,results:db.prepare(x.sql).all(...x.params),meta:{rows_read:300,rows_written:0}
+}))});
 const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.query.sql).all(),meta:{rows_read:300,rows_written:0}}]});
 {
  const db=fixture();
  try{
   assert.throws(()=>verifyParticipationLockCatalog(fakeAck(db)),/CATALOG/);
   add(db,'fixture-before');
+  const before=verifyParticipationLockRead(readBack(db,false));
   write(db);
+  const after=verifyParticipationLockRead(readBack(db,true),true);
+  assert.equal(before.dataDigest,after.dataDigest);
+  assert.deepEqual(before.counts,after.counts);
+  assert.equal(after.catalogDigest,p.afterDigest);
   assert.equal(verifyParticipationLockCatalog(fakeAck(db)).catalogDigest,p.afterDigest);
   assert.deepEqual(db.prepare('SELECT practice_id,remark,version,participation_locked FROM practices').all().map(x=>({...x})),
    [{practice_id:'fixture-before',remark:'fixture',version:1,participation_locked:0}]);
@@ -31,6 +39,7 @@ const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.quer
   assert.throws(()=>db.exec("UPDATE practices SET participation_locked=2"),/CHECK/);
   db.exec("UPDATE practices SET participation_locked=1 WHERE practice_id='fixture-before'");
   assert.equal(verifyParticipationLockCatalog(fakeAck(db)).catalogDigest,p.afterDigest);
+  assert.throws(()=>verifyParticipationLockRead(readBack(db,true),true),/NOT_ALL_OFF/);
   assert.throws(()=>write(db),/malformed JSON/);
   assert.equal(db.prepare("SELECT participation_locked FROM practices WHERE practice_id='fixture-before'").get().participation_locked,1);
  }finally{db.close()}
@@ -46,5 +55,13 @@ const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.quer
   assert.throws(()=>write(db),/malformed JSON/);
   assert.equal(db.prepare(p.column.sql).all().length,0);
  }finally{db.close()}
+}
+{
+ const ack={success:true,result:[0,1,2].map(i=>({success:true,results:i===1?[]:[{authorized:1}],meta:{rows_read:3,rows_written:i===1?2:0}}))};
+ const reserve={rowsReadLimit:20,rowsWrittenLimit:10};
+ assert.equal(verifyParticipationLockAck(ack,reserve).final,false);
+ assert.throws(()=>verifyParticipationLockAck(ack,{...reserve,rowsWrittenLimit:0}),/DDL_BUDGET/);
+ delete ack.result[1].meta.rows_written;
+ assert.throws(()=>verifyParticipationLockAck(ack,reserve),/DDL_ACK/);
 }
 console.log('PASS #1154 production catalog delta, default-off, legacy insert, replay/drift rejection and SQLite rollback');
