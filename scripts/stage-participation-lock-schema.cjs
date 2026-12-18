@@ -80,7 +80,7 @@ function assertCurrentMain(sha,before){
  if(capture('rev-parse','HEAD')!==sha||capture('rev-parse','HEAD^1')!==before||
     capture('ls-remote','origin','refs/heads/main')!==sha+'\trefs/heads/main')fail('MAIN_DRIFT');
  const files=capture('diff','--name-only','--no-renames',before,sha).split('\n').sort();
- const allowed=['.github/workflows/app-native-business-stage.yml','docs/SESSION_HANDOFF.md','scripts/stage-participation-lock-schema.cjs','tests/check-stage-participation-lock-schema.cjs'].sort();
+ const allowed=['.github/workflows/app-native-business-stage.yml','docs/ACTIVE_TASK.md','docs/SESSION_HANDOFF.md','scripts/stage-participation-lock-schema.cjs','tests/check-stage-participation-lock-schema.cjs'].sort();
  if(files.join('\n')!==allowed.join('\n'))fail('DIFF_SCOPE');
 }
 if(require.main===module)Promise.resolve().then(()=>apply({env:process.env,event:JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),assertMain:assertCurrentMain})).catch(e=>{
