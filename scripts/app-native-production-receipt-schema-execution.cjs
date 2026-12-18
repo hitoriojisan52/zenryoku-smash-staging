@@ -5,6 +5,7 @@
 const fs=require('node:fs'),{createHash,createHmac,createCipheriv,createDecipheriv,randomBytes}=require('node:crypto'),{execFileSync}=require('node:child_process');
 const receiptSchema=require('./app-native-production-receipt-schema.cjs');
 const entrySchema=require('./app-native-production-entry-schema.cjs');
+const lockSchema=require('./app-native-production-participation-lock-schema.cjs');
 const {verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
 const {plan:tablePlan,normalize,verifyDatabases}=require('./app-native-production-apac-migration.cjs');
 const {pins:apac}=require('./app-native-production-release-surface.cjs');
@@ -27,12 +28,16 @@ const repo='hitoriojisan52/zenryoku-smash-staging',owner='hitoriojisan52',ownerI
 const workflow='.github/workflows/app-native-production-last-access-schema.yml',workflowId=442091881;
 // Fixed modes, private separate authorization sets and recovery keys.
 // No input-supplied plan, SQL, target, or alternate executable.
-function schemaExecutor(entryMode){
+function schemaExecutor(mode){
+const entryMode=mode==='entry',lockMode=mode==='participation-lock';
 const {productionReceiptSchemaPlan,verifyProductionReceiptSchema,verifyProductionReceiptSchemaBatch}=receiptSchema;
-const planFor=entryMode?entrySchema.productionEntrySchemaPlan:productionReceiptSchemaPlan,verifyBefore=entryMode?verifyProductionReceiptSchema:verifyInitialFriendshipSchema,verifyAfter=entryMode?entrySchema.verifyProductionEntrySchema:verifyProductionReceiptSchema,verifyAck=entryMode?entrySchema.verifyProductionEntrySchemaBatch:verifyProductionReceiptSchemaBatch;
-const job=entryMode?'prepare_entry_schema':'repair_receipt_schema',issue=entryMode?731:1094,kind=entryMode?'zs-prod-entry-schema':'zs-prod-receipt-schema';
-const snapshotNames=entryMode?['app_setup_state','ledger_rows','operation_audit','app_entry_friendship','app_smash_ticket_journal']:['app_setup_state','ledger_rows','operation_audit'];
-const pins=Object.freeze({revision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',version:13,versionCount:12,deploymentCount:11,versionHash:'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b',deploymentHash:'49351bf9437f8348dab7b39cf734c0b4459eabb90681d44f20725dc6e6895585',versionRun:48757900188,receiptRun:entryMode?48990556160:48946754912});
+const planFor=lockMode?lockSchema.participationLockPlan:entryMode?entrySchema.productionEntrySchemaPlan:productionReceiptSchemaPlan,verifyBefore=entryMode?verifyProductionReceiptSchema:verifyInitialFriendshipSchema,verifyAfter=entryMode?entrySchema.verifyProductionEntrySchema:verifyProductionReceiptSchema,verifyAck=lockMode?lockSchema.verifyParticipationLockAck:entryMode?entrySchema.verifyProductionEntrySchemaBatch:verifyProductionReceiptSchemaBatch;
+const job=lockMode?'prepare_participation_lock_schema':entryMode?'prepare_entry_schema':'repair_receipt_schema',issue=lockMode?1154:entryMode?731:1094,kind=lockMode?'zs-prod-1154-participation-lock-schema':entryMode?'zs-prod-entry-schema':'zs-prod-receipt-schema';
+const snapshotNames=lockMode?['attendances','practices']:entryMode?['app_setup_state','ledger_rows','operation_audit','app_entry_friendship','app_smash_ticket_journal']:['app_setup_state','ledger_rows','operation_audit'];
+const appTarget='8d7ae6622c831c98bdd322ccdbbd55a1a1672c51';
+const pins=lockMode?Object.freeze({revision:'832f226eba74da5dfc97c81c9a2bcb2ff19575e8',version:19,
+ versionCount:18,deploymentCount:17,versionHash:'d3e8a6ad5ce7780c64e36951eed52b80cb017f92d6fb33590279f5532a41e731',
+ deploymentHash:'7e0f6e813cc789a31cd12282fa1271f91f82f3ae037256f3f2ba240f9437b8c5',versionRun:50112343915}):Object.freeze({revision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',version:13,versionCount:12,deploymentCount:11,versionHash:'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b',deploymentHash:'49351bf9437f8348dab7b39cf734c0b4459eabb90681d44f20725dc6e6895585',versionRun:48757900188,receiptRun:entryMode?48990556160:48946754912});
 const limits=Object.freeze({maxRead:49000,maxWrite:1999,maxDdlBatches:1,maxCfCalls:60});
 const need=(v,c)=>{if(!v)throw Error('PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_'+c)};
 const hash=v=>createHash('sha256').update(v).digest('hex'),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -43,7 +48,7 @@ const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).len
 function scopeFor(revision,runNumber){
  need(hex40(revision)&&pos(runNumber),'SCOPE');
  const p=planFor();
- return {revision,workflowId,runNumber,targetHash,database:apac.database,activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,versionRun:pins.versionRun,receiptRun:pins.receiptRun,planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,...limits};
+ return {revision,workflowId,runNumber,targetHash,database:apac.database,...(lockMode?{applicationRevision:appTarget}:{}),activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,versionRun:pins.versionRun,...(lockMode?{}:{receiptRun:pins.receiptRun}),planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,...limits};
 }
 // #1094 GEN11: preserve the exact current bookmark, not an assumed
 // equivalent timestamp-derived point. Use the existing protected production
@@ -90,7 +95,8 @@ function sealRecoveryPoint(seed,scope,runId,point,proof){
 const approvals=new WeakSet();
 async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const rev=env?.GITHUB_SHA,run=Number(env?.GITHUB_RUN_ID),n=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
- need(env?.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB===job&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&hex40(rev)&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&(entryMode?event.inputs.entry_schema_prepare==='true'&&event.inputs.receipt_schema_recovery==='false':event.inputs.receipt_schema_recovery==='true'&&(event.inputs.entry_schema_prepare===undefined||event.inputs.entry_schema_prepare==='false'))&&event.inputs.initial_friendship==='false'&&['main','refs/heads/main'].includes(event.ref)&&[run,n,id].every(pos)&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')&&/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&typeof proveMain==='function','AUTH');
+ need(env?.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB===job&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&hex40(rev)&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&(lockMode?event.inputs.participation_lock_schema==='true'&&event.inputs.entry_schema_prepare==='false'&&event.inputs.receipt_schema_recovery==='false':
+  (event.inputs.participation_lock_schema===undefined||event.inputs.participation_lock_schema==='false')&&(entryMode?event.inputs.entry_schema_prepare==='true'&&event.inputs.receipt_schema_recovery==='false':event.inputs.receipt_schema_recovery==='true'&&(event.inputs.entry_schema_prepare===undefined||event.inputs.entry_schema_prepare==='false')))&&event.inputs.initial_friendship==='false'&&['main','refs/heads/main'].includes(event.ref)&&[run,n,id].every(pos)&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')&&/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&typeof proveMain==='function','AUTH');
  const scope=scopeFor(rev,n);
  const get=async p=>{
   const r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
@@ -118,7 +124,8 @@ async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const auth=Object.freeze({check,local,claim(){local();need(!claimed,'AUTH_CONSUMED');claimed=true;return scope}});
  await check();approvals.add(auth);return auth;
 }
-function snapshotPlan(){
+function snapshotPlan(after=false){
+ if(lockMode)return lockSchema.participationLockReadPlan(after);
  const p=planFor();
  // Reuse typed, ordered, capped rows from the previously verified APAC
  // snapshot; only the three business tables relevant to this DDL are read.
@@ -127,6 +134,7 @@ function snapshotPlan(){
  return {tables,batch:[p.query,...tables.map(t=>({sql:t.sql,params:[]}))]};
 }
 function verifySnapshot(body,after=false){
+ if(lockMode)return lockSchema.verifyParticipationLockRead(body,after);
  const plan=snapshotPlan(),rs=body?.result;
  need(body?.success===true&&(body.errors==null||empty(body.errors))&&Array.isArray(rs)&&rs.length===plan.batch.length,'READ_RESULT');
  let reads=0;
@@ -152,6 +160,13 @@ function verifyLiveBindings(active,settings){
 // catalog growth. Guard allowance assumes the existing indexed terminal lookup;
 // it is a planning estimate, not a provider-enforced SQL consumption cap.
 function readBudget(before){
+ if(lockMode){
+  need(before?.counts?.length===2&&before.counts.every(n=>nonneg(n)&&n<=2000)&&nonneg(before.rowsRead),'READ_BUDGET');
+  // Guard scans the same exact catalog twice and checks existing rows are OFF.
+  const post=Math.max(7000,before.rowsRead+4000),guard=4096+4*before.counts.reduce((x,y)=>x+y,0);
+  const ddl=limits.maxRead-before.rowsRead-post;
+  need(ddl>=guard&&ddl<50000,'READ_BUDGET');return {post,ddl,guard};
+ }
  const audit=before.counts[snapshotPlan().tables.findIndex(t=>t.name==='operation_audit')];
  need(nonneg(audit)&&audit<=2000&&nonneg(before.rowsRead),'READ_BUDGET');
  const journal=entryMode?before.counts[snapshotPlan().tables.findIndex(t=>t.name==='app_smash_ticket_journal')]:0;
@@ -181,7 +196,7 @@ function createSequence({observe,probe,measure,read,bookmark,protect,authorize,f
    const initial=await observe();need(initial?.verified===true,'TARGET');need(await probe(initial)===true,'PROBE');
    const quota=await measure();const room=()=>verifyQuota(quota,clock());room();
    const first=await bookmark();need(validBookmark(first),'BOOKMARK');const at=new Date(clock()).toISOString();
-   const before=verifySnapshot(await read(),false);reads+=before.rowsRead;
+   const before=verifySnapshot(await read(false),false);reads+=before.rowsRead;
    need(reads<limits.maxRead&&before.catalogDigest===p.beforeDigest,'BEFORE');
    const budget=readBudget(before);
    // Keep current-to-current concurrency checks. A timestamp is supplementary
@@ -205,10 +220,14 @@ function createSequence({observe,probe,measure,read,bookmark,protect,authorize,f
    need(await bracket(pre)===true,'REST_BRACKET');
    const second=await bookmark();need(validBookmark(second),'BOOKMARK');
    need(limits.maxRead-reads>=budget.post,'POST_READ_BUDGET');room();
-   const after=verifySnapshot(await read(),true);reads+=after.rowsRead;
+   const after=verifySnapshot(await read(true),true);reads+=after.rowsRead;
    need(reads<=limits.maxRead&&after.catalogDigest===p.afterDigest&&before.dataDigest===after.dataDigest&&same(before.counts,after.counts),'DATA_OR_CATALOG_DRIFT');
    need(await bookmark()===second,'CONCURRENT_WRITE');
    need(same(await observe(),initial)&&await authorize()===true,'FINAL_TARGET');room();
+   if(lockMode)return Object.freeze({state:'participation-lock-schema-verified',activeVersion:19,applicationRevision:appTarget,
+    planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,
+    rowsRead:reads,rowsWritten:ack.rowsWritten,ddlBatches:1,defaultOff:true,existingPracticesAndAttendancesPreserved:true,
+    bookmarkVerified:true,workerInvocations:0,deploymentPosts:0,retryAllowed:false});
    return Object.freeze({state:entryMode?'entry-schema-verified':'receipt-schema-verified',version:13,tables:entryMode?87:61,objectsBefore:entryMode?178:166,objectsAfter:entryMode?253:178,ddlBatches:1,rowsRead:reads,rowsWritten:ack.rowsWritten,accountingAuditPreserved:true,bookmarkVerified:true,...(entryMode?{friendshipAndTicketJournalPreserved:true,publicationAllowed:false}:{}),workerInvocations:0,deploymentPosts:0,retryAllowed:false});
   }catch(e){report('STOP',{state:sent?(acked?'acknowledged-readback-incomplete':'sent-ack-unconfirmed'):'not-sent',retryAllowed:false});if(sent)need(false,'RESULT_UNKNOWN_NO_RETRY');throw e}
  };
@@ -219,7 +238,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
  need(/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))&&/^[A-Za-z0-9_-]{43,128}$/.test(seed||'')&&scope.revision===env.GITHUB_SHA,'CONFIG');
  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,queryUrl=prefix+'d1/database/'+apac.database+'/query',bookmarkUrl=prefix+'d1/database/'+apac.database+'/time_travel/bookmark',zoneUrl=root+'zones?account.id='+account+'&page=1&per_page=50&type=full,partial,secondary,internal';
  const start=clock(),day=new Date(start).toISOString().slice(0,10),tick=()=>{const n=clock();need(n>=start&&n-start<300000&&new Date(n).toISOString().slice(0,10)===day,'WINDOW');return n};
- const fixedBody=JSON.stringify({batch:planFor().batch}),readBody=JSON.stringify({batch:snapshotPlan().batch}),headers={authorization:'Bearer '+token,'content-type':'application/json'};
+ const fixedBody=JSON.stringify({batch:planFor().batch}),readBody=JSON.stringify({batch:snapshotPlan().batch}),postBody=JSON.stringify({batch:snapshotPlan(true).batch}),headers={authorization:'Bearer '+token,'content-type':'application/json'};
  let calls=0,workerId=null,workerVersion=null,receipt=null,measuring=false,reading=false,armed=false,sent=false,bookmarkCalls=0,readCalls=0,mutationHeaders=null,sqlSample=null,quota=null,onDispatch=null;
  const rate=createBoundedReadRate({report});
  const send=async(url,o)=>{
@@ -228,7 +247,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
   else if(o.method==='POST'&&url===root+'graphql')need(measuring&&o.headers?.authorization==='Bearer '+analytics,'QUOTA_SCOPE');
   else if(o.method==='POST'&&url===queryUrl){
    need(o.headers?.authorization==='Bearer '+token,'SQL_SCOPE');
-   const read=reading&&o.body===readBody;
+   const read=reading&&o.body===(sent?postBody:readBody);
    if(!read)need(armed&&!sent&&o.body===fixedBody&&typeof onDispatch==='function','DDL_SCOPE');
    const r=await dispatchSql({sample:sqlSample,clock:tick,assertLocal:auth.local,reserve:rate.before,room:()=>verifyQuota(quota,tick()),dispatch:()=>{if(!read){onDispatch();sent=true;armed=false}},fetcher:()=>fetcher(url,o)});
    need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'HTTP');return r;
@@ -253,10 +272,11 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
  };
  const bounded=async(url,o,credential)=>{rate.before();const r=await send(url,o);rate.after({headers:r.headers,credential,status:r.status});return r};
  const fresh=async()=>{const r=await bounded(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)},'bootstrap');const at=tick(),b=await r.json();checkWorker(complete(b,1)[0]);const s=rateSample(r.headers,at);requireFresh(s,tick());return s};
- const read=async()=>{
+ const read=async(after)=>{
+  need(after===sent,'READ_PHASE');
   need(++readCalls===(sent?2:1)&&!reading,'READ_SCOPE');
   await auth.check();verifyQuota(quota,tick());sqlSample=await fresh();reading=true;
-  try{const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:readBody,signal:AbortSignal.timeout(30000)});rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'READ_SIZE');return JSON.parse(raw)}finally{reading=false;sqlSample=null}
+  try{const r=await send(queryUrl,{method:'POST',redirect:'manual',headers,body:after?postBody:readBody,signal:AbortSignal.timeout(30000)});rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const raw=await r.text();need(Buffer.byteLength(raw)<=12*1024*1024,'READ_SIZE');return JSON.parse(raw)}finally{reading=false;sqlSample=null}
  };
  const bookmark=async(...args)=>{
   need(args.length===0&&++bookmarkCalls<=(sent?4:2),'BOOKMARK_SCOPE');
@@ -271,7 +291,10 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
   }finally{measuring=false}
  };
  const probe=async()=>{
-  need(receipt!==null&&!sent,'RECEIPT_SCOPE');const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
+  need(receipt!==null&&!sent,'RECEIPT_SCOPE');
+  // No receipt API interaction for the schedule/attendance-only schema job.
+  if(lockMode)return true;
+  const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
   const store=createReceiptGasStore({url:receipt.receiptUrl,key:receiptKey(seed)});
   return verifyReceiptCompatibility({bindings:receipt.bindings,store,report:n=>report(n,{})});
  };
@@ -294,14 +317,14 @@ async function main(){
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
  const auth=await authorize({env,event,proveMain:createMainProof(execFileSync)});
  const result=await execute({env,auth,report:(n,d)=>{
-  const line=(entryMode?'PRODUCTION_ENTRY_SCHEMA_PHASE ':'PRODUCTION_RECEIPT_SCHEMA_PHASE ')+n+' '+JSON.stringify(d??{});
+  const line=(lockMode?'PRODUCTION_PARTICIPATION_LOCK_SCHEMA_PHASE ':entryMode?'PRODUCTION_ENTRY_SCHEMA_PHASE ':'PRODUCTION_RECEIPT_SCHEMA_PHASE ')+n+' '+JSON.stringify(d??{});
   if(n==='RECOVERY_POINT_VERIFIED')return new Promise((resolve,reject)=>process.stdout.write(line+'\n',e=>e?reject(e):resolve(true)));
   console.log(line);
  }});
- console.log((entryMode?'PRODUCTION_ENTRY_SCHEMA_RESULT ':'PRODUCTION_RECEIPT_SCHEMA_RESULT ')+JSON.stringify(result));
+ console.log((lockMode?'PRODUCTION_PARTICIPATION_LOCK_SCHEMA_RESULT ':entryMode?'PRODUCTION_ENTRY_SCHEMA_RESULT ':'PRODUCTION_RECEIPT_SCHEMA_RESULT ')+JSON.stringify(result));
 }
 return Object.freeze({scopeFor,snapshotPlan,verifySnapshot,verifyLiveBindings,readBudget,dispatchSql,createSequence,authorize,execute,sealRecoveryPoint,openRecoveryPoint,main});
 }
-const receipt=schemaExecutor(false),entry=schemaExecutor(true);
-if(require.main===module)(process.env.GITHUB_JOB==='prepare_entry_schema'?entry:receipt).main().catch(e=>{console.error(/^PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_STOP');process.exitCode=1});
-module.exports={...receipt,entry};
+const receipt=schemaExecutor('receipt'),entry=schemaExecutor('entry'),lock=schemaExecutor('participation-lock');
+if(require.main===module)(process.env.GITHUB_JOB==='prepare_participation_lock_schema'?lock:process.env.GITHUB_JOB==='prepare_entry_schema'?entry:receipt).main().catch(e=>{console.error(/^PRODUCTION_(?:RECEIPT_SCHEMA_EXECUTION|PARTICIPATION_LOCK_SCHEMA)_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_STOP');process.exitCode=1});
+module.exports={...receipt,entry,lock};

@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1154 参加者ロック**：動作実機OK。左端配置 #1158。監査安全チェック #1159 合格後に検証へ。本番不可。[記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1154)
+- **#1154 参加者ロック**：検証動作OK・配置 #1160 に持越し。本番DBの1列と品質評価1回は承認済み。独立評価・CI・本番ゲート必須。本番未変更。[現在地](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1154#issuecomment-7836839610)
 
 - **#1150 忖度モード**：本番 V19 反映・実機 OK・完了。[Issueと証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)。旧実行は再送しない。
 
