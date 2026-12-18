@@ -112,8 +112,9 @@ window.SMD1Transport={call:async(path,body)=>{
  const rosterDialog=generated['live.html'].match(/<dialog id="participantDialog"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
  const rosterStart=source.indexOf('function participantDates_(){'),rosterEnd=source.indexOf('function participantEditData_(){',rosterStart);
  const rosterEditor=generated['live.html'].match(/<dialog id="participantEditDialog"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
- assert.ok(rosterDialog&&rosterEditor&&rosterStart>=0&&rosterEnd>rosterStart);
- const rosterAdminHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><link rel="stylesheet" href="/d1-sky-premium.css"><body class="stage-ui" data-sky-theme="premium-sport">'+rosterDialog+rosterEditor+'<script src="/date-format.js"></script><script src="/d1-local-ui.js"></script><script src="/roster-admin-test.js"></script></body>';
+ const rosterConfirm=generated['live.html'].match(/<dialog id="d1ProxyAttendanceConfirm"[^>]*>[\s\S]*?<\/dialog>/)?.[0];
+ assert.ok(rosterDialog&&rosterEditor&&rosterConfirm&&rosterStart>=0&&rosterEnd>rosterStart);
+ const rosterAdminHtml='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/stage-ui.css"><link rel="stylesheet" href="/d1-sky-premium.css"><body class="stage-ui" data-sky-theme="premium-sport">'+rosterDialog+rosterEditor+rosterConfirm+'<script src="/date-format.js"></script><script src="/d1-local-ui.js"></script><script src="/d1-proxy-attendance.js"></script><script src="/roster-admin-test.js"></script></body>';
  const rosterAdminRunner=`
  const $=id=>document.getElementById(id),today=()=> '2099-12-25',PM={},PM_CATEGORIES={member:'メンバー',visitor:'ビジター'};
  const practices=[{practiceId:'PR-roster-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00'},{practiceId:'PR-roster-two',date:'2099-12-31',place:'架空体育館',startTime:'09:00',endTime:'13:00'}];
@@ -123,6 +124,13 @@ window.SMD1Transport={call:async(path,body)=>{
  const call=async(path,body)=>{rosterTest.calls.push([path,body]);if(path!=='/api/participant/list')throw Error('unexpected path');return {practices,practiceId:body.practiceId||practices[0].practiceId,confirmedPracticeIds:[],participants:body.practiceId===practices[1].practiceId?rows.slice(2):rows,financeLocked:rosterTest.locked,matchLocked:false,readOnly:false};};
  async function readScreen_(id,label,load,done){rosterTest.busy=true;const dialog=$(id);if(!dialog.open)dialog.showModal();try{await load(()=>true);if(done)done();}finally{rosterTest.busy=false;}}
  const confirmParticipantDelete_=p=>{rosterTest.del=p.participantId;};
+ let candidates=[{memberId:'M-unanswered',name:'佐藤未回答',nameKana:'サトウミカイトウ',canChooseDuty:false}];
+ window.SMD1Transport={call:async(path,body)=>{
+  if(path.endsWith('add-candidates'))return {practiceId:body.practiceId,practices:practices.map(p=>({...p,version:1})),members:candidates,canChooseUndecided:true};
+  candidates=[];rows.push({participantId:body.participantId,name:'佐藤登録済み',nameKana:'サトウトウロクズミ',category:body.category,attendanceStatus:body.attendanceStatus,attending:body.attendanceStatus==='attend',version:0});
+  return {...body,version:0};
+ }};
+ window.SMD1ProxyAttendance.setup({role:'duty',participationAvailable:true});
 `+source.slice(rosterStart,rosterEnd)+`
  $('participantPractice').addEventListener('change',switchParticipantDate_);
  $('participantReload').addEventListener('click',()=>readScreen_('participantDialog','',isCurrent=>loadParticipants_(isCurrent)));
@@ -647,7 +655,23 @@ throw Error('unexpected path '+path);}};`;
    assert.equal(await evalInPage('document.getElementById("participantCards").textContent'),'該当する回答はありません。');
    await evalInPage('document.querySelectorAll("#participantTabs button")[3].click();rosterTest.locked=true;document.getElementById("participantReload").click()');await until(()=>evalInPage('!rosterTest.busy'));
    assert.equal(await evalInPage('document.querySelector("#participantTabs button[aria-pressed=true]").firstChild.textContent'),'欠席');assert.equal(await evalInPage('Array.from(document.querySelectorAll("#participantCards .participant-card-buttons button")).every(b=>b.disabled)'),true);
-   await evalInPage('document.getElementById("participantClose").click();rosterTest.open()');await until(()=>evalInPage('!rosterTest.busy&&document.querySelector("#participantTabs button[aria-pressed=true]")?.firstChild.textContent==="全件"'));
+   await evalInPage('(async()=>{rosterTest.locked=false;const d=document.getElementById("participantDialog"),closed=new Promise(r=>d.addEventListener("close",r,{once:true}));document.getElementById("participantClose").click();await closed;rosterTest.open();return true;})()');await until(()=>evalInPage('!rosterTest.busy&&document.querySelector("#participantTabs button[aria-pressed=true]")?.firstChild.textContent==="全件"'));
+   assert.equal(await evalInPage(`(async()=>{
+    const by=id=>document.getElementById(id),add=by('d1ProxyAttendanceOpen'),kana=by('participantTabsKana');
+    const visible=e=>e.getBoundingClientRect().width>0;
+    if(add.textContent.trim()!=='追加'||add.dataset.skyIcon!=='participants'||add.getAttribute('aria-pressed')!=='false'||new Set([...kana.children].map(b=>b.offsetTop)).size!==2)return false;
+    kana.children[3].click();
+    if(kana.children[3].getAttribute('aria-pressed')!=='true'||getComputedStyle(kana.children[3]).backgroundColor!==getComputedStyle(by('participantTabs').children[0]).backgroundColor)return false;
+    add.click();await new Promise(r=>setTimeout(r,0));
+    if(add.getAttribute('aria-pressed')!=='true'||![...by('participantTabs').children].every(b=>b.getAttribute('aria-pressed')==='false'&&visible(b)))return false;
+    by('d1ProxyAttendanceCards').querySelector('button').click();
+    by('d1ProxyAttendanceForm').querySelector('[data-proxy-choice="attend"]').click();
+    by('d1ProxyAttendanceSave').click();by('d1ProxyAttendanceConfirmOk').click();await new Promise(r=>setTimeout(r,0));
+    const updated=[...by('participantTabs').children];
+    if(updated.length!==4||!updated.every(b=>b.getAttribute('aria-pressed')==='false'&&visible(b))||add.getAttribute('aria-pressed')!=='true'||by('d1ProxyAttendanceCards').querySelector('article'))return false;
+    updated[1].click();
+    return add.getAttribute('aria-pressed')==='false'&&by('participantTabs').children[1].getAttribute('aria-pressed')==='true'&&by('participantCards').textContent.includes('佐藤登録済み');
+   })()`),true,'add mode, kana, real refresh, then attendance selection');
    console.log('Unified roster actual Chromium: embedded/standalone/Tall/management, default/filter/no fetch/refresh/date/zero/locked edit/visitor delete/reopen PASS');
   await evalInPage('location.href="/match-view-test";true');
   await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
@@ -1210,6 +1234,14 @@ throw Error('unexpected path '+path);}};`;
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
    await evalInPage('location.href="/roster-admin-test";true');
    await until(async()=>{try{return await evalInPage('location.pathname==="/roster-admin-test"&&!!window.rosterTest&&!rosterTest.busy&&document.querySelectorAll("#participantCards .participant-card-item").length===4');}catch{return false;}});
+   await evalInPage('document.querySelector("#participantCards summary").click()');
+   await until(()=>evalInPage('!!document.querySelector("#participantCards #participantEditForm")'));
+   const editorLayout=await evalInPage(`(()=>{
+    const f=document.getElementById('participantEditForm'),m=f.querySelector('#participantMemo').getBoundingClientRect(),dates=f.querySelector('.participant-card-details').getBoundingClientRect();
+    const buttons=[...f.querySelectorAll('.modal-actions button')],boxes=buttons.map(b=>b.getBoundingClientRect()),border=f.closest('.participant-card-item').getBoundingClientRect();
+    return {under:dates.top>=m.bottom&&Math.abs(dates.left-m.left)<=1,labels:buttons.map(b=>b.textContent),inside:boxes.every(r=>r.left>=border.left&&r.right<=border.right&&Math.abs(r.top-boxes[0].top)<=1)};
+   })()`);
+   assert.deepEqual(editorLayout,{under:true,labels:['削除','キャンセル','保存する'],inside:true},JSON.stringify({width,editorLayout}));
    const result=await evalInPage(`(()=>{
     document.querySelector('#participantTabs button').click();
     const list=document.getElementById('participantCards'),names=['架','架空非常に長い氏名の参加者','架空未定','架空欠席者'];
