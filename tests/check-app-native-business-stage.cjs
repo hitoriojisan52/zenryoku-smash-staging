@@ -3,6 +3,35 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
 const d=require('../scripts/app-native-business-stage.cjs');
 const readReduction=require('./check-stage-witness-read-reduction.cjs');
 (async()=>{
+ // #1154: accept only well-formed participation-lock audit receipts.
+ {
+  const wdb=new DatabaseSync(':memory:');
+  wdb.exec(`CREATE TABLE operation_audit(operation_id TEXT, operation TEXT, actor_member_id TEXT, timestamp_raw TEXT, target_id TEXT, result_json TEXT);
+   CREATE TABLE members(member_id TEXT); CREATE TABLE withdrawal_history(member_id TEXT,state TEXT);
+   CREATE TABLE practices(practice_id TEXT,version INTEGER); CREATE TABLE practice_delete_archive_chunks(practice_id TEXT,status TEXT);
+   INSERT INTO members VALUES('member-1'); INSERT INTO withdrawal_history VALUES('former-1','completed');
+   INSERT INTO practices VALUES('PR-schedule1',3),('PR-stale001',1);
+   INSERT INTO practice_delete_archive_chunks VALUES('PR-archived1','completed'),('PR-invalid1','failed');`);
+  const write=wdb.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)'), check=wdb.prepare(d.scheduleParticipationLockWitnessSql());
+  const response={action:'participation-lock',practiceId:'PR-schedule1',participationLocked:true,version:2};
+  function count({id='op-123456789',operation='schedule.participation-lock',actor='member-1',at='2026-12-18T07:50:00.000Z',target='PR-schedule1',body={}}={}){
+   wdb.exec('DELETE FROM operation_audit');
+   const payload={requestHash:'a'.repeat(64),expectedVersion:1,response:{...response,practiceId:target},...body};
+   write.run(id,operation,actor,at,target,typeof body==='string'?body:JSON.stringify(payload));
+   return check.get().bad;
+  }
+  assert.equal(check.get().bad,0);
+  for(const good of [{},{actor:'former-1',target:'PR-archived1'},{body:{response:{...response,participationLocked:false}}}])
+   assert.equal(count(good),0);
+  for(const bad of [{id:'too-short'},{actor:null},{actor:'unknown'},{at:'bad'},{target:'PR-invalid1'},{target:'PR-stale001'},
+    {target:'PR-missing1'},{body:'{'},{body:{requestHash:'g'.repeat(64)}},{body:{expectedVersion:'1'}},
+    {body:{response:{...response,practiceId:'PR-other000'}}},{body:{response:{...response,version:3}}},
+    {body:{response:{...response,action:'edit'}}},{body:{response:{...response,participationLocked:1}}},
+    {body:{response:{...response,participationLocked:null}}}]) assert.equal(count(bad),1,JSON.stringify(bad));
+  assert.equal(count({operation:'schedule.edit',body:'{'}),0);
+  wdb.close();
+  console.log('Schedule participation-lock deployment witness: legitimate history accepted and malformed history rejected PASS');
+ }
  // #906: one-time linked validation bot proof; no other activation or quota exception.
  {
   const f=require('../scripts/member-friendship-deploy.cjs'),bot='U'+'b'.repeat(32),c={channel:'2012771887',messaging:{channel:'2012782629'},origin:'https://example.invalid'};
