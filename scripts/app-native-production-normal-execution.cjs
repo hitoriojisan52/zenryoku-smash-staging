@@ -946,6 +946,69 @@ async function proveParticipationLockSchemaRelease({get,fetcher,token,scope,appr
   (fixedReceipt&&!participationLockRecoveryWitnessMatches(log.content,scope)))
   fail('PARTICIPATION_LOCK_SCHEMA_EVIDENCE');
 }
+// #1163: #77 was the migration, #68 was its first successful ordinary
+// deployment. They are historical evidence only; neither authorizes a write.
+const participationLockV20=Object.freeze({
+ revision:'69c2e9a4440ca7ffc4bf0bf184baf47517d657b8',runId:50300805785,jobId:155155267708,runNumber:68,
+ versionHash:'9092a9671d479e3d0cbaaaa629b46d08989f3ff5d1ed7cbb2815904f2bfce284',
+ deploymentHash:'7ef304406e84540e314a1a3cc7c70c776f91949c30a7baedc1a40db7af866dc1',
+ packageDigest:'c714698dc61e8403440ad3744d196e4dc56338c0ff477a74bbf5b05b12dfb152',
+ assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',
+ activationAt:'2026-12-16T15:00:00.000Z'
+});
+function participationLockContinuityMatches(p,operation){
+ const w=participationLockRepair,v=participationLockV20;
+ const old=require('./app-native-production-receipt-schema-execution.cjs').lock.scopeFor(w.revision,w.runNumber);
+ return operation==='v16_ordinary'&&pos(p?.runNumber)&&p.runNumber>v.runNumber&&pos(p.activeNumber)&&p.activeNumber>=20&&
+  p.participationLockSchemaRunId===w.runId&&p.participationLockSchemaJobId===w.jobId&&
+  p.targetHash===old.targetHash&&p.participationLockSchemaDigest===old.afterDigest&&
+  (p.activeNumber!==20||p.priorRevision===v.revision&&p.priorVersionHash===v.versionHash&&
+   p.priorDeploymentHash===v.deploymentHash&&p.priorPackageDigest===v.packageDigest&&p.assetDigest===v.assetDigest);
+}
+function verifyParticipationLockV20Log(log,{start,end}){
+ const w=participationLockRepair,v=participationLockV20;
+ const old=require('./app-native-production-receipt-schema-execution.cjs').lock.scopeFor(w.revision,w.runNumber);
+ const bad=()=>fail('PARTICIPATION_LOCK_V20_LOG');
+ const expected={runId:v.runId,executionRevision:v.revision,applicationRevision:v.revision,
+  sourceVersionHash:old.activeVersionHash,sourceDeploymentHash:old.activeDeploymentHash,
+  createdVersionHash:v.versionHash,packageDigest:v.packageDigest,assetDigest:v.assetDigest,activationAt:v.activationAt};
+ verify1121SourceLog(log,expected,{start,end,deploymentHash:v.deploymentHash},true);
+ const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
+ const prefix='PRODUCTION_1121_V16_RESULT ',results=lines.filter(l=>l.startsWith(prefix));
+ const ack=lines.findIndex(l=>l.startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_DEPLOY_ACK_NOT_FINAL '));
+ if(results.length!==1||ack<0||lines.indexOf(results[0])<=ack||lines.some(l=>l.startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE PUBLIC_STOP_NO_RETRY ')))bad();
+ let r;try{r=entryLogJson(results[0].slice(prefix.length))}catch{bad()}
+ const fields={state:'entry-1121-retain-update-verified',activeVersion:20,revision:v.revision,executionRevision:v.revision,sourceRevision:old.activeRevision,
+  versionHash:v.versionHash,deploymentHash:v.deploymentHash,packageDigest:v.packageDigest,assetDigest:v.assetDigest,activationAt:v.activationAt,
+  versionCount:19,deploymentCount:18,surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:true,nrRefreshEnabled:true,unauthenticatedRefused:true,
+  cronConfigured:true,cronCount:3,versionUploads:1,deploymentPosts:1,configurationWrites:0,rowsWritten:0,retryAllowed:false};
+ if(!r||Object.entries(fields).some(([k,value])=>r[k]!==value))bad();
+ return true;
+}
+async function proveParticipationLockContinuity({get,fetcher,token,scope,approved,runId}){
+ const w=participationLockRepair,v=participationLockV20;
+ const old=require('./app-native-production-receipt-schema-execution.cjs').lock.scopeFor(w.revision,w.runNumber);
+ // Preserve the original compare/fixed-DDL proof against the original app
+ // release, not against an unrelated later HEAD. Live catalog + normal
+ // prior-version and deployment checks still run before any mutation.
+ await proveParticipationLockSchemaRelease({get,fetcher,token,approved,runId,scope:{
+  revision:v.revision,activeNumber:old.activeVersion,priorRevision:old.activeRevision,
+  priorVersionHash:old.activeVersionHash,priorDeploymentHash:old.activeDeploymentHash,targetHash:old.targetHash,
+  participationLockSchemaRunId:w.runId,participationLockSchemaJobId:w.jobId,participationLockSchemaDigest:old.afterDigest}});
+ const a=await get('/actions/runs/'+v.runId,'PARTICIPATION_LOCK_V20_RUN');
+ const b=await get('/actions/jobs/'+v.jobId,'PARTICIPATION_LOCK_V20_JOB');
+ const start=Date.parse(a?.created_at),js=Date.parse(b?.started_at),je=Date.parse(b?.completed_at),end=Date.parse(a?.updated_at);
+ if(a?.id!==v.runId||a.id===runId||a.workflow_id!==ordinaryWorkflowId||a.run_number!==v.runNumber||a.run_attempt!==1||
+  a.head_sha!==v.revision||a.head_branch!=='main'||a.event!=='workflow_dispatch'||![workflow,workflow+'@main',workflow+'@refs/heads/main'].includes(a.path)||
+  a.status!=='completed'||a.conclusion!=='success'||a.actor?.id!==ownerId||a.triggering_actor?.id!==ownerId||
+  a.repository?.id!==repositoryId||a.repository?.full_name!==repo||a.head_repository?.id!==repositoryId||
+  b?.id!==v.jobId||b.run_id!==v.runId||(b.run_attempt!==undefined&&b.run_attempt!==1)||b.name!=='deploy_closed'||
+  b.head_sha!==v.revision||b.status!=='completed'||b.conclusion!=='success'||![start,js,je,end,approved].every(Number.isFinite)||
+  !(start<=js&&js<=je&&je<=end&&end<=approved))fail('PARTICIPATION_LOCK_V20_EVIDENCE');
+ const log=await readPublicPushStageLog({fetcher,token,jobId:v.jobId});
+ if(log.requestedJobId!==v.jobId)fail('PARTICIPATION_LOCK_V20_EVIDENCE');
+ verifyParticipationLockV20Log(log.content,{start:js,end:je});
+}
 async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={},publicMode,v14Operation,connected=false){
  if(connected?v14MatchOperation(event)!==v14Operation:(v14MatchOperation(event)||entryPublicMode(event)||publicOrdinaryMode(event)!==publicMode))fail('ORDINARY_MODE');
  const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
@@ -997,8 +1060,9 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     }
    }
    const lockFields=['participationLockSchemaRunId','participationLockSchemaJobId','participationLockSchemaDigest'];
+   const lockContinuity=participationLockContinuityMatches(p,v14Operation);
    if(lockFields.some(k=>Object.hasOwn(p,k))){
-    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||!participationLockScopeMatches(p)||
+    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||(!participationLockScopeMatches(p)&&!lockContinuity)||
       !pos(p.participationLockSchemaRunId)||!pos(p.participationLockSchemaJobId))
      fail('PARTICIPATION_LOCK_SCHEMA_SCOPE');
     for(const k of lockFields)approvalScope[k]=p[k];
@@ -1022,7 +1086,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    if(publicMode){const prod=await get('/branches/production','PUBLIC_PRODUCTION_REF');if(prod?.commit?.sha!==p.previousProductionRevision||(nrPurpose?.prechangeResume||nrPurpose?.recovery53||nrPurpose?.entryRetain)&&prod.protected!==true)fail('PUBLIC_PRODUCTION_CHANGED');}
    if(connected&&!pin)await verifyV14MatchWorkflowGate(get,runId,rev);
-   if(!pin&&approvalScope.participationLockSchemaDigest)await proveParticipationLockSchemaRelease({get,fetcher,token:env.GITHUB_TOKEN,scope:approvalScope,approved,runId});
+   if(!pin&&approvalScope.participationLockSchemaDigest)await (lockContinuity?proveParticipationLockContinuity:proveParticipationLockSchemaRelease)({get,fetcher,token:env.GITHUB_TOKEN,scope:approvalScope,approved,runId});
    if(v14Operation==='v16_recover'&&!pin)await verifyRetained1121Source({get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,runNumber});
    let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null,lateWitness,lateSourceRunEndedAt,retainResumeWitness;
    if(is1121ResumeOperation(v14Operation)&&!pin){
@@ -2484,7 +2548,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  // The first package containing the lock must not run ahead of schema prep.
  // Never infer permission from a local file: it only adds a fail-closed check.
  if(matchOperation==='v16_ordinary'&&fs.existsSync(path.join(root,'d1-staging/app-native/schedule-participation-lock.mjs'))&&
-  grant.activeNumber===19&&!grant.approvalScope?.participationLockSchemaDigest)fail('PARTICIPATION_LOCK_SCHEMA_EVIDENCE');
+  grant.activeNumber>=19&&!grant.approvalScope?.participationLockSchemaDigest)fail('PARTICIPATION_LOCK_SCHEMA_EVIDENCE');
  const pin=restoring?Object.freeze({...grant,...entryPublicPrior,nrRefreshTransition:'retain'}):grant,account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  if(!/^[a-f0-9]{32}$/.test(account||'')||![token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))||pin.revision!==env.GITHUB_SHA)fail('PUBLIC_CONFIG');
  const {pins:apac}=require('./app-native-production-release-surface.cjs');
@@ -3404,4 +3468,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,verifyRetainResumeDeployLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
-Object.assign(module.exports,{v14MatchRuntimePins,participationLockRecoveryWitnessMatches,participationLockScopeMatches,participationLockRepairCompare,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
+Object.assign(module.exports,{v14MatchRuntimePins,participationLockRecoveryWitnessMatches,participationLockScopeMatches,participationLockRepairCompare,participationLockContinuityMatches,verifyParticipationLockV20Log,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});

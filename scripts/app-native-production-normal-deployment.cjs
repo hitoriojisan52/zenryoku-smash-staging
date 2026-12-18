@@ -930,7 +930,7 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  const changed=next.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name);
  if(entry1121&&(next.length!==old.length+4||next.length>64||!eq([...changed].sort(),delta.changes.map(b=>b.name).sort())))fail('ENTRY_1121_BINDINGS');
  const participationLockSchemaDigest=pins.participationLockSchemaDigest;
- if(participationLockSchemaDigest!==undefined&&(!retain1121||pins.activeNumber!==19||
+ if(participationLockSchemaDigest!==undefined&&(!retain1121||!Number.isSafeInteger(pins.activeNumber)||pins.activeNumber<19||
   participationLockSchemaDigest!==require('./app-native-production-participation-lock-schema.cjs').participationLockPlan().afterDigest))fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
  const schemaDigest=publicSnapshot({input,workerId,x,expected:old,entrySchemaPrepared:true,entryCronPrepared:true,participationLockSchemaDigest}),v=x.version;
  if(schemaDigest!==(participationLockSchemaDigest??require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan().afterDigest))fail('ENTRY_ORDINARY_SCHEMA');

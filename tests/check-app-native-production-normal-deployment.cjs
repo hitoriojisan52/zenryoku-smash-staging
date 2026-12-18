@@ -589,6 +589,18 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
   settings:{bindings:retainedBindings},deployments:deps(lockHistory),now:retainDeployAt};
  const lockActivated=pub.verifyOffline1121RetainActivation({plan:lockActivation,observation:lockAfter,notBefore:retainCreatedAt});
  assert.equal(lockActivated.activeVersion,20);
+ // The next code-only release must retain the new catalog, not require
+ // another ALTER TABLE or accept the old catalog.
+ const nextRevision='e'.repeat(40),nextCode=retainCode+'\n// next code-only fixture';
+ const nextPack={...retainPack,modules:{[module1121]:nextCode},bytes:Buffer.byteLength(nextCode),digest:hash(nextCode)};
+ const args20={...args19,input:{...args19.input,revision:nextRevision},before:lockAfter,
+  pack:nextPack,pins:{...args19.pins,sourceRevision:retainRevision,packageDigest:retainPack.digest,
+   activeNumber:20,versionCount:19,deploymentCount:18,activeVersionHash:lockActivated.versionHash,activeDeploymentHash:lockActivated.deploymentHash}};
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...args20,pins:{...args20.pins,participationLockSchemaDigest:undefined}}),/CATALOG/);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...args20,before:{...args20.before,schema:retainBefore.schema}}),/CATALOG/);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...args20,pins:{...args20.pins,activeVersionHash:'0'.repeat(64)}}),/ENTRY_ORDINARY_PRIOR/);
+ assert.equal(pub.prepareOffline1121RetainPreflight(args20).schemaDigest,lockPlan.afterDigest);
+
  const lockRolled={...args19.before,versions:lockCreated.versions,deployments:deps([di(19,retainDeployAt+1000,901),...lockHistory]),now:retainDeployAt+1000};
  assert.equal(pub.verifyOffline1121RetainActivation({plan:lockActivated.rollbackPlan,observation:lockRolled,notBefore:retainDeployAt}).activeVersion,19);
  const lockSource={runId:301,jobId:302,revision:retainRevision,activationAt:boundary1121,
