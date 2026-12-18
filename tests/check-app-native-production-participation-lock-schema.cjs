@@ -71,6 +71,40 @@ const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.quer
  const permit={activeNumber:schema.activeVersion,priorRevision:schema.activeRevision,priorVersionHash:schema.activeVersionHash,
   priorDeploymentHash:schema.activeDeploymentHash,targetHash:schema.targetHash,participationLockSchemaDigest:schema.afterDigest};
  assert.equal(participationLockScopeMatches(permit),true);
+ const {participationLockContinuityMatches,verifyParticipationLockV20Log}=require('../scripts/app-native-production-normal-execution.cjs');
+ const v20={...permit,runNumber:69,activeNumber:20,participationLockSchemaRunId:50292051683,participationLockSchemaJobId:155124657389,
+  priorRevision:'69c2e9a4440ca7ffc4bf0bf184baf47517d657b8',
+  priorVersionHash:'9092a9671d479e3d0cbaaaa629b46d08989f3ff5d1ed7cbb2815904f2bfce284',
+  priorDeploymentHash:'7ef304406e84540e314a1a3cc7c70c776f91949c30a7baedc1a40db7af866dc1',
+  priorPackageDigest:'c714698dc61e8403440ad3744d196e4dc56338c0ff477a74bbf5b05b12dfb152',
+  assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99'};
+ assert.equal(participationLockContinuityMatches(v20,'v16_ordinary'),true);
+ assert.equal(participationLockContinuityMatches({...v20,activeNumber:21,runNumber:70},'v16_ordinary'),true);
+ for(const x of [{runNumber:68},{activeNumber:19},{activeNumber:'20'},{participationLockSchemaRunId:1},{participationLockSchemaJobId:1},
+  {targetHash:'0'.repeat(64)},{participationLockSchemaDigest:'0'.repeat(64)},{priorVersionHash:'0'.repeat(64)},{priorDeploymentHash:'0'.repeat(64)},
+  {priorPackageDigest:'0'.repeat(64)},{assetDigest:'0'.repeat(64)},{priorRevision:'0'.repeat(40)}]){
+  assert.equal(participationLockContinuityMatches({...v20,...x},'v16_ordinary'),false,JSON.stringify(x));
+ }
+ for(const op of ['v16_ordinary_rollback','v16_ordinary_resume','v16_update',null])assert.equal(participationLockContinuityMatches(v20,op),false);
+ const activationAt='2026-12-16T15:00:00.000Z',pkg={packageDigest:v20.priorPackageDigest,assetDigest:v20.assetDigest};
+ const source={sourceVersionHash:permit.priorVersionHash,sourceDeploymentHash:permit.priorDeploymentHash};
+ const phase=(k,v)=>'PRODUCTION_NORMAL_EXECUTION_PHASE '+k+' '+JSON.stringify(v);
+ const final={state:'entry-1121-retain-update-verified',activeVersion:20,revision:v20.priorRevision,executionRevision:v20.priorRevision,sourceRevision:permit.priorRevision,
+  versionHash:v20.priorVersionHash,deploymentHash:v20.priorDeploymentHash,...pkg,activationAt,
+  versionCount:19,deploymentCount:18,surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:true,nrRefreshEnabled:true,unauthenticatedRefused:true,
+  cronConfigured:true,cronCount:3,versionUploads:1,deploymentPosts:1,configurationWrites:0,rowsWritten:0,retryAllowed:false};
+ const v20Rows=[phase('PUBLIC_UPLOAD_INTENT',{...source,...pkg,activationAt,intentAt:100}),
+  phase('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:v20.priorVersionHash}),
+  phase('V16_ORDINARY_DEPLOY_AUTHORIZED',{runId:50300805785,executionRevision:v20.priorRevision,applicationRevision:v20.priorRevision,
+   ...source,createdVersionHash:v20.priorVersionHash,...pkg,activationAt,intentAt:110}),
+  phase('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:v20.priorDeploymentHash}),
+  'PRODUCTION_1121_V16_RESULT '+JSON.stringify(final)];
+ const v20Trace=v20Rows.join('\n'),period={start:90,end:120};
+ assert.equal(verifyParticipationLockV20Log(v20Trace,period),true);
+ for(const bad of [v20Trace.replace('"schemaPreserved":true','"schemaPreserved":false'),v20Trace.replace('"rowsWritten":0','"rowsWritten":1'),
+  v20Rows.filter((_,i)=>i!==3).join('\n'),v20Trace+'\n'+v20Rows[4],v20Trace.replace('50300805785','50300805786'),
+  v20Trace+'\n'+phase('PUBLIC_STOP_NO_RETRY',{retryAllowed:false})])
+  assert.throws(()=>verifyParticipationLockV20Log(bad,period),/PARTICIPATION_LOCK_V20_LOG|ENTRY_1121_SOURCE_INTENT/);
  assert.equal(participationLockScopeMatches({...permit,priorDeploymentHash:(schema.activeDeploymentHash[0]==='0'?'1':'0')+schema.activeDeploymentHash.slice(1)}),false);
  assert.equal(participationLockScopeMatches({...permit,participationLockSchemaDigest:'0'.repeat(64)}),false);
  assert.equal(participationLockScopeMatches({...permit,targetHash:'0'.repeat(64)}),false);
