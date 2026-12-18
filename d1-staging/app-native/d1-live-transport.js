@@ -13,13 +13,13 @@
  const validOp=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
  function journal(){
   const raw=localStorage.getItem(key);if(raw===null)return null;const p=JSON.parse(raw);
-  if(!p||!validId(p.practiceId)||!validOp(p.operationId)||!['add','confirm','edit','delete'].includes(p.action)||(p.action==='add'?Object.keys(p).length!==3:Object.keys(p).length!==4||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<1))throw unknown();
+  if(!p||!validId(p.practiceId)||!validOp(p.operationId)||!['add','confirm','edit','delete','participation-lock'].includes(p.action)||(p.action==='add'?Object.keys(p).length!==3:Object.keys(p).length!==4||!Number.isSafeInteger(p.expectedVersion)||p.expectedVersion<1))throw unknown();
   return p;
  }
  const pending=()=>{try{return !!journal();}catch{return true;}};
  const same=(a,b)=>a&&b&&a.action===b.action&&a.practiceId===b.practiceId&&a.operationId===b.operationId&&a.expectedVersion===b.expectedVersion;
  function clear(p){if(!same(journal(),p))throw unknown();localStorage.removeItem(key);}
- function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true)&&(p.action!=='delete'||v.archived===true);}
+ function receipt(v,p){return v&&v.practiceId===p.practiceId&&v.action===p.action&&v.version===(p.action==='add'?1:p.expectedVersion+1)&&(p.action!=='confirm'||v.ledgerCreated===true)&&(p.action!=='delete'||v.archived===true)&&(p.action!=='participation-lock'||typeof v.participationLocked==='boolean');}
  async function request(path,body){
   const observer=path.startsWith('developer/')?null:performanceObserver,started=observer?performance.now():0;let success=false;
   const access=path==='auth/session'?w.SMD1AccessSignal?.claim():null;
@@ -49,7 +49,7 @@
  async function change(body){
   if(pending())throw unknown();
   const {action,operationId,practiceId,expectedVersion,...fields}=body;
-  if(!['add','confirm','edit','delete'].includes(action)||!validId(practiceId)||!validOp(operationId)||(action!=='add'&&(!Number.isSafeInteger(expectedVersion)||expectedVersion<1))||(action==='confirm'&&Object.keys(fields).length)||(action==='delete'&&(Object.keys(fields).length!==1||typeof fields.previewToken!=='string'||!/^[a-f0-9]{64}$/.test(fields.previewToken))))throw error('未接続の操作です。','D1_UNSUPPORTED');
+  if(!['add','confirm','edit','delete','participation-lock'].includes(action)||!validId(practiceId)||!validOp(operationId)||(action!=='add'&&(!Number.isSafeInteger(expectedVersion)||expectedVersion<1))||(action==='confirm'&&Object.keys(fields).length)||(action==='participation-lock'&&(Object.keys(fields).length!==1||typeof fields.participationLocked!=='boolean'))||(action==='delete'&&(Object.keys(fields).length!==1||typeof fields.previewToken!=='string'||!/^[a-f0-9]{64}$/.test(fields.previewToken))))throw error('未接続の操作です。','D1_UNSUPPORTED');
   const a=await actor();if(action==='delete'&&!a.scheduleDeleteAvailable)throw error('この機能はD1移行中です。','D1_UNSUPPORTED');const p={action,operationId,practiceId,...(action!=='add'?{expectedVersion}:{})};
   if(journal())throw unknown();localStorage.setItem(key,JSON.stringify(p));
   try{
