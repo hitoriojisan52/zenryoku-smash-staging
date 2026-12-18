@@ -1,6 +1,6 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1154 参加者ロック**：[機能PR #1155](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1155)・[検証DB #1156](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1156)。対象・評価・保全は[記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1154)。検証済み。追補はロック欄をボタン直上へ移動するだけ。本番不可。
+- **#1154 参加者ロック**：[機能PR #1155](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1155)・[検証DB #1156](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1156)。対象・評価・保全は[記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1154)。動作実機OK。追補はボタンと同じ行の左端。本番不可。
 
 - **#1150 忖度モード**：本番 V19 反映・実機 OK・完了。[Issueと証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)。旧実行は再送しない。
 
