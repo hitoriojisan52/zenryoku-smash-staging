@@ -1,11 +1,10 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
-- **#1150 忖度モード**：[仕様・履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)・[#1151](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1151)・[チェック欄配置 #1152](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1152)。検証版 `bd671cac1765e64b23a6aa4519859925d3acf3bb` 配備済み。12/18 01:28 JST の要望で「対戦表削除」を先行生成数の次の最下行、左の「忖度モード □」と同じ行の右へ移す。Dot追補 `fix/1150-delete-button-settings-row`・実装 `12d4d151ddad3f71118aaef4f0f304501ccdffc3`。操作・削除確認・権限・ポイント・保存は変更しない。CI・検証配備後に最下行のみ確認。本番禁止。
+- **#1150 忖度モード**：本番 V19 反映・実機 OK・完了。[Issueと証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1150)。旧実行は再送しない。
 
-- **#1144 個人情報設定・権限切替**：[承認・証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)・[#1145](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1145) 個人情報＝実機合格。権限切替 #1146 検証配備済、本人実機で起動停止。[#1148 GEN6](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1148) 基準 b0f5af5、hidden起動停止再現・初回復帰/ブラウザコード分離、個人情報・CSP・認証/権限/DB/監査/LINE/UI維持。CI/独立差分評価→検証配備→実機確認。本番禁止。
+- **#1144 個人情報設定・権限切替**：本番 V18・実機2項目 OK・完了。[Issueと証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144)。本番#64停止から#65で復旧。旧run/permitは再使用禁止。
 
-- **#1144 本番復旧（GEN11、上記初回検証記録より新しい）**：[検証実機合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7796390184)、[別途本番反映承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7797093987)、[本番#64停止証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7797620848)。検証済みアプリは固定 `407a8b36627e079f91754b173c83bc089a43aff7`。本番は未反映。#64は候補アップロード応答後に予備枠判定で停止、元runとpermitの再送禁止。[#1149](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1149)は前回#62と今回#64のログ順の違いだけを扱う復旧実行器。旧版・候補の実照合、CI、固定HEAD独立評価、独立保全、本人単回認可を維持。実行結果、担当、次の手順は[GEN11](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1144#issuecomment-7797737435)と最新Issueを優先。業務コード・本番環境の追加変更なし。
-
+- [上記2案件の整理前の原文・対象版・復旧履歴](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/832f226eba74da5dfc97c81c9a2bcb2ff19575e8/docs/ACTIVE_TASK.md#L3-L7)。
 [整理直前の固定索引][active-before]に全承認・対象SHA・状態・保護条件・証跡を原文のまま保存。各項目の行番号を手がかりに原記録を参照し、未統合PRと最新Issueの承認・次の操作を照合する。
 
 - **#789 独立AI評価の起動失念対策**：必読AGENTS.md・[継続ポリシー](DEVELOPMENT_CONTINUITY_POLICY.md)・再開テンプレート。既存PRコメント `@codex review` を利用し、対象SHA・bot状態・重複を確認。[#1147](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1147)。
