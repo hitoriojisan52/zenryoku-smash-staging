@@ -890,20 +890,60 @@ function verifyParticipationLockSchemaReleaseLog(log){
   !pos(d.apiCalls)||d.apiCalls>60)fail('PARTICIPATION_LOCK_SCHEMA_LOG');
  return p.afterDigest;
 }
+// #1154: reuse only the exact completed DB receipt across the approved
+// release-check repair. Do not accept app, workflow, or schema changes.
+const participationLockRepair=Object.freeze({
+ revision:'91f4c9b56c940450ea66158085865af4da8cb3c5',runId:50292051683,jobId:155124657389,runNumber:77,
+ files:Object.freeze(['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs','docs/ACTIVE_TASK.md'])
+});
+function participationLockScopeMatches(p){
+ // Read the same V19 pins that the completed, separately authorized DDL used.
+ // Lazy import: the schema executor uses this module's rate-limit helpers.
+ const w=participationLockRepair;
+ const a=require('./app-native-production-receipt-schema-execution.cjs').lock.scopeFor(w.revision,w.runNumber);
+ return p?.activeNumber===a.activeVersion&&p.priorRevision===a.activeRevision&&p.priorVersionHash===a.activeVersionHash&&
+  p.priorDeploymentHash===a.activeDeploymentHash&&p.targetHash===a.targetHash&&p.participationLockSchemaDigest===a.afterDigest;
+}
+function participationLockRepairCompare(c,revision){
+ const w=participationLockRepair;
+ return sha40(revision)&&c?.status==='ahead'&&c.behind_by===0&&[1,2].includes(c.ahead_by)&&
+  c.total_commits===c.ahead_by&&c.base_commit?.sha===w.revision&&c.merge_base_commit?.sha===w.revision&&
+  Array.isArray(c.commits)&&c.commits.length===c.total_commits&&c.commits.at(-1)?.sha===revision&&
+  Array.isArray(c.files)&&c.files.length===w.files.length&&w.files.every(name=>
+   c.files.filter(f=>f.filename===name&&f.status==='modified'&&!f.previous_filename).length===1);
+}
+function participationLockRecoveryWitnessMatches(log,p){
+ if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024)return false;
+ const prefix='PRODUCTION_PARTICIPATION_LOCK_SCHEMA_PHASE RECOVERY_POINT_VERIFIED ';
+ const marks=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,'')).filter(l=>l.startsWith(prefix));
+ if(marks.length!==1)return false;
+ let v;try{v=entryLogJson(marks[0].slice(prefix.length))}catch{return false}
+ const w=participationLockRepair, a=require('./app-native-production-receipt-schema-execution.cjs').lock.scopeFor(w.revision,w.runNumber);
+ return participationLockScopeMatches(p)&&v?.activeVersion===a.activeVersion&&v.activeRevision===a.activeRevision&&v.activeVersionHash===a.activeVersionHash&&
+  v.activeDeploymentHash===a.activeDeploymentHash&&v.catalogDigest===a.beforeDigest&&v.planDigest===a.planDigest&&hex64(v.bookmarkDigest);
+}
 async function proveParticipationLockSchemaRelease({get,fetcher,token,scope,approved,runId}){
  const schemaRun=scope.participationLockSchemaRunId,schemaJob=scope.participationLockSchemaJobId;
- const schemaRevision=scope.sourceExecutionRevision??scope.revision;
+ const releaseRevision=scope.sourceExecutionRevision??scope.revision;
+ const fixedReceipt=schemaRun===participationLockRepair.runId&&schemaJob===participationLockRepair.jobId;
+ const schemaRevision=fixedReceipt?participationLockRepair.revision:releaseRevision;
+ if(fixedReceipt&&releaseRevision!==schemaRevision){
+  if(!sha40(releaseRevision))fail('PARTICIPATION_LOCK_REPAIR_DIFF');
+  const c=await get('/compare/'+schemaRevision+'...'+releaseRevision,'PARTICIPATION_LOCK_REPAIR_DIFF');
+  if(!participationLockRepairCompare(c,releaseRevision))fail('PARTICIPATION_LOCK_REPAIR_DIFF');
+ }
  const a=await get('/actions/runs/'+schemaRun,'PARTICIPATION_LOCK_SCHEMA_RUN');
  const b=await get('/actions/jobs/'+schemaJob,'PARTICIPATION_LOCK_SCHEMA_JOB');
  const start=Date.parse(a?.created_at),js=Date.parse(b?.started_at),je=Date.parse(b?.completed_at),end=Date.parse(a?.updated_at);
- if(a?.id!==schemaRun||schemaRun===runId||a.workflow_id!==participationLockWorkflowId||a.run_attempt!==1||
+ if(a?.id!==schemaRun||schemaRun===runId||a.workflow_id!==participationLockWorkflowId||a.run_attempt!==1||(fixedReceipt&&a.run_number!==participationLockRepair.runNumber)||
   a.head_sha!==schemaRevision||a.head_branch!=='main'||a.event!=='workflow_dispatch'||![participationLockWorkflow,participationLockWorkflow+'@main',participationLockWorkflow+'@refs/heads/main'].includes(a.path)||
   a.status!=='completed'||a.conclusion!=='success'||a.actor?.id!==ownerId||a.triggering_actor?.id!==ownerId||a.repository?.id!==repositoryId||a.head_repository?.id!==repositoryId||
   b?.id!==schemaJob||b.run_id!==schemaRun||(b.run_attempt!==undefined&&b.run_attempt!==1)||b.name!=='prepare_participation_lock_schema'||
   b.head_sha!==schemaRevision||b.status!=='completed'||b.conclusion!=='success'||![start,js,je,end,approved].every(Number.isFinite)||!(start<=js&&js<=je&&je<=end&&end<=approved))
   fail('PARTICIPATION_LOCK_SCHEMA_EVIDENCE');
  const log=await readPublicPushStageLog({fetcher,token,jobId:schemaJob});
- if(log.requestedJobId!==schemaJob||verifyParticipationLockSchemaReleaseLog(log.content)!==scope.participationLockSchemaDigest)
+ if(log.requestedJobId!==schemaJob||verifyParticipationLockSchemaReleaseLog(log.content)!==scope.participationLockSchemaDigest||
+  (fixedReceipt&&!participationLockRecoveryWitnessMatches(log.content,scope)))
   fail('PARTICIPATION_LOCK_SCHEMA_EVIDENCE');
 }
 async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={},publicMode,v14Operation,connected=false){
@@ -958,10 +998,8 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    }
    const lockFields=['participationLockSchemaRunId','participationLockSchemaJobId','participationLockSchemaDigest'];
    if(lockFields.some(k=>Object.hasOwn(p,k))){
-    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||p.activeNumber!==19||p.priorRevision!=='832f226eba74da5dfc97c81c9a2bcb2ff19575e8'||
-      p.priorVersionHash!=='d3e8a6ad5ce7780c64e36951eed52b80cb017f92d6fb33590279f5532a41e731'||p.priorDeploymentHash!=='7e0f6e813cc789a31cd12282fa1271f91f82f3ae037256f3f2ba240f9437b8c5'||
-      !pos(p.participationLockSchemaRunId)||!pos(p.participationLockSchemaJobId)||
-      p.participationLockSchemaDigest!==require('./app-native-production-participation-lock-schema.cjs').participationLockPlan().afterDigest)
+    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||!participationLockScopeMatches(p)||
+      !pos(p.participationLockSchemaRunId)||!pos(p.participationLockSchemaJobId))
      fail('PARTICIPATION_LOCK_SCHEMA_SCOPE');
     for(const k of lockFields)approvalScope[k]=p[k];
    }
@@ -3366,4 +3404,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,verifyRetainResumeDeployLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
-Object.assign(module.exports,{v14MatchRuntimePins,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
+Object.assign(module.exports,{v14MatchRuntimePins,participationLockRecoveryWitnessMatches,participationLockScopeMatches,participationLockRepairCompare,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});

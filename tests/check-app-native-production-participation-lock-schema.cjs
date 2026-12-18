@@ -64,4 +64,33 @@ const fakeAck=db=>({success:true,result:[{success:true,results:db.prepare(p.quer
  delete ack.result[1].meta.rows_written;
  assert.throws(()=>verifyParticipationLockAck(ack,reserve),/DDL_ACK/);
 }
+{
+ const {participationLockRecoveryWitnessMatches,participationLockScopeMatches,participationLockRepairCompare}=require('../scripts/app-native-production-normal-execution.cjs');
+ const base='91f4c9b56c940450ea66158085865af4da8cb3c5',head='a'.repeat(40);
+ const schema=require('../scripts/app-native-production-receipt-schema-execution.cjs').lock.scopeFor(base,77);
+ const permit={activeNumber:schema.activeVersion,priorRevision:schema.activeRevision,priorVersionHash:schema.activeVersionHash,
+  priorDeploymentHash:schema.activeDeploymentHash,targetHash:schema.targetHash,participationLockSchemaDigest:schema.afterDigest};
+ assert.equal(participationLockScopeMatches(permit),true);
+ assert.equal(participationLockScopeMatches({...permit,priorDeploymentHash:(schema.activeDeploymentHash[0]==='0'?'1':'0')+schema.activeDeploymentHash.slice(1)}),false);
+ assert.equal(participationLockScopeMatches({...permit,participationLockSchemaDigest:'0'.repeat(64)}),false);
+ assert.equal(participationLockScopeMatches({...permit,targetHash:'0'.repeat(64)}),false);
+ const witness={activeVersion:schema.activeVersion,activeRevision:schema.activeRevision,activeVersionHash:schema.activeVersionHash,
+  activeDeploymentHash:schema.activeDeploymentHash,catalogDigest:schema.beforeDigest,planDigest:schema.planDigest,bookmarkDigest:'9'.repeat(64)};
+ const trace=v=>'2026-12-18T12:10:05.4178299Z PRODUCTION_PARTICIPATION_LOCK_SCHEMA_PHASE RECOVERY_POINT_VERIFIED '+JSON.stringify(v);
+ assert.equal(participationLockRecoveryWitnessMatches(trace(witness),permit),true);
+ assert.equal(participationLockRecoveryWitnessMatches(trace({...witness,activeDeploymentHash:'0'.repeat(64)}),permit),false);
+ assert.equal(participationLockRecoveryWitnessMatches(trace({...witness,catalogDigest:'0'.repeat(64)}),permit),false);
+ assert.equal(participationLockRecoveryWitnessMatches(trace(witness)+'\n'+trace(witness),permit),false);
+ const files=['scripts/app-native-production-normal-execution.cjs','tests/check-app-native-production-participation-lock-schema.cjs','docs/ACTIVE_TASK.md'].map(filename=>({filename,status:'modified'}));
+ const c={status:'ahead',behind_by:0,ahead_by:1,total_commits:1,base_commit:{sha:base},
+  merge_base_commit:{sha:base},commits:[{sha:head}],files};
+ assert.equal(participationLockRepairCompare(c,head),true);
+ assert.equal(participationLockRepairCompare({...c,ahead_by:2,total_commits:2,commits:[{sha:'b'.repeat(40)},{sha:head}]},head),true);
+ assert.equal(participationLockRepairCompare({...c,behind_by:1},head),false);
+ assert.equal(participationLockRepairCompare({...c,merge_base_commit:{sha:'b'.repeat(40)}},head),false);
+ assert.equal(participationLockRepairCompare({...c,commits:[{sha:'b'.repeat(40)}]},head),false);
+ assert.equal(participationLockRepairCompare({...c,files:[...files,{filename:'d1-staging/app-native/schedule-participation-lock.mjs',status:'modified'}]},head),false);
+ assert.equal(participationLockRepairCompare({...c,files:[files[0],{...files[1],status:'renamed',previous_filename:'other'},files[2]]},head),false);
+ assert.equal(participationLockRepairCompare({...c,files:[files[0],files[0],files[2]]},head),false);
+}
 console.log('PASS #1154 production catalog delta, default-off, legacy insert, replay/drift rejection and SQLite rollback');
