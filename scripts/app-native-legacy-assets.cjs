@@ -374,7 +374,7 @@ const scheduleShareUiEdits=[
 const usabilityUiEdits=[
  ["const D1_STANDARD_PATH=['/d1-app/live.html','/d1-app/liff/live.html'].includes(location.pathname);","const D1_STANDARD_PATH=['/d1-app/live.html','/d1-app/liff/live.html','/d1-app/liff/access.html'].includes(location.pathname);"],
  ['function renderScheduleMaster_(){','function renderScheduleMaster_(){\n window.SMD1LocalUI?.schedule(SC.rows,$("scheduleMonth").value);'],
- [' if(!PM.people.length){',' const visible=window.SMD1LocalUI.participantFilter($("participantTabs"),PM.people,renderParticipantManager_);\n if(!visible.length){'],
+ [' if(!PM.people.length){',' window.SMD1LocalUI.sizeParticipantNumbers(list,PM.people);\n const visible=window.SMD1LocalUI.participantFilter($("participantTabs"),PM.people,renderParticipantManager_);\n if(!visible.length){'],
  [" if(!visible.length){"," if(window.SMD1ProxyAttendance?.sync({practiceId:PM.practiceId,available:!blocked&&PM.practices.some(p=>p.practiceId===PM.practiceId&&p.date>=today()),refresh:renderParticipantManager_,reload:isCurrent=>loadParticipants_(isCurrent,true)}))return;\n if(!visible.length){"],
  [' for(const p of PM.people){',' for(const p of visible){'],
  ["empty.textContent='この開催日の回答データはありません。';","empty.textContent='該当する回答はありません。';"],
@@ -387,7 +387,12 @@ const usabilityUiEdits=[
  ["    ['edit','修正','participant-btn-edit'],\n    ['delete','削除','participant-btn-delete']","    ['delete','削除','participant-btn-delete']"],
  // Reuse the LIFF roster header and keep management-only details/actions.
  ["  const card=document.createElement('div');card.className='participant-card-item';\n  const head=document.createElement('div');head.className='participant-card-title';\n  const person=document.createElement('span');person.className='participant-card-person';\n  const name=document.createElement('span');name.className='participant-card-name';\n  name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;\n  const category=document.createElement('span');category.className='participant-card-category';\n  category.textContent=PM_CATEGORIES[p.category]||p.category;\n  person.append(name,category);\n  const attending=document.createElement('span');\n  attending.className='participant-card-attendance '+(p.attending?'is-attending':'is-absent');\n  attending.textContent=p.attending?'参加':'欠席';\n  head.append(person,attending);","  const card=window.SMD1LocalUI.participantCard(p,PM_CATEGORIES[p.category]||p.category);"],
- ["content.append(info,actions);card.append(head,content);list.append(card);","content.append(info,actions);window.SMD1LocalUI.participantManagementDetails(card,content);const detail=card.querySelector('details'),note=info.querySelector('.participant-card-memo');if(note)detail.querySelector('summary').append(note);detail.addEventListener('toggle',()=>{if(!detail.isConnected)return;if(!detail.open){if(detail.contains($('participantEditForm')))restoreParticipantEditor_();return;}if(!blocked){restoreParticipantEditor_();openParticipantEditor_(p,content,actions);}});list.append(card);"],
+ [`  if(p.memo){
+   const note=document.createElement('div');note.className='participant-card-memo';
+   note.textContent='📝 '+p.memo;info.append(note);
+  }
+  const actions=document.createElement('div');actions.className='participant-card-buttons';`,"  const actions=document.createElement('div');actions.className='participant-card-buttons';"],
+ ["content.append(info,actions);card.append(head,content);list.append(card);","content.append(info,actions);window.SMD1LocalUI.participantManagementDetails(card,content);const detail=card.querySelector('details');detail.addEventListener('toggle',()=>{if(!detail.isConnected)return;if(!detail.open){if(detail.contains($('participantEditForm')))restoreParticipantEditor_();return;}if(!blocked){restoreParticipantEditor_();openParticipantEditor_(p,content,actions);}});list.append(card);"],
  ["if(!raw)return '未記録';","if(!raw)return '－';"],
  ["test(value)?value:'未記録';","test(value)?value:'－';"],
  ["registered.textContent='📅 登録日：'+displayDate(p.registeredAt);","registered.textContent='登録日時：'+displayDate(p.registeredAt)+' ／ 登録者：'+(p.registeredByName||'－');"],
@@ -988,7 +993,7 @@ function filterMatchPeople_(){`);
   <div class="modal-actions"><button id="d1ProxyAttendanceCancel" type="button" class="btn-outline">キャンセル</button><button id="d1ProxyAttendanceSave" type="submit" class="btn-green" disabled>登録</button></div>
  </form>
 </section>`);
- assets['stage-ui.css']+='\n.native-participant-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}.native-participant-search-row>button{white-space:nowrap}.stage-ui #participantDialog .native-participant-management-details>summary{flex-wrap:wrap}.stage-ui #participantDialog summary>.participant-card-memo{order:1;flex:0 0 100%;overflow-wrap:anywhere}.stage-ui #d1ProxyAttendancePanel{min-height:0;overflow:auto}.stage-ui #d1ProxyAttendancePanel[hidden],.stage-ui #participantDialog #participantCards[hidden]{display:none!important}';
+ assets['stage-ui.css']+='\n.native-participant-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}.native-participant-search-row>button{white-space:nowrap}.stage-ui #d1ProxyAttendancePanel{min-height:0;overflow:auto}.stage-ui #d1ProxyAttendancePanel[hidden],.stage-ui #participantDialog #participantCards[hidden]{display:none!important}';
  assets['stage-ui.css']+='\n.stage-ui .native-roster-search{width:100%;min-width:0;box-sizing:border-box;min-height:40px;margin:4px 0;padding:6px 10px}.stage-ui .native-participant-management-details>summary{display:flex;align-items:center;cursor:pointer;gap:5px;min-height:40px}.stage-ui .native-participant-management-details>summary::after{content:"▾";flex:none;color:#1768a6}.stage-ui .native-participant-management-details[open]>summary::after{transform:rotate(180deg)}.stage-ui .native-participant-management-details>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}';
  // Initialize only the dedicated controls, keeping former handlers and
  // state for the existing archive screens.

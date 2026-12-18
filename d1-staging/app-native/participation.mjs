@@ -59,6 +59,17 @@ function checkAttendance(a){
 // persistent cache, schema change or relaxed authorization is required.
 // Membership prefilter avoids joining every historical audit to every scoped key; the audit scan itself remains.
 const historyJoin=(scope,management=false)=>" LEFT JOIN (WITH scoped AS MATERIALIZED (SELECT a.practice_id||'|'||a.participant_id AS target_id,a.participant_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE "+scope+"), grouped AS MATERIALIZED (SELECT s.target_id,s.participant_id,MIN(o.timestamp_raw) FILTER (WHERE (o.operation='attendance.submit' AND o.actor_member_id=s.participant_id OR o.operation='attendance.proxy')) AS first_report,MAX(o.timestamp_raw) FILTER (WHERE (o.operation='attendance.submit' AND o.actor_member_id=s.participant_id OR o.operation='attendance.proxy')) AS last_report,MAX(o.rowid) AS latest_id FROM operation_audit o CROSS JOIN scoped s ON s.target_id=o.target_id WHERE o.operation IN ('attendance.submit','attendance.proxy','participant.change') AND o.target_id IN (SELECT target_id FROM scoped) GROUP BY s.target_id,s.participant_id) SELECT g.*,o.result_json"+(management?",o.rowid AS event_id,o.timestamp_raw AS event_at,o.actor_member_id AS event_actor,o.operation AS event_operation":"")+" FROM grouped g JOIN operation_audit o ON o.rowid=g.latest_id) hist ON hist.target_id=a.practice_id||'|'||a.participant_id AND hist.participant_id=a.participant_id";
+// A version-bound receipt distinguishes an explicit future absence from undecided
+// without guessing from the attendance boolean or looking across registrations.
+const latestAttendanceDecision=target=>"SELECT o.rowid FROM operation_audit o WHERE o.target_id="+target+" AND o.operation IN ('attendance.submit','attendance.proxy','participant.change') ORDER BY o.rowid DESC LIMIT 1";
+function priorSelfReportStatus(old,decision,practiceDate,today){
+ if(old.attending===1)return 'attend';
+ if(practiceDate<=today)return 'absent';
+ let a;try{a=JSON.parse(decision?.result_json).response;}catch{return null;}
+ if(a?.version!==old.version||a.attending!==false)return null;
+ if(a.attendanceStatus==='undecided')return a.autoAbsentOn===practiceDate?'undecided':null;
+ return a.attendanceStatus==='absent'?'absent':null;
+}
 const historyStamps="hist.first_report,hist.last_report";
 const historyUndecided="(CASE WHEN json_extract(hist.result_json,'$.response.attendanceStatus')='undecided' AND json_extract(hist.result_json,'$.response.version')=a.version AND json_extract(hist.result_json,'$.response.autoAbsentOn')=p.practice_date THEN 1 ELSE 0 END)=1 AND a.attending=0 AND a.category<>'visitor'";
 // Undecided is an explicit, version-bound decision in the atomic attendance receipt.
@@ -213,6 +224,8 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  const categoryChanged=category!==(old?.category||'member'),needsDuty=categoryChanged&&(category==='duty'||old?.category==='duty');
  if(categoryChanged&&payment?.completed===1)fail('conflict','PAID_CATEGORY');
  if(categoryChanged&&needsDuty&&m.can_manage!==1)fail('conflict','DUTY_CATEGORY');
+ const decision=old?await q(db,"SELECT rowid,result_json FROM operation_audit WHERE rowid=("+latestAttendanceDecision('?')+")",target).first():null;
+ const transition=old?{from:priorSelfReportStatus(old,decision,p.practice_date,today),memoChanged:old.remark!==b.memo,categoryChanged}:null;
  const delta=payment?.completed===1&&!b.attending?-nativeFee(old.category,p.hours):0;
  const plan=await planLedgerDelta(db,p,delta);
  const version=old?old.version+1:0,action=old?'edit':'create',response={operationId:b.operationId,practiceId:b.practiceId,participantId:m.member_id,version,attending:b.attending,memo:b.memo,action,reportedAt:at,attendanceStatus:status,...(hasCategory?{category}:{}),...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})};
@@ -221,6 +234,7 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  if(old){
   statements.push(guard(db,"EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=? AND version=? AND category=? AND display_name=? AND name_kana=? AND attending=? AND remark=? AND registered_by_member_id IS ?) AND (SELECT COUNT(*) FROM payments WHERE practice_id=? AND participant_id=?)=?",
    b.practiceId,m.member_id,old.version,old.category,old.display_name,old.name_kana,old.attending,old.remark,old.registered_by_member_id,b.practiceId,m.member_id,payment?1:0));
+  statements.push(guard(db,"("+latestAttendanceDecision('?')+") IS ?",target,decision?.rowid??null));
   if(payment)statements.push(guard(db,"EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=? AND completed=? AND version=? AND updated_by_member_id IS ? AND updated_at_raw IS ?)",b.practiceId,m.member_id,payment.completed,payment.version,payment.updated_by_member_id,payment.updated_at_raw));
   add("INSERT INTO participant_action_archive(operation_id,practice_id,participant_id,action,before_json,created_at_raw,actor_member_id,status) VALUES(?,?,?,'edit',?,?,?,'completed')",b.operationId,b.practiceId,m.member_id,JSON.stringify({schema:1,attendance:old,payment:payment||null,ledgerBefore:plan.before,delta,ledgerChanges:plan.changes}),at,m.member_id);one();
   add("UPDATE attendances SET display_name=?,name_kana=?,category=?,attending=?,remark=?,version=? WHERE practice_id=? AND participant_id=? AND version=?",m.display_name,m.name_kana||old.name_kana,category,b.attending?1:0,b.memo,version,b.practiceId,m.member_id,old.version);one();
@@ -230,7 +244,7 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
   statements.push(guard(db,"NOT EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=?)",b.practiceId,m.member_id,b.practiceId,m.member_id));
   add("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,?,?,?,0,?)",b.practiceId,m.member_id,m.display_name,m.name_kana,category,b.attending?1:0,b.memo,m.member_id);one();
  }
- add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.submit',?,?,?,?)",b.operationId,m.member_id,at,target,JSON.stringify({requestHash:hash,response}));one();
+ add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.submit',?,?,?,?)",b.operationId,m.member_id,at,target,JSON.stringify({requestHash:hash,response,...(transition?{attendanceTransition:transition}:{})}));one();
  await batch(db,statements,true);
  return done(response);
 }
