@@ -504,20 +504,19 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    return json(200,v);
   }
   const managedProxy=[P+'participant/add-candidates',P+'participant/add',P+'participant/add-lookup'].includes(path);
-  if(managedProxy||[P+'developer/attendance-candidates',P+'developer/attendance-add',P+'developer/attendance-lookup'].includes(path)){
-   if((!managedProxy&&!c.developerEnabled)||!c.membersEnabled||!c.participationEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
+  if(managedProxy){
+   if(!c.membersEnabled||!c.participationEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
    if(req.method!=='POST')deny(405,'method_not_allowed');requireApi(req,c,true);
-   const s=await session(req,c,clock,true),writing=path.endsWith('/add')||path.endsWith('-add');
+   const s=await session(req,c,clock,true),writing=path.endsWith('/add');
    const allowed=async x=>{
     if(x.source!=='liff')return false;
-    if(!managedProxy)return developerAuthorized(c.db,x.sub,x.memberBinding);
     const row=await one(c,"SELECT m.member_id FROM members m WHERE m.line_user_id=? AND m.active=1 AND (m.is_admin=1 OR "+effectiveDutySql(c.pinAuthorityEnabled===true)+")",x.sub);
     return !!row&&row.member_id===x.memberBinding;
    };
    if(!await allowed(s))deny(403,'forbidden');
-   const body=await readBody(req,2048),db=sessionBoundDb(c,s,clock,false,!managedProxy);
+   const body=await readBody(req,2048),db=sessionBoundDb(c,s,clock);
    const action=writing?addProxyAttendance:path.endsWith('-lookup')?lookupProxyAttendance:readProxyAttendanceCandidates;
-   const value=await action({db,verifiedLineSubject:s.sub,body,developerEnabled:c.developerEnabled,auditHmacKey:c.auditKey,now:clock()},managedProxy);
+   const value=await action({db,verifiedLineSubject:s.sub,body,developerEnabled:c.developerEnabled,auditHmacKey:c.auditKey,now:clock()},true);
    try{const after=await session(req,c,clock,true);if(after.sh!==s.sh||after.sub!==s.sub||after.memberBinding!==s.memberBinding||!await allowed(after))deny(403,'forbidden');}catch{deny(writing?503:403,writing?'result_unknown':'forbidden');}
    return json(200,value);
   }

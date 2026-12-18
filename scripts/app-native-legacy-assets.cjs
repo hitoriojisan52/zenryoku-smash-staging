@@ -378,6 +378,8 @@ const usabilityUiEdits=[
  [" const visible=window.SMD1LocalUI.participantFilter", " if(window.SMD1ProxyAttendance?.sync({practiceId:PM.practiceId,available:!blocked&&PM.practices.some(p=>p.practiceId===PM.practiceId&&p.date>=today()),refresh:renderParticipantManager_,reload:loadParticipants_}))return;\n const visible=window.SMD1LocalUI.participantFilter"],
  [' for(const p of PM.people){',' for(const p of visible){'],
  ["empty.textContent='この開催日の回答データはありません。';","empty.textContent='該当する回答はありません。';"],
+ ["対戦表がある日程は修正・削除できません","対戦表の履歴保存が完了するまで修正・削除できません"],
+ ["$('participantDeleteText').textContent=p.name+'さんの回答行を本当に削除しますか？'+\n  (p.collectionCompleted?'集金・帳簿残金も更新されます。':'');","$('participantDeleteText').textContent=p.name+'さんの回答と備考を削除しますか？ 作成済みの対戦表には反映されません。';"],
  ["btn.disabled=blocked||(action==='delete'&&isVisitorParticipant_(p));","btn.disabled=blocked||(action==='delete'&&(isVisitorParticipant_(p)||p.collectionCompleted));"],
  ["if(action==='delete'&&isVisitorParticipant_(p))","if(action==='delete'&&p.collectionCompleted)btn.title='集金済みの回答は削除できません';\n   if(action==='delete'&&isVisitorParticipant_(p))"],
  ["if(PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p))return;","if(PM.uncertain||PM.financeLocked||PM.matchLocked||isVisitorParticipant_(p)||p.collectionCompleted)return;"],
@@ -391,6 +393,8 @@ const usabilityUiEdits=[
  ["test(value)?value:'未記録';","test(value)?value:'－';"],
  ["registered.textContent='📅 登録日：'+displayDate(p.registeredAt);","registered.textContent='登録日時：'+displayDate(p.registeredAt)+' ／ 登録者：'+(p.registeredByName||'－');"],
  ["updated.textContent='🕒 更新日：'+\n   (!p.updatedAt?'未記録':p.updatedAt===p.registeredAt?'未更新':displayDate(p.updatedAt));","updated.textContent='更新日時：'+displayDate(p.updatedAt)+' ／ 更新者：'+(p.updatedByName||'－');"],
+ ["action:'edit',expectedVersion:p.version,name,nameKana,","action:'edit',expectedVersion:p.version,...(p.registrationId?{registrationId:p.registrationId}:{}),name,nameKana,"],
+ ["action:'delete',practiceId:p.practiceId,participantId:p.participantId,\n    expectedVersion:p.version});","action:'delete',practiceId:p.practiceId,participantId:p.participantId,\n    expectedVersion:p.version,...(p.registrationId?{registrationId:p.registrationId}:{})});"],
  ["function openParticipantEditor_(p){","function openParticipantEditor_(p,content,actions){"],
  [" dialog('participantEditDialog');"," content.insertBefore($('participantEditForm'),actions);"],
  [" close('participantEditDialog');PM.editing=null;"," restoreParticipantEditor_(); // Saved inline editor."],
@@ -985,7 +989,7 @@ function filterMatchPeople_(){`);
   <div class="modal-actions"><button id="d1ProxyAttendanceCancel" type="button" class="btn-outline">キャンセル</button><button id="d1ProxyAttendanceSave" type="submit" class="btn-green" disabled>登録</button></div>
  </form>
 </section>`);
- assets['stage-ui.css']+='\n.native-participant-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}.native-participant-search-row>button{white-space:nowrap}.stage-ui #participantDialog .native-participant-management-details>summary{flex-wrap:wrap}.stage-ui #participantDialog summary>.participant-card-memo{order:1;flex:0 0 100%;overflow-wrap:anywhere}.stage-ui #d1ProxyAttendancePanel{min-height:0;overflow:auto}.stage-ui #d1ProxyAttendancePanel[hidden]{display:none}';
+ assets['stage-ui.css']+='\n.native-participant-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}.native-participant-search-row>button{white-space:nowrap}.stage-ui #participantDialog .native-participant-management-details>summary{flex-wrap:wrap}.stage-ui #participantDialog summary>.participant-card-memo{order:1;flex:0 0 100%;overflow-wrap:anywhere}.stage-ui #d1ProxyAttendancePanel{min-height:0;overflow:auto}.stage-ui #d1ProxyAttendancePanel[hidden],.stage-ui #participantDialog #participantCards[hidden]{display:none!important}';
  assets['stage-ui.css']+='\n.stage-ui .native-roster-search{width:100%;min-width:0;box-sizing:border-box;min-height:40px;margin:4px 0;padding:6px 10px}.stage-ui .native-participant-management-details>summary{display:flex;align-items:center;cursor:pointer;gap:5px;min-height:40px}.stage-ui .native-participant-management-details>summary::after{content:"▾";flex:none;color:#1768a6}.stage-ui .native-participant-management-details[open]>summary::after{transform:rotate(180deg)}.stage-ui .native-participant-management-details>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}';
  // Initialize only the dedicated controls, keeping former handlers and
  // state for the existing archive screens.

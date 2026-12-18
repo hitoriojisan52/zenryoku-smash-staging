@@ -73,6 +73,7 @@ const done=data=>({ok:true,data});
 
 // Shared create-only transaction; management access uses the same live role as participant edits.
 const proxyOp='attendance.proxy';
+const proxyAuthority='participant-management-v1';
 async function proxyActor(db,sub,developerEnabled,managed){
  if(managed)return actor(db,sub,true);
  if(developerEnabled!==true)fail('forbidden');
@@ -114,12 +115,15 @@ export async function addProxyAttendance({db,verifiedLineSubject:sub,body:b,deve
  if(!m)fail('conflict','VERSION_CHANGED');
  if(b.category==='duty'&&m.can_manage!==1)fail('conflict','DUTY_CATEGORY');
  const response={operationId:b.operationId,practiceId:b.practiceId,participantId:b.participantId,actorMemberId:a.member_id,version:0,action:'create',attending:status==='attend',attendanceStatus:status,category:b.category,reportedAt:at,...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})};
+ // The same transaction fences the current manager role and writes the signed
+ // authority witness. Existing developer receipts keep their original shape.
+ const authority=managed?{authority:proxyAuthority,authorityMac:await appNativeHashRequest(auditHmacKey,[proxyAuthority,b.operationId,a.member_id,target,at,status,b.category,response.autoAbsentOn??null,hash])}:{};
  const stmts=[proxyFence(db,sub,a.member_id,managed),
  guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.practice_date>=? AND (?<>'undecided' OR p.practice_date>?) AND p.version=? AND NOT "+match+" AND "+openLedger+" AND "+ledgerValid+") AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.practiceId,today,status,today,b.practiceVersion,b.operationId),
  guard(db,"EXISTS(SELECT 1 FROM ("+proxyMemberSql(db)+") candidate WHERE candidate.member_id=? AND candidate.display_name=? AND candidate.name_kana IS ? AND (?<>'duty' OR candidate.can_manage=1))",b.practiceId,b.practiceId,b.participantId,m.display_name,m.name_kana,b.category),
  q(db,"INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,?,?,?,0,?)",b.practiceId,b.participantId,m.display_name,m.name_kana||'',b.category,status==='attend'?1:0,b.memo,a.member_id),
  guard(db,'changes()=1'),
- q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.proxy',?,?,?,?)",b.operationId,a.member_id,at,target,JSON.stringify({requestHash:hash,response})),
+ q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.proxy',?,?,?,?)",b.operationId,a.member_id,at,target,JSON.stringify({requestHash:hash,response,...authority})),
  guard(db,'changes()=1')];
  await batch(db,stmts,true);return done(response);
 }
@@ -145,9 +149,11 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
 }
 // Management-only current registration event. A version-0 create starts the
 // current cycle; if a later delete exists, do not present the old cycle.
-const managedCreateJoin=" LEFT JOIN operation_audit c ON a.category<>'visitor' AND c.rowid=(SELECT MAX(x.rowid) FROM operation_audit x WHERE x.target_id=hist.target_id AND x.rowid<=hist.event_id AND x.operation IN ('attendance.submit','attendance.proxy') AND json_extract(x.result_json,'$.response.action')='create' AND json_extract(x.result_json,'$.response.version')=0 AND NOT EXISTS(SELECT 1 FROM operation_audit z WHERE z.target_id=x.target_id AND z.rowid>x.rowid AND z.rowid<=hist.event_id AND z.operation='participant.change' AND json_extract(z.result_json,'$.response.action')='delete'))";
+const registrationDelete=target=>"SELECT MAX(rowid) FROM operation_audit WHERE target_id="+target+" AND operation='participant.change' AND json_extract(result_json,'$.response.action')='delete'";
+const registrationCreation=target=>"SELECT MAX(x.rowid) FROM operation_audit x WHERE x.target_id="+target+" AND x.operation IN ('attendance.submit','attendance.proxy') AND json_extract(x.result_json,'$.response.action')='create' AND json_extract(x.result_json,'$.response.version')=0 AND x.rowid>COALESCE(("+registrationDelete("x.target_id")+"),0)";
+const managedCreateJoin=" LEFT JOIN operation_audit c ON a.category<>'visitor' AND c.rowid=("+registrationCreation("hist.target_id")+")";
 const managedVisitorJoin=" LEFT JOIN visitor_requests vr ON a.category='visitor' AND vr.request_id=(SELECT CASE WHEN COUNT(*)=1 THEN MAX(v.request_id) END FROM visitor_requests v WHERE v.practice_id=a.practice_id AND v.participant_id=a.participant_id AND v.status='approved') LEFT JOIN participant_action_archive vx ON a.category='visitor' AND vx.rowid=(SELECT MAX(x.rowid) FROM participant_action_archive x WHERE x.practice_id=a.practice_id AND x.participant_id=a.participant_id AND x.action='edit' AND x.status='completed')";
-const managedHistorySelect=",CASE WHEN a.category='visitor' THEN vr.reviewed_at_raw ELSE c.timestamp_raw END AS managed_registered_at,reg.display_name AS managed_registered_name,CASE WHEN a.category='visitor' THEN vx.created_at_raw WHEN hist.event_id>COALESCE(c.rowid,0) AND json_extract(hist.result_json,'$.response.action')='edit' AND json_extract(hist.result_json,'$.response.version')=a.version THEN hist.event_at END AS managed_updated_at,upd.display_name AS managed_updated_name";
+const managedHistorySelect=",CASE WHEN a.category='visitor' THEN vr.reviewed_at_raw ELSE c.timestamp_raw END AS managed_registered_at,c.operation_id AS managed_registration_id,reg.display_name AS managed_registered_name,CASE WHEN a.category='visitor' THEN vx.created_at_raw WHEN hist.event_id>COALESCE(c.rowid,0) AND json_extract(hist.result_json,'$.response.action')='edit' AND json_extract(hist.result_json,'$.response.version')=a.version THEN hist.event_at END AS managed_updated_at,upd.display_name AS managed_updated_name";
 const managedNameJoins=" LEFT JOIN members reg ON reg.member_id=CASE WHEN a.category='visitor' THEN vr.reviewed_by_member_id ELSE c.actor_member_id END LEFT JOIN members upd ON upd.member_id=CASE WHEN a.category='visitor' THEN vx.actor_member_id ELSE hist.event_actor END";
 export async function readParticipantList({db,verifiedLineSubject:sub,body,participationEnabled=false,now=new Date()}={},viewOnly=false){
  exact(body,['practiceId']);if(body.practiceId!==''&&!idOk(body.practiceId))fail('invalid_input');
@@ -160,7 +166,7 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
  if(viewOnly&&id&&!eligible.some(x=>x.practice_id===id))fail('not_found');
  if(id&&!p)fail('not_found');
  const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;
- return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,attendanceStatus:a.undecided===1?'undecided':a.attending===1?'attend':'absent',memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null,...(viewOnly?{}:{registeredAt:a.managed_registered_at||null,registeredByName:a.managed_registered_name||null,updatedAt:a.managed_updated_at||null,updatedByName:a.managed_updated_at?a.managed_updated_name||null:null})};});
+ return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,attendanceStatus:a.undecided===1?'undecided':a.attending===1?'attend':'absent',memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null,...(viewOnly?{}:{registeredAt:a.managed_registered_at||null,registrationId:opOk(a.managed_registration_id)?a.managed_registration_id:null,registeredByName:a.managed_registered_name||null,updatedAt:a.managed_updated_at||null,updatedByName:a.managed_updated_at?a.managed_updated_name||null:null})};});
  participants.sort(compareNativeParticipant);
  const numbers=new Map(numberNativeParticipants(participants).map(a=>[a.participantId,a.number]));
  for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
@@ -252,12 +258,13 @@ async function participantPlan(db,p,old,payment,next,action,opId,actorId,now){
 const parseChangeReceipt=(a,operation,actor,target,op)=>{if(!a||a.operation!==operation||a.actor_member_id!==actor||a.target_id!==target)return null;let v;try{v=JSON.parse(a.result_json);}catch{return null;}return /^[a-f0-9]{64}$/.test(v?.requestHash||'')&&v.response?.operationId===op?v:null;};
 export async function changeParticipant({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={}){
  if(!b||!['edit','delete'].includes(b.action))fail('invalid_input');
+ const registrationVersioned=Object.hasOwn(b,'registrationId');
  const explicit=b.action==='edit'&&Object.hasOwn(b,'attendanceStatus');
  const status=b.action==='edit'?(explicit?b.attendanceStatus:b.attending?'attend':'absent'):'absent';
- exact(b,b.action==='edit'?['operationId','practiceId','participantId','action','expectedVersion','name','nameKana','category','attending','memo',...(explicit?['attendanceStatus']:[])]:['operationId','practiceId','participantId','action','expectedVersion']);
- if(!opOk(b.operationId)||!idOk(b.practiceId)||!personOk(b.participantId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)fail('invalid_input');
+ exact(b,b.action==='edit'?['operationId','practiceId','participantId','action','expectedVersion','name','nameKana','category','attending','memo',...(explicit?['attendanceStatus']:[]),...(registrationVersioned?['registrationId']:[])]:['operationId','practiceId','participantId','action','expectedVersion',...(registrationVersioned?['registrationId']:[])]);
+ if(!opOk(b.operationId)||!idOk(b.practiceId)||!personOk(b.participantId)||!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0||(registrationVersioned&&!opOk(b.registrationId)))fail('invalid_input');
  const m=await actor(db,sub,true),target=b.practiceId+'|'+b.participantId,op='participant.change',at=now.toISOString();
- const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.action,b.expectedVersion,b.name,b.nameKana,b.category,b.attending,b.memo,...(explicit?[status]:[])]);
+ const hash=await appNativeHashRequest(auditHmacKey,[op,m.member_id,target,b.action,b.expectedVersion,b.name,b.nameKana,b.category,b.attending,b.memo,...(explicit?[status]:[]),...(registrationVersioned?[b.registrationId]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=parseChangeReceipt(prior,op,m.member_id,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(a.response);}
  const p=await q(db,dates+' AND p.practice_id=?',b.practiceId).first(),old=await q(db,'SELECT a.*,CASE WHEN ('+undecided+') THEN 1 ELSE 0 END AS undecided FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE a.practice_id=? AND a.participant_id=?',b.practiceId,b.participantId).first();
@@ -277,11 +284,16 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
   if(!visitor&&(name!==(master?.display_name||old.display_name)||kana!==(master?.name_kana||old.name_kana)))fail('forbidden');
   next={name,kana:visitor?kana:old.name_kana,category:b.category,attending:b.attending,memo:b.memo};
  }
+ // A re-registration starts at version 0. An old tab must not act on it
+ // even if that old row also happened to be version 0 and had identical data.
+ const cycle=registrationVersioned?"EXISTS(SELECT 1 FROM operation_audit c WHERE c.rowid=("+registrationCreation("?")+") AND c.operation_id=?)":"("+registrationDelete("?")+") IS NULL";
+ const cycleArgs=registrationVersioned?[target,b.registrationId]:[target];
+ if((await q(db,"SELECT CASE WHEN ("+cycle+") THEN 1 ELSE 0 END AS ok",...cycleArgs).first())?.ok!==1)fail('conflict','VERSION_CHANGED');
  const payment=await q(db,'SELECT * FROM payments WHERE practice_id=? AND participant_id=?',b.practiceId,b.participantId).first();
  // The transaction also verifies the exact payment snapshot before deleting.
  if(b.action==='delete'&&payment?.completed===1)fail('conflict','PARTICIPANT_PAID_DELETE');
  const plan=await participantPlan(db,p,old,payment,next,b.action,b.operationId,m.member_id,now);
- const stmts=[identity(db,sub,m.member_id,true),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId)];
+ const stmts=[identity(db,sub,m.member_id,true),guard(db,cycle,...cycleArgs),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId)];
  if(master)stmts.push(guard(db,'EXISTS(SELECT 1 FROM members WHERE member_id=? AND display_name=? AND name_kana=?)',b.participantId,master.display_name,master.name_kana));
  if(visitor){
   const v=await q(db,"SELECT * FROM visitor_requests WHERE practice_id=? AND participant_id=? AND status='approved'",b.practiceId,b.participantId).first();

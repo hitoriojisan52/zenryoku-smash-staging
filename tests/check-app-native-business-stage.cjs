@@ -1097,6 +1097,21 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.equal(edited.data.version,1);assert.equal(ready(),'ready');
  assert.equal(db.prepare('SELECT registered_by_member_id FROM attendances WHERE practice_id=? AND participant_id=?').get(proxyId,normalId).registered_by_member_id,devId);
  console.log('Developer proxy deployment witness: real API/role history/auto absence/self edit, forged receipts rejected PASS');
+ const dutyProxy={...proxyBody,operationId:'TEST-DUTY-PROXY-001',participantId:devId,attendanceStatus:'attend',memo:''};
+ const dutyArgs={...opt,verifiedLineSubject:normalSub,body:dutyProxy};
+ await assert.rejects(()=>addProxyAttendance(dutyArgs,true),e=>e.code==='forbidden');
+ db.prepare('INSERT INTO duty_teams(team_id,team_name,active) VALUES(?,?,1)').run('T-SYN-PROXY','架空当番');
+ db.prepare('INSERT INTO team_memberships(team_id,member_id,active) VALUES(?,?,1)').run('T-SYN-PROXY',normalId);
+ const managedResult=await addProxyAttendance(dutyArgs,true);assert.equal(managedResult.data.actorMemberId,normalId);
+ assert.equal(ready(),'ready');
+ const readProofs=q=>db.prepare(q).all();
+ assert.doesNotThrow(()=>d.verifyManagedProxyProofs(readProofs,opt.auditHmacKey));
+ db.prepare('UPDATE team_memberships SET active=0 WHERE team_id=?').run('T-SYN-PROXY');
+ assert.doesNotThrow(()=>d.verifyManagedProxyProofs(readProofs,opt.auditHmacKey));
+ assert.throws(()=>d.verifyManagedProxyProofs(readProofs,'z'.repeat(64)),/MANAGED_PROXY_AUTHORITY_WITNESS/);
+ await assert.rejects(()=>addProxyAttendance(dutyArgs,true),e=>e.code==='forbidden');
+ console.log('Managed proxy deployment witness: authority signature, historical verdict after role loss, and legacy proof preserved PASS');
+
 
  const result=await manualRegisterMember({...opt,body});const mid=result.data.memberId;
  assert.deepEqual(await manualRegisterMember({...opt,body}),result);
