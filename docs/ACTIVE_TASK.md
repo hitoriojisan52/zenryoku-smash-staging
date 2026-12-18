@@ -4,6 +4,8 @@
 [確定仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1163)・[ドラフトPR #1164](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1164)。基準 main `69c2e9a4440ca7ffc4bf0bf184baf47517d657b8`。通常閲覧/LINEの参加者一覧は維持。管理用に検索・五十音・出欠・資格のある未回答者の代理登録を統合。代理登録は現行当番/管理者権限をトランザクションで照合し、署名を既存監査鍵で検証する。旧履歴の検証は維持。集金済み、会計確定、ビジターは管理画面から削除不可。未完了対戦表アーカイブの保護・保存済みロスター・旧監査を維持。再登録は新しい登録時の記録とし、古い画面やリプレイによる別回答操作を拒否。DDL・実データ・本番変更なし。
 合成データ・生成アセットの確認後、ドラフトの既存CI、承認済み独立品質評価、検証配備、実機確認の順で進める。本番は別承認。現行headと実行結果はPRとIssueを正本とする。
 
+- **12/19 実機指摘フォロー [PR #1165](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1165)**：#1164 を検証配備済み。基準 main `aca41e0c2397466cea533bf5359d593eff9a7fde`。追加と出欠の選択を排他化し、五十音2行・登録後タブ維持・日時と操作列の配置を調整。既存CIで画面回帰を確認して検証配備・再実機確認へ。API/DB/本番変更なし。
+
 
 - **#1154 参加者ロック**：検証動作OK・配置 #1160 に持越し。[本番DB #77](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/50292051683) の列追加は成功・既定OFF。[アプリ配備 #67](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/50292926665) はV19照合値の不一致で変更前停止、稼働V19維持。両実行を再送しない。[#1162](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1162) はDB手順とV19照合値の定義を共用し #77 の証跡を再利用する。誤記・別DB・異なるスキーマ証跡に加え、#77 の復旧地点ログと照合値が一致しなければ停止する。比較の対象はスクワッシュ後の限定差分のみ。CI・独立評価・本番ゲートを維持。統合時はスクワッシュを使用し、配備前に元SHAからの限定差分を照合する。
 
