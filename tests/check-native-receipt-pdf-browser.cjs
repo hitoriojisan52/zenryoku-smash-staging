@@ -274,7 +274,7 @@ throw Error('unexpected path '+path);}};`;
   if(req.url==='/d1-app/liff/live.html'||req.url==='/d1-app/liff/live.html?screen=adminManagement'){res.setHeader('content-type','text/html');return res.end('<!doctype html><title>management return destination</title>');}
   if(req.url==='/participant-standalone-test'){res.setHeader('content-type','text/html');return res.end(generated['participants.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js" async><\/script>/,'').replace(/src="d1-live-transport\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
    if(req.url==='/participant-tall-test'){res.setHeader('content-type','text/html');return res.end(generated['participants-tall.html'].replace(/<script src="https:\/\/static\.line-scdn\.net\/liff\/edge\/2\/sdk\.js"><\/script>/,'').replace(/src="d1-participant-tall\.js(?:\?v=[^"]+)?"/,'src="/attendance-mock.js"'));}
-   if(req.url==='/roster-admin-test'){res.setHeader('content-type','text/html');return res.end(rosterAdminHtml);}
+   if(req.url==='/roster-admin-test'||/^\/roster-admin-test\?layout=(360|400|680)$/.test(req.url)){res.setHeader('content-type','text/html');return res.end(rosterAdminHtml);}
    if(req.url==='/roster-admin-test.js'){res.setHeader('content-type','text/javascript');return res.end(rosterAdminRunner);}
   if(req.url==='/attendance-test'){res.setHeader('content-type','text/html');return res.end(attendanceHtml);}
   if(req.url==='/attendance-mock.js'){res.setHeader('content-type','text/javascript');return res.end(attendanceMock);}
@@ -1233,8 +1233,15 @@ throw Error('unexpected path '+path);}};`;
   }
   for(const width of [360,400,680]){
    const id=++seq;const response=await new Promise(resolve=>{pending.set(id,resolve);ws.send(JSON.stringify({id,method:'Emulation.setDeviceMetricsOverride',params:{width,height:800,deviceScaleFactor:1,mobile:false}}));});assert.ok(!response.error);
-   await evalInPage('location.href="/roster-admin-test";true');
-   await until(async()=>{try{return await evalInPage('location.pathname==="/roster-admin-test"&&!!window.rosterTest&&!rosterTest.busy&&document.querySelectorAll("#participantCards .participant-card-item").length===4');}catch{return false;}});
+   // Match this viewport's fresh document, not a roster from the prior evaluation.
+   const rosterUrl='/roster-admin-test?layout='+width;
+   const navId=++seq,nav=await new Promise(resolve=>{pending.set(navId,resolve);ws.send(JSON.stringify({id:navId,method:'Page.navigate',params:{url:'http://127.0.0.1:'+server.address().port+rosterUrl}}));});
+   assert.ok(!nav.error&&nav.result?.loaderId&&!nav.result.errorText,'Expected a fresh roster document at '+width+'px');
+   try {
+    await until(async()=>{try{return await evalInPage(`location.pathname+location.search===${JSON.stringify(rosterUrl)}&&document.readyState==='complete'&&innerWidth===${width}&&!!window.rosterTest&&!rosterTest.busy&&document.querySelectorAll("#participantCards .participant-card-item").length===4&&!!document.querySelector("#participantCards summary")`);}catch{return false;}});
+   } catch (error) {
+    throw new Error('Participant roster fixture not ready at '+width+'px',{cause:error});
+   }
    await evalInPage('document.querySelector("#participantCards summary").click()');
    await until(()=>evalInPage('!!document.querySelector("#participantCards #participantEditForm")'));
    const editorLayout=await evalInPage(`(()=>{
