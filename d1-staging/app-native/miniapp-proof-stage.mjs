@@ -28,19 +28,19 @@ async function observeLaunch(liff, liffId, inspect){
    const environment=liff.isInClient()?'LINE内':'外部ブラウザ';
    const idToken=liff.isLoggedIn()?liff.getIDToken():null;
    if(!idToken)return {state:'login_required',environment};
-   const result=await inspect(idToken);
-   return {...result,environment};
+   try{return {...await inspect(idToken),environment};}
+   catch{return {state:'unavailable',environment};}
  }catch{return {state:'unavailable'};}
 }
 (async()=>{
  const el=id=>document.getElementById(id);
  const result=await observeLaunch(window.liff,LIFF, async idToken=>{
    const response=await fetch(base+'/inspect',{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
-    headers:{'content-type':'application/json'},body:JSON.stringify({idToken}),signal:AbortSignal.timeout(10000)});
+    headers:{'content-type':'application/json'},body:JSON.stringify({idToken}),signal:AbortSignal.timeout(15000)});
    return response.ok?response.json():{state:'unavailable'};
  });
  const verified=['identity_verified','matched','no_match'].includes(result.state);
- el('auth').textContent=verified?'LINE認証を確認':result.state==='login_required'?'ログイン操作なしでは認証できませんでした':result.state==='not_authenticated'?'LINE認証を確認できませんでした':'確認できませんでした';
+ el('auth').textContent=verified?'LINE認証を確認':result.state==='login_required'?'ログイン操作なしでは認証できませんでした':result.state==='not_authenticated'?'LINE認証を確認できませんでした':result.state==='verification_timeout'?'LINE認証の確認が時間切れになりました':'確認できませんでした';
  el('runtime').textContent=result.environment||'不明';
  const labels={member:'メンバー',duty:'当番担当',admin:'管理者'};
  el('member').textContent=result.state==='matched'?result.member.name+'（'+(labels[result.member.role]||'不明')+'）':result.state==='no_match'?'検証用の有効な会員に一致しませんでした':verified?'未実施（照合対象未設定）':'未実施';

@@ -4,6 +4,8 @@
 [Issue #1170](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1170)・[PR #1171](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1171)・[修正時点の記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1170#issuecomment-7856620355)。基準 main `bab70f8f9da7efaf07c150a79dc9720e28f51659`。ホーム画面から起動し、手動ログインを要求しないLINE認証を開発用チャネルで検証する。読み取り専用の会員・権限照合は許可済みの検証用アカウントに限定する。
 初回レビューの指摘を受け、ミニアプリ処理の組み込みを検証用ビルドに限定した修正済みコードのSHAは `39c9a8a3ac65a5c8b10a24064d3d471cb36a0155`。記録追記後の最終版で必須CI・独立品質評価を確認し、競合がなければ通常経路で検証配備する。配備後に開発用エンドポイント設定と実機確認を行う。許可対象が未設定なら会員照合は実施しない。本番・既存LINE設定・実会員データは変更しない。検証配備・実機・照合・独立保全は未完了。
 
+**実機確認後の継続（2026/12/19、PR #1173）**：基準 `57b3e817def639b1885532d4bf1812bbfdc3fc53`。LINE内で画面を開けたが、認証確認は未完。検証対象限定で、LINE検証の待ち時間を12秒、ブラウザ側を15秒にし、時間切れの表示を分離する。認証条件・LINE設定・DB・本番は変更しない。ローカル合成テスト7件合格。CI全件成功かつ固定HEADの独立品質評価合格後、既存経路で検証配備し、同じ開発URLでLINE認証・ホーム画面追加を実機確認する。[再開条件](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1170#issuecomment-7866571519)。
+
 ## #1168 参加連絡の操作履歴・参加者表示（2026/12/19、実装候補）
 [Issue #1168](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1168)・[表示修正案](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1168#issuecomment-7848366259)。基準 main `b16838d565ff1ad6eb47cd27924c833aae97e345`。本人の参加連絡変更だけに、同一トランザクション内で旧出欠と備考・区分の変更フラグを記録する。変更前を確定できない場合は推測しない。備考本文・旧監査・権限・DB定義・API応答は変更しない。参加者一覧・参加者管理ともにカナ直下へ備考を移し、氏名左の番号欄を日程内の桁数で揃える。集金管理は変更しない。
 合成データ・既存CI・別途承認の独立レビューを経て検証配備、実機確認。本番は別承認。結果と候補SHAはIssue/PRに追記する。
