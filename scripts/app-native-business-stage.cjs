@@ -1007,6 +1007,14 @@ function assertBindings(c,{settings,secrets,cron},approval=null,liffId=null,comp
  if(financeDeployment.financeRecoveryFromSurface({settings})){if(!receiptUrl||!masterState||!complete||!memberState||!guestState||c.channel!=='2012771887')stop('FINANCE_RECOVERY_BINDINGS_SCOPE');expected.push({name:financeDeployment.flag,type:'plain_text',text:'true'});}
  if(optionalDeployment.optionalFromSurface({settings})){if(!receiptUrl||!masterState||!complete||!memberState||!guestState||c.channel!=='2012771887'||!financeDeployment.financeRecoveryFromSurface({settings}))stop('OPTIONAL_RECEIPT_BINDINGS_SCOPE');expected.push({name:optionalDeployment.flag,type:'plain_text',text:'true'});}
  if(lastAccessDeploy.fromSurface({settings})){lastAccessDeploy.assertTarget(c);if(!masterState||!complete||!memberState||!guestState||!bot||!liffId)stop('LAST_ACCESS_BINDINGS_SCOPE');expected.push(lastAccessDeploy.binding);}
+ // This optional secret may only exist on the exact validation deployment.
+ // The Worker enforces one subject, the short lifetime and read-only lookup.
+ const miniAppTester=Array.isArray(b)?b.filter(x=>x.name==='ZS_APP_MINIAPP_PROOF_TESTER_SHA256'):[];
+ if(miniAppTester.length){
+  if(miniAppTester.length!==1||miniAppTester[0].type!=='secret_text'||!memberState||
+     c.origin!=='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev')stop('MINIAPP_TESTER_SCOPE');
+  expected.push({name:'ZS_APP_MINIAPP_PROOF_TESTER_SHA256',type:'secret_text'});
+ }
  if(!Array.isArray(b)||b.length!==expected.length)stop('BINDINGS_MISMATCH');
  for(const e of expected){
   const match=b.filter(x=>x.name===e.name&&x.type===e.type);

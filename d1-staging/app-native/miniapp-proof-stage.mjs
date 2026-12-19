@@ -71,7 +71,16 @@ async function boundedJson(req){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer));
  }catch{return null;}finally{reader.releaseLock();}
 }
-export async function handleMiniAppProof(req,{db,subjectSha256,pinAuthority=false,theme,fetchImpl}={}){
+// One-subject permit: sha256:issuedUnix:expiresUnix. Legacy bare
+// hashes, future/expired windows and permits longer than 30 min never read D1.
+function testerPermit(value,now=Math.floor(Date.now()/1000)){
+ if(typeof value!=='string')return null;
+ const m=/^([a-f0-9]{64}):([1-9][0-9]{9}):([1-9][0-9]{9})$/.exec(value);
+ if(!m||m[0]!==value)return null;
+ const issued=Number(m[2]),expires=Number(m[3]);
+ return issued<=now&&now<expires&&expires-issued<=1800?m[1]:null;
+}
+export async function handleMiniAppProof(req,{db,testerWindow,pinAuthority=false,theme,fetchImpl}={}){
  const u=new URL(req.url);
  if(PRODUCTION_NORMAL_RUNTIME||u.origin!==ORIGIN)return out(404,{state:'unavailable'});
  if(req.method==='GET'&&u.pathname===base)return out(200,html,'text/html');
@@ -84,10 +93,10 @@ export async function handleMiniAppProof(req,{db,subjectSha256,pinAuthority=fals
  if(req.headers.get('origin')!==ORIGIN||req.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()!=='application/json')return out(403,{state:'unavailable'});
  const data=await boundedJson(req);
  if(!data||Object.keys(data).length!==1||typeof data.idToken!=='string')return out(400,{state:'not_authenticated'});
- const lookup=(!db||!/^[a-f0-9]{64}$/.test(subjectSha256??''))?undefined:async sub=>{
+ const lookup=!db||!testerPermit(testerWindow)?undefined:async sub=>{
   const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sub)));
   const hash=Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('');
-  if(hash!==subjectSha256)return undefined;
+  if(hash!==testerPermit(testerWindow))return undefined;
   const m=await db.prepare('SELECT m.display_name,m.is_admin,CASE WHEN '+effectiveDutySql(pinAuthority===true)+' THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=? AND m.active=1').bind(sub).first();
   return m?{active:true,name:m.display_name,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:null;
  };
@@ -99,5 +108,5 @@ export async function handleMiniAppProof(req,{db,subjectSha256,pinAuthority=fals
 export function probeStageRequest(req,env,options){
  const {pathname}=new URL(req.url);
  if(pathname!==base&&!pathname.startsWith(base+'/'))return null;
- return handleMiniAppProof(req,{...options,db:env.APP_NATIVE_BFF_DB,subjectSha256:env.ZS_APP_MINIAPP_PROOF_TESTER_SHA256});
+ return handleMiniAppProof(req,{...options,db:env.APP_NATIVE_BFF_DB,testerWindow:env.ZS_APP_MINIAPP_PROOF_TESTER_SHA256});
 }
