@@ -2,15 +2,16 @@
 export async function inspectIdentity({idToken, channelId, fetchImpl=fetch, now=()=>Date.now(), lookup}={}){
  if(!/^\d{5,20}$/.test(channelId??''))return {state:'unavailable'};
  if(typeof idToken!=='string'||idToken.length>12000||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(idToken))return {state:'not_authenticated'};
- let claims;
+ let claims,signal;
  try{
+   signal=AbortSignal.timeout(12000);
    const response=await fetchImpl('https://api.line.me/oauth2/v2.1/verify',{
-     method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000),
+     method:'POST',redirect:'error',cache:'no-store',signal,
      body:new URLSearchParams({id_token:idToken,client_id:channelId})
    });
    if(response.status!==200||response.redirected)return {state:response.status===400||response.status===401?'not_authenticated':'unavailable'};
    claims=await response.json();
- }catch{return {state:'unavailable'};}
+ }catch{return {state:signal?.aborted?'verification_timeout':'unavailable'};}
  const t=Math.floor(now()/1000);
  if(!Number.isSafeInteger(t)||claims?.iss!=='https://access.line.me'||claims.aud!==channelId||
     !/^U[0-9a-f]{32}$/i.test(claims.sub??'')||

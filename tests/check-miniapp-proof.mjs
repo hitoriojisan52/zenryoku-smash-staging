@@ -54,7 +54,7 @@ test('different audience and expired tokens rejected before any member read',asy
 test('served browser JS leaves login untouched and uses the fixed development shortcut on click',async()=>{
  const r=await handleMiniAppProof(new Request(origin+path+'/app.js'));
  const source=await r.text();
- for(const loggedIn of [false,true]){
+ for(const [loggedIn,state] of [[false,null],[true,'identity_verified'],[true,'verification_timeout']]){
  const nodes=new Map();let add;
  const document={getElementById(k){if(!nodes.has(k))nodes.set(k,{addEventListener(_,fn){add=fn;}});return nodes.get(k);}};
  const liff={
@@ -65,9 +65,31 @@ test('served browser JS leaves login untouched and uses the fixed development sh
  };
  await vm.runInNewContext(source,{document,window:{liff},AbortSignal,fetch:async(url,opt)=>{
   assert.equal(loggedIn,true);assert.equal(url,path+'/inspect');assert.equal(opt.credentials,'omit');
-  return Response.json({state:'identity_verified'});
+  return Response.json({state});
  }});
- if(loggedIn){assert.equal(nodes.get('auth').textContent,'LINE認証を確認');await add();}
- else assert.equal(add,undefined);
+ if(state==='identity_verified'){assert.equal(nodes.get('auth').textContent,'LINE認証を確認');await add();}
+ else {
+  assert.equal(add,undefined);
+  if(state==='verification_timeout'){
+   assert.match(nodes.get('auth').textContent,/時間切れ/);
+   assert.equal(nodes.get('runtime').textContent,'LINE内');
+   assert.equal(nodes.get('member').textContent,'未実施');
+  }
+ }
+ }
+});
+
+test('LINE timeout, denial and network failure never read a member',async()=>{
+ for(const [expected,timeout,impl] of [
+  ['verification_timeout',true,async()=>{throw new DOMException('aborted','TimeoutError');}],
+  ['not_authenticated',false,async()=>new Response(null,{status:400})],
+  ['unavailable',false,async()=>{throw new TypeError('network');}]
+ ]){
+  const real=AbortSignal.timeout;
+  AbortSignal.timeout=(ms)=>{assert.equal(ms,12000);return timeout?AbortSignal.abort():real(ms);};
+  try{
+   const r=await handleMiniAppProof(request(),{fetchImpl:impl,db:forbiddenDb,subjectSha256:hash,pinAuthority:true});
+   assert.deepEqual(await r.json(),{state:expected});
+  }finally{AbortSignal.timeout=real;}
  }
 });
