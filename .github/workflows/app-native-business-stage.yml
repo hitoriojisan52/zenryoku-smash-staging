@@ -82,6 +82,7 @@ on:
       - 'tests/check-native-receipt-management-browser.cjs'
       - 'tests/check-receipt-management-deployment.cjs'
       - 'tests/check-app-native-business-stage.cjs'
+      - 'tests/check-miniapp-proof.mjs'
       - 'tests/check-app-native-build-assets.cjs'
       - 'tests/check-app-native-receipt-gas.cjs'
       - 'tests/check-my-smash-webgl-browser.cjs'
@@ -267,6 +268,7 @@ jobs:
           node tests/check-app-native-receipt-witness.cjs
           node tests/check-receipt-management-deployment.cjs
           node tests/check-app-native-business-stage.cjs
+          node --test tests/check-miniapp-proof.mjs
           node tests/check-unified-audit-history.cjs
           node tests/check-member-last-access.cjs
           node tests/check-native-attendance-ui.cjs
