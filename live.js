@@ -28,7 +28,7 @@ const PERF_MODE=(()=>{
 const today=()=>{const a=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${a.year}-${a.month}-${a.day}`;};
 const uuid=()=>crypto.randomUUID();
 const safeText=s=>String(s??'');
-function toast(message){
+function toast(message,success=false){
  const e=$('toast');if(!e)return;
  let label=message;
  if(PERF_MODE&&/更新しました|保存しました/.test(message)&&S.lastPerf){
@@ -39,6 +39,7 @@ function toast(message){
       ' / GAS '+seconds(phase('gas'))+
       (post||content?' / GAS POST '+seconds(post)+' / 応答GET '+seconds(content):'')+'）';
  }
+ e.classList.toggle('stage-system-message--success',success);
  e.textContent=label;e.classList.add('show');
  clearTimeout(S.timer);S.timer=setTimeout(()=>e.classList.remove('show'),PERF_MODE?4200:2500);
 }
@@ -592,7 +593,14 @@ function renderHome(){const v=S.overview;if(!v)return;const {practice,ledger,par
  const homeLocked=!ledger||ledger.status==='confirmed'||access?.canCollect===false;
  const reason=$('collectionLockReason');
  if(reason){
-   reason.textContent=access?.reason||(!ledger?'集金・収支データ未作成のため集金できません':ledger.status==='confirmed'?'この日程の収支確定済み':'');
+   const result=access?.reason||(!ledger?'集金・収支データ未作成のため集金できません':'');
+   const confirmedOnly='この日程の収支確定済み';
+   const suffix='のため集金できません';
+   const reasons=result.endsWith(suffix)?result.slice(0,-suffix.length).split('／'):null;
+   // A successful confirmation intentionally locks collection. Keep any
+   // simultaneous warning about an earlier date or unavailable data.
+   reason.textContent=ledger?.status==='confirmed'&&reasons?.includes(confirmedOnly)?
+    (reasons.length===1?'':reasons.filter(message=>message!==confirmedOnly).join('／')+suffix):result;
    reason.hidden=!reason.textContent;
  }
  $('confirm').disabled=homeLocked||practice.date>today()||ledger?.canConfirm!==true;
@@ -897,7 +905,9 @@ function ledgerAction(act,row){
 }
 async function executeLedgerAction(){close('confirmActionDialog');await guard(async()=>{
  const {act,row}=S.modalTarget;await call('/api/ledger/change',{operationId:uuid(),action:act,rowId:row.rowId,expectedVersion:row.version});
- toast((act==='confirm'?'確定':act==='unlock'?'確定解除':'削除')+'しました');if($('ledgerDialog').open)await loadLedger();await reload(true);
+ if(act==='confirm')toast('収支を確定しました。',true);
+ else toast((act==='unlock'?'確定解除':'削除')+'しました');
+ if($('ledgerDialog').open)await loadLedger();await reload(true);
 });}
 
 const RECEIPT_MAX_BYTES=1500000;
@@ -1135,6 +1145,7 @@ const CASH=window.SMCashReconcile;
 const CASH_LABELS={10000:'1万円札',5000:'5千円札',1000:'千円札',500:'500円玉',100:'100円玉',
   50:'50円玉',10:'10円玉',5:'5円玉',1:'1円玉'};
 let cashSnapshot=null,cashCountsState=null;
+const cashDraftInput=new Map(),CASH_ENTRY_LIMIT=99;
 function blankCashCounts(){
  return Object.fromEntries(CASH.DENOMINATIONS.map(n=>[n,0]));
 }
@@ -1147,7 +1158,19 @@ function prepareCashDenominations(){
   const controls=document.createElement('div');controls.className='cash-controls';
   const minus=document.createElement('button');minus.type='button';minus.className='cash-count-btn cash-count-minus';minus.textContent='−';
   minus.setAttribute('aria-label',CASH_LABELS[denom]+'を1枚減らす');
-  const count=document.createElement('span');count.id='cashCount'+denom;count.className='cash-count-display';count.textContent='0';
+  const count=document.createElement('input');count.type='text';count.inputMode='numeric';
+  count.id='cashCount'+denom;count.className='cash-count-display';count.value='0';
+  count.setAttribute('aria-label',CASH_LABELS[denom]+'の枚数');
+  count.addEventListener('input',()=>{
+   const raw=count.value;cashDraftInput.set(denom,raw);
+   if(raw===''||/^[0-9]{1,2}$/.test(raw))cashCountsState[denom]=Number(raw);
+   renderCash();
+  });
+  count.addEventListener('blur',()=>{
+   const raw=cashDraftInput.get(denom);
+   if(raw===''||/^[0-9]{1,2}$/.test(raw??''))cashDraftInput.delete(denom);
+   renderCash();
+  });
   const plus=document.createElement('button');plus.type='button';plus.className='cash-count-btn cash-count-plus';plus.textContent='+';
   plus.setAttribute('aria-label',CASH_LABELS[denom]+'を1枚増やす');
   const subtotal=document.createElement('span');subtotal.id='cashSubtotal'+denom;subtotal.className='cash-subtotal';subtotal.textContent='0円';
@@ -1158,34 +1181,45 @@ function prepareCashDenominations(){
 }
 function changeCashCount(denom,delta){
  if(!cashCountsState||!CASH||window.SMStageUX.isBusy())return;
+ const raw=cashDraftInput.get(denom);
+ if((raw!==undefined&&raw!==''&&!/^[0-9]{1,2}$/.test(raw))||cashCountsState[denom]>CASH_ENTRY_LIMIT)return;
  const current=cashCountsState[denom]||0;
- cashCountsState[denom]=Math.max(0,Math.min(9999,current+delta));
+ cashDraftInput.delete(denom);
+ cashCountsState[denom]=Math.max(0,Math.min(CASH_ENTRY_LIMIT,current+delta));
  renderCash();
 }
 function renderCash(){
  if(!CASH||!cashCountsState)return;
  const snap=cashSnapshot,status=$('cashStatus'),book=$('cashBook'),difference=$('cashDifference');
  const valid=!!(snap&&snap.found&&Number.isSafeInteger(snap.bookBalance));
- const actual=CASH.cashTotal(cashCountsState);
+ const invalidInput=n=>{
+  const raw=cashDraftInput.get(n);
+  return raw!==undefined&&raw!==''&&!/^[0-9]{1,2}$/.test(raw);
+ };
+ const invalid=CASH.DENOMINATIONS.some(invalidInput);
+ const legacy=CASH.DENOMINATIONS.some(n=>cashCountsState[n]>CASH_ENTRY_LIMIT);
+ const actual=invalid?null:CASH.cashTotal(cashCountsState);
  for(const denom of CASH.DENOMINATIONS){
-  $('cashCount'+denom).textContent=String(cashCountsState[denom]);
-  $('cashSubtotal'+denom).textContent=yen(cashCountsState[denom]*denom);
+  const box=$('cashCount'+denom),display=cashDraftInput.get(denom)??String(cashCountsState[denom]);
+  if(box.value!==display)box.value=display;
+  box.setAttribute('aria-invalid',String(invalidInput(denom)||cashCountsState[denom]>CASH_ENTRY_LIMIT));
+  $('cashSubtotal'+denom).textContent=invalidInput(denom)?'—':yen(cashCountsState[denom]*denom);
  }
- $('cashActual').textContent=yen(actual);
+ $('cashActual').textContent=actual===null?'—':yen(actual);
  $('cashDateDisplay').textContent=snap?window.SMDate.date(snap.auditDate):'—';
  book.textContent=valid?yen(snap.bookBalance):'—';
- $('cashSave').disabled=!valid||snap.auditDate>today()||S.pending.size>0;
- difference.textContent=valid?
+ $('cashSave').disabled=invalid||legacy||!valid||snap.auditDate>today()||S.pending.size>0;
+ difference.textContent=valid&&actual!==null?
   (actual===snap.bookBalance?'0円 (一致！)':
    actual>snap.bookBalance?'+'+yen(actual-snap.bookBalance)+' (超過)':
     yen(actual-snap.bookBalance)+' (不足)'):'—';
- difference.className=!valid?'':actual===snap.bookBalance?'cash-same':
+ difference.className=!valid||actual===null?'':actual===snap.bookBalance?'cash-same':
     actual>snap.bookBalance?'cash-surplus':'cash-shortage';
  // Read progress is displayed ONLY in the single animated blue banner.
  // Keep this row for actionable warnings after a successful data fetch.
  status.classList.remove('stage-system-message--info');
  status.classList.add('stage-system-message--warning');
- status.textContent=!snap?'':!snap.found?
+ status.textContent=invalid||legacy?'枚数を0～99の整数で入力してください。':!snap?'':!snap.found?
   '指定された日付の行が「全体収支管理表」に見つかりません。':
   snap.updatedBy&&snap.savedBookBalance!==null&&snap.savedBookBalance!==snap.bookBalance?
   '前回確認後に帳簿残金が変わりました':'';
@@ -1216,20 +1250,21 @@ async function refreshCashSnapshot_(isCurrent=()=>true){
  if(practiceId!==S.practiceId)throw new Error('開催日が変更されました。もう一度現金確認を開いてください');
  updateReadScreenStatus_('cashDialog','帳簿残高と金種枚数を確認しています…',isCurrent);
  const validated=validateCashSnapshot_(response,practiceId);
- cashSnapshot=response;cashCountsState=validated.counts;renderCash();
+ cashDraftInput.clear();cashSnapshot=response;cashCountsState=validated.counts;renderCash();
 }
 function openCash(){
  gateEdit();if(!CASH)throw new Error('現金確認機能の読み込みに失敗しました');
+ cashDraftInput.clear();
  cashSnapshot=null;cashCountsState=blankCashCounts();renderCash();
  close('manageDialog');
  return readScreen_('cashDialog','現金確認の帳簿残高を読み込んでいます…',
   isCurrent=>refreshCashSnapshot_(isCurrent));
 }
 function resetCashCounts(){
- cashCountsState=blankCashCounts();renderCash();toast('枚数をリセットしました');
+ cashDraftInput.clear();cashCountsState=blankCashCounts();renderCash();toast('枚数をリセットしました');
 }
 function showCashSaveConfirm(){
- if(!cashSnapshot?.found||cashSnapshot.auditDate>today())return;
+ if($('cashSave').disabled||!cashSnapshot?.found||cashSnapshot.auditDate>today())return;
  $('cashSaveMessage').textContent=window.SMDate.date(cashSnapshot.auditDate)+
   ' の金種枚数データを保存しますか？';
  dialog('cashSaveDialog');
@@ -1240,6 +1275,9 @@ async function saveCashAudit(){
  if(!original?.found)return;
  await guard(async()=>{
   gateEdit();
+  if(CASH.DENOMINATIONS.some(n=>cashCountsState[n]>CASH_ENTRY_LIMIT||
+   (cashDraftInput.has(n)&&!/^[0-9]{0,2}$/.test(cashDraftInput.get(n)))))
+   throw new Error('枚数を0～99の整数で入力してください。');
   const counts={...cashCountsState},actual=CASH.cashTotal(counts);
   let saved;
   try{

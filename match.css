@@ -119,3 +119,6 @@ body.match-is-processing .match-container{opacity:.76;pointer-events:none}
 .match-delete-row{display:flex;justify-content:flex-end;gap:8px;margin-top:7px}
 .match-delete-row #deleteMatch{flex:none;min-width:128px;min-height:44px;padding:8px 13px;background:#c62828;color:#fff;border-radius:6px;font-weight:700;font-size:13px}
 .match-delete-row #deleteMatch:disabled{background:#d4d8dc!important;color:#777f87!important}
+
+/* #1172: color the visible participant selector without changing its availability. */
+.match-person > select:has(option[value="exclude"]:checked){background:#edf1f4;color:#44566a;border-color:#a3b2c0}

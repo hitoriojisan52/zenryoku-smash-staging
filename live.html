@@ -19,7 +19,7 @@
 .stage-ui .cash-count-btn{width:44px;min-width:44px;height:44px;min-height:44px;border-radius:6px;padding:0;font-size:22px}
 .stage-ui .cash-count-minus{background:#ffebee;color:#a91f22}
 .stage-ui .cash-count-plus{background:#e3f2fd;color:#145a9a}
-.cash-count-display{min-width:28px;text-align:center;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.stage-ui input.cash-count-display{box-sizing:border-box;width:46px;min-width:46px;max-width:46px;height:36px;padding:3px;text-align:center;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
 .cash-subtotal{width:83px;text-align:right;font-size:13px;color:#566573;font-variant-numeric:tabular-nums}
 .cash-actions{display:flex;gap:8px;margin-top:5px}
 .cash-actions button{flex:1;min-width:0}
@@ -35,8 +35,8 @@
 .stage-ui .schedule-card-detail{display:flex;flex-direction:column;gap:2px;margin:6px 0;color:#465460;font-size:13px}
 .stage-ui .schedule-card-actions{display:flex;justify-content:flex-end;gap:5px;margin-top:6px}
 .stage-ui .schedule-card-actions button{min-height:40px;font-size:13px;padding:6px 10px}
-.stage-ui .schedule-card-actions--with-lock{align-items:center;flex-wrap:nowrap}
-.stage-ui .schedule-card-actions .schedule-card-lock{flex:none;flex-direction:row;align-items:center;gap:4px;margin:0 auto 0 0;min-height:40px;white-space:nowrap}
+.stage-ui .schedule-card-actions--with-lock{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);align-items:center;justify-content:stretch}
+.stage-ui .schedule-card-actions .schedule-card-lock{flex:none;flex-direction:row;align-items:center;gap:4px;margin:0;min-height:40px;white-space:nowrap;justify-self:start}
 .stage-ui .schedule-card-lock input{width:16px;height:16px;margin:0}
 .stage-ui .schedule-card-actions--with-lock > button{flex:0 1 auto;min-width:0;white-space:nowrap}
 @media(max-width:390px){
