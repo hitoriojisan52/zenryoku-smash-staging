@@ -1,0 +1,61 @@
+name: Verification-only parking schema 1172
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/stage-parking-schema-1172.yml'
+      - 'scripts/stage-parking-schema-apply.cjs'
+      - 'scripts/stage-parking-schema-shape.cjs'
+      - 'tests/check-stage-parking-schema-apply.cjs'
+      - 'd1-staging/app-native/schedule-parking-migration-candidate.sql'
+  workflow_dispatch:
+    inputs:
+      expected_main_sha:
+        description: Exact reviewed main revision
+        required: true
+      approval:
+        description: parking-schema-1172-staging-only
+        required: true
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tests/check-stage-parking-schema-apply.cjs
+          node tests/check-stage-parking-schema-shape.cjs
+          node tests/check-schedule-parking.mjs
+  apply:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == 1 && inputs.expected_main_sha == github.sha && inputs.approval == 'parking-schema-1172-staging-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify fixed plan without deployment credentials
+        run: |
+          node tests/check-stage-parking-schema-apply.cjs
+          node tests/check-stage-parking-schema-shape.cjs
+      - name: Verify and apply the fixed validation schema once
+        run: node scripts/stage-parking-schema-apply.cjs
+        env:
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}

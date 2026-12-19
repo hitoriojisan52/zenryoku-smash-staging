@@ -157,3 +157,7 @@ GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全�
 PR #958 通常稼働版の非公開配備機構・総合検証。PR #959の本番追加は完了、再実行不要。ユーザーの既存承認・個別承認条件を保持する。その他は上記名称索引から最新状態を照合。
 
 [active-before]: https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/2337e235dde3ced56a69436fd19f598013e12489/docs/ACTIVE_TASK.md
+
+## #1180 駐車場（#1172・検証DBの準備）
+
+[PR #1180](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1180)。開発用Workerに結び付いた既存検証DBだけを対象に、駐車場の列4つ（既定OFF）、空テーブル1つ、トリガー8つの固定適用手順を準備。専用CIの合成SQLite試験で既存行の不変、途中失敗時の巻き戻しと二重実行拒否を確認。元の継続チェックは同一PRでの引継ぎ記録不足により停止。最新HEADのCIと独立評価が通るまで統合せず、別途の承認・オーナー実行・既存Environment承認なしでは実DBを変更しない。本番・Worker設定・チケット付与フラグは対象外。
