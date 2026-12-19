@@ -6,10 +6,13 @@ export async function inspectIdentity({idToken, channelId, fetchImpl=fetch, now=
  try{
    signal=AbortSignal.timeout(12000);
    const response=await fetchImpl('https://api.line.me/oauth2/v2.1/verify',{
-     method:'POST',redirect:'error',cache:'no-store',signal,
+     // The staging compatibility date supports manual redirects; do not follow them.
+     method:'POST',redirect:'manual',cache:'no-store',signal,
+     headers:{'content-type':'application/x-www-form-urlencoded'},
      body:new URLSearchParams({id_token:idToken,client_id:channelId})
    });
-   if(response.status!==200||response.redirected)return {state:response.status===400||response.status===401?'not_authenticated':'unavailable'};
+   if(response.redirected||response.type==='opaqueredirect'||(response.status>=300&&response.status<400))return {state:'unavailable'};
+   if(response.status!==200)return {state:response.status===400||response.status===401?'not_authenticated':'unavailable'};
    claims=await response.json();
  }catch{return {state:signal?.aborted?'verification_timeout':'unavailable'};}
  const t=Math.floor(now()/1000);
