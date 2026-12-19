@@ -6,7 +6,6 @@ import releasePolicy from './tournament-entry-release-policy.cjs';
 import {entryLaunchTarget,entryPageSelection,entryRegistrationSelection} from './tournament-entry-navigation.mjs';
 const {entryStageValidationAllowed,entryStageMenuValidationAllowed,entryStageBenefitsValidationAllowed,entryReleasePaused,entryReleaseEnvironment,ENTRY_PAUSED_HTML}=releasePolicy;
 import {settleEntryRewards} from './tournament-entry-rewards.mjs';
-import {settleDeferredPracticeRewards} from './my-smash-rewards.mjs';
 import {setupEnabled} from './setup-session.mjs';
 import {runAppNativeScheduleAuto,scheduleAutoWindow} from './schedule-auto.mjs';
 import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
@@ -151,11 +150,6 @@ export const BUSINESS_STAGE_LEGACY_CRON='*/15 * * * *';
 export const BUSINESS_STAGE_NOTIFICATION_CRON=NOTIFICATION_CRON;
 export async function handleBusinessStageScheduled(controller,env,options={}){
  const {clock=()=>new Date(),fetchImpl=fetch}=options;
- // Reuse the existing five-minute delivery in staging; the new writer has
- // its own explicit enablement, independent of tournament/menu flags.
- const deferredTick=!PRODUCTION_NORMAL_RUNTIME&&controller?.cron===ENTRY_MENU_CRON&&
-   env?.ZS_APP_STAGE_PRACTICE_REWARDS_ENABLED==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&
-   env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true';
  // Only the exact menu tick may retain the core flags. All other scheduled
  // events continue through the original publication fence.
  const stageMenu=controller?.cron===ENTRY_MENU_CRON&&entryStageMenuValidationAllowed(env,options,PRODUCTION_NORMAL_RUNTIME)&&menuReady(env)&&!!participantTallId(env);
@@ -165,7 +159,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  if(env?.ZS_APP_STAGE_CRON_ENABLED!=='true')return {ok:true,skipped:true};
  const noGo=()=>{throw Error('ZS_APP_STAGE_CRON_NO_GO');};
  let u;try{u=new URL(env.APP_NATIVE_BFF_ORIGIN);}catch{noGo();}
- if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON,...(notificationEnabled(env)?[BUSINESS_STAGE_NOTIFICATION_CRON]:[]),...(entryMenuSyncEnabled(env)||deferredTick?[ENTRY_MENU_CRON]:[])].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
+ if(![BUSINESS_STAGE_CRON,BUSINESS_STAGE_LEGACY_CRON,...(notificationEnabled(env)?[BUSINESS_STAGE_NOTIFICATION_CRON]:[]),...(entryMenuSyncEnabled(env)?[ENTRY_MENU_CRON]:[])].includes(controller?.cron)||u.protocol!=='https:'||u.origin!==env.APP_NATIVE_BFF_ORIGIN||
     !u.hostname.startsWith(NAME+'.')||!u.hostname.endsWith('.workers.dev')||
     env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||
     env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.ZS_APP_STAGE_SETUP_ONLY!=='true'||
@@ -175,23 +169,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  if(marker?.marker!==MARK)noGo();
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
- if(controller.cron===ENTRY_MENU_CRON){
-  let deferred=null;
-  if(deferredTick){
-   const now=clock(),tick=controller.scheduledTime,lag=now.getTime()-tick;
-   if(Number.isSafeInteger(tick)&&tick%300000===0&&lag>=0&&lag<=900000){
-    const dateOf=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
-    try{deferred=await settleDeferredPracticeRewards(db,{now,fromDate:dateOf(now.getTime()-86400000),throughDate:dateOf(now.getTime())});}
-    catch{deferred={unknown:true};console.warn('ZS_APP_STAGE_PRACTICE_REWARD_UNKNOWN');}
-   }else deferred={skipped:true};
-  }
-  if(!stageMenu&&entryReleasePaused(env,options)||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env)){
-   if(deferred)return {ok:!deferred.unknown,deferredPracticeRewards:deferred};
-   noGo();
-  }
-  const menu=await runEntryMenuSync(env,{clock,fetchImpl});
-  return deferred?{...menu,deferredPracticeRewards:deferred}:menu;
- }
+ if(controller.cron===ENTRY_MENU_CRON){if(!stageMenu&&entryReleasePaused(env,options)||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl});}
  if(controller.cron===BUSINESS_STAGE_NOTIFICATION_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))noGo();return runNotifications(controller,env,{clock,fetchImpl});}
  // Use actual JST execution day; a delayed event must not publish past dates.
  const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;

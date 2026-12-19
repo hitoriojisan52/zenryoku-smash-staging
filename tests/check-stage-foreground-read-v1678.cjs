@@ -111,12 +111,12 @@ const readScreen_=readControls.readScreen_,update=readControls.updateReadScreenS
  const start=live.indexOf('function renderCash(){'),end=live.indexOf('function validateCashSnapshot_(',start);
  const nodes={};
  function element(id){return nodes[id]||(nodes[id]={textContent:'',hidden:false,
-  className:'',disabled:false,classList:cls()});}
- const factory=new Function('$','CASH','cashCountsState','cashSnapshot','window','yen','S','today',
+  className:'',disabled:false,setAttribute(){},classList:cls()});}
+ const factory=new Function('$','CASH','cashCountsState','cashSnapshot','window','yen','S','today','cashDraftInput','CASH_ENTRY_LIMIT',
   live.slice(start,end)+'\nreturn renderCash;');
  const ctx={DENOMINATIONS:[10000],cashTotal:()=>0};
  const inputs={10000:0};
- const args=[element,ctx,inputs,null,{SMDate:{date:s=>s}},n=>n+'円',{pending:new Set()},()=> '2026-11-20'];
+ const args=[element,ctx,inputs,null,{SMDate:{date:s=>s}},n=>n+'円',{pending:new Set()},()=> '2026-11-20',new Map(),99];
  factory(...args)();
  ok(element('cashStatus').hidden&&element('cashStatus').textContent===''&&
   element('cashBook').textContent==='—',

@@ -12,12 +12,13 @@ let n=0;const ok=(v,s)=>{assert.ok(v,s);n++;};
 const dialogMap={
  modal:['closeModal'],categoryDialog:['cancelCategory','saveCategory'],
  reimbursementDialog:['cancelReimbursement'],
- manageDialog:['cashCounter','openLedger','manageSchedules','managePeople','manageAttendance',
+ manageDialog:['cashCounter','openLedger','manageSchedules','managePeople','manageAttendance','manageParking',
   'visitorRegisterMenu','visitorAdminMenu','matchManage','manageAccess','closeManage'],
  stageRolePreviewDialog:['stageRolePreviewClose','stageRolePreviewSave'],
  stageRolePreviewConfirmDialog:['stageRolePreviewConfirmCancel','stageRolePreviewConfirmSave'],
  memberAccessDialog:['memberAccessRefresh','memberAccessClose',
   'memberAccessWithdrawPreviewButtonV1624','memberAccessWithdrawCheckButtonV1627'],
+ parkingDialog:['parkingClose','parkingRefresh'],
  cashDialog:['cashReset','cashSave','cashClose'],
  cashResetDialog:['cashResetCancel','cashResetConfirm'],
  cashSaveDialog:['cashSaveCancel','cashSaveConfirm'],
@@ -45,8 +46,8 @@ const dialogMap={
  stageErrorDialog:['stageErrorOkay']
 };
 const blocks=[...html.matchAll(/<dialog\s[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/dialog>/g)];
-ok(blocks.length===32,'expected 32 modals including tester registration and self-role confirmation');
-ok(Object.keys(dialogMap).length===32,'inventory intentionally covers every dialog');
+ok(blocks.length===33,'expected 33 modals including parking management');
+ok(Object.keys(dialogMap).length===33,'inventory intentionally covers every dialog');
 for(const [,id,body] of blocks){
  ok(Object.hasOwn(dialogMap,id),'new or removed dialog must be reviewed: '+id);
  const controls=[...body.matchAll(/<button\b[^>]*\bid="([^"]+)"/g)].map(x=>x[1]);
