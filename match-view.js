@@ -30,17 +30,19 @@ function showViewError_(e){
  if(!dialog.open)dialog.showModal();
 }
 $('matchViewErrorClose').addEventListener('click',()=>$('matchViewErrorDialog').close());
+const scoreboard=window.SMMatchScoreboard.create();
 function render(view){
- const s=view.session,body=$('matchBody');body.replaceChildren();viewMessage_('');
+ const s=view.session,body=$('matchBody');viewMessage_('');
  if(!s){
+  scoreboard.clear();body.replaceChildren();
   $('matchHeader').textContent='対戦表未作成';
   const notice=el('p','stage-system-message stage-system-message--neutral','この開催日の対戦表はまだ作成されていません。');
   notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
   body.append(notice);return;
  }
  $('matchHeader').textContent=s.sessionState==='finished'?'対戦表の進行は終了しました':s.sessionState==='ready'?'試合開始前':`第${s.currentRound}試合`;
- const names=view.numberMap||{};const team=ids=>ids.map(id=>names[id]?names[id].number+' '+names[id].name:id).join('・');
- (view.visibleRounds||[]).forEach((r,i)=>{const section=el('section','match-round'+(i===0?' current':''));section.append(el('h2','',`第${r.roundNumber}試合｜${r.state==='running'?'進行中':'予定'}`));r.courts.forEach(c=>{const court=el('div','match-court');court.append(el('strong','',`第${c.courtNumber}コート`),el('div','match-team',team(c.teamA)),el('div','match-versus','VS'),el('div','match-team',team(c.teamB)));section.append(court);});body.append(section);});
+ const names=view.numberMap||{},label=id=>names[id]?names[id].number+' '+names[id].name:id;
+ scoreboard.render(body,{key:practiceId,ready:s.sessionState==='ready',rounds:view.visibleRounds||[],label});
 }
 let loading=false;
 async function load(){

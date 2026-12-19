@@ -55,6 +55,16 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   ui.resetParticipantFilter(managed);rm();assert.equal(matched.length,5);
   for(const p of rows){const c=ui.participantCard(p,'メンバー'),h=c.children[0];assert.equal(h.children[0].children[0].textContent,p.number?'1.':'');assert.equal(h.children[0].children[1].children[0].textContent,p.name);assert.equal(h.children[0].children[1].children[2].textContent,p.nameKana||'カナ未登録');assert.equal(h.children[1].textContent,({attend:'参加',undecided:'未定',absent:'欠席'})[p.attendanceStatus]);}
  }
+ {
+  const document={getElementById:()=>null,createElement:()=>({children:[],append(...items){this.children.push(...items);}})}, window={};
+  require('node:vm').runInNewContext(assets['d1-local-ui.js'],{window,document,location:{pathname:'/d1-app/liff/participant-view.html',search:''}});
+  const person={name:'架空参加者',nameKana:'カクウ',attendanceStatus:'attend',number:1,fee:1000};
+  function feeNode(p){return window.SMD1LocalUI.participantCard(p,'ビジター').children[0].children[0].children[1].children[1];}
+  assert.equal(feeNode(person).children[1].textContent,'(1,000円)');
+  for(const attendanceStatus of ['absent','undecided'])assert.equal(feeNode({...person,attendanceStatus}).className,'participant-card-category');
+  assert.equal(feeNode({...person,fee:null}).className,'participant-card-category');
+  assert.match(assets['attendance.html'],/id="attendanceFee"/);
+ }
  assert.match(assets['live.html'],/id="participantTabsSearch"[^>]*type="search"/);assert.match(assets['live.js'],/SMD1LocalUI\.participantManagementDetails\(card,content\)/);
  assert.match(assets['live.html'],/id="d1DutyTodo"/);assert.doesNotMatch(assets['live.html'],/id="d1CollectionProgress"/);assert.match(assets['d1-sky-premium.css'],/native-duty-todo-tile\[data-state=na\]/);assert.match(assets['live.html'],/id="d1CollectionFilter"/);assert.match(assets['live.js'],/function collectionFilter_/);assert.doesNotMatch(assets['match.html'],/id="(?:matchPeopleSearch|matchPeopleCount|matchFixedSearch)"/);assert.match(assets['match.html'],/id="matchPeopleState"/);assert.match(assets['match.css'],/text-decoration:line-through/);assert.match(assets['match.js'],/function filterMatchPeople_/);
 

@@ -155,7 +155,9 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  const byPractice=new Map();for(const a of answers){checkAttendance(a);if(a.category==='visitor')fail('unavailable');if(!byPractice.has(a.practice_id))byPractice.set(a.practice_id,a);}
  return done({memberName:m.display_name,today,practices:practices.map(dateRow),answers:practices.map(p=>{
  const a=byPractice.get(p.practice_id);
- return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,participationLocked:p.participation_locked===1,locked:!!(p.participation_locked||p.match_locked||p.finance_locked||blocked||a?.blocked)};
+ const feeCategories=['member','student','shuttle',...(m.can_manage===1||a?.category==='duty'?['duty']:[])];
+ const feeByCategory=Object.fromEntries(feeCategories.map(category=>[category,nativeFee(category,p.hours)]));
+ return {practiceId:p.practice_id,feeByCategory,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,participationLocked:p.participation_locked===1,locked:!!(p.participation_locked||p.match_locked||p.finance_locked||blocked||a?.blocked)};
  })});
 }
 // Management-only current registration event. A version-0 create starts the
@@ -183,7 +185,7 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
  for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
  // Display attendance first, then absence, then undecided. Keep existing collection numbers.
  participants.sort(compareNativeRoster);
- if(viewOnly)return done({practices:eligible.map(dateRow),practiceId:id,participants:participants.map(a=>({name:a.name,nameKana:a.nameKana||'',category:a.category,attending:a.attending,attendanceStatus:a.attendanceStatus,memo:a.memo,...(a.number?{number:a.number}:{})})),readOnly:true});
+ if(viewOnly)return done({practices:eligible.map(dateRow),practiceId:id,participants:participants.map(a=>({name:a.name,nameKana:a.nameKana||'',category:a.category,attending:a.attending,attendanceStatus:a.attendanceStatus,memo:a.memo,...(a.attendanceStatus==='attend'&&p?{fee:nativeFee(a.category,p.hours)}:{}),...(a.number?{number:a.number}:{})})),readOnly:true});
  return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:!participationEnabled});
 }
 export const readParticipantView=x=>readParticipantList(x,true);

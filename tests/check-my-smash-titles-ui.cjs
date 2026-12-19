@@ -9,9 +9,16 @@ module.exports=async function(assets){
  const flush=()=>new Promise(r=>setImmediate(r));const allRows=()=>['Earned','Next','Other'].flatMap(k=>$('smashTitles'+k+'Rows').children);const names=k=>$('smashTitles'+k+'Rows').children.map(x=>x.children[0]?.textContent);
  window.SMD1MySmashTitles.ready();await flush();assert.equal(calls.length,0);$('smashTitlesDetails').open=true;$('smashTitlesDetails').handlers.toggle();await flush();assert.equal(calls.length,5);assert.equal($('smashTitlesMore').hidden,false);assert.ok(!names('Earned').includes('コートマスター'));
  await $('smashTitlesMore').handlers.click();assert.equal(calls.length,6);assert.equal($('smashTitlesMore').hidden,true);assert.ok(names('Earned').includes('コートマスター'));assert.ok(names('Next').includes('フレンドリースマッシャー'));assert.ok(names('Earned').includes('はじめての対戦'));assert.ok(names('Next').includes('コートの挑戦者'));assert.ok(names('Next').includes('練習の常連'));assert.ok(names('Other').includes('スマッシュ職人'));assert.ok(names('Other').includes('練習の積み重ね'));assert.ok(names('Other').includes('体育館巡り'));assert.equal(allRows().filter(x=>x.className?.startsWith('smash-title-row')).length,97);
- const earned=$('smashTitlesEarnedRows').children.find(x=>x.children[0]?.textContent==='コートマスター');assert.equal(earned.children[3].children[0].value,100);
+ assert.ok(allRows().filter(x=>x.className?.startsWith('smash-title-row')).every(x=>x.children[2].className==='smash-title-condition'&&x.children[2].textContent.length>0));
+ const earned=$('smashTitlesEarnedRows').children.find(x=>x.children[0]?.textContent==='コートマスター');assert.equal(earned.children[4].children[0].value,100);
  $('smashTitlesEarned').open=true;$('smashTitlesEarned').handlers.toggle();assert.equal(calls.length,6);
- entryEnabled=true;n=4;await $('smashTitlesRefresh').handlers.click();assert.equal(allRows().filter(x=>x.className?.startsWith('smash-title-row')).length,128);assert.equal($('smashTitlesEarned').open,true);
+ entryEnabled=true;n=4;await $('smashTitlesRefresh').handlers.click();assert.equal(allRows().filter(x=>x.className?.startsWith('smash-title-row')).length,128);
+ const definitions=mySmashTitles({catalogTotal:80,catalogNTotal:50,catalogRTotal:30},true);
+ assert.equal(definitions.find(x=>x.id==='catalog-half').condition,'N・R図鑑の半数（40種類）を集める');
+ assert.equal(definitions.find(x=>x.id==='catalog-N-full').condition,'Nカードの全50種類を集める');
+ assert.equal(definitions.find(x=>x.id==='entryRank5S-1').condition,'シングルス5部の大会に出場する');
+ assert.equal(mySmashTitles({}).find(x=>x.id==='catalog-half').condition,'N・R図鑑の半数を集める');
+ assert.ok(allRows().filter(x=>x.className?.startsWith('smash-title-row')).every(x=>x.children[2]?.className==='smash-title-condition'&&x.children[2].textContent));assert.equal($('smashTitlesEarned').open,true);
  matchComplete=true;const before=calls.length;await $('smashTitlesRefresh').handlers.click();assert.equal(calls.length,before+1);assert.ok(names('Earned').includes('コートマスター'));
  matchComplete=false;groupPaging=true;await $('smashTitlesRefresh').handlers.click();assert.equal(groupPages,4);assert.equal($('smashTitlesMore').hidden,false);assert.ok(!names('Earned').includes('コートマスター'));await $('smashTitlesMore').handlers.click();assert.equal(groupPages,5);assert.equal($('smashTitlesMore').hidden,true);assert.ok(names('Earned').includes('コートマスター'));
  deny=true;await $('smashTitlesRefresh').handlers.click();assert.equal(allRows().length,0);deny=false;

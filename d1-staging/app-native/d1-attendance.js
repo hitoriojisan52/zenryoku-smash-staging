@@ -40,6 +40,7 @@
  }
  const allowedCategories=()=>actor?.role==='duty'||actor?.role==='admin'?['member','student','duty','shuttle']:['member','student','shuttle'];
  function setCategory(value=''){const a=answer(),allowed=allowedCategories();category.replaceChildren();const append=(v,label,disabled=false)=>{const o=node('option','',label);o.value=v;o.disabled=disabled;o.hidden=v==='';category.append(o);};append('','',true);for(const v of allowed)append(v,categoryLabels[v]);if(a?.categoryLocked&&a.category==='duty'&&!allowed.includes('duty'))append('duty',categoryLabels.duty,true);category.value=value&&(allowed.includes(value)||a?.categoryLocked&&a.category===value)?value:'';}
+ const feeText=(a,v)=>{const fee=a?.feeByCategory?.[v];return Number.isSafeInteger(fee)&&fee>0?'('+fee.toLocaleString('ja-JP')+'円)':'';};
  const categoryValid=a=>a?.categoryLocked?category.value===a.category:allowedCategories().includes(category.value);
  const node=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  function controls(){
@@ -49,6 +50,7 @@
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
   if(openCard)openCard.className='attendance-card is-open'+(Object.hasOwn(choices,choice)?' choice-'+choice:'');
   memo.disabled=blocked;category.disabled=blocked||choice!=='attend'||a?.categoryLocked===true;$('attendanceCategoryHint').hidden=choice!=='attend'||!a?.categoryLocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided)||(choice==='attend'&&!categoryValid(a));cancel.disabled=busy||closed;
+  const fee=$('attendanceFee');if(fee){fee.textContent=choice==='attend'&&categoryValid(a)?feeText(a,category.value):'';fee.hidden=!fee.textContent;}
   reload.disabled=busy||closed;close.disabled=closed;auth.disabled=busy||closed;$('attendanceParticipants').disabled=busy||closed||uncertain||!actor;
   calendarToggle.disabled=busy||closed||!actor||(!calendarMode&&uncertain);calendarSelect.disabled=busy||closed||!calendarMode||!calendar;
   calendarPrev.disabled=calendarSelect.disabled||calendarMonths.indexOf(calendarMonth)<=0;calendarNext.disabled=calendarSelect.disabled||calendarMonths.indexOf(calendarMonth)>=calendarMonths.length-1;
@@ -81,7 +83,12 @@
    const head=node('button','attendance-card-header');head.type='button';head.setAttribute('aria-expanded',String(open));if(open)head.setAttribute('aria-controls','attendanceEditor');
    const top=node('div','attendance-card-top'),badge=node('span','attendance-badge '+a.attendanceStatus,labels[a.attendanceStatus]);
    top.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),badge,node('span','attendance-chevron',open?'⌃':'⌄'),node('span','attendance-detail attendance-time','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')+'('+p.hours+'h)'));
-   if(a.registered&&a.attendanceStatus==='attend'&&!open)top.append(node('span','participant-card-category attendance-category-token',categoryLabels[a.category]));
+   if(a.registered&&a.attendanceStatus==='attend'&&!open){
+    const price=feeText(a,a.category),group=node('span','attendance-category-token participation-category-stack');
+    group.append(node('span','participant-card-category',categoryLabels[a.category]));
+    if(price)group.append(node('small','participation-fee',price));
+    top.append(group);
+   }
    head.append(top,node('span','attendance-detail','📍 '+p.place));
    if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
    if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));

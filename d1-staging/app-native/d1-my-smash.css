@@ -296,6 +296,7 @@ body[data-sky-theme] #smashManagedUr details{background:transparent;border-color
 #smashTitlesRows .smash-title-row{grid-template-columns:minmax(0,1fr) auto;gap:2px 5px;padding:5px 0;line-height:1.35;font-size:13px;min-width:0}
 #smashTitlesRows .smash-title-row strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #smashTitlesRows .smash-title-row small{grid-column:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#526475;opacity:1}
+#smashTitlesRows .smash-title-row small.smash-title-condition{grid-column:1/-1;font-size:11px;white-space:normal;overflow-wrap:anywhere}
 #smashTitlesRows .smash-title-owners{font-size:11px;white-space:nowrap;color:#526475}
 #smashTitlesRows .smash-title-progress{display:flex;align-items:center;justify-content:flex-end;gap:4px;white-space:nowrap;font-size:11px;color:#526475}
 #smashTitlesRows .smash-title-progress>span.smash-title-pct{flex:0 0 5ch;text-align:right;font-size:inherit;font-variant-numeric:tabular-nums}

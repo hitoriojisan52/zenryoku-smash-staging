@@ -1308,7 +1308,7 @@ function scheduleDateValid_(d){return /^\d{4}-\d{2}-\d{2}$/.test(d)&&window.SMCa
 function scheduleFormPayload_(){
  const date=$('scheduleDate').value.trim();
  const match=/^(\d{1,2}):([0-5]\d)\s*-\s*(\d{1,2}):([0-5]\d)$/.exec($('scheduleTimeSlot').value.trim());
- const hours=Number($('scheduleHours').value),place=$('schedulePlace').value,remark=$('scheduleRemark').value.trim();
+ const hours=Number($('scheduleHours').value),custom=$('scheduleOtherPlace'),place=custom&&!custom.hidden?custom.value.trim():$('schedulePlace').value,remark=$('scheduleRemark').value.trim();
  if(!scheduleDateValid_(date)||date<today())throw new Error('本日以降の開催日を入力してください');
  if(!match||Number(match[1])>23||Number(match[3])>23)throw new Error('時間帯を確認してください');
  const startTime=String(Number(match[1])).padStart(2,'0')+':'+match[2],
@@ -1395,6 +1395,83 @@ function updateScheduleWeekday_(){
  if(!scheduleDateValid_(date)){$('scheduleWeekday').textContent='';return;}
  syncPayoutWeekday_('scheduleDate','scheduleWeekday');
 }
+function buildScheduleGui_(row){
+ const host=$('scheduleGui');if(!host)return;
+ host.replaceChildren();
+ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+ const btn=(text,fn)=>{const e=el('button',text,'btn-outline');e.type='button';e.addEventListener('click',fn);return e;};
+ const field=title=>{const f=el('fieldset');f.append(el('legend',title));host.append(f);return f;};
+ const pad=n=>String(n).padStart(2,'0');
+ const date=$('scheduleDate'),dateBox=field('開催日'),heading=el('strong'),grid=el('div',undefined,'schedule-card-cal-grid'),selected=el('small');
+ date.disabled=true; // The visible calendar is the interaction; this stores the existing wire value.
+ selected.setAttribute('aria-live','polite');
+ let [year,month]=date.value.split('-').map(Number);
+ const dayLine=()=>{selected.textContent='選択：'+window.SMDate.date(date.value);};
+ const changeMonth=step=>{const d=new Date(Date.UTC(year,month-1+step,1));year=d.getUTCFullYear();month=d.getUTCMonth()+1;paintCalendar();};
+ const prev=btn('‹',()=>changeMonth(-1)),next=btn('›',()=>changeMonth(1));
+ prev.id='scheduleGuiCalendarPrev';prev.setAttribute('aria-label','前月');next.setAttribute('aria-label','翌月');
+ const toolbar=el('div',undefined,'schedule-card-cal-head');toolbar.append(prev,heading,next);dateBox.append(toolbar,grid,selected);
+ function paintCalendar(){
+  heading.textContent=year+'年'+month+'月';prev.disabled=year+'-'+pad(month)<=today().slice(0,7);
+  grid.replaceChildren(...[...'日月火水木金土'].map(x=>el('span',x)));
+  const first=new Date(Date.UTC(year,month-1,1)).getUTCDay(),days=new Date(Date.UTC(year,month,0)).getUTCDate();
+  for(let n=0;n<first;n++)grid.append(el('span'));
+  for(let n=1;n<=days;n++){
+   const value=year+'-'+pad(month)+'-'+pad(n);
+   const option=btn(String(n),()=>{
+    date.value=value;updateScheduleWeekday_();dayLine();
+    for(const b of grid.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===option));
+   });
+   option.disabled=value<today();option.setAttribute('aria-label',window.SMDate.date(value));
+   option.setAttribute('aria-pressed',String(value===date.value));grid.append(option);
+  }
+ }
+ paintCalendar();dayLine();
+ const times=field('時間帯'),duration=el('small');duration.setAttribute('aria-live','polite');
+ const initial=[$('scheduleTimeSlot').value.split('-')[0],$('scheduleTimeSlot').value.split('-')[1]].map(t=>t.split(':').map(Number));
+ const allHours=Array.from({length:24},(_,n)=>n),timeSelects=[];
+ for(const [index,title] of ['開始時刻','終了時刻'].entries()){
+  const line=el('div',undefined,'schedule-card-times');
+  line.append(el('span',title));
+  for(const [part,label] of ['時','分'].entries()){
+   const e=el('select',undefined,'dialog-select');e.id='scheduleGui'+(index?'End':'Start')+(part?'Minute':'Hour');e.setAttribute('aria-label',title+'・'+label);
+   const value=initial[index][part],values=part===0?allHours:[...new Set([0,30,value])].sort((a,b)=>a-b);
+   for(const n of values)e.append(new Option(pad(n),pad(n)));
+   e.value=pad(value);e.addEventListener('change',()=>updateTime(true));line.append(e);timeSelects.push(e);
+   if(part===0)line.append(el('span',':'));
+  }
+  times.append(line);
+ }
+ times.append(duration);
+ const hours=field('時間区分'),hoursGrid=el('div',undefined,'schedule-card-options');hours.append(hoursGrid);
+ const hourButtons=[2,3,4].map(n=>{const b=btn(n+'時間',()=>{ $('scheduleHours').value=String(n);paintHours(); });hoursGrid.append(b);return [n,b];});
+ function paintHours(){for(const [n,b] of hourButtons)b.setAttribute('aria-pressed',String($('scheduleHours').value===String(n)));}
+ function updateTime(changed){
+  const [ah,am,bh,bm]=timeSelects.map(x=>x.value),mins=60*(Number(bh)-Number(ah))+Number(bm)-Number(am);
+  const legacyOk=([h,m],old)=>['00','30'].includes(m)||Number(h)===old[0]&&Number(m)===old[1];
+  const valid=mins>0&&legacyOk([ah,am],initial[0])&&legacyOk([bh,bm],initial[1]);
+  $('scheduleTimeSlot').value=ah+':'+am+'-'+bh+':'+bm;
+  $('scheduleEditSubmit').disabled=!valid;
+  duration.textContent=valid?'練習時間　'+Math.floor(mins/60)+'時間'+(mins%60?mins%60+'分':''):'開始・終了時刻を確認してください。';
+  if(changed&&valid)$('scheduleHours').value=String(Math.max(2,Math.min(4,Math.ceil(mins/60))));
+  paintHours();
+ }
+ updateTime(false);
+ const venues=field('開催場所'),venueGrid=el('div',undefined,'schedule-card-options schedule-card-venues'),other=el('input',undefined,'dialog-input');
+ other.id='scheduleOtherPlace';other.type='text';other.maxLength=100;other.setAttribute('aria-label','その他の開催場所');other.placeholder='会場名を入力';
+ const select=$('schedulePlace'),fixed=Array.from(select.options).filter(o=>o.dataset.custom!=='1').map(o=>o.value);
+ other.value=fixed.includes(select.value)?'':select.value;
+ let otherSelected=!fixed.includes(select.value);
+ const venueButtons=[...fixed,'その他'].map(value=>{
+  const isOther=value==='その他',button=btn(value,()=>{otherSelected=isOther;if(!isOther)select.value=value;paintVenue();});
+  venueGrid.append(button);return {value,isOther,button};
+ });
+ function paintVenue(){
+  other.hidden=!otherSelected;other.required=otherSelected;other.disabled=!otherSelected;
+  for(const {value,isOther,button} of venueButtons)button.setAttribute('aria-pressed',String(isOther?otherSelected:!otherSelected&&select.value===value));
+ }
+ venues.append(venueGrid,other);paintVenue();
+}
 function openScheduleEditor_(row=null){
  if(D1_STANDARD_PATH&&(!D1_TRANSPORT||D1_TRANSPORT.pending()||row?.enabled))return;
  SC.editing=row;
@@ -1410,6 +1487,7 @@ function openScheduleEditor_(row=null){
   const custom=new Option(row.place,row.place);custom.dataset.custom='1';place.add(custom);
  }
  place.value=row?.place||'曽谷公民館';$('scheduleRemark').value=row?.remark||'';
+ buildScheduleGui_(row);
  dialog('scheduleEditDialog');
 }
 async function saveScheduleMaster_(event){

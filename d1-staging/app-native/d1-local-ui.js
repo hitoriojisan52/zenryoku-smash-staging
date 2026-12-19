@@ -72,7 +72,13 @@
   const card=node('article','','participant-card-item'),head=node('div','','participant-card-title');
   const who=node('span','','participant-card-person'),group=node('span','','participant-card-name-group');
   const state=rosterStates[p.attendanceStatus]||rosterStates[p.attending?'attend':'absent'];
-  group.append(node('span',p.name,'participant-card-name'),node('span',categoryLabel,'participant-card-category'),node('small',p.nameKana||'カナ未登録','participant-card-kana'));
+  const category=node('span',categoryLabel,'participant-card-category');
+  let categoryItem=category;
+  if(p.attendanceStatus==='attend'&&Number.isSafeInteger(p.fee)&&p.fee>0){
+   categoryItem=node('span','','participation-category-stack');
+   categoryItem.append(category,node('small','('+p.fee.toLocaleString('ja-JP')+'円)','participation-fee'));
+  }
+  group.append(node('span',p.name,'participant-card-name'),categoryItem,node('small',p.nameKana||'カナ未登録','participant-card-kana'));
   if(typeof p.memo==='string'&&p.memo.trim())group.append(node('span','📝 '+p.memo,'participant-card-memo'));
   const number=rosterNumber(p);
   who.append(node('span',number?number+'.':'','participant-card-number'),group);

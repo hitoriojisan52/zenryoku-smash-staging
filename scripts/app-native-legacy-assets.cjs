@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 const {dutyTodoSnapshot,renderDutyTodo,markup:dutyTodoMarkup}=require('./duty-todo-ui.cjs');
-const files=['style.css','live-access.css','live-access-v2.css','stage-ui.css','date-format.js','model.js','access-v2-mode.js','live-access.js','stage-ui.js','dialog-close.js','live-access-v2.js','cash-reconcile.js','visitor-approval.js','stage-role-preview.js','live.js','registration.css','registration.js','match.css','access.css','match-confirm.js','match.js','qrcode.min.js','access-ui.js'];
+const files=['style.css','live-access.css','live-access-v2.css','stage-ui.css','date-format.js','model.js','access-v2-mode.js','live-access.js','stage-ui.js','dialog-close.js','live-access-v2.js','cash-reconcile.js','visitor-approval.js','stage-role-preview.js','live.js','registration.css','registration.js','match.css','access.css','match-confirm.js','match.js','match-scoreboard.js','qrcode.min.js','access-ui.js'];
 const multiuserUiEdits=[
  ['function renderHome(){','function collectionFilter_(mode,resetScroll=false){const group=$("d1CollectionFilter"),list=$("list");if(!group||!list)return;if(!["all","uncollected","complete"].includes(mode))mode="all";group.dataset.filter=mode;for(const b of group.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.filter===mode));for(const row of list.querySelectorAll(".participant-card"))row.hidden=mode==="all"?false:mode==="complete"?!row.classList.contains("checked"):row.classList.contains("checked");if(resetScroll)list.scrollTop=0;}\nfunction renderHome(){'],
  [" }list.scrollTop=pos;updateFooter();\n}"," }const group=$('d1CollectionFilter');if(group){if(group.dataset.practiceId!==S.practiceId){group.dataset.practiceId=S.practiceId;group.dataset.filter='all';}collectionFilter_(group.dataset.filter||'all');}list.scrollTop=pos;updateFooter();\n}"],
@@ -162,19 +162,19 @@ const formValidationUiEdits=[
   ],
   [
     "if(!scheduleDateValid_(date)||date<today())throw new Error('本日以降の開催日を入力してください');",
-    "if(!scheduleDateValid_(date)||date<today())throw Object.assign(new Error('本日以降の開催日を入力してください'),{formField:'scheduleDate'});"
+    "if(!scheduleDateValid_(date)||date<today())throw Object.assign(new Error('本日以降の開催日を入力してください'),{formField:'scheduleGuiCalendarPrev'});"
   ],
   [
     "if(!match||Number(match[1])>23||Number(match[3])>23)throw new Error('時間帯を確認してください');",
-    "if(!match||Number(match[1])>23||Number(match[3])>23)throw Object.assign(new Error('時間帯を確認してください'),{formField:'scheduleTimeSlot'});"
+    "if(!match||Number(match[1])>23||Number(match[3])>23)throw Object.assign(new Error('時間帯を確認してください'),{formField:'scheduleGuiStartHour'});"
   ],
   [
     "if(end<=start)throw new Error('終了時刻は開始時刻より後にしてください');",
-    "if(end<=start)throw Object.assign(new Error('終了時刻は開始時刻より後にしてください'),{formField:'scheduleTimeSlot'});"
+    "if(end<=start)throw Object.assign(new Error('終了時刻は開始時刻より後にしてください'),{formField:'scheduleGuiStartHour'});"
   ],
   [
     "if(!place||place.length>100||remark.length>200)throw new Error('開催場所・備考を確認してください');",
-    "if(!place||place.length>100)throw Object.assign(new Error('開催場所を確認してください'),{formField:'schedulePlace'});\n if(remark.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'scheduleRemark'});"
+    "if(!place||place.length>100)throw Object.assign(new Error('開催場所を確認してください'),{formField:'scheduleOtherPlace'});\n if(remark.length>200)throw Object.assign(new Error('備考は200文字以内で入力してください'),{formField:'scheduleRemark'});"
   ],
   [
     "if(!practice||practice.date<today())throw new Error('参加希望日を選択してください');",
@@ -225,10 +225,10 @@ const releaseUiEdits=[
     "name.textContent=(p.number?p.number+'. ':'👤 ')+p.name;"
   ],
   [
-    "$('cashSave').disabled=!valid||snap.auditDate>today()||S.pending.size>0;",
-    "$('cashSave').disabled=!valid||S.pending.size>0;\n const why=$('cashDisabledReason');why.textContent=!valid?'帳簿残高の確認が完了していないため、現金確認できません。':S.pending.size>0?'集金の保存処理中のため、現金確認できません。':'';why.hidden=!why.textContent;"
+    "$('cashSave').disabled=invalid||legacy||!valid||snap.auditDate>today()||S.pending.size>0;",
+    "$('cashSave').disabled=invalid||legacy||!valid||S.pending.size>0;\n const why=$('cashDisabledReason');why.textContent=!valid?'帳簿残高の確認が完了していないため、現金確認できません。':S.pending.size>0?'集金の保存処理中のため、現金確認できません。':'';why.hidden=!why.textContent;"
   ],
-  ["if(!cashSnapshot?.found||cashSnapshot.auditDate>today())return;","if(!cashSnapshot?.found||S.pending.size>0)return;"],
+  ["if($('cashSave').disabled||!cashSnapshot?.found||cashSnapshot.auditDate>today())return;","if($('cashSave').disabled||!cashSnapshot?.found||S.pending.size>0)return;"],
   [
     "notice.textContent=S.actor.receiptAvailable?'D1移行中：集金・会計・対戦表・領収書'+(S.actor.guestShareAvailable?'・閲覧QR':'')+'が利用できます。':S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';",
     "notice.textContent=S.actor.receiptAvailable&&S.actor.guestShareAvailable?'':S.actor.receiptAvailable?'閲覧QRは利用できません。':S.actor.guestShareAvailable?'領収書は利用できません。':'領収書・閲覧QRは利用できません。';notice.hidden=!notice.textContent;"
@@ -684,7 +684,6 @@ function legacyAssets(root){
  replaceAsset("match.js","S.busy=true;matchProcessingUi_(true);","S.busy=true;nativeMatchReadEpoch++;matchProcessingUi_(true);");
  {const from="if(!S.busy&&!SMMatchConfirm.isOpen()&&!document.hidden&&!$('courtSettings').open&&!$('participantSettings').open)load().catch(()=>{});",to="if(!S.busy&&!nativeMatchPoll&&!SMMatchConfirm.isOpen()&&!document.hidden&&!$('courtSettings').open&&!$('participantSettings').open){nativeMatchPoll=load().catch(()=>{}).finally(()=>{nativeMatchPoll=null;});}";if(assets['match.js'].split(from).length!==3)throw Error('match polling contract');assets['match.js']=assets['match.js'].replaceAll(from,to);}
  // Match main-action labels retain their explicit approved icons.
- replaceAsset('match.js',"rounds.forEach((r,i)=>body.append(renderRound(r,i===0)))","rounds.forEach(r=>body.append(renderRound(r,r.state==='running')))");
  replaceAsset('match.js',"if(!d.enabledCourts.length||d.enabledCourts.length>4", "if(!d.enabledCourts.length)throw Object.assign(Error('使用するコートを1つ以上選択してください。'),{code:'MATCH_COURTS_REQUIRED'});\n if(d.enabledCourts.length>4");
  replaceAsset('match.js',"if(safeState()){await change('courts',{enabledCourts});","if(!enabledCourts.length)throw Object.assign(Error('使用するコートを1つ以上選択してください。'),{code:'MATCH_COURTS_REQUIRED'});if(safeState()){await change('courts',{enabledCourts});");
  replaceAsset('match.js',"const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');","const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');\n const maxCourts=maxNativeCourts_(cfg);");
@@ -740,8 +739,6 @@ function legacyAssets(root){
  }
  // Native-only display policy. Keep legacy GAS/Pages inputs and storage intact.
  replaceAsset('date-format.js',"return [ymd,time,place].filter(Boolean).join(' ');","return ymd+time+'@'+place;");
- replaceAsset('live.html','時間帯 (例: 9:00-13:00)','時間帯 (例: 9:00～13:00)');
- replaceAsset('live.html','placeholder="9:00-13:00"','placeholder="9:00～13:00"');
  replaceAsset('live.html','<p id="visitorConfirmText"></p>','<p id="visitorConfirmText"></p><label for="visitorRequestNote" class="dialog-label">連絡事項（任意）</label><textarea id="visitorRequestNote" class="dialog-input" maxlength="500" rows="4" placeholder="管理者への連絡事項"></textarea><p class="stage-system-message stage-system-message--neutral">申請内容と連絡事項を管理者のLINEに通知します。</p>');
  // Latest native visitor requirements: both surfaces use the same transformed assets.
  for(const [id,hint] of [['visitorName','全力太郎'],['visitorKana','ゼンリョクタロウ'],['visitorMemo','経験有無、連絡経路など']]){
@@ -1061,8 +1058,6 @@ function filterMatchPeople_(){`);
  replaceAsset("match.js","selectOptions(id,roster,`${i+1}人目","selectOptions(id,roster.filter(p=>!(cfg.singlesIds||[]).includes(p.participationId)),`${i+1}人目");
  replaceAsset("match.js","const allowed=new Set((S.view?.participants||[]).map(p=>p.participationId)),used=new Set();","const allowed=new Set((S.view?.participants||[]).map(p=>p.participationId)),used=new Set();if(d.singlesIds!==undefined&&(!Array.isArray(d.singlesIds)||new Set(d.singlesIds).size!==d.singlesIds.length||d.singlesIds.some(id=>!allowed.has(id))))throw Object.assign(Error(),{code:'MATCH_INVALID_ROSTER'});");
  replaceAsset("match.js","if(!allowed.has(id)||used.has(id))throw Error('固定グループに重複があります');","if(!allowed.has(id)||used.has(id)||(d.singlesIds||[]).includes(id))throw Object.assign(Error('固定グループに重複があります'),{code:'MATCH_INVALID_GROUP'});");
- replaceAsset("match.js","`第${c.courtNumber}コート`","`第${c.courtNumber}コート${c.teamA.length===1&&c.teamB.length===1?'（シングルス）':''}`");
- replaceAsset("guest.js","'第'+c.courtNumber+'コート'","'第'+c.courtNumber+'コート'+(c.teamA.length===1&&c.teamB.length===1?'（シングルス）':'')");
  replaceAsset("match.html","<p id=\"matchAvailabilityMessage\"","<p id=\"matchSinglesWarning\" class=\"stage-system-message stage-system-message--warning\" role=\"status\" aria-live=\"polite\" hidden></p><p id=\"matchAvailabilityMessage\"");
  replaceAsset("match.js","function render(){const availability=$('matchAvailabilityMessage');","function render(){const singlesWarning=$('matchSinglesWarning');singlesWarning.textContent='';singlesWarning.hidden=true;const availability=$('matchAvailabilityMessage');");
  replaceAsset("match.js","function matchNoUpcoming_(){clearNativeCourtWarning_();","function matchNoUpcoming_(){const singlesWarning=$('matchSinglesWarning');singlesWarning.textContent='';singlesWarning.hidden=true;clearNativeCourtWarning_();");
@@ -1232,8 +1227,9 @@ body[data-match-mode="management"] .native-match-weighted-row #deleteMatch{margi
  // No change to script order, unversioned references, or immutable movie URLs.
  const versionedPages={
   'live.html':['visitor-approval.js','d1-local-ui.js','d1-proxy-attendance.js','live.js','date-format.js'],
-  'match.html':['match.js','date-format.js'],
-  'match-view.html':['match.js','date-format.js'],
+  'match.html':['match.js','match-scoreboard.js','date-format.js'],
+  'match-view.html':['match.js','match-scoreboard.js','date-format.js'],
+  'guest.html':['match-scoreboard.js','date-format.js'],
   'visitor.html':visitorScripts,
   'visitor-admin.html':adminScripts,
   'schedule-master.html':[...scheduleScripts,'d1-local-ui.js']

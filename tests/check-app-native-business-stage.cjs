@@ -2,6 +2,8 @@
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const d=require('../scripts/app-native-business-stage.cjs');
 const readReduction=require('./check-stage-witness-read-reduction.cjs');
+require('./check-1172-cash-count-entry.cjs');
+require('./check-match-scoreboard-1172.cjs');
 (async()=>{
  // #1154: accept only well-formed participation-lock audit receipts.
  {
