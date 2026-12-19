@@ -6,6 +6,8 @@ import {handleMiniAppProof,MINI_APP_PROOF_PATH as path} from '../d1-staging/app-
 const origin='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev';
 const sub='U'+'a'.repeat(32);
 const hash=createHash('sha256').update(sub).digest('hex');
+const now=Math.floor(Date.now()/1000);
+const windowFor=(digest=hash,from=now-60,to=now+300)=>[digest,from,to].join(':');
 const claims={iss:'https://access.line.me',aud:'2013279510',iat:Math.floor(Date.now()/1000)-1,exp:Math.floor(Date.now()/1000)+300,sub};
 const fetchImpl=async(url,opt)=>{
  assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');
@@ -31,8 +33,9 @@ test('origin, shape and body limit enforced before calling LINE',async()=>{
  }
 });
 test('verified identity never causes a member read without the matching tester binding',async()=>{
- for(const subjectSha256 of [undefined,'0'.repeat(64)]){
-  const r=await handleMiniAppProof(request(),{fetchImpl,db:forbiddenDb,subjectSha256});
+ for(const testerWindow of [undefined,hash,windowFor('0'.repeat(64)),windowFor(hash,now-60,now),
+   windowFor(hash,now+60,now+120),windowFor(hash,now-60,now+1800),windowFor()+'\n',windowFor()+':extra']){
+  const r=await handleMiniAppProof(request(),{fetchImpl,db:forbiddenDb,testerWindow});
   assert.deepEqual(await r.json(),{state:'identity_verified'});
  }
 });
@@ -43,13 +46,13 @@ test('verified tester reads own name and currently effective role only',async()=
   return {bind(s){assert.equal(s,sub);return {async first(){return {display_name:'検証用',is_admin:0,duty:changes++};}};}};
  }};
  for(const role of ['member','duty']){
-  const r=await handleMiniAppProof(request(),{fetchImpl,db,subjectSha256:hash,pinAuthority:true});
+  const r=await handleMiniAppProof(request(),{fetchImpl,db,testerWindow:windowFor(),pinAuthority:true});
   assert.deepEqual(await r.json(),{state:'matched',member:{role,name:'検証用'}});
  }
 });
 test('different audience and expired tokens rejected before any member read',async()=>{
  for(const patch of [{aud:'2012771887'},{exp:1}]){
-  const r=await handleMiniAppProof(request(),{fetchImpl:async()=>Response.json({...claims,...patch}),db:forbiddenDb,subjectSha256:hash});
+  const r=await handleMiniAppProof(request(),{fetchImpl:async()=>Response.json({...claims,...patch}),db:forbiddenDb,testerWindow:windowFor()});
   assert.deepEqual(await r.json(),{state:'not_authenticated'});
  }
 });
@@ -90,7 +93,7 @@ test('LINE timeout, denial and network failure never read a member',async()=>{
   const real=AbortSignal.timeout;
   AbortSignal.timeout=(ms)=>{assert.equal(ms,12000);return timeout?AbortSignal.abort():real(ms);};
   try{
-   const r=await handleMiniAppProof(request(),{fetchImpl:impl,db:forbiddenDb,subjectSha256:hash,pinAuthority:true});
+   const r=await handleMiniAppProof(request(),{fetchImpl:impl,db:forbiddenDb,testerWindow:windowFor(),pinAuthority:true});
    assert.deepEqual(await r.json(),{state:expected});
   }finally{AbortSignal.timeout=real;}
  }
@@ -98,7 +101,7 @@ test('LINE timeout, denial and network failure never read a member',async()=>{
 
 test('staging-compatible LINE form request never follows a redirect',async()=>{
  let calls=0;
- const res=await handleMiniAppProof(request(),{db:forbiddenDb,subjectSha256:hash,pinAuthority:true,fetchImpl:async(url,opt)=>{
+ const res=await handleMiniAppProof(request(),{db:forbiddenDb,testerWindow:windowFor(),pinAuthority:true,fetchImpl:async(url,opt)=>{
   calls++;
   assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');
   assert.equal(opt.method,'POST');
@@ -109,4 +112,18 @@ test('staging-compatible LINE form request never follows a redirect',async()=>{
  }});
  assert.equal(calls,1);
  assert.deepEqual(await res.json(),{state:'unavailable'});
+});
+
+
+test('a permit that expires during verification never reads a member record',async()=>{
+ const realNow=Date.now;
+ try {
+  Date.now=()=>now*1000;
+  const res=await handleMiniAppProof(request(),{db:forbiddenDb,
+   testerWindow:windowFor(hash,now-60,now+120),fetchImpl:async()=>{
+    Date.now=()=>(now+120)*1000;
+    return Response.json(claims);
+   }});
+  assert.deepEqual(await res.json(),{state:'identity_verified'});
+ } finally {Date.now=realNow;}
 });
