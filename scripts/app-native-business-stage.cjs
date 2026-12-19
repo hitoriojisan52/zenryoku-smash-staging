@@ -262,11 +262,10 @@ function config(c,dir,assets,initialOverrides){
  const rewardSchedule=path.join(ROOT,'d1-staging/app-native/stage-practice-reward-schedule.mjs');
  const miniMenuStage=require('./app-native-miniapp-menu-stage.cjs');
  const miniMenuAssets=miniMenuStage.stageMenuAssets(ROOT);
- const menuLegacy=miniMenuStage.stageMenuLegacy(assets);
  const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
  const revision=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?process.env.GITHUB_SHA:null;
  const buildInfo=revision?{revision,builtAt:new Date().toISOString()}:null;
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nimport {probeStageRequest} from '+JSON.stringify(miniAppWorker)+';\nimport * as stageMiniMenu from '+JSON.stringify(miniMenuWorker)+';\nimport {runStagePracticeRewardTick} from '+JSON.stringify(rewardSchedule)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(menuLegacy,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{miniAppProof:probeStageRequest,miniMenu:{...stageMiniMenu,assets:'+JSON.stringify(miniMenuAssets)+'},legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{try{await handleBusinessStageScheduled(controller,env,{entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true});}finally{await runStagePracticeRewardTick(controller,env);}}};\n');
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nimport {probeStageRequest} from '+JSON.stringify(miniAppWorker)+';\nimport * as stageMiniMenu from '+JSON.stringify(miniMenuWorker)+';\nimport {runStagePracticeRewardTick} from '+JSON.stringify(rewardSchedule)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(assets,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{miniAppProof:probeStageRequest,miniMenu:{...stageMiniMenu,assets:'+JSON.stringify(miniMenuAssets)+'},legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{try{await handleBusinessStageScheduled(controller,env,{entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true});}finally{await runStagePracticeRewardTick(controller,env);}}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
@@ -1557,7 +1556,7 @@ async function main(){
   // One immutable generated snapshot for bundling and exact public-byte witnesses.
   // This is scoped to the current checked-out commit and deployment invocation.
   const nrDelivery=require('./app-native-build-assets.cjs').prepareBuildAssets(ROOT);
-  const deploymentAssets=Object.freeze(nrDelivery.assets);
+  const deploymentAssets=Object.freeze(require('./app-native-miniapp-menu-stage.cjs').stageMenuLegacy(nrDelivery.assets));
   if(nrDelivery.optimized)console.log('ZS_APP_STAGE_NR_DELIVERY_OPTIMIZED: '+JSON.stringify({count:80,width:240,height:240,beforeBytes:nrDelivery.beforeBytes,afterBytes:nrDelivery.afterBytes}));
   const conf=config(c,dir,deploymentAssets,nrDelivery.initialOverrides);
   if(mode!=='deploy')verifyGuardMetadata(sql=>query(c,conf,sql));
