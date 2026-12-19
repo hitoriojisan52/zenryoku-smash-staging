@@ -105,16 +105,17 @@
  }
  async function open({restore=false,reuse=false}={}){
   const rev=++generation;
+  let step='sdk';notice('');
   try{
    if(!reuse){
     const sdk=window.liff;if(!sdk)throw Error();
     let timer;try{await Promise.race([sdk.init({liffId:'2013279510-9W7sLmMY',withLoginOnExternalBrowser:false}),new Promise((_,rej)=>{timer=setTimeout(rej,15000)})]);}finally{clearTimeout(timer)}
-    if(!sdk.isLoggedIn())throw Error();
-    const idToken=sdk.getIDToken(),accessToken=sdk.getAccessToken();if(!idToken||!accessToken)throw Error();
-    const {challenge}=await request('challenge',{});
-    await request('exchange',{challenge,idToken,accessToken});
+    step='login';if(!sdk.isLoggedIn())throw Error();
+    step='credentials';const idToken=sdk.getIDToken(),accessToken=sdk.getAccessToken();if(!idToken||!accessToken)throw Error();
+    step='challenge';const {challenge}=await request('challenge',{});
+    step='exchange';await request('exchange',{challenge,idToken,accessToken});
    }
-   menu=await request('context');
+   step='membership';menu=await request('context');
    if(rev!==generation)return;
    if(!Array.isArray(menu?.entries))throw Error();
    let saved=history.state;
@@ -126,7 +127,7 @@
     if(rev!==generation)return;summary=result;render();
     if(restore)window.scrollTo(0,Number(saved?.menuScroll)||0);
    }
-  }catch{if(rev===generation){menu=undefined;summary=undefined;render()}}
+  }catch(e){if(rev===generation){menu=undefined;summary=undefined;render();const codes={sdk:'LINE接続',login:'LINEログイン状態',credentials:'LINEの認証情報',challenge:'認証セッションの開始',exchange:'LINE本人確認',membership:'会員・権限の確認'};const status=[401,403,404,405,409,415,429,500,503].includes(e?.status)?' / '+e.status:'';notice('確認できなかった箇所：'+codes[step]+status);}}
  }
  document.getElementById('closeApp').addEventListener('click',()=>{
   if(window.liff?.isInClient?.()){try{window.liff.closeWindow();return}catch{}}
