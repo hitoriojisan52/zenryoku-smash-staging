@@ -36,7 +36,7 @@ function stageMenuLegacy(assets){
  if(typeof assets[live]!=='string')throw Error('Mini App live close hook mismatch');
  result[live]=assets[live]+'\n'+installReturn+`;(function(w){'use strict';if(!w.SMMiniMenuActive?.())return;const h=w.document.querySelector('.app-header .header-btns');if(!h)return;const b=w.document.createElement('button');b.type='button';b.className='btn-outline';b.textContent='✕ 閉じる';b.addEventListener('click',()=>{if(w.SMStageUX?.isBusy?.()||w.SMD1Transport?.pending?.()||w.document.querySelector('dialog[open]'))return;w.SMMiniMenuReturn?.();});h.append(b);})(window);\n`;
  changed.set(live,createHash('sha256').update(result[live]).digest('hex'));
- for(const [k,v] of Object.entries(result))if(k.endsWith('.html'))result[k]=v.replace(/(src=")([^"<>?]+)\?v=[A-Za-z0-9_-]+(")/g,(all,a,src,b)=>changed.has(src)?a+src+'?v='+changed.get(src)+b:all);
+ for(const [k,v] of Object.entries(result))if(k.endsWith('.html'))result[k]=v.replace(/(src=")([^"<>?]+)(?:\?v=[A-Za-z0-9_-]+)?(")/g,(all,a,src,b)=>changed.has(src)?a+src+'?v='+changed.get(src)+b:all);
  return result;
 }
 module.exports={stageMenuAssets,stageMenuLegacy,installReturn};

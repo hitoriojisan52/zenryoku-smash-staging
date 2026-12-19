@@ -518,6 +518,18 @@ require('./check-miniapp-menu-return.cjs');
   new (require('node:vm').Script)(menuBuild[name],{filename:name});
  }
  assert.match(menuBuild['tournament-entry.html'],/zs-miniapp-nav-v1/);
+ // The staging worker bundle and its post-upload checks must use the same
+ // transformed bytes. The public witnesses remain exact, not substring probes.
+ const stageBuildSrc=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../scripts/app-native-business-stage.cjs'),'utf8');
+ assert.equal((stageBuildSrc.match(/\.stageMenuLegacy\(/g)||[]).length,1);
+ assert.ok(stageBuildSrc.includes("const deploymentAssets=Object.freeze(require('./app-native-miniapp-menu-stage.cjs').stageMenuLegacy(nrDelivery.assets));"));
+ assert.ok(stageBuildSrc.includes('config(c,dir,deploymentAssets,nrDelivery.initialOverrides)'));
+ assert.ok(stageBuildSrc.includes('buildAssetDeclarations(assets,initialOverrides,'));
+ for(const [page,key] of [['live.html','live.js'],['match.html','match.js'],['participants.html','d1-participant-view.js']]){
+  assert.notEqual(assets[key],menuBuild[key],key+' must be transformed');
+  const hash=require('node:crypto').createHash('sha256').update(menuBuild[key]).digest('hex');
+  assert.ok(menuBuild[page].includes(key+'?v='+hash),page+' must use the bytes verified after upload');
+ }
  const stageWorkerSrc=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/business-stage-worker.mjs'),'utf8');
  assert.match(stageWorkerSrc,/const menuRoute=!PRODUCTION_NORMAL_RUNTIME&&liffOnly/);
  for(const route of ['parking/list','parking/change','parking/lookup','miniapp-menu/challenge','miniapp-menu/exchange','miniapp-menu/context','miniapp-menu/summary','miniapp-menu/launch'])assert.ok(stageWorkerSrc.includes("'"+route+"'"),route);
