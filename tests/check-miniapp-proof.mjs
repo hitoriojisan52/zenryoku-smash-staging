@@ -10,6 +10,8 @@ const claims={iss:'https://access.line.me',aud:'2013279510',iat:Math.floor(Date.
 const fetchImpl=async(url,opt)=>{
  assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');
  assert.equal(opt.body.get('client_id'),'2013279510');
+ assert.equal(opt.redirect,'manual');
+ assert.equal(opt.headers['content-type'],'application/x-www-form-urlencoded');
  return Response.json(claims);
 };
 const request=(body={idToken:'first.second.third'},src=origin)=>new Request(origin+path+'/inspect',{method:'POST',headers:{origin:src,'content-type':'application/json'},body:JSON.stringify(body)});
@@ -92,4 +94,19 @@ test('LINE timeout, denial and network failure never read a member',async()=>{
    assert.deepEqual(await r.json(),{state:expected});
   }finally{AbortSignal.timeout=real;}
  }
+});
+
+test('staging-compatible LINE form request never follows a redirect',async()=>{
+ let calls=0;
+ const res=await handleMiniAppProof(request(),{db:forbiddenDb,subjectSha256:hash,pinAuthority:true,fetchImpl:async(url,opt)=>{
+  calls++;
+  assert.equal(url,'https://api.line.me/oauth2/v2.1/verify');
+  assert.equal(opt.method,'POST');
+  assert.equal(opt.redirect,'manual');
+  assert.equal(opt.headers['content-type'],'application/x-www-form-urlencoded');
+  assert.equal(opt.body.get('client_id'),'2013279510');
+  return new Response(null,{status:307,headers:{Location:'https://redirect.invalid/'}});
+ }});
+ assert.equal(calls,1);
+ assert.deepEqual(await res.json(),{state:'unavailable'});
 });
