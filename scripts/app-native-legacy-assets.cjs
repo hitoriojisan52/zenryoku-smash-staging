@@ -274,8 +274,8 @@ const releaseUiEdits=[
     "e.textContent='この月の開催予定はありません。';"
   ],
   [
-    "btn.disabled=row.enabled&&action!=='delete';",
-    "btn.disabled=row.date<today()||(row.enabled&&action!=='delete');"
+    "btn.disabled=row.enabled&&action!=='delete'&&!parkingOnly;",
+    "btn.disabled=row.date<today()||(row.enabled&&action!=='delete'&&!parkingOnly);"
   ],
   [
     "close('scheduleEditDialog');SC.editing=null;\n  await loadScheduleMaster_();",
@@ -619,7 +619,7 @@ function legacyAssets(root){
  // Every generated dialog is explicitly categorized. Unclassified additions
  // fail the existing build, rather than silently picking a presentation.
  const types={
-  modal:'info',categoryDialog:'edit',reimbursementDialog:'edit',manageDialog:'screen',stageRegistrationDialog:'screen',stageRolePreviewDialog:'screen',stageRolePreviewConfirmDialog:'confirm',memberAccessDialog:'screen',cashDialog:'screen',cashResetDialog:'danger',cashSaveDialog:'confirm',visitorDialog:'screen',visitorConfirmDialog:'confirm',visitorAdminDialog:'screen',visitorDecisionDialog:'confirm',visitorMineEditDialog:'edit',visitorMineDeleteDialog:'danger',attendanceDialog:'edit',attendanceCalendarDialog:'edit',participantDialog:'screen',participantEditDialog:'edit',participantDeleteDialog:'danger',scheduleDialog:'screen',scheduleEditDialog:'edit',scheduleActionDialog:'confirm',ledgerDialog:'screen',ledgerEditDialog:'edit',confirmActionDialog:'confirm',accessConfirmV2:'confirm',memberAccessEditV1656:'edit',receiptPreviewDialog:'screen',stageBusyDialog:'busy',stageErrorDialog:'error',d1ArchiveDialog:'screen',d1ReceiptReviewDialog:'screen',d1MatchArchiveDialog:'screen',d1MatchRestoreConfirm:'confirm',d1DeveloperEnrollDialog:'edit',d1DeveloperPinDialog:'edit',d1DeveloperMasterDialog:'edit',registrationConfirm:'confirm',registrationError:'error',guestErrorDialog:'error'
+  modal:'info',categoryDialog:'edit',reimbursementDialog:'edit',manageDialog:'screen',stageRegistrationDialog:'screen',stageRolePreviewDialog:'screen',stageRolePreviewConfirmDialog:'confirm',memberAccessDialog:'screen',cashDialog:'screen',cashResetDialog:'danger',cashSaveDialog:'confirm',visitorDialog:'screen',visitorConfirmDialog:'confirm',visitorAdminDialog:'screen',visitorDecisionDialog:'confirm',visitorMineEditDialog:'edit',visitorMineDeleteDialog:'danger',attendanceDialog:'edit',attendanceCalendarDialog:'edit',participantDialog:'screen',participantEditDialog:'edit',participantDeleteDialog:'danger',scheduleDialog:'screen',parkingDialog:'screen',scheduleEditDialog:'edit',scheduleActionDialog:'confirm',ledgerDialog:'screen',ledgerEditDialog:'edit',confirmActionDialog:'confirm',accessConfirmV2:'confirm',memberAccessEditV1656:'edit',receiptPreviewDialog:'screen',stageBusyDialog:'busy',stageErrorDialog:'error',d1ArchiveDialog:'screen',d1ReceiptReviewDialog:'screen',d1MatchArchiveDialog:'screen',d1MatchRestoreConfirm:'confirm',d1DeveloperEnrollDialog:'edit',d1DeveloperPinDialog:'edit',d1DeveloperMasterDialog:'edit',registrationConfirm:'confirm',registrationError:'error',guestErrorDialog:'error'
  };
  for(const name of ['live.html','registration.html','match.html','guest.html','attendance.html']){
   assets[name]=assets[name].replace(/<dialog\b[^>]*>/g,tag=>{

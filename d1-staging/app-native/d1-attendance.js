@@ -50,18 +50,26 @@
   for(const [v,b] of Object.entries(choices)){b.disabled=blocked||(v==='undecided'&&!a?.canChooseUndecided);b.setAttribute('aria-pressed',String(v===choice));}
   if(openCard)openCard.className='attendance-card is-open'+(Object.hasOwn(choices,choice)?' choice-'+choice:'');
   memo.disabled=blocked;category.disabled=blocked||choice!=='attend'||a?.categoryLocked===true;$('attendanceCategoryHint').hidden=choice!=='attend'||!a?.categoryLocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided)||(choice==='attend'&&!categoryValid(a));cancel.disabled=busy||closed;
+  const parking=$('attendanceParking'),parkingWanted=$('attendanceParkingWanted');
+  if(parking&&parkingWanted){
+   const eligible=choice==='attend'||choice==='undecided',canRequest=!!a?.parking&&(a.parking.open||a.parking.wanted);
+   parking.hidden=!a?.parking;
+   parkingWanted.disabled=blocked||!eligible||!canRequest;
+   $('attendanceParkingLabel').hidden=!canRequest||choice==='absent';
+   $('attendanceParkingClosed').hidden=!a?.parking||canRequest;
+  }
   const fee=$('attendanceFee');if(fee){fee.textContent=choice==='attend'&&categoryValid(a)?feeText(a,category.value):'';fee.hidden=!fee.textContent;}
   reload.disabled=busy||closed;close.disabled=closed;auth.disabled=busy||closed;$('attendanceParticipants').disabled=busy||closed||uncertain||!actor;
   calendarToggle.disabled=busy||closed||!actor||(!calendarMode&&uncertain);calendarSelect.disabled=busy||closed||!calendarMode||!calendar;
   calendarPrev.disabled=calendarSelect.disabled||calendarMonths.indexOf(calendarMonth)<=0;calendarNext.disabled=calendarSelect.disabled||calendarMonths.indexOf(calendarMonth)>=calendarMonths.length-1;
   for(const link of calendarLinks)link.disabled=busy||closed||uncertain||!calendarMode||!calendar;
  }
- function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value,category:choice==='attend'?category.value:undefined});}
+ function remember(){if(selected&&!uncertain&&!busy)drafts.set(selected,{choice,memo:memo.value,category:choice==='attend'?category.value:undefined,parkingWanted:$('attendanceParkingWanted')?.checked});}
  function select(id){
   if(busy||closed||uncertain||calendarMode)return;
   remember();selected=selected===id?'':id;const a=answer(),d=drafts.get(selected);
   choice=d?.choice??(a?.registered?a.attendanceStatus:'');if(!Object.hasOwn(choices,choice))choice='';
-  memo.value=d?.memo??a?.memo??'';setCategory(choice==='attend'?(d?.category??a?.category??'member'):'');memo.setCustomValidity('');render();readyStatus();
+  memo.value=d?.memo??a?.memo??'';if($('attendanceParkingWanted'))$('attendanceParkingWanted').checked=d?.parkingWanted??a?.parking?.wanted??false;setCategory(choice==='attend'?(d?.category??a?.category??'member'):'');memo.setCustomValidity('');render();readyStatus();
  }
  function render(){
   if(calendarMode){renderCalendar();return;}
@@ -92,6 +100,7 @@
    head.append(top,node('span','attendance-detail','📍 '+p.place));
    if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
    if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));
+   if(a.parking?.state==='pending'||a.parking?.state==='allowed')head.append(node('span','attendance-parking-badge '+a.parking.state,a.parking.state==='allowed'?'駐車場利用可':'駐車場希望'));
    if(a.locked)head.append(node('span','attendance-hint',a.participationLocked?'受付終了':'変更できない日程です'));
    head.addEventListener('click',()=>select(p.practiceId));headers.push(head);card.append(head);
    if(open){
@@ -230,7 +239,8 @@
   e.preventDefault();const a=answer();if(busy||closed||uncertain||calendarMode||!a||a.locked||!Object.hasOwn(choices,choice)||choice==='undecided'&&!a.canChooseUndecided)return;
   if(choice==='attend'&&!categoryValid(a))return;
   const value=memo.value.trim();if(value.length>200||/[\u0000-\u001f]/.test(value)){memo.setCustomValidity('備考を確認してください');memo.reportValidity();return;}
-  const request={operationId:crypto.randomUUID(),practiceId:selected,attending:choice==='attend',attendanceStatus:choice,...(choice==='attend'?{category:category.value}:{}),memo:value,expectedVersion:a.version};
+  const parkingWanted=$('attendanceParkingWanted'),parkingChange=a.parking&&parkingWanted&&!parkingWanted.disabled&&parkingWanted.checked!==a.parking.wanted?{parkingWanted:parkingWanted.checked}:{};
+  const request={operationId:crypto.randomUUID(),practiceId:selected,...parkingChange,attending:choice==='attend',attendanceStatus:choice,...(choice==='attend'?{category:category.value}:{}),memo:value,expectedVersion:a.version};
   let committed=false;busy=true;controls();setStatus('processing','参加連絡を保存しています…');
   try{
    const r=await call('attendance/submit',request);

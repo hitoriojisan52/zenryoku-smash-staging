@@ -1,7 +1,7 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
 ## #1170 総合メニューv5／#1172 一括改修（2026/12/20、検証候補）
-[総合メニュー確定仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1170#issuecomment-7872087260) と [一括改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1172)。基準 `f8c63dc1108c351abdcb8db81a8a66af8e920271`。#1172の再戦抑制・対戦表表示・日程登録GUI・現金確認・参加費表示・称号条件等を中間候補へ。合成回帰と生成資産の照合は途中、実ブラウザ・CI・独立評価・検証配備は完了まで未確認。
+[総合メニュー確定仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1170#issuecomment-7872087260) と [一括改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1172)。基準 `f8c63dc1108c351abdcb8db81a8a66af8e920271`。#1172の再戦抑制・対戦表表示・日程登録GUI・現金確認・参加費表示・称号条件等を中間候補へ。継続候補に総合メニューv5・役割別導線・復帰、駐車場管理・検証用の厳密なスキーマ照合を統合。ローカル合成回帰済み、GitHub CI・独立評価・検証配備・端末確認は未確認。検証DBへのスキーマ適用・定期処理フラグ・LINE Developersの接続先変更は未実施。本番反映対象外。
 - 練習後の遅延チケット付与：検証Workerの既存5分トリガーを確認。独立フラグ未設定では書込なし。範囲を限定した合成試験で早期確定、二人分、原子失敗、再実行・本人経路との重複防止を確認。追加の本番処理、過去分実データ補完、検証環境の書込み設定は未適用。
 - 駐車場と総合メニューの統合・安全試験は別の差分として準備。既存ゲートを満たすまでPR統合・検証配備をしない。既存の本人1件照合設定は解除済みで流用しない。本番・公開・LINE設定変更は別承認。
 

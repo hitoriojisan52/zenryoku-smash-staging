@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
+const {namespaceSql,inspectParkingSchema,ddl}=require('../scripts/stage-parking-schema-shape.cjs');
+const s=new DatabaseSync(':memory:');
+s.exec('CREATE TABLE practices(practice_id TEXT PRIMARY KEY,enabled INTEGER);CREATE TABLE members(member_id TEXT PRIMARY KEY,active INTEGER);CREATE TABLE attendances(practice_id TEXT,participant_id TEXT);CREATE TABLE operation_audit(operation TEXT,result_json TEXT);');
+const rows=()=>s.prepare(namespaceSql).all();
+assert.deepEqual(inspectParkingSchema(rows()),{present:false,tables:[],triggers:[]});
+s.exec(ddl[0]);assert.throws(()=>inspectParkingSchema(rows()),/MISMATCH/);
+for(const sql of ddl.slice(1))s.exec(sql);
+assert.equal(inspectParkingSchema(rows()).triggers.length,8);
+const changed=rows().map(x=>x.name==='practices'?{...x,definition:x.definition.replace('parking_revision>=0','parking_revision>=-1')}:x);
+assert.throws(()=>inspectParkingSchema(changed),/MISMATCH/);
+s.exec("DROP TRIGGER practice_parking_remove_absent; CREATE TRIGGER practice_parking_remove_absent AFTER INSERT ON operation_audit BEGIN SELECT 1; END;");
+assert.throws(()=>inspectParkingSchema(rows()),/MISMATCH/);
+console.log('#1172 parking schema: absent, partial, exact and drifted variants');

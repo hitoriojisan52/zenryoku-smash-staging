@@ -166,6 +166,7 @@ body.visitor-member #visitorMemberHome button{width:100%}
   <button id="visitorRegisterMenu" type="button" class="btn-outline">＋ ビジター申請</button>
   <button id="matchManage" type="button" class="btn-outline">🏸 対戦表</button>
   <span class="manage-section-heading" id="manageAdminSection" role="heading" aria-level="3" hidden>管理者メニュー</span>
+  <button id="manageParking" type="button" class="btn-outline" hidden disabled>駐車場管理</button>
   <button id="manageSchedules" type="button" class="btn-outline" hidden disabled>📅 練習日程マスタ</button>
   <button id="visitorAdminMenu" type="button" class="btn-outline" hidden>👤 ビジター管理</button>
   <button id="manageAccess" type="button" class="btn-outline" hidden>🔐 メンバー権限管理</button>
@@ -367,6 +368,12 @@ body.visitor-member #visitorMemberHome button{width:100%}
  <div id="scheduleList" class="schedule-list"></div>
  <div class="modal-actions"><button id="scheduleClose" type="button" class="btn-outline">✕ 閉じる</button></div>
 </dialog>
+<dialog id="parkingDialog" class="stage-has-toolbar" aria-labelledby="parkingTitle">
+ <header class="stage-screen-toolbar"><h2 id="parkingTitle">駐車場管理</h2><button id="parkingClose" class="btn-outline" type="button">✕ 閉じる</button></header>
+ <div class="schedule-actions"><select id="parkingPractice" class="dialog-select" aria-label="対象日程"></select><button id="parkingRefresh" class="btn-outline" type="button">更新</button></div>
+ <p id="parkingStatus" role="status" aria-live="polite"></p>
+ <section id="parkingRequests"></section>
+</dialog>
 <dialog id="scheduleEditDialog" aria-labelledby="scheduleEditTitle">
  <h2 id="scheduleEditTitle">日程の追加</h2>
  <form id="scheduleEditForm">
@@ -381,6 +388,7 @@ body.visitor-member #visitorMemberHome button{width:100%}
     <option value="塩浜市民体育館">塩浜市民体育館</option><option value="東部公民館">東部公民館</option>
    </select>
   </div>
+  <label id="scheduleParkingLabel" hidden><input id="scheduleParkingEnabled" type="checkbox"> 駐車場管理</label>
   <label for="scheduleRemark" class="dialog-label">備考 (任意)</label><input id="scheduleRemark" class="dialog-input" type="text" maxlength="200" >
   <div class="modal-actions"><button id="scheduleEditCancel" type="button" class="btn-outline">キャンセル</button><button id="scheduleEditSubmit" type="submit" class="btn-green">保存する</button></div>
  </form>

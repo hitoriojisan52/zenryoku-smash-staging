@@ -362,7 +362,7 @@
   if(path==='/api/participant/view'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('participant/view',body);if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants))throw error('取得結果を確認できません。','D1_READ_INVALID',503);return v;}
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&['adminEdit','adminDelete'].includes(body?.action))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
-  if(location.pathname==='/d1-app/liff/schedule-master.html'&&!['/api/session','/api/schedule/list','/api/schedule/change','/api/schedule/delete-preview'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(location.pathname==='/d1-app/liff/schedule-master.html'&&!['/api/session','/api/schedule/list','/api/schedule/change','/api/schedule/delete-preview','/api/parking/change'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/match-view.html'&&!['/api/session','/api/match/practices','/api/match/get','/api/match/share'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(['/api/participant/add-candidates','/api/participant/add'].includes(path))return proxyAttendance(path,body);
   if(['/api/developer/manual-member-register','/api/developer/manual-member-lookup'].includes(path))return manualRegister(path,body);
@@ -380,7 +380,35 @@
   if(path==='/api/developer/enroll'){const a=await actor();if(a.developerEnrollmentAvailable!==true)throw error('登録できません。','forbidden',403);return request('developer/enroll',body);}
   if(path==='/api/session')return actor(false);
   const nativePath=path.slice(5);if(path.startsWith('/api/match/')&&[...matchWrites,'match/practices','match/get','match/operation'].includes(nativePath))return matchCall(nativePath,body);if(path==='/api/overview'||path==='/api/cash/get'||path==='/api/ledger')return financeRead(nativePath,body);if(path.startsWith('/api/')&&financeWrites.has(nativePath))return financeWrite(nativePath,body);if(path.startsWith('/api/')&&readPaths.has(nativePath))return participationRead(nativePath,body);if(path.startsWith('/api/')&&writePaths.has(nativePath))return participationWrite(nativePath,body);
-  if(path==='/api/schedule/list')return list(body);
+  const parkingPath=path==='/api/parking/list'||path==='/api/parking/change';
+  if(path==='/api/schedule/list'||parkingPath){
+   const a=await actor();if(parkingPath&&a.role!=='admin')throw error('利用権限がありません。','forbidden',403);
+   const key=a.role==='admin'&&typeof a.memberId==='string'&&a.memberId?'zs-parking-operation-v1:'+a.memberId:null;
+   const known=new Set(['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict','setup_incomplete']);
+   const uncertain=()=>error('駐車場の保存結果が不明です。再送せず更新して確認してください。','D1_OPERATION_UNKNOWN',503);
+   const matches=(v,p)=>v?.operationId===p.operationId&&v.practiceId===p.practiceId&&v.action===p.action;
+   const read=()=>key?localStorage.getItem(key):null;
+   if(path.endsWith('/list')){
+    const value=path==='/api/schedule/list'?await list(body):await request('parking/list',body);
+    let pending=false;
+    try{
+     const old=read();
+     if(old){
+      const prior=JSON.parse(old),found=await request('parking/lookup',prior);
+      if(found?.status==='committed'&&matches(found.result,prior)&&read()===old)localStorage.removeItem(key);
+      pending=!!read();
+     }
+    }catch{pending=true;}
+    return {...value,parkingPending:pending};
+   }
+   if(!key||read())throw uncertain();
+   const {operationId,practiceId,action}=body;
+   const p={operationId,practiceId,action},serialized=JSON.stringify(p);
+   if(!validId(practiceId)||!validOp(operationId)||!['configure','confirm','set-open'].includes(action))throw error('入力を確認してください。','invalid_input',400);
+   localStorage.setItem(key,serialized);
+   try{const value=await request('parking/change',body);if(!matches(value,p)||read()!==serialized)throw uncertain();localStorage.removeItem(key);return value;}
+   catch(e){if([400,401,403,404,409].includes(e?.status)&&known.has(e?.code)&&read()===serialized){localStorage.removeItem(key);throw e;}throw uncertain();}
+  }
   if(path==='/api/schedule/archive-list'){const a=await actor();if(!a.scheduleDeleteAvailable||a.developerFeaturesEnabled===true&&!a.developerAvailable)throw error('利用権限を確認できません。','forbidden',403);return request('schedule/archive-list',body);}
   if(['/api/tournament/list','/api/tournament/change','/api/tournament/lookup'].includes(path)){const a=await actor();if(!a.tournamentAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}
   if(path==='/api/notification/settings'||path==='/api/notification/history'||path==='/api/notification/follow-plan'){const a=await actor();if(!a.notificationAvailable)throw error('利用権限がありません。','forbidden',403);return request(path.slice(5),body);}

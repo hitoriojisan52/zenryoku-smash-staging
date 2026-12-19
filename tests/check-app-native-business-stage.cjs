@@ -4,7 +4,11 @@ const d=require('../scripts/app-native-business-stage.cjs');
 const readReduction=require('./check-stage-witness-read-reduction.cjs');
 require('./check-1172-cash-count-entry.cjs');
 require('./check-match-scoreboard-1172.cjs');
+require('./check-stage-parking-schema-shape.cjs');
+require('./check-miniapp-menu-return.cjs');
 (async()=>{
+ await import('./check-schedule-parking.mjs');
+ await import('./check-miniapp-menu.mjs');
  // #1154: accept only well-formed participation-lock audit receipts.
  {
   const wdb=new DatabaseSync(':memory:');

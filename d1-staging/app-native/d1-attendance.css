@@ -99,3 +99,9 @@ body[data-sky-theme] .attendance-header .attendance-header-actions{flex-wrap:now
 .attendance-calendar-dialog .stage-dialog-toolbar-actions button{white-space:nowrap;width:auto;margin:0}
 .attendance-calendar-event{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px;background:#eaf8ff;border-radius:8px;font-size:14px;margin:8px 0}
 .stage-ui .attendance-calendar-dialog #attendanceCalendarFallback{display:block;box-sizing:border-box;text-align:center;white-space:normal;overflow-wrap:anywhere;margin:5px 0 0}
+
+.attendance-parking{min-width:0;margin:0;padding:6px;border:1px solid var(--sky-border,#b9ddeb);border-radius:8px}
+.attendance-parking legend{font-weight:700}
+.attendance-parking label:not([hidden]){display:flex;align-items:center;gap:6px}
+.attendance-parking-badge{display:inline-flex;align-self:start;border-radius:4px;padding:2px 5px;font-size:12px;font-weight:700;background:#fff5d6;color:#765200}
+.attendance-parking-badge.allowed{background:#e6f5e9;color:#196d3c}
