@@ -28,7 +28,7 @@ const PERF_MODE=(()=>{
 const today=()=>{const a=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${a.year}-${a.month}-${a.day}`;};
 const uuid=()=>crypto.randomUUID();
 const safeText=s=>String(s??'');
-function toast(message){
+function toast(message,success=false){
  const e=$('toast');if(!e)return;
  let label=message;
  if(PERF_MODE&&/更新しました|保存しました/.test(message)&&S.lastPerf){
@@ -39,6 +39,7 @@ function toast(message){
       ' / GAS '+seconds(phase('gas'))+
       (post||content?' / GAS POST '+seconds(post)+' / 応答GET '+seconds(content):'')+'）';
  }
+ e.classList.toggle('stage-system-message--success',success);
  e.textContent=label;e.classList.add('show');
  clearTimeout(S.timer);S.timer=setTimeout(()=>e.classList.remove('show'),PERF_MODE?4200:2500);
 }
@@ -395,6 +396,7 @@ async function boot(){
   if(!VISITOR_MODE)window.SMRolePreview?.setup({role:S.actor.role,api:call});
   const sessionMs=Math.round(performance.now()-sessionStart);
   if($('manageAdminSection'))$('manageAdminSection').hidden=S.actor.role!=='admin';
+  if($('manageParking'))$('manageParking').hidden=$('manageParking').disabled=!D1_STANDARD_PATH||S.actor.role!=='admin';
   if($('manageSchedules')){
    $('manageSchedules').hidden=S.actor.role!=='admin';
    $('manageSchedules').disabled=S.actor.role!=='admin';
@@ -592,7 +594,14 @@ function renderHome(){const v=S.overview;if(!v)return;const {practice,ledger,par
  const homeLocked=!ledger||ledger.status==='confirmed'||access?.canCollect===false;
  const reason=$('collectionLockReason');
  if(reason){
-   reason.textContent=access?.reason||(!ledger?'集金・収支データ未作成のため集金できません':ledger.status==='confirmed'?'この日程の収支確定済み':'');
+   const result=access?.reason||(!ledger?'集金・収支データ未作成のため集金できません':'');
+   const confirmedOnly='この日程の収支確定済み';
+   const suffix='のため集金できません';
+   const reasons=result.endsWith(suffix)?result.slice(0,-suffix.length).split('／'):null;
+   // A successful confirmation intentionally locks collection. Keep any
+   // simultaneous warning about an earlier date or unavailable data.
+   reason.textContent=ledger?.status==='confirmed'&&reasons?.includes(confirmedOnly)?
+    (reasons.length===1?'':reasons.filter(message=>message!==confirmedOnly).join('／')+suffix):result;
    reason.hidden=!reason.textContent;
  }
  $('confirm').disabled=homeLocked||practice.date>today()||ledger?.canConfirm!==true;
@@ -897,7 +906,9 @@ function ledgerAction(act,row){
 }
 async function executeLedgerAction(){close('confirmActionDialog');await guard(async()=>{
  const {act,row}=S.modalTarget;await call('/api/ledger/change',{operationId:uuid(),action:act,rowId:row.rowId,expectedVersion:row.version});
- toast((act==='confirm'?'確定':act==='unlock'?'確定解除':'削除')+'しました');if($('ledgerDialog').open)await loadLedger();await reload(true);
+ if(act==='confirm')toast('収支を確定しました。',true);
+ else toast((act==='unlock'?'確定解除':'削除')+'しました');
+ if($('ledgerDialog').open)await loadLedger();await reload(true);
 });}
 
 const RECEIPT_MAX_BYTES=1500000;
@@ -1135,6 +1146,7 @@ const CASH=window.SMCashReconcile;
 const CASH_LABELS={10000:'1万円札',5000:'5千円札',1000:'千円札',500:'500円玉',100:'100円玉',
   50:'50円玉',10:'10円玉',5:'5円玉',1:'1円玉'};
 let cashSnapshot=null,cashCountsState=null;
+const cashDraftInput=new Map(),CASH_ENTRY_LIMIT=99;
 function blankCashCounts(){
  return Object.fromEntries(CASH.DENOMINATIONS.map(n=>[n,0]));
 }
@@ -1147,7 +1159,19 @@ function prepareCashDenominations(){
   const controls=document.createElement('div');controls.className='cash-controls';
   const minus=document.createElement('button');minus.type='button';minus.className='cash-count-btn cash-count-minus';minus.textContent='−';
   minus.setAttribute('aria-label',CASH_LABELS[denom]+'を1枚減らす');
-  const count=document.createElement('span');count.id='cashCount'+denom;count.className='cash-count-display';count.textContent='0';
+  const count=document.createElement('input');count.type='text';count.inputMode='numeric';
+  count.id='cashCount'+denom;count.className='cash-count-display';count.value='0';
+  count.setAttribute('aria-label',CASH_LABELS[denom]+'の枚数');
+  count.addEventListener('input',()=>{
+   const raw=count.value;cashDraftInput.set(denom,raw);
+   if(raw===''||/^[0-9]{1,2}$/.test(raw))cashCountsState[denom]=Number(raw);
+   renderCash();
+  });
+  count.addEventListener('blur',()=>{
+   const raw=cashDraftInput.get(denom);
+   if(raw===''||/^[0-9]{1,2}$/.test(raw??''))cashDraftInput.delete(denom);
+   renderCash();
+  });
   const plus=document.createElement('button');plus.type='button';plus.className='cash-count-btn cash-count-plus';plus.textContent='+';
   plus.setAttribute('aria-label',CASH_LABELS[denom]+'を1枚増やす');
   const subtotal=document.createElement('span');subtotal.id='cashSubtotal'+denom;subtotal.className='cash-subtotal';subtotal.textContent='0円';
@@ -1158,34 +1182,45 @@ function prepareCashDenominations(){
 }
 function changeCashCount(denom,delta){
  if(!cashCountsState||!CASH||window.SMStageUX.isBusy())return;
+ const raw=cashDraftInput.get(denom);
+ if((raw!==undefined&&raw!==''&&!/^[0-9]{1,2}$/.test(raw))||cashCountsState[denom]>CASH_ENTRY_LIMIT)return;
  const current=cashCountsState[denom]||0;
- cashCountsState[denom]=Math.max(0,Math.min(9999,current+delta));
+ cashDraftInput.delete(denom);
+ cashCountsState[denom]=Math.max(0,Math.min(CASH_ENTRY_LIMIT,current+delta));
  renderCash();
 }
 function renderCash(){
  if(!CASH||!cashCountsState)return;
  const snap=cashSnapshot,status=$('cashStatus'),book=$('cashBook'),difference=$('cashDifference');
  const valid=!!(snap&&snap.found&&Number.isSafeInteger(snap.bookBalance));
- const actual=CASH.cashTotal(cashCountsState);
+ const invalidInput=n=>{
+  const raw=cashDraftInput.get(n);
+  return raw!==undefined&&raw!==''&&!/^[0-9]{1,2}$/.test(raw);
+ };
+ const invalid=CASH.DENOMINATIONS.some(invalidInput);
+ const legacy=CASH.DENOMINATIONS.some(n=>cashCountsState[n]>CASH_ENTRY_LIMIT);
+ const actual=invalid?null:CASH.cashTotal(cashCountsState);
  for(const denom of CASH.DENOMINATIONS){
-  $('cashCount'+denom).textContent=String(cashCountsState[denom]);
-  $('cashSubtotal'+denom).textContent=yen(cashCountsState[denom]*denom);
+  const box=$('cashCount'+denom),display=cashDraftInput.get(denom)??String(cashCountsState[denom]);
+  if(box.value!==display)box.value=display;
+  box.setAttribute('aria-invalid',String(invalidInput(denom)||cashCountsState[denom]>CASH_ENTRY_LIMIT));
+  $('cashSubtotal'+denom).textContent=invalidInput(denom)?'—':yen(cashCountsState[denom]*denom);
  }
- $('cashActual').textContent=yen(actual);
+ $('cashActual').textContent=actual===null?'—':yen(actual);
  $('cashDateDisplay').textContent=snap?window.SMDate.date(snap.auditDate):'—';
  book.textContent=valid?yen(snap.bookBalance):'—';
- $('cashSave').disabled=!valid||snap.auditDate>today()||S.pending.size>0;
- difference.textContent=valid?
+ $('cashSave').disabled=invalid||legacy||!valid||snap.auditDate>today()||S.pending.size>0;
+ difference.textContent=valid&&actual!==null?
   (actual===snap.bookBalance?'0円 (一致！)':
    actual>snap.bookBalance?'+'+yen(actual-snap.bookBalance)+' (超過)':
     yen(actual-snap.bookBalance)+' (不足)'):'—';
- difference.className=!valid?'':actual===snap.bookBalance?'cash-same':
+ difference.className=!valid||actual===null?'':actual===snap.bookBalance?'cash-same':
     actual>snap.bookBalance?'cash-surplus':'cash-shortage';
  // Read progress is displayed ONLY in the single animated blue banner.
  // Keep this row for actionable warnings after a successful data fetch.
  status.classList.remove('stage-system-message--info');
  status.classList.add('stage-system-message--warning');
- status.textContent=!snap?'':!snap.found?
+ status.textContent=invalid||legacy?'枚数を0～99の整数で入力してください。':!snap?'':!snap.found?
   '指定された日付の行が「全体収支管理表」に見つかりません。':
   snap.updatedBy&&snap.savedBookBalance!==null&&snap.savedBookBalance!==snap.bookBalance?
   '前回確認後に帳簿残金が変わりました':'';
@@ -1216,20 +1251,21 @@ async function refreshCashSnapshot_(isCurrent=()=>true){
  if(practiceId!==S.practiceId)throw new Error('開催日が変更されました。もう一度現金確認を開いてください');
  updateReadScreenStatus_('cashDialog','帳簿残高と金種枚数を確認しています…',isCurrent);
  const validated=validateCashSnapshot_(response,practiceId);
- cashSnapshot=response;cashCountsState=validated.counts;renderCash();
+ cashDraftInput.clear();cashSnapshot=response;cashCountsState=validated.counts;renderCash();
 }
 function openCash(){
  gateEdit();if(!CASH)throw new Error('現金確認機能の読み込みに失敗しました');
+ cashDraftInput.clear();
  cashSnapshot=null;cashCountsState=blankCashCounts();renderCash();
  close('manageDialog');
  return readScreen_('cashDialog','現金確認の帳簿残高を読み込んでいます…',
   isCurrent=>refreshCashSnapshot_(isCurrent));
 }
 function resetCashCounts(){
- cashCountsState=blankCashCounts();renderCash();toast('枚数をリセットしました');
+ cashDraftInput.clear();cashCountsState=blankCashCounts();renderCash();toast('枚数をリセットしました');
 }
 function showCashSaveConfirm(){
- if(!cashSnapshot?.found||cashSnapshot.auditDate>today())return;
+ if($('cashSave').disabled||!cashSnapshot?.found||cashSnapshot.auditDate>today())return;
  $('cashSaveMessage').textContent=window.SMDate.date(cashSnapshot.auditDate)+
   ' の金種枚数データを保存しますか？';
  dialog('cashSaveDialog');
@@ -1240,6 +1276,9 @@ async function saveCashAudit(){
  if(!original?.found)return;
  await guard(async()=>{
   gateEdit();
+  if(CASH.DENOMINATIONS.some(n=>cashCountsState[n]>CASH_ENTRY_LIMIT||
+   (cashDraftInput.has(n)&&!/^[0-9]{0,2}$/.test(cashDraftInput.get(n)))))
+   throw new Error('枚数を0～99の整数で入力してください。');
   const counts={...cashCountsState},actual=CASH.cashTotal(counts);
   let saved;
   try{
@@ -1270,7 +1309,7 @@ function scheduleDateValid_(d){return /^\d{4}-\d{2}-\d{2}$/.test(d)&&window.SMCa
 function scheduleFormPayload_(){
  const date=$('scheduleDate').value.trim();
  const match=/^(\d{1,2}):([0-5]\d)\s*-\s*(\d{1,2}):([0-5]\d)$/.exec($('scheduleTimeSlot').value.trim());
- const hours=Number($('scheduleHours').value),place=$('schedulePlace').value,remark=$('scheduleRemark').value.trim();
+ const hours=Number($('scheduleHours').value),custom=$('scheduleOtherPlace'),place=custom&&!custom.hidden?custom.value.trim():$('schedulePlace').value,remark=$('scheduleRemark').value.trim();
  if(!scheduleDateValid_(date)||date<today())throw new Error('本日以降の開催日を入力してください');
  if(!match||Number(match[1])>23||Number(match[3])>23)throw new Error('時間帯を確認してください');
  const startTime=String(Number(match[1])).padStart(2,'0')+':'+match[2],
@@ -1302,9 +1341,11 @@ function renderScheduleMaster_(){
   const actions=document.createElement('div');actions.className='schedule-card-actions';
   for(const [action,label,css] of [['edit','修正','btn-outline'],['delete','削除','btn-danger'],['confirm',row.enabled?'確定済':'確定','btn-green']]){
    const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.className=css;
-   btn.disabled=row.enabled&&action!=='delete';
+   const parkingOnly=action==='edit'&&row.enabled&&typeof row.parkingEnabled==='boolean'&&D1_STANDARD_PATH&&S.actor?.role==='admin'&&row.date>=today();
+   if(parkingOnly)btn.textContent='駐車場';
+   btn.disabled=row.enabled&&action!=='delete'&&!parkingOnly;
    if(D1_STANDARD_PATH&&((action==='delete'&&S.actor?.scheduleDeleteAvailable!==true)||D1_TRANSPORT?.pending()))btn.disabled=true;
-   if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
+   if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row,parkingOnly):confirmScheduleAction_(action,row));
    actions.append(btn);
   }
   card.append(head,details);
@@ -1340,6 +1381,8 @@ async function loadScheduleMaster_(isCurrent=()=>true){
    !scheduleDateValid_(r.date)||!Number.isSafeInteger(r.version)||typeof r.enabled!=='boolean')){
   throw new Error('練習日程マスタの取得結果を確認できません');
  }
+ SC.parkingAvailable=d.parkingAvailable===true||d.schedules.some(p=>typeof p.parkingEnabled==='boolean');
+ SC.parkingUncertain=d.parkingPending===true;
  SC.rows=d.schedules.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));
  renderScheduleMaster_();
  if(D1_STANDARD_PATH)$('scheduleAdd').disabled=D1_TRANSPORT.pending();
@@ -1357,10 +1400,89 @@ function updateScheduleWeekday_(){
  if(!scheduleDateValid_(date)){$('scheduleWeekday').textContent='';return;}
  syncPayoutWeekday_('scheduleDate','scheduleWeekday');
 }
-function openScheduleEditor_(row=null){
- if(D1_STANDARD_PATH&&(!D1_TRANSPORT||D1_TRANSPORT.pending()||row?.enabled))return;
+function buildScheduleGui_(row){
+ const host=$('scheduleGui');if(!host)return;
+ host.replaceChildren();
+ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+ const btn=(text,fn)=>{const e=el('button',text,'btn-outline');e.type='button';e.addEventListener('click',fn);return e;};
+ const field=title=>{const f=el('fieldset');f.append(el('legend',title));host.append(f);return f;};
+ const pad=n=>String(n).padStart(2,'0');
+ const date=$('scheduleDate'),dateBox=field('開催日'),heading=el('strong'),grid=el('div',undefined,'schedule-card-cal-grid'),selected=el('small');
+ date.disabled=true; // The visible calendar is the interaction; this stores the existing wire value.
+ selected.setAttribute('aria-live','polite');
+ let [year,month]=date.value.split('-').map(Number);
+ const dayLine=()=>{selected.textContent='選択：'+window.SMDate.date(date.value);};
+ const changeMonth=step=>{const d=new Date(Date.UTC(year,month-1+step,1));year=d.getUTCFullYear();month=d.getUTCMonth()+1;paintCalendar();};
+ const prev=btn('‹',()=>changeMonth(-1)),next=btn('›',()=>changeMonth(1));
+ prev.id='scheduleGuiCalendarPrev';prev.setAttribute('aria-label','前月');next.setAttribute('aria-label','翌月');
+ const toolbar=el('div',undefined,'schedule-card-cal-head');toolbar.append(prev,heading,next);dateBox.append(toolbar,grid,selected);
+ function paintCalendar(){
+  heading.textContent=year+'年'+month+'月';prev.disabled=year+'-'+pad(month)<=today().slice(0,7);
+  grid.replaceChildren(...[...'日月火水木金土'].map(x=>el('span',x)));
+  const first=new Date(Date.UTC(year,month-1,1)).getUTCDay(),days=new Date(Date.UTC(year,month,0)).getUTCDate();
+  for(let n=0;n<first;n++)grid.append(el('span'));
+  for(let n=1;n<=days;n++){
+   const value=year+'-'+pad(month)+'-'+pad(n);
+   const option=btn(String(n),()=>{
+    date.value=value;updateScheduleWeekday_();dayLine();
+    for(const b of grid.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===option));
+   });
+   option.disabled=value<today();option.setAttribute('aria-label',window.SMDate.date(value));
+   option.setAttribute('aria-pressed',String(value===date.value));grid.append(option);
+  }
+ }
+ paintCalendar();dayLine();
+ const times=field('時間帯'),duration=el('small');duration.setAttribute('aria-live','polite');
+ const initial=[$('scheduleTimeSlot').value.split('-')[0],$('scheduleTimeSlot').value.split('-')[1]].map(t=>t.split(':').map(Number));
+ const allHours=Array.from({length:24},(_,n)=>n),timeSelects=[];
+ for(const [index,title] of ['開始時刻','終了時刻'].entries()){
+  const line=el('div',undefined,'schedule-card-times');
+  line.append(el('span',title));
+  for(const [part,label] of ['時','分'].entries()){
+   const e=el('select',undefined,'dialog-select');e.id='scheduleGui'+(index?'End':'Start')+(part?'Minute':'Hour');e.setAttribute('aria-label',title+'・'+label);
+   const value=initial[index][part],values=part===0?allHours:[...new Set([0,30,value])].sort((a,b)=>a-b);
+   for(const n of values)e.append(new Option(pad(n),pad(n)));
+   e.value=pad(value);e.addEventListener('change',()=>updateTime(true));line.append(e);timeSelects.push(e);
+   if(part===0)line.append(el('span',':'));
+  }
+  times.append(line);
+ }
+ times.append(duration);
+ const hours=field('時間区分'),hoursGrid=el('div',undefined,'schedule-card-options');hours.append(hoursGrid);
+ const hourButtons=[2,3,4].map(n=>{const b=btn(n+'時間',()=>{ $('scheduleHours').value=String(n);paintHours(); });hoursGrid.append(b);return [n,b];});
+ function paintHours(){for(const [n,b] of hourButtons)b.setAttribute('aria-pressed',String($('scheduleHours').value===String(n)));}
+ function updateTime(changed){
+  const [ah,am,bh,bm]=timeSelects.map(x=>x.value),mins=60*(Number(bh)-Number(ah))+Number(bm)-Number(am);
+  const legacyOk=([h,m],old)=>['00','30'].includes(m)||Number(h)===old[0]&&Number(m)===old[1];
+  const valid=mins>0&&legacyOk([ah,am],initial[0])&&legacyOk([bh,bm],initial[1]);
+  $('scheduleTimeSlot').value=ah+':'+am+'-'+bh+':'+bm;
+  $('scheduleEditSubmit').disabled=!valid;
+  duration.textContent=valid?'練習時間　'+Math.floor(mins/60)+'時間'+(mins%60?mins%60+'分':''):'開始・終了時刻を確認してください。';
+  if(changed&&valid)$('scheduleHours').value=String(Math.max(2,Math.min(4,Math.ceil(mins/60))));
+  paintHours();
+ }
+ updateTime(false);
+ const venues=field('開催場所'),venueGrid=el('div',undefined,'schedule-card-options schedule-card-venues'),other=el('input',undefined,'dialog-input');
+ other.id='scheduleOtherPlace';other.type='text';other.maxLength=100;other.setAttribute('aria-label','その他の開催場所');other.placeholder='会場名を入力';
+ const select=$('schedulePlace'),fixed=Array.from(select.options).filter(o=>o.dataset.custom!=='1').map(o=>o.value);
+ other.value=fixed.includes(select.value)?'':select.value;
+ let otherSelected=!fixed.includes(select.value);
+ const venueButtons=[...fixed,'その他'].map(value=>{
+  const isOther=value==='その他',button=btn(value,()=>{otherSelected=isOther;if(!isOther)select.value=value;paintVenue();});
+  venueGrid.append(button);return {value,isOther,button};
+ });
+ function paintVenue(){
+  other.hidden=!otherSelected;other.required=otherSelected;other.disabled=!otherSelected;
+  for(const {value,isOther,button} of venueButtons)button.setAttribute('aria-pressed',String(isOther?otherSelected:!otherSelected&&select.value===value));
+ }
+ venues.append(venueGrid,other);paintVenue();
+}
+function openScheduleEditor_(row=null,parkingOnly=false){
+ if(D1_STANDARD_PATH&&(!D1_TRANSPORT||D1_TRANSPORT.pending()||row?.enabled&&!parkingOnly))return;
+ if(parkingOnly&&(!row?.enabled||typeof row.parkingEnabled!=='boolean'||S.actor?.role!=='admin'||SC.parkingUncertain))return;
+ SC.parkingOnly=parkingOnly;
  SC.editing=row;
- $('scheduleEditTitle').textContent=row?'日程の修正':'日程の追加';
+ $('scheduleEditTitle').textContent=parkingOnly?'駐車場管理':row?'日程の修正':'日程の追加';
  $('scheduleDate').min=today();
  $('scheduleDate').value=row?.date||today();
  updateScheduleWeekday_();
@@ -1372,14 +1494,47 @@ function openScheduleEditor_(row=null){
   const custom=new Option(row.place,row.place);custom.dataset.custom='1';place.add(custom);
  }
  place.value=row?.place||'曽谷公民館';$('scheduleRemark').value=row?.remark||'';
+ buildScheduleGui_(row);
+ const parking=$('scheduleParkingEnabled');
+ if(parking){
+  parking.checked=row?.parkingEnabled===true;
+  $('scheduleParkingLabel').hidden=!D1_STANDARD_PATH||S.actor?.role!=='admin'||!(typeof row?.parkingEnabled==='boolean'||!row&&SC.parkingAvailable===true);
+ }
+ $('scheduleGui').hidden=parkingOnly;
+ const remark=$('scheduleRemark');remark.hidden=parkingOnly;
+ $('scheduleEditForm').querySelector('label[for="scheduleRemark"]').hidden=parkingOnly;
+ if(parkingOnly)$('scheduleEditSubmit').disabled=false;
  dialog('scheduleEditDialog');
 }
 async function saveScheduleMaster_(event){
  event.preventDefault();
  const original=SC.editing;
+ if(SC.parkingOnly){
+  if(SC.parkingUncertain||!original?.enabled)return;
+  await guard(async()=>{
+   gateEdit();const enabled=$('scheduleParkingEnabled').checked;
+   if(enabled===original.parkingEnabled){close('scheduleEditDialog');return;}
+   if(!enabled&&!window.confirm('駐車場の希望・許可を無効にします。よろしいですか？'))return;
+   const operationId=uuid();
+   try{
+    const result=await call('/api/parking/change',{operationId,practiceId:original.practiceId,action:'configure',expectedRevision:original.version,enabled});
+    if(result?.operationId!==operationId||result.practiceId!==original.practiceId||result.action!=='configure'||result.enabled!==enabled)throw Error('保存結果を確認できません。');
+   }catch(error){
+    if(![400,401,403,404,409].includes(error?.status)){SC.parkingUncertain=true;$('scheduleEditSubmit').disabled=true;}
+    throw error;
+   }
+   close('scheduleEditDialog');SC.editing=null;await loadScheduleMaster_();
+   toast(enabled?'駐車場希望を受け付けます。':'駐車場管理を解除しました。');
+  },'駐車場設定を保存しています…');return;
+ }
  await guard(async()=>{
   gateEdit();
   const data=scheduleFormPayload_(),id=original?.practiceId||('PR-'+uuid());
+  const parking=$('scheduleParkingEnabled');
+  if(D1_STANDARD_PATH&&parking&&!$('scheduleParkingLabel').hidden&&(parking.checked||original?.parkingEnabled===true)){
+   if(original?.parkingEnabled===true&&!parking.checked&&!window.confirm('駐車場の希望・許可を無効にします。よろしいですか？'))return;
+   data.parkingEnabled=parking.checked;
+  }
   const result=await call('/api/schedule/change',{operationId:uuid(),action:original?'edit':'add',
    practiceId:id,expectedVersion:original?.version??0,...data});
   if(result?.practiceId!==id||result.action!==(original?'edit':'add')||
@@ -1893,6 +2048,50 @@ function bind(){
  $('cashClose').addEventListener('click',()=>{cashSnapshot=null;close('cashDialog');});
 
  $('manageSchedules').addEventListener('click',openScheduleMaster_);
+ if($('manageParking')){
+  const select=$('parkingPractice'),refresh=$('parkingRefresh'),closeBtn=$('parkingClose'),status=$('parkingStatus'),body=$('parkingRequests');
+  let generation=0,busy=false,unknown=false;
+  const b=(label,css,fn)=>{const e=document.createElement('button');e.type='button';e.className=css;e.textContent=label;e.addEventListener('click',fn);return e;};
+  const t=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
+  const load=async(practiceId)=>{const g=++generation;select.disabled=refresh.disabled=true;body.replaceChildren();status.className='stage-system-message stage-system-message--processing';status.textContent='駐車場希望を読み込んでいます…';
+   try{
+    const data=await call('/api/parking/list',{practiceId});
+    if(g!==generation)return;
+    const list=data?.practices;if(!Array.isArray(list)||!Array.isArray(data.requests)||data.practiceId!==practiceId)throw Error('invalid_result');
+    unknown=data.parkingPending===true;
+    select.replaceChildren(new Option('対象日程を選択',''),...list.map(p=>new Option(scheduleDateLabel_(p.date)+' '+p.startTime+'～'+p.endTime+' '+p.place,p.practiceId)));select.value=practiceId;
+    status.className='stage-system-message stage-system-message--'+(unknown?'warning':'neutral');status.textContent=unknown?'保存結果が不明です。再送せず現在の表示と操作履歴を確認してください。':'';
+    const p=list.find(x=>x.practiceId===practiceId);if(!p)return;
+    const rows=data.requests.map(x=>{const label=t('label',x.name+' '+(x.attendanceStatus==='attend'?'参加':'未定')),check=document.createElement('input');check.type='checkbox';check.checked=x.decision==='allowed';label.prepend(check);return {x,label,check};});
+    const counts=t('p','');function recount(){counts.textContent='希望者：'+rows.length+'名　選択：'+rows.filter(x=>x.check.checked).length+'名';}
+    async function save(action,fields){
+     if(busy||unknown||g!==generation)return;busy=true;control();
+     const operationId=uuid();
+     try{
+      const saved=await call('/api/parking/change',{operationId,practiceId,action,expectedRevision:p.revision,...fields});
+      if(saved?.operationId!==operationId||saved.practiceId!==practiceId||saved.action!==action)throw Error('結果不明');
+     }catch(e){if(![400,401,403,404,409].includes(e?.status))unknown=true;await window.SMStageUX.showError(e);}
+     finally{busy=false;if(g===generation)await load(practiceId);}
+    }
+    const toolbar=document.createElement('div');toolbar.className='schedule-actions';
+    const reception=b(p.open?'受付締切':'受付再開','btn-outline',()=>save('set-open',{open:!p.open}));
+    toolbar.append(t('span',(p.open?'受付中':'受付終了')+(p.confirmed===1?'　許可確定済み':'')),reception);
+    const all=b('全選択','btn-outline',()=>{rows.forEach(x=>x.check.checked=true);recount();});
+    const commit=b('確定','btn-green',()=>save('confirm',{selectedIds:rows.filter(x=>x.check.checked).map(x=>x.x.participantId)}));
+    const revise=b('修正','btn-outline',()=>{editing=true;control();});
+    const bar=document.createElement('div');bar.className='schedule-actions';bar.append(all,commit,revise);
+    let editing=p.confirmed!==1;
+    function control(){for(const x of rows)x.check.disabled=busy||unknown||!editing;all.hidden=commit.hidden=!editing;revise.hidden=editing;for(const e of [reception,all,commit,revise])e.disabled=busy||unknown;}
+    rows.forEach(x=>x.check.addEventListener('change',recount));recount();control();
+    body.append(toolbar,counts,...rows.map(x=>{const row=document.createElement('p');row.append(x.label);return row;}),bar);
+   }catch(e){if(g===generation){status.className='stage-system-message stage-system-message--error';status.textContent='駐車場希望を読み込めません。更新してください。';}}
+   finally{if(g===generation)select.disabled=refresh.disabled=false;}
+  };
+  $('manageParking').addEventListener('click',()=>{if(!D1_STANDARD_PATH||S.actor?.role!=='admin')return;close('manageDialog');dialog('parkingDialog');void load('');});
+  select.addEventListener('change',()=>{if(!busy)void load(select.value);});refresh.addEventListener('click',()=>{if(!busy)void load(select.value);});
+  closeBtn.addEventListener('click',()=>{if(!busy){generation++;close('parkingDialog');}});
+ }
+
  $('scheduleDate').addEventListener('change',updateScheduleWeekday_);
  $('scheduleDate').addEventListener('input',updateScheduleWeekday_);
  $('scheduleAdd').addEventListener('click',()=>openScheduleEditor_());

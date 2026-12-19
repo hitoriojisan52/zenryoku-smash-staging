@@ -258,10 +258,15 @@ function config(c,dir,assets,initialOverrides){
  const p=path.join(dir,'wrangler.json');
  const worker=path.join(ROOT,'d1-staging/app-native/business-stage-worker.mjs'),entry=path.join(dir,'entry.mjs');
  const miniAppWorker=path.join(ROOT,'d1-staging/app-native/miniapp-proof-stage.mjs');
+ const miniMenuWorker=path.join(ROOT,'d1-staging/app-native/miniapp-menu.mjs');
+ const rewardSchedule=path.join(ROOT,'d1-staging/app-native/stage-practice-reward-schedule.mjs');
+ const miniMenuStage=require('./app-native-miniapp-menu-stage.cjs');
+ const miniMenuAssets=miniMenuStage.stageMenuAssets(ROOT);
+ const menuLegacy=miniMenuStage.stageMenuLegacy(assets);
  const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
  const revision=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?process.env.GITHUB_SHA:null;
  const buildInfo=revision?{revision,builtAt:new Date().toISOString()}:null;
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nimport {probeStageRequest} from '+JSON.stringify(miniAppWorker)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(assets,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{miniAppProof:probeStageRequest,legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{await handleBusinessStageScheduled(controller,env,{entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true});}};\n');
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nimport {probeStageRequest} from '+JSON.stringify(miniAppWorker)+';\nimport * as stageMiniMenu from '+JSON.stringify(miniMenuWorker)+';\nimport {runStagePracticeRewardTick} from '+JSON.stringify(rewardSchedule)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(menuLegacy,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{miniAppProof:probeStageRequest,miniMenu:{...stageMiniMenu,assets:'+JSON.stringify(miniMenuAssets)+'},legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{try{await handleBusinessStageScheduled(controller,env,{entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true});}finally{await runStagePracticeRewardTick(controller,env);}}};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
@@ -333,12 +338,16 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  if(lastAccessState){if(!lastAccessDeploy.schemaState(query(c,conf,lastAccessDeploy.namespaceSql)))stop('LAST_ACCESS_SCHEMA_MISSING');schema.tables.push(lastAccessDeploy.table);schema.tables.sort();}
  const receiptOverlay=receiptState?receiptGuardState(c,conf):{installed:false,extraNames:[]};
  const actualTriggers=objects(c,conf,'trigger');
+ const parkingOverlay=require('./stage-parking-schema-shape.cjs');
+ const parking=parkingOverlay.inspectParkingSchema(query(c,conf,parkingOverlay.namespaceSql));
+ if(parking.present&&(!scheduleState||!memberState))stop('PARKING_SCHEMA_SCOPE');
+ schema.tables.push(...parking.tables);schema.tables.sort();
  const optionalOverlay=optionalDeployment.optionalOverlayState(receiptOverlay.closeInstalled===true,actualTriggers.some(x=>x.startsWith('tr_native_optional_receipt_'))?query(c,conf,optionalDeployment.optionalInventorySql):[]);
  const financeOverlay=financeDeployment.financeSchemaState(actualTriggers.some(x=>x.startsWith('tr_native_finance_close_'))?query(c,conf,financeDeployment.namespaceSql):[]);
  if(financeOverlay.installed&&(!receiptOverlay.closeInstalled||!memberState||!developerState))stop('FINANCE_RECOVERY_SCHEMA_SCOPE');
  if(optionalOverlay.installed&&!financeOverlay.installed)stop('OPTIONAL_RECEIPT_SCHEMA_SCOPE');
  for(const type of ['table','trigger']){
-  const actual=type==='trigger'?actualTriggers:objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers.concat(receiptOverlay.extraNames,financeOverlay.extraNames,optionalOverlay.extraNames).sort();
+  const actual=type==='trigger'?actualTriggers:objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers.concat(receiptOverlay.extraNames,financeOverlay.extraNames,optionalOverlay.extraNames,parking.triggers).sort();
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
  }
  if(tournamentState)entryDeployment.inspectEntryDeployment(sql=>query(c,conf,sql),{expect:entryState?'ready':'absent',version:entryVersion});

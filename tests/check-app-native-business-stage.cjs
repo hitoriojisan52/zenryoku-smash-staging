@@ -2,7 +2,14 @@
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const d=require('../scripts/app-native-business-stage.cjs');
 const readReduction=require('./check-stage-witness-read-reduction.cjs');
+require('./check-1172-cash-count-entry.cjs');
+require('./check-match-scoreboard-1172.cjs');
+require('./check-stage-parking-schema-shape.cjs');
+require('./check-miniapp-menu-return.cjs');
 (async()=>{
+ await import('./check-schedule-parking.mjs');
+ await import('./check-miniapp-menu.mjs');
+ await import('./check-stage-practice-reward-schedule.mjs');
  // #1154: accept only well-formed participation-lock audit receipts.
  {
   const wdb=new DatabaseSync(':memory:');
@@ -502,6 +509,18 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  assert.equal(await d.inspectMatchManagementEntry(c,(u,o)=>u.endsWith('/?entry=matchManage')?Promise.resolve(new Response('{"matchManage":"/d1-app/liff/match.html"}')):matchEntryWitness(u,o)),false);
  console.log('Public match launch witness: LINE and menu fixed route split, stale mapping and unauthorized shell rejected PASS');
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(require('node:path').resolve(__dirname,'..'));
+ const builder=require('../scripts/app-native-miniapp-menu-stage.cjs');
+ const menuAssets=builder.stageMenuAssets(require('node:path').resolve(__dirname,'..'));
+ assert.equal(Buffer.from(menuAssets['miniapp-menu-logo.webp'],'base64').toString('ascii',8,12),'WEBP');
+ const menuBuild=builder.stageMenuLegacy(assets);
+ for(const name of ['live.js','match.js','d1-attendance.js','d1-schedule-master.js','d1-visitor.js','d1-visitor-admin.js','d1-participant-view.js','d1-my-smash.js','d1-my-smash-gacha.js','registration.js']){
+  assert.match(menuBuild[name],/zs-miniapp-nav-v1/);
+  new (require('node:vm').Script)(menuBuild[name],{filename:name});
+ }
+ assert.match(menuBuild['tournament-entry.html'],/zs-miniapp-nav-v1/);
+ const stageWorkerSrc=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/business-stage-worker.mjs'),'utf8');
+ assert.match(stageWorkerSrc,/const menuRoute=!PRODUCTION_NORMAL_RUNTIME&&liffOnly/);
+ for(const route of ['parking/list','parking/change','parking/lookup','miniapp-menu/challenge','miniapp-menu/exchange','miniapp-menu/context','miniapp-menu/summary','miniapp-menu/launch'])assert.ok(stageWorkerSrc.includes("'"+route+"'"),route);
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);const originalLive=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8');
  assert.doesNotMatch(assets['live.html'],/<a[^>]*>認証画面<\/a>/);assert.match(assets['live.html'],/収支の確定は、古い日付から順に行ってください。/);assert.match(assets['live.html'],/id="cashDisabledReason"/);assert.match(assets['live.html'],/id="d1ArchiveOpen"/);assert.match(assets['live.html'],/d1-archive-review.js/);assert.match(assets['d1-archive-review.js'],/SMD1ArchiveReview/);
  const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits}=require('../scripts/app-native-legacy-assets.cjs');
@@ -666,8 +685,8 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
  // Every existing content-versioned reference must match the final served JS.
  const revisionPages={
   'live.html':['visitor-approval.js','d1-local-ui.js','live.js','date-format.js','d1-proxy-attendance.js'],
-  'match.html':['match.js','date-format.js'],
-  'match-view.html':['match.js','date-format.js'],
+  'match.html':['match.js','date-format.js','match-scoreboard.js'],
+  'match-view.html':['match.js','date-format.js','match-scoreboard.js'],
   'visitor.html':['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-review.js','d1-visitor.js'],
   'visitor-admin.html':['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'],
   'schedule-master.html':['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-schedule-master.js','d1-local-ui.js']

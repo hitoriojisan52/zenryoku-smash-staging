@@ -183,8 +183,8 @@ ok(scheduleAdminActions.map(el=>el.tag).join(',')==='label,button,button,button'
  'participation lock is first in the same action row and preserves the buttons and checked state');
 ok(readScheduleActions('member').map(el=>el.tag).join(',')==='button,button,button',
  'participation lock is not shown on the action row for non-admins');
-ok(html.includes('.schedule-card-actions--with-lock{align-items:center;flex-wrap:nowrap}')
- &&html.includes('margin:0 auto 0 0;min-height:40px;white-space:nowrap')
+ok(html.includes('.schedule-card-actions--with-lock{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);align-items:center;justify-content:stretch}')
+ &&html.includes('gap:4px;margin:0;min-height:40px;white-space:nowrap;justify-self:start')
  &&html.includes('schedule-card-actions--with-lock > button{padding-inline:5px}'),
  'the left-anchored participation lock and actions keep a compact single row on narrow screens');
 ok(ui.includes("S.updateEpoch++"),'schedule change invalidates stale overview reads');
@@ -197,3 +197,34 @@ scheduleRows.push(['PR-test-today-00001','2026-11-18','曽谷公民館','09:00',
 ok(list().some(x=>x.date===today_()),'schedule list includes TODAY exactly');
 ok(!list().some(x=>x.date<'2026-11-18'),'past dates still excluded');
 console.log('PASS '+n+'/'+n+' legacy-v7 schedule, cash wording, auth, and financial isolation');
+
+
+// Exercise the real editor functions without backend calls. This also
+// protects the serialized schedule payload shared by both generated routes.
+{
+ const element=(tag,text='',cls='')=>({tag,textContent:text,className:cls,children:[],attributes:{},listeners:{},
+  append(...items){this.children.push(...items);},
+  replaceChildren(...items){this.children=items;},
+  setAttribute(k,v){this.attributes[k]=v;},
+  addEventListener(k,f){this.listeners[k]=f;},
+  querySelectorAll(tag){return this.children.filter(x=>x.tag===tag);}
+ });
+ const fields={scheduleGui:element('div'),scheduleDate:{value:'2028-02-20'},scheduleWeekday:element('small'),scheduleTimeSlot:{value:'09:00-11:30'},
+   scheduleHours:{value:'4'},schedulePlace:{value:'架空会場',options:[{value:'曽谷公民館',dataset:{}},{value:'架空会場',dataset:{custom:'1'}}]},scheduleRemark:{value:'架空の備考'},scheduleEditSubmit:{disabled:false}};
+ const flatten=n=>[n,...(n.children||[]).flatMap(flatten)], start=ui.indexOf('function buildScheduleGui_('),end=ui.indexOf('function openScheduleEditor_',start);
+ const validateStart=ui.indexOf('function scheduleFormPayload_()'),validateEnd=ui.indexOf('function renderScheduleMaster_',validateStart);
+ const test=new Function('$','document','window','today','Option','scheduleDateValid_','updateScheduleWeekday_',ui.slice(start,end)+ui.slice(validateStart,validateEnd)+String.fromCharCode(10)+'return {buildScheduleGui_,scheduleFormPayload_};');
+ const api=test(id=>fields[id]??flatten(fields.scheduleGui).find(x=>x.id===id),{createElement:element},{SMDate:{date:x=>x}},()=> '2028-02-20',function(text,value){return {text,value}},()=>true,()=>{});
+ api.buildScheduleGui_({});
+ const tag=k=>flatten(fields.scheduleGui).find(x=>x.id===k);
+ const payload=()=>api.scheduleFormPayload_();
+ assert.equal(payload().hours,4);assert.equal(payload().place,'架空会場');
+ const e=tag('scheduleGuiEndMinute');e.value='00';e.listeners.change();assert.equal(payload().hours,2);
+ e.value='30';e.listeners.change();assert.equal(payload().hours,3);assert.equal(payload().endTime,'11:30');
+ flatten(fields.scheduleGui).find(x=>x.tag==='button'&&x.textContent==='4時間').listeners.click();
+ const leap=flatten(fields.scheduleGui).find(x=>x.tag==='button'&&x.attributes['aria-label']==='2028-02-29');leap.listeners.click();
+ assert.equal(payload().hours,4);assert.equal(payload().date,'2028-02-29');
+ const other=tag('scheduleOtherPlace');other.value='  新会場  ';assert.equal(payload().place,'新会場');other.value=' ';assert.throws(payload,/開催場所/);
+ tag('scheduleGuiEndHour').value='08';tag('scheduleGuiEndHour').listeners.change();assert.equal(fields.scheduleEditSubmit.disabled,true);assert.throws(payload,/終了時刻/);
+ console.log('#1172 schedule GUI: leap date, preserved stored rate, time-based suggestions and custom venue');
+}

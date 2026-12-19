@@ -45,3 +45,43 @@ assert.throws(()=>core.action(next,'singles',{operationId:'op-stale1',expectedSe
 assert.deepEqual(core.action(next,'singles',{operationId:'op-confirm',expectedSettingsVersion:1,singlesIds:['P0','P2'],removeConflictingGroups:true}),next);
 console.log('#1078 mixed-match regression passed');
 await import('./check-match-format-fairness-1078.mjs');
+
+// #1172: normalize only the opponents; keep the chosen players and courts.
+const letters=[...'ABCDEFGHIJKL'];
+const rematchPeople=letters.map(participationId=>({participationId,attending:true}));
+const singlesIds=letters.slice(0,4);
+const singlePairs=r=>r.courts.filter(c=>c.teamA.length===1).map(c=>[...c.teamA,...c.teamB].sort().join('')).sort();
+function bestUnseen(players,seen){
+ if(!players.length)return 0;
+ return Math.max(...players.slice(1).map((p,k)=>Number(!seen.has([players[0],p].sort().join('')))+
+  bestUnseen(players.slice(1).filter((_,j)=>j!==k),seen)));
+}
+for(const weightedFairness of [false,true]){
+ const st=core.create({practiceId:'MIXED-1172',people:rematchPeople,singlesIds,enabledCourts:[1,2,3,4],lookaheadCount:5,seed:17,candidateCount:120,weightedFairness});
+ function assertOptimal(rounds){
+  const seen=new Set();
+  for(const r of rounds){
+   const pairs=singlePairs(r);
+   assert.equal(r.courts.length,4);
+   assert.equal(pairs.filter(p=>!seen.has(p)).length,bestUnseen(pairs.join('').split(''),seen));
+   for(const p of pairs)seen.add(p);
+  }
+  return seen;
+ }
+ assert.equal(assertOptimal(st.rounds.slice(0,3)).size,6);
+ assertOptimal(st.rounds);
+ const started=core.action(st,'start',{operationId:'1172-op-start',expectedSessionVersion:st.sessionVersion});
+ const next=core.action(started,'advance',{operationId:'1172-op-advance',expectedSessionVersion:started.sessionVersion});
+ const rebuilt=core.action(next,'regenerate',{operationId:'1172-op-regenerate',expectedSessionVersion:next.sessionVersion});
+ assert.deepEqual(rebuilt.rounds.slice(0,2),next.rounds.slice(0,2));
+ assert.equal(assertOptimal(rebuilt.rounds.slice(0,3)).size,6);
+ const reversed=core.action(rebuilt,'undo',{operationId:'1172-op-undo',expectedSessionVersion:rebuilt.sessionVersion,expectedSettingsVersion:rebuilt.settingsVersion});
+ assert.deepEqual(reversed.rounds,next.rounds);
+}
+const conf={enabledCourts:[1,2],singlesIds,excludedIds:[],fixedGroups:[]};
+const fake=(state,a,b)=>({state,courts:[{teamA:a,teamB:b}]});
+const regular=[fake('completed',['A'],['C']),fake('planned',['A'],['D'])];
+const discarded=fake('not_played',['A'],['B']);
+const doubles=fake('completed',['A','C'],['B','D']);
+assert.deepEqual(singlePairs(core.generateOne(rematchPeople.slice(0,4),conf,[...regular,discarded,doubles],3,17,120)),['AB','CD']);
+console.log('#1172 singles rematch regression passed');

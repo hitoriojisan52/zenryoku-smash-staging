@@ -36,7 +36,8 @@
      const pct=Math.min(100,Math.floor(v/x.threshold*100)),meter=el('progress');meter.max=100;meter.value=pct;meter.setAttribute('aria-label',x.name+'の達成度');
      const label=el('span',pct+'%');label.className='smash-title-pct';progress.append(meter,label);
     }else progress.append(el('span','未集計'));
-    r.append(name,owners,amount,progress);parent.append(r);
+    const condition=el('small',x.condition);condition.className='smash-title-condition';
+    r.append(name,owners,condition,amount,progress);parent.append(r);
    }
    if(!buckets[kind].length)parent.append(el('p','該当する称号なし'));
   }

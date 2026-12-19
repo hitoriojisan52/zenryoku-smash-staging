@@ -56,6 +56,7 @@ function mapRow(row) {
     enabled: row.enabled === 1,
     remark: row.remark,
     version: row.version,
+    ...(Object.hasOwn(row,'parking_enabled')?{parkingEnabled:row.parking_enabled===1}:{}),
     ...(Object.hasOwn(row,'participation_locked')?{participationLocked:row.participation_locked===1}:{})
   };
 }
@@ -112,7 +113,13 @@ export async function readAppNativeScheduleList({db, verifiedLineSubject, now = 
     schedules.sort((a, b) => a.date.localeCompare(b.date)
       || a.startTime.localeCompare(b.startTime)
       || a.practiceId.localeCompare(b.practiceId));
-    return {ok: true, data: {schedules,...(monthly?{availableMonths}:{})}};
+    // Only an admin reading an empty month needs a capability probe; ordinary
+    // member calendar responses and existing rows need no additional query.
+    let parkingAvailable=monthly&&schedules.some(p=>typeof p.parkingEnabled==='boolean');
+    if(monthly&&!schedules.length){
+      try{parkingAvailable=(await db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('practices') WHERE name IN ('parking_enabled','parking_open','parking_confirmed','parking_revision') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='practice_parking_requests') AND EXISTS(SELECT 1 FROM members WHERE line_user_id=? AND active=1 AND is_admin=1)").bind(verifiedLineSubject).first())?.n===4;}catch{}
+    }
+    return {ok: true, data: {schedules,...(monthly?{availableMonths,...(parkingAvailable?{parkingAvailable:true}:{})}:{})}};
   } catch (error) {
     if (error instanceof AppNativeScheduleReadError) throw error;
     // Never propagate raw D1 errors or actor identity to a future caller.

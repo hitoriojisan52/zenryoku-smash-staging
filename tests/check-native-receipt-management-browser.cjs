@@ -276,7 +276,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  const generated=assets['live.js'];
  const slice=(start,end)=>{const a=generated.indexOf(start),b=generated.indexOf(end,a+start.length);assert.ok(a>=0&&b>a,'optional form source: '+start);return generated.slice(a,b);};
  const handlers=[
-  slice('function toast(message){','function renderGasProfile_('),
+  slice('function toast(message,success=false){','function renderGasProfile_('),
   slice('async function guard(action,','// v0.16.76:'),
   slice('async function receiptBase64_(file){','/* Do not auto-click'),
   slice('async function attachAfterLedgerSave_(','function syncPayoutWeekday_('),

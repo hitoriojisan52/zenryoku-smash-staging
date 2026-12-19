@@ -119,3 +119,44 @@ body.match-is-processing .match-container{opacity:.76;pointer-events:none}
 .match-delete-row{display:flex;justify-content:flex-end;gap:8px;margin-top:7px}
 .match-delete-row #deleteMatch{flex:none;min-width:128px;min-height:44px;padding:8px 13px;background:#c62828;color:#fff;border-radius:6px;font-weight:700;font-size:13px}
 .match-delete-row #deleteMatch:disabled{background:#d4d8dc!important;color:#777f87!important}
+
+/* #1172: color the visible participant selector without changing its availability. */
+.match-person > select:has(option[value="exclude"]:checked){background:#edf1f4;color:#44566a;border-color:#a3b2c0}
+
+/* #1172: SKY PREMIUM SPORTS live-scoreboard cards (round surface only). */
+body .match-round.score-round{display:block;background:#f3f7fa;border:1px solid #c7d8e5;border-radius:11px;padding:7px}
+body .match-round.score-round.current{background:linear-gradient(142deg,#123b60 0%,#125d94 52%,#0b477a 100%);border-color:#125484;border-radius:12px;padding:8px;box-shadow:0 4px 10px #133d6130}
+body .match-round.score-round[data-score-state="completed"],body .match-round.score-round[data-score-state="not_played"]{background:#f0f2f4;border-color:#d0d7dd}
+body .score-round .score-round-head{display:flex;align-items:center;gap:6px;margin:0;padding:0 2px;min-height:34px;color:#39566f;font-weight:750;font-size:16px}
+body .score-round summary.score-round-head{cursor:pointer;min-height:44px;list-style:none}
+body .score-round summary::-webkit-details-marker{display:none}
+body .score-round summary:focus-visible{outline:2px solid #1565a2;outline-offset:2px;border-radius:5px}
+body .score-round .score-status{margin-inline-start:auto;background:#e0e8ef;color:#3b5366;border-radius:20px;padding:3px 8px;line-height:1.3;font-size:12px;white-space:nowrap}
+body .score-round.current .score-round-head{color:#fff;font-size:21px}
+body .score-round.current .score-status{background:#e5f8ff;color:#103e62;font-weight:800}
+.score-chevron::before{content:"▾"}
+.score-round[open] .score-chevron::before{content:"▴"}
+body .score-round .score-courts{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:4px}
+body .score-round:not([open]) > summary ~ .score-courts{display:none}
+body .score-round .score-court{border:1px solid #d6e2ec;border-radius:9px;background:#fff;padding:5px;margin:0;min-width:0}
+body .score-round .score-court-head{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:5px;background:#eef3f7;border-radius:5px;border-inline-start:3px solid #1475af;padding:4px 6px}
+body .score-round.current .score-court-head{background:#d9edfb}
+body .score-round .score-court-head strong{margin:0;color:#143e64;font-size:13px}
+body .score-round .score-format{color:#355877;font-size:11px;font-weight:700;white-space:nowrap}
+body .score-round .score-teams{display:grid;grid-template-columns:minmax(0,1fr) 25px minmax(0,1fr);align-items:stretch;gap:3px;padding-top:4px}
+body .score-round .score-court .match-team{color:#102f4e;border-radius:5px;background:#e9f5ff;padding:4px 6px;min-width:0;font-size:clamp(12px,3.6vw,15px);line-height:1.45;overflow-wrap:anywhere}
+body .score-round .score-court .score-team-b{background:#f0f4f8}
+body .score-round .score-court .score-versus{align-self:center;justify-self:center;color:#526e85;margin:0;font-size:10px;font-weight:800}
+body .score-round.current .score-court .score-versus{width:23px;height:23px;display:grid;place-items:center;border-radius:50%;background:#183c5d;color:#fff}
+body #mainMatchAction{min-height:48px;font-weight:800}
+body .match-controls :is(#undoMatch,#finishMatch,#regenerateMatch){min-height:44px}
+@media(min-width:680px){
+ body .match-round.score-round{display:block}
+ body .score-round .score-courts:has(>.score-court+.score-court){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:1000px){
+ body .score-round .score-courts:has(>.score-court:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:680px){
+ body[data-sky-theme] .match-round.score-round{display:block}
+}

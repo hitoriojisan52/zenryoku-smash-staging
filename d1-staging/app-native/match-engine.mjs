@@ -1,4 +1,4 @@
-/** Based on gas-staging/コード.gs MatchEngine. Native lineup check follows the approved saved-round policy; generation remains unchanged. */
+/** Based on gas-staging/コード.gs MatchEngine. Native lineup and singles pairing follow the approved saved-round policy. */
 const engineScope={};
 // ==================== MatchEngine.gs ====================
 /* 全力☆スマッシュ 対戦表ドメインロジック v1.0
@@ -163,6 +163,43 @@ const engineScope={};
     }
     return out;
   }
+  // Pair only the already selected singles players. Doubles opponents and
+  // discarded rounds are not singles history.
+  function singlesPairing(history) {
+    var prior=new Map(),cache=new Map(),sequence=0;
+    for(var round of history||[]){
+      if(!['planned','running','completed'].includes(round.state))continue;
+      sequence++;
+      for(var court of round.courts||[]){
+        if(court.teamA.length!==1||court.teamB.length!==1)continue;
+        var key=pairKey(court.teamA[0],court.teamB[0]),old=prior.get(key);
+        prior.set(key,{count:(old?.count||0)+1,last:sequence});
+      }
+    }
+    return function(players){
+      var key=JSON.stringify(players.slice().sort()),match=cache.get(key);
+      if(match)return match;
+      // At most eight selected players (four courts). Memoize subproblems
+      // within each selected set and reuse the answer across candidate trials.
+      var subsets=new Map([[0,{rank:[0,0,0],pairs:[]}]]);
+      function solve(mask){
+        if(subsets.has(mask))return subsets.get(mask);
+        var first=31-Math.clz32(mask&-mask),rest=mask&~(1<<first),best;
+        for(var i=first+1;i<players.length;i++)if(rest&(1<<i)){
+          var pair=[players[first],players[i]],seen=prior.get(pairKey(...pair));
+          var tail=solve(rest&~(1<<i)),rank=[
+            tail.rank[0]+(seen?1:0),tail.rank[1]+(seen?.count||0),tail.rank[2]+(seen?.last||0)
+          ];
+          if(!best||compareRanks(rank,best.rank)<0)best={rank,pairs:[pair,...tail.pairs]};
+        }
+        subsets.set(mask,best);
+        return best;
+      }
+      match=solve((1<<players.length)-1);
+      cache.set(key,match);
+      return match;
+    };
+  }
   function generateMixed(settings,history,roundNumber,seed,tries,context,singlePlayers){
     var singleSet=new Set(singlePlayers),loose=context.singles.filter(p=>!singleSet.has(p));
     var fixedPairs=context.groups.filter(g=>g.kind==='pair').map(g=>g.participationIds);
@@ -204,7 +241,7 @@ const engineScope={};
         (b.longestRest-a.longestRest||b.savedRest-a.savedRest||a.longestRun-b.longestRun)))
         .map(t=>t.members);
     }
-    var fixedKeys=new Set(fixedPairs.map(t=>pairKey(...t)));
+    var fixedKeys=new Set(fixedPairs.map(t=>pairKey(...t))),pairSingles=singlesPairing(history);
     var best=null,bestRank=null;
     tries=Math.min(400,Math.max(1,Number(tries)||90));
     for(var iter=0;iter<Math.ceil(tries/alloc.length);iter++){
@@ -226,7 +263,8 @@ const engineScope={};
           courts.push({teamA,teamB,fixedPairIds:[teamA,teamB].filter(t=>t.length===2)
             .map(t=>pairKey(...t)).filter(k=>fixedKeys.has(k))});
         }
-        while(chosenS.length)add([chosenS.pop()],[chosenS.pop()]);
+        var singles=pairSingles(chosenS);
+        for(var [left,right] of singles.pairs)add([left],[right]);
         for(var k=0;k<a.cross;k++)add(chosenP.pop(),chosenT.pop());
         while(chosenP.length)add(chosenP.pop(),chosenP.pop());
         while(chosenT.length)add(chosenT.pop(),chosenT.pop());
@@ -245,6 +283,7 @@ const engineScope={};
         var totals={...formats};
         for(var c of courts)totals[courtFormat(c)]++;
         rank.push(...Object.values(totals).sort(asc).map(n=>-n));
+        rank.push(...singles.rank);
         rank.push(scoreCandidate(candidate,history,eligible,prepared));
         if(!bestRank||compareRanks(rank,bestRank)<0){best=candidate;bestRank=rank;}
       }

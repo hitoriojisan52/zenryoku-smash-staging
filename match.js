@@ -102,10 +102,8 @@ async function guard(fn){
 }
 function el(tag,cls,content){const node=document.createElement(tag);if(cls)node.className=cls;if(content!==undefined)node.textContent=content;return node;}
 function label(id){const p=S.view?.numberMap?.[id];if(p)return p.number+' '+p.name;return S.view?.session?.people?.find(p=>p.participationId===id)?.name||id;}
-function renderRound(r,active){const section=el('section','match-round'+(active?' current':''));const status=r.state==='running'?'進行中':r.state==='planned'?'予定':r.state==='completed'?'完了':'未実施';
- section.append(el('h2','',`第${r.roundNumber}試合｜${status}`));
- for(const c of r.courts){const court=el('div','match-court');court.append(el('strong','',`第${c.courtNumber}コート`),el('div','match-team',c.teamA.map(label).join('・')),el('div','match-versus','VS'),el('div','match-team',c.teamB.map(label).join('・')));section.append(court);}return section;
-}
+const scoreboard=window.SMMatchScoreboard.create();
+let observedRegeneration=null;
 function validateDraft(d){
  if(!Number.isInteger(d.lookaheadCount)||d.lookaheadCount<1||d.lookaheadCount>10)throw Error('先行生成数は1～10です');
  if(!d.enabledCourts.length||d.enabledCourts.length>4||new Set(d.enabledCourts).size!==d.enabledCourts.length||d.enabledCourts.some(n=>n<1||n>4))throw Error('コートは1～4面で設定してください');
@@ -116,9 +114,10 @@ function draftEdit(fn){if(!isDuty())throw Error('対戦表の設定変更は当�
  const stack=S.draftUndo.get(S.practiceId)||[];stack.push(old);S.draftUndo.set(S.practiceId,stack);
  S.drafts.set(S.practiceId,next);render();notice('設定を変更しました');}
 function selectOptions(id,people,placeholder,finished){const sel=$(id);sel.replaceChildren(new Option(placeholder,''));people.forEach(p=>sel.add(new Option(p.number+' '+p.displayName,p.participationId)));sel.disabled=finished;}
-function render(){const inline=$('matchInlineError');if(inline){inline.textContent='';inline.hidden=true;}const v=S.view,s=v?.session,editable=isDuty();const body=$('matchBody');body.replaceChildren();$('matchControls').hidden=!editable;for(const b of $('matchControls').querySelectorAll('button, input, select')){if(!editable)b.disabled=true;}
- if(!v){$('matchHeader').textContent='読み込み中…';return;}
+function render(){const inline=$('matchInlineError');if(inline){inline.textContent='';inline.hidden=true;}const v=S.view,s=v?.session,editable=isDuty();const body=$('matchBody');$('matchControls').hidden=!editable;for(const b of $('matchControls').querySelectorAll('button, input, select')){if(!editable)b.disabled=true;}
+ if(!v){scoreboard.clear();observedRegeneration=null;body.replaceChildren();$('matchHeader').textContent='読み込み中…';return;}
  if(!s){
+  scoreboard.clear();observedRegeneration=null;body.replaceChildren();
   const count=(v.participants||[]).length;
   $('matchHeader').textContent='対戦表未作成';
   const text=editable
@@ -135,8 +134,11 @@ function render(){const inline=$('matchInlineError');if(inline){inline.textConte
    body.append(message);
   }
  }
- else{const finished=s.sessionState==='finished';$('matchHeader').textContent=finished?'対戦表の進行は終了しました':s.sessionState==='ready'?'試合開始前':`第${s.currentRound}試合`;
-   const rounds=v.visibleRounds||[];if(!rounds.length)body.append(el('p','','対戦予定はありません。'));rounds.forEach((r,i)=>body.append(renderRound(r,i===0)));}
+ else{const regenerated=s.lastAction?.kind==='regenerate'?s.lastAction.operationId:null;
+   if(regenerated&&observedRegeneration?.practice===S.practiceId&&observedRegeneration.operation!==regenerated)scoreboard.resetPlans();
+   observedRegeneration={practice:S.practiceId,operation:regenerated};
+   const finished=s.sessionState==='finished';$('matchHeader').textContent=finished?'対戦表の進行は終了しました':s.sessionState==='ready'?'試合開始前':`第${s.currentRound}試合`;
+   scoreboard.render(body,{key:S.practiceId,ready:s.sessionState==='ready',rounds:v.visibleRounds||[],label,emptyText:'対戦予定はありません。'});}
  if(!editable)return;
  const finished=s?.sessionState==='finished',cfg=settings(),main=$('mainMatchAction');
  if(!s){main.textContent='📋 対戦表作成';main.dataset.command='create';main.disabled=(v.participants||[]).length<4;}
@@ -156,7 +158,7 @@ function render(){const inline=$('matchInlineError');if(inline){inline.textConte
  ['groupMember1','groupMember2','groupMember3'].forEach((id,i)=>selectOptions(id,roster,`${i+1}人目${i===2?'（任意）':''}`,finished));
 }
 async function load(){if(!S.practiceId)return;S.view=await request('/api/match/get',{practiceId:S.practiceId});if(S.view.session){S.drafts.delete(S.practiceId);S.draftUndo.delete(S.practiceId);}render();}
-async function change(action,payload={}){if(!isDuty())throw Error('対戦表の操作は当番担当・管理者のみ利用できます');const s=S.view?.session;if(!s)throw Error('対戦表がありません');S.view=await mutation('/api/match/change',{practiceId:S.practiceId,action,expectedSessionVersion:s.sessionVersion,expectedSettingsVersion:s.settingsVersion,operationId:operationId(),...payload});render();}
+async function change(action,payload={}){if(!isDuty())throw Error('対戦表の操作は当番担当・管理者のみ利用できます');const s=S.view?.session;if(!s)throw Error('対戦表がありません');S.view=await mutation('/api/match/change',{practiceId:S.practiceId,action,expectedSessionVersion:s.sessionVersion,expectedSettingsVersion:s.settingsVersion,operationId:operationId(),...payload});if(action==='regenerate')scoreboard.resetPlans();render();}
 const Startup={scriptStarted:performance.now(),timings:{}};
 async function timedStartup(key,fn){
  const start=performance.now();

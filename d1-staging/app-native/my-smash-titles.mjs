@@ -24,7 +24,40 @@ const groups=[
  ['図鑑','urOwned','種',[['URコレクター',1],['URマスター',3],['URレジェンド',5]]],
  ['図鑑','catalogOwned','種',[['コレクター',10],['カード収集家',20],['ベテランコレクター',30],['図鑑の達人',50],['図鑑の探求者',60],['コンプリート目前',72]]]
 ];
-const metricLabel={practices:'練習参加',hours:'練習時間',matches:'完了試合',pairs:'有効会員',opponents:'有効会員',venues:'利用会場',duty:'当番',shuttle:'シャトル担当',tournaments:'大会当番',visitors:'ビジター招致',draws:'累積抽選',lr:'LR獲得',srOwned:'SR図鑑',urOwned:'UR図鑑',catalogOwned:'N/R図鑑',entryEvents:'大会参加',entryPartners:'大会パートナー',entryDisciplines:'大会種目'};
+const number=n=>n.toLocaleString('ja-JP');
+const firstOr=(n,first,more)=>n===1?first:more(number(n));
+const conditions={
+ practices:n=>firstOr(n,'練習に初めて参加する',v=>'練習に通算'+v+'回参加する'),
+ hours:n=>'練習時間が通算'+number(n)+'時間に達する',
+ matches:n=>firstOr(n,'初めて練習試合を完了する',v=>'練習試合を通算'+v+'試合完了する'),
+ pairs:n=>firstOr(n,'初めてメンバーとペアを組む',v=>v+'人の異なるメンバーとペアを組む'),
+ opponents:n=>firstOr(n,'初めてメンバーと対戦する',v=>v+'人の異なるメンバーと対戦する'),
+ venues:n=>number(n)+'か所の異なる会場で練習に参加する',
+ duty:n=>firstOr(n,'初めて当番を担当する',v=>'当番を通算'+v+'回担当する'),
+ shuttle:n=>firstOr(n,'初めてシャトルを担当する',v=>'シャトルを通算'+v+'回担当する'),
+ tournaments:n=>firstOr(n,'初めて大会当番を担当する',v=>'大会当番を通算'+v+'回担当する'),
+ visitors:n=>firstOr(n,'招待したビジターが初めて練習に参加する',v=>'ビジターを延べ'+v+'人招致する'),
+ draws:n=>firstOr(n,'初めてガチャを引く',v=>'ガチャを通算'+v+'回引く'),
+ lr:n=>firstOr(n,'LRカードを初めて獲得する',v=>'LRカードを通算'+v+'枚獲得する'),
+ srOwned:n=>'SRカードを'+number(n)+'種類集める',
+ urOwned:n=>'URカードを'+number(n)+'種類集める',
+ catalogOwned:n=>'N・Rカードを'+number(n)+'種類集める',
+ entryEvents:n=>firstOr(n,'初めて大会に出場する',v=>'大会に通算'+v+'回出場する'),
+ entryPartners:n=>number(n)+'人の異なるメンバーと大会に出場する',
+ entryDisciplines:n=>'大会で'+number(n)+'種類の種目に出場する',
+ entryBoth:()=> '大会でシングルスとダブルスの両方に出場する',
+ entryDoubles:n=>'ダブルスで'+number(n)+'大会に出場する',
+ entrySingles:n=>'シングルスで'+number(n)+'大会に出場する',
+};
+const entryLabels={MS:'男子シングルス',WS:'女子シングルス',MD:'男子ダブルス',WD:'女子ダブルス',MIX:'ミックスダブルス',TD:'トリプルス',TEAM:'団体戦'};
+function conditionFor(metric,threshold){
+ if(Object.hasOwn(conditions,metric))return conditions[metric](threshold);
+ const rank=/^entryRank([1-5])([DS])$/.exec(metric);
+ if(rank)return (rank[2]==='D'?'ダブルス':'シングルス')+rank[1]+'部の大会に出場する';
+ const type=metric.slice('entryType'.length);
+ if(metric.startsWith('entryType')&&Object.hasOwn(entryLabels,type))return entryLabels[type]+'の大会に出場する';
+ fail('unavailable');
+}
 // All 27 proposed names and dynamic catalog milestones approved in #1121.
 export function mySmashTitles(metrics,entryTitlesEnabled=false){
  const title=(category,metric,name,threshold,condition,id=metric+'-'+threshold,available=true)=>{
@@ -32,11 +65,17 @@ export function mySmashTitles(metrics,entryTitlesEnabled=false){
   return {id,category,name,metric,threshold,condition,progress,earned:progress===null?null:progress>=threshold};
  };
  const knownTotal=valid(metrics.catalogTotal)&&metrics.catalogTotal>0;
- const out=(entryTitlesEnabled?[...groups,...entryTitleGroups]:groups).flatMap(([category,metric,unit,items])=>items.map(([name,threshold])=>title(category,metric,name,threshold,metric==='lr'&&threshold===1?'LRカードを初獲得':(metricLabel[metric]??(metric==='entryBoth'?'シングルス・ダブルス':metric==='entrySingles'?'シングルス参加':metric==='entryDoubles'?'ダブルス参加':metric.startsWith('entryRank')?metric.slice(9)+'出場':metric.startsWith('entryType')?metric.slice(9)+'出場':metric))+' '+threshold+unit,undefined,metric!=='catalogOwned'||knownTotal&&threshold<=metrics.catalogTotal)));
+ const out=(entryTitlesEnabled?[...groups,...entryTitleGroups]:groups).flatMap(([category,metric,,items])=>items.map(([name,threshold])=>title(category,metric,name,threshold,conditionFor(metric,threshold),undefined,metric!=='catalogOwned'||knownTotal&&threshold<=metrics.catalogTotal)));
  // The old half/full names are percentage milestones, not permanent 18/36
  // awards. In NR80 they are 40/80; other fixed thresholds remain unchanged.
- for(const [id,metric,name,total,label] of [['catalog-half','catalogOwned','ハーフコンプリート',knownTotal?Math.ceil(metrics.catalogTotal/2):null,'N/R図鑑の半数'],['catalog-full','catalogOwned','コンプリートマスター',knownTotal?metrics.catalogTotal:null,'N/R図鑑の全種'],['catalog-N-full','catalogNOwned','Nコンプリート',metrics.catalogNTotal,'N図鑑の全種'],['catalog-R-full','catalogROwned','Rコンプリート',metrics.catalogRTotal,'R図鑑の全種']]){
-  const ready=valid(total)&&total>0;out.push(title('図鑑',metric,name,ready?total:1,label+(ready?' '+total+'種':''),id,ready));
+ for(const [id,metric,name,total,label,half] of [
+ ['catalog-half','catalogOwned','ハーフコンプリート',knownTotal?Math.ceil(metrics.catalogTotal/2):null,'N・R図鑑',true],
+ ['catalog-full','catalogOwned','コンプリートマスター',knownTotal?metrics.catalogTotal:null,'N・R図鑑',false],
+ ['catalog-N-full','catalogNOwned','Nコンプリート',metrics.catalogNTotal,'Nカード',false],
+ ['catalog-R-full','catalogROwned','Rコンプリート',metrics.catalogRTotal,'Rカード',false]]){
+  const ready=valid(total)&&total>0;
+  const condition=label+'の'+(half?'半数'+(ready?'（'+number(total)+'種類）':''):'全'+(ready?number(total)+'種類':'種類'))+'を集める';
+  out.push(title('図鑑',metric,name,ready?total:1,condition,id,ready));
  }
  return out;
 }

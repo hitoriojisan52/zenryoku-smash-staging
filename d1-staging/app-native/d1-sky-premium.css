@@ -568,3 +568,10 @@ body.stage-ui[data-sky-theme] #participantEditForm .participant-card-details{mar
 body.stage-ui[data-sky-theme] #participantCards #participantEditForm .modal-actions{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:4px;}
 body.stage-ui[data-sky-theme] #participantCards #participantEditForm .modal-actions button{width:auto;min-width:0;white-space:nowrap;flex:0 1 auto;padding-inline:clamp(4px,2vw,12px);}
 body.stage-ui[data-sky-theme] #participantCards #participantEditForm .modal-actions .participant-btn-delete{margin-inline-end:auto;}
+
+/* #1172: same fee typography as the collection amount, without payment status. */
+body[data-sky-theme] :is(#participantViewCards,#attendanceCards) .participation-category-stack{display:inline-flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap;vertical-align:middle}
+body[data-sky-theme] :is(#participantViewCards,#attendanceCards) .participation-fee{font-size:12px;font-weight:700;color:#1565c0;line-height:1.25;white-space:nowrap}
+/* Participant list and participant management share the same status chip. */
+body[data-sky-theme] .participant-parking-badge{display:inline-flex;align-self:start;border-radius:4px;padding:2px 5px;font-size:12px;font-weight:700;background:#fff5d6;color:#765200}
+body[data-sky-theme] .participant-parking-badge.allowed{background:#e6f5e9;color:#196d3c}

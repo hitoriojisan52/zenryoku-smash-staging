@@ -35,7 +35,7 @@ export async function editAppNativeSchedule({db,verifiedLineSubject,body,auditHm
  if(!body||typeof body!=='object'||Array.isArray(body)||!validVersion(body.expectedVersion))deny('invalid_input');
  const {expectedVersion,...fields}=body,today=appNativeNowJst(now);
  const n=appNativeNormalizeSchedule(fields,today),memberId=await appNativeCurrentAdmin(db,verifiedLineSubject);
- const hash=await appNativeHashRequest(auditHmacKey,['schedule.edit',verifiedLineSubject,n.practiceId,expectedVersion,n.date,n.place,n.startTime,n.endTime,n.hours,n.remark]);
+ const hash=await appNativeHashRequest(auditHmacKey,['schedule.edit',verifiedLineSubject,n.practiceId,expectedVersion,n.date,n.place,n.startTime,n.endTime,n.hours,n.remark,...(n.parkingEnabled===undefined?[]:[{parkingEnabled:n.parkingEnabled}])]);
  const previous=await appNativeLookupOperation(db,n.operationId);
  if(previous){
   const prior=parse(previous,memberId,{...n,expectedVersion});
@@ -51,7 +51,7 @@ export async function editAppNativeSchedule({db,verifiedLineSubject,body,auditHm
  try{
   results=await db.batch([
    db.prepare(writeGuard).bind(...params),
-   db.prepare(update).bind(n.date,n.place,n.startTime,n.endTime,n.hours,n.remark,n.practiceId,expectedVersion),
+   db.prepare(n.parkingEnabled===undefined?update:update.replace('version=version+1','version=version+1,parking_revision=parking_revision+CASE WHEN parking_enabled<>? THEN 1 ELSE 0 END,parking_open=CASE WHEN ?=0 THEN 0 WHEN parking_enabled=0 THEN 1 ELSE parking_open END,parking_confirmed=CASE WHEN parking_enabled<>? THEN 0 ELSE parking_confirmed END,parking_enabled=?')).bind(n.date,n.place,n.startTime,n.endTime,n.hours,n.remark,...(n.parkingEnabled===undefined?[]:[+n.parkingEnabled,+n.parkingEnabled,+n.parkingEnabled,+n.parkingEnabled]),n.practiceId,expectedVersion),
    db.prepare(audit).bind(n.operationId,memberId,now.toISOString(),n.practiceId,JSON.stringify({requestHash:hash,expectedVersion,response}))
   ]);
  }catch{deny('result_unknown');}

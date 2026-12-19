@@ -152,10 +152,21 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  q(db,"SELECT COUNT(*) AS n FROM participant_action_archive WHERE participant_id=? AND status<>'completed'",m.member_id)]);
  const practices=rows(b[1]), answers=rows(b[2]),blocked=rows(b[3])[0]?.n;
  if(!Number.isSafeInteger(blocked))fail('unavailable');
+ const parkingPracticeIds=practices.filter(p=>p.parking_enabled===1).map(p=>p.practice_id);
+ const ownParking=new Map();
+ if(parkingPracticeIds.length){
+  const [,out]=await batch(db,[identity(db,sub,m.member_id),q(db,"SELECT r.practice_id,r.decision FROM practice_parking_requests r JOIN practices p USING(practice_id) WHERE p.parking_enabled=1 AND p.enabled=1 AND r.participant_id=? AND r.practice_id IN (SELECT value FROM json_each(?))",m.member_id,JSON.stringify(parkingPracticeIds))]);
+  for(const r of rows(out))ownParking.set(r.practice_id,r.decision);
+ }
  const byPractice=new Map();for(const a of answers){checkAttendance(a);if(a.category==='visitor')fail('unavailable');if(!byPractice.has(a.practice_id))byPractice.set(a.practice_id,a);}
  return done({memberName:m.display_name,today,practices:practices.map(dateRow),answers:practices.map(p=>{
  const a=byPractice.get(p.practice_id);
- return {practiceId:p.practice_id,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,participationLocked:p.participation_locked===1,locked:!!(p.participation_locked||p.match_locked||p.finance_locked||blocked||a?.blocked)};
+ const parkingDecision=ownParking.get(p.practice_id);
+ const wantParking=!!a&&(a.attending===1||a.undecided===1)&&!!parkingDecision;
+ const parking=p.parking_enabled===1?{parking:{open:p.parking_open===1,wanted:wantParking,state:wantParking&&parkingDecision!=='denied'?parkingDecision:null}}:{};
+ const feeCategories=['member','student','shuttle',...(m.can_manage===1||a?.category==='duty'?['duty']:[])];
+ const feeByCategory=Object.fromEntries(feeCategories.map(category=>[category,nativeFee(category,p.hours)]));
+ return {practiceId:p.practice_id,feeByCategory,...parking,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,participationLocked:p.participation_locked===1,locked:!!(p.participation_locked||p.match_locked||p.finance_locked||blocked||a?.blocked)};
  })});
 }
 // Management-only current registration event. A version-0 create starts the
@@ -176,14 +187,19 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
  const practices=rows(b[1]),eligible=practices.filter(p=>p.finance_status!=='confirmed'||p.practice_date===today),id=body.practiceId||(viewOnly?eligible.filter(p=>p.practice_date>=today).sort((a,b)=>a.practice_date.localeCompare(b.practice_date)||a.start_time.localeCompare(b.start_time)||a.practice_id.localeCompare(b.practice_id))[0]?.practice_id:practices.at(-1)?.practice_id)||'',p=practices.find(x=>x.practice_id===id);
  if(viewOnly&&id&&!eligible.some(x=>x.practice_id===id))fail('not_found');
  if(id&&!p)fail('not_found');
+ const parkingMap=new Map();
+ if(p?.parking_enabled===1){
+  const [,pks]=await batch(db,[identity(db,sub,m.member_id,!viewOnly),q(db,"SELECT r.participant_id,r.decision FROM practice_parking_requests r JOIN practices p USING(practice_id) WHERE r.practice_id=? AND p.parking_enabled=1 AND p.enabled=1 AND r.decision IN ('pending','allowed')",id)]);
+  for(const request of rows(pks))parkingMap.set(request.participant_id,request.decision);
+ }
  const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;
- return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,attendanceStatus:a.undecided===1?'undecided':a.attending===1?'attend':'absent',memo:a.remark,version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null,...(viewOnly?{}:{registeredAt:a.managed_registered_at||null,registrationId:opOk(a.managed_registration_id)?a.managed_registration_id:null,registeredByName:a.managed_registered_name||null,updatedAt:a.managed_updated_at||null,updatedByName:a.managed_updated_at?a.managed_updated_name||null:null})};});
+ return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,attendanceStatus:a.undecided===1?'undecided':a.attending===1?'attend':'absent',memo:a.remark,...(parkingMap.has(a.participant_id)&&(a.attending===1||a.undecided===1)?{parkingState:parkingMap.get(a.participant_id)}:{}),version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null,...(viewOnly?{}:{registeredAt:a.managed_registered_at||null,registrationId:opOk(a.managed_registration_id)?a.managed_registration_id:null,registeredByName:a.managed_registered_name||null,updatedAt:a.managed_updated_at||null,updatedByName:a.managed_updated_at?a.managed_updated_name||null:null})};});
  participants.sort(compareNativeParticipant);
  const numbers=new Map(numberNativeParticipants(participants).map(a=>[a.participantId,a.number]));
  for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
  // Display attendance first, then absence, then undecided. Keep existing collection numbers.
  participants.sort(compareNativeRoster);
- if(viewOnly)return done({practices:eligible.map(dateRow),practiceId:id,participants:participants.map(a=>({name:a.name,nameKana:a.nameKana||'',category:a.category,attending:a.attending,attendanceStatus:a.attendanceStatus,memo:a.memo,...(a.number?{number:a.number}:{})})),readOnly:true});
+ if(viewOnly)return done({practices:eligible.map(dateRow),practiceId:id,participants:participants.map(a=>({name:a.name,nameKana:a.nameKana||'',category:a.category,attending:a.attending,attendanceStatus:a.attendanceStatus,memo:a.memo,...(a.parkingState?{parkingState:a.parkingState}:{}),...(a.attendanceStatus==='attend'&&p?{fee:nativeFee(a.category,p.hours)}:{}),...(a.number?{number:a.number}:{})})),readOnly:true});
  return done({practices:practices.map(dateRow),practiceId:id,...(p?{practice:dateRow(p)}:{}),participants,confirmedPracticeIds:practices.filter(p=>p.finance_status==='confirmed').map(p=>p.practice_id),matchLocked:!!p?.match_locked,financeLocked:!!p?.finance_locked,financeStatus:p?.finance_status||'',readOnly:!participationEnabled});
 }
 export const readParticipantView=x=>readParticipantList(x,true);
@@ -199,14 +215,15 @@ export async function lookupAttendance({db,verifiedLineSubject:sub,body}={}){
  return done(a?{status:'committed',result:a.response}:{status:'unknown'});
 }
 export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={}){
- const explicit=!!b&&Object.hasOwn(b,'attendanceStatus'),hasCategory=!!b&&Object.hasOwn(b,'category');
- exact(b,['operationId','practiceId','attending','memo','expectedVersion',...(explicit?['attendanceStatus']:[]),...(hasCategory?['category']:[])]);
+ const explicit=!!b&&Object.hasOwn(b,'attendanceStatus'),hasCategory=!!b&&Object.hasOwn(b,'category'),hasParking=!!b&&Object.hasOwn(b,'parkingWanted');
+ exact(b,['operationId','practiceId','attending','memo','expectedVersion',...(explicit?['attendanceStatus']:[]),...(hasCategory?['category']:[]),...(hasParking?['parkingWanted']:[])]);
+ if(hasParking&&typeof b.parkingWanted!=='boolean')fail('invalid_input');
  if(hasCategory&&!['member','student','duty','shuttle'].includes(b.category))fail('invalid_input');
  const status=explicit?b.attendanceStatus:b.attending?'attend':'absent';
  if(!['attend','undecided','absent'].includes(status)||b.attending!==(status==='attend'))fail('invalid_input');
  if(!opOk(b.operationId)||!idOk(b.practiceId)||typeof b.attending!=='boolean'||typeof b.memo!=='string'||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo)||!(b.expectedVersion===null||Number.isSafeInteger(b.expectedVersion)&&b.expectedVersion>=0))fail('invalid_input');
  const m=await actor(db,sub),today=appNativeNowJst(now),target=b.practiceId+'|'+m.member_id,at=now.toISOString();
- const hash=await appNativeHashRequest(auditHmacKey,['attendance.submit',m.member_id,b.practiceId,b.attending,b.memo,b.expectedVersion,...(explicit?[status]:[]),...(hasCategory?[b.category]:[])]);
+ const hash=await appNativeHashRequest(auditHmacKey,['attendance.submit',m.member_id,b.practiceId,b.attending,b.memo,b.expectedVersion,...(explicit?[status]:[]),...(hasCategory?[b.category]:[]),...(hasParking?[{parkingWanted:b.parkingWanted}]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=receipt(prior,m,target,b.operationId);if(!a||a.requestHash!==hash)fail('conflict','OPERATION_MISMATCH');return done(a.response);}
  const p=await q(db,dates+' AND p.practice_id=? AND p.practice_date>=?',b.practiceId,today).first();
@@ -243,6 +260,17 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  }else{
   statements.push(guard(db,"NOT EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=?)",b.practiceId,m.member_id,b.practiceId,m.member_id));
   add("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,?,?,?,0,?)",b.practiceId,m.member_id,m.display_name,m.name_kana,category,b.attending?1:0,b.memo,m.member_id);one();
+ }
+ if(hasParking&&status!=='absent'){
+  if(p.parking_enabled!==1)fail('conflict','VERSION_CHANGED');
+  const oldParking=await q(db,'SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
+  if(b.parkingWanted&&!oldParking&&p.parking_open!==1)fail('conflict','VERSION_CHANGED');
+  statements.push(guard(db,"EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_enabled=1 AND parking_revision=?)",b.practiceId,p.parking_revision));
+  if(b.parkingWanted&&!oldParking){
+   add("INSERT INTO practice_parking_requests(practice_id,participant_id,decision) VALUES(?,?,'pending')",b.practiceId,m.member_id);one();
+  }else if(!b.parkingWanted&&oldParking){
+   add("DELETE FROM practice_parking_requests WHERE practice_id=? AND participant_id=?",b.practiceId,m.member_id);one();
+  }
  }
  add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.submit',?,?,?,?)",b.operationId,m.member_id,at,target,JSON.stringify({requestHash:hash,response,...(transition?{attendanceTransition:transition}:{})}));one();
  await batch(db,statements,true);

@@ -59,17 +59,55 @@ const eventCte=eventParams+
  "prior AS (SELECT member_id,source_id,CASE WHEN kind LIKE '%_adjust' THEN substr(kind,1,length(kind)-7) ELSE kind END AS reward_kind,SUM(delta) AS net,COUNT(*) AS entries FROM app_smash_ticket_journal WHERE kind IN ("+kinds+") AND (CASE WHEN kind IN ('visitor','visitor_adjust') THEN CASE WHEN json_valid(source_id) THEN json_extract(source_id,'$[0]') ELSE NULL END ELSE source_id END)="+ep+" GROUP BY member_id,source_id,reward_kind), "+
  "sources AS (SELECT member_id,source_id,kind FROM desired UNION SELECT member_id,source_id,reward_kind FROM prior), "+
  "diff AS (SELECT s.member_id,s.source_id,s.kind,COALESCE(d.amount,0)-COALESCE(j.net,0) AS delta,COALESCE(j.entries,0) AS entries FROM sources s LEFT JOIN desired d USING(member_id,source_id,kind) LEFT JOIN prior j ON j.member_id=s.member_id AND j.source_id=s.source_id AND j.reward_kind=s.kind) ";
-const eventProof="(("+em+"='confirm' AND EXISTS(SELECT 1 FROM practices p JOIN ledger_rows l ON "+anchor+" JOIN operation_audit o ON o.operation_id="+eo+" AND o.operation='ledger.change' AND o.target_id=l.row_id WHERE p.practice_id="+ep+" AND p.enabled=1 AND l.status='confirmed' AND json_extract(o.result_json,'$.response.action')='confirm' AND json_extract(o.result_json,'$.response.version')=l.version)) OR ("+em+"='delete' AND NOT EXISTS(SELECT 1 FROM practices WHERE practice_id="+ep+") AND EXISTS(SELECT 1 FROM practice_delete_archive_chunks a JOIN operation_audit o ON o.operation_id=a.operation_id AND o.operation='schedule.delete' AND o.target_id=a.practice_id AND o.actor_member_id=a.archived_by_member_id AND o.timestamp_raw=a.archived_at_raw WHERE a.operation_id="+eo+" AND a.practice_id="+ep+" AND a.chunk_index=1 AND a.status='completed' AND json_extract(o.result_json,'$.response.archived')=1 AND a.chunk_count=(SELECT COUNT(*) FROM practice_delete_archive_chunks x WHERE x.operation_id=a.operation_id AND x.practice_id=a.practice_id AND x.status='completed' AND x.chunk_count=a.chunk_count AND x.chunk_index BETWEEN 1 AND a.chunk_count))))";
+const eventProof="(("+em+" IN ('confirm','scheduled') AND EXISTS(SELECT 1 FROM practices p JOIN ledger_rows l ON "+anchor+" JOIN operation_audit o ON o.operation_id="+eo+" AND o.operation='ledger.change' AND o.target_id=l.row_id WHERE p.practice_id="+ep+" AND p.enabled=1 AND l.status='confirmed' AND json_extract(o.result_json,'$.response.action')='confirm' AND json_extract(o.result_json,'$.response.version')=l.version)) OR ("+em+"='delete' AND NOT EXISTS(SELECT 1 FROM practices WHERE practice_id="+ep+") AND EXISTS(SELECT 1 FROM practice_delete_archive_chunks a JOIN operation_audit o ON o.operation_id=a.operation_id AND o.operation='schedule.delete' AND o.target_id=a.practice_id AND o.actor_member_id=a.archived_by_member_id AND o.timestamp_raw=a.archived_at_raw WHERE a.operation_id="+eo+" AND a.practice_id="+ep+" AND a.chunk_index=1 AND a.status='completed' AND json_extract(o.result_json,'$.response.archived')=1 AND a.chunk_count=(SELECT COUNT(*) FROM practice_delete_archive_chunks x WHERE x.operation_id=a.operation_id AND x.practice_id=a.practice_id AND x.status='completed' AND x.chunk_count=a.chunk_count AND x.chunk_index BETWEEN 1 AND a.chunk_count))))";
 const eventActive="EXISTS(SELECT 1 FROM app_smash_ticket_program t JOIN app_smash_program_epoch e USING(singleton_key) WHERE t.singleton_key='smash' AND t.state IN ('active','retired') AND e.activated_at IS NOT NULL)";
 const eventEnded="("+em+"='delete' OR EXISTS(SELECT 1 FROM practices p WHERE p.practice_id="+ep+" AND "+end+"<="+at+"))";
-const eventOp="'SMASH-EVENT:'||"+eo+"||':'";
-const eventInsert=eventCte+"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||source_id,member_id,CASE WHEN entries=0 THEN kind ELSE kind||'_adjust' END,source_id,delta,"+at+" FROM diff WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=diff.member_id AND m.active=1)))";
+const eventOp="CASE WHEN "+em+"='scheduled' THEN 'SMASH-DEFERRED:' ELSE 'SMASH-EVENT:' END||"+eo+"||':'";
+const positiveDeferred="delta>0 AND "+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=diff.member_id AND m.active=1)";
+const positiveDeferredBonus="delta>0 AND "+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)";
+const eventInsert=eventCte+"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||source_id,member_id,CASE WHEN entries=0 THEN kind ELSE kind||'_adjust' END,source_id,delta,"+at+" FROM diff WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferred+") OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=diff.member_id AND m.active=1)))))";
 const eventBonus=eventParams+
  "affected AS (SELECT DISTINCT member_id FROM app_smash_ticket_journal WHERE kind IN ("+kinds+") AND (CASE WHEN kind IN ('visitor','visitor_adjust') THEN CASE WHEN json_valid(source_id) THEN json_extract(source_id,'$[0]') ELSE NULL END ELSE source_id END)="+ep+"), "+
  "totals AS (SELECT j.member_id,("+mySmashEligibleCountSql+"/5)*3-"+bonusNet+" AS delta,COALESCE(SUM(kind IN ('practice_bonus','practice_bonus_adjust')),0) AS entries FROM app_smash_ticket_journal j JOIN affected a USING(member_id) GROUP BY j.member_id) "+
- "INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||'BONUS',member_id,CASE WHEN entries=0 THEN 'practice_bonus' ELSE 'practice_bonus_adjust' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM totals WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)))";
+ "INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||'BONUS',member_id,CASE WHEN entries=0 THEN 'practice_bonus' ELSE 'practice_bonus_adjust' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM totals WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferredBonus+") OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)))))";
 export function practiceRewardEventStatements(db,{practiceId,at:instant,operationId,mode}){
  if(!['confirm','delete'].includes(mode)||typeof practiceId!=='string'||!practiceId||typeof operationId!=='string'||!operationId||typeof instant!=='string')fail('invalid_input');
  const args=[practiceId,instant,operationId,mode];
  return [q(db,eventParams+"proof AS (SELECT "+eventProof+" AS ok) SELECT CASE WHEN ok=1 THEN 1 ELSE json_extract('SMASH_EVENT_PROOF','$.ok') END AS authorized FROM proof",...args),q(db,eventInsert,...args),q(db,eventBonus,...args)];
+}
+
+// Bounded, read-before-write reconciliation for a separately approved tick.
+// Authorization to call this is provided by the scheduled Worker boundary;
+// it is not exposed as a member API or as an ad-hoc historical repair.
+export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,throughDate}={}){
+ const iso=n=>typeof n==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(n)&&Number.isFinite(Date.parse(n))&&new Date(n).toISOString().slice(0,10)===n;
+ if(!iso(fromDate)||!iso(throughDate)||throughDate<fromDate||Date.parse(throughDate)-Date.parse(fromDate)>6*86400000)fail('invalid_input');
+ const instant=now.toISOString(),jst=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
+ if(throughDate>jst)fail('invalid_input');
+ const receiptMatch="o.operation='ledger.change' AND o.target_id=l.row_id AND json_extract(o.result_json,'$.response.action')='confirm' AND json_extract(o.result_json,'$.response.version')=l.version";
+ const lookup=q(db,"SELECT p.practice_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(o.operation_id) END FROM operation_audit o WHERE "+receiptMatch+") AS operation_id FROM practices p JOIN ledger_rows l ON "+anchor+" WHERE p.enabled=1 AND l.status='confirmed' AND p.practice_date BETWEEN ? AND ? AND "+end+"<=? AND "+active+" ORDER BY p.practice_date,p.end_time,p.practice_id LIMIT 17",fromDate,throughDate,instant);
+ const found=await lookup.all();
+ if(found?.success!==true||!Array.isArray(found.results)||found.results.length>16)fail('unavailable');
+ let settled=0,already=0,missingProof=0;
+ for(const record of found.results){
+  const {practice_id:practiceId,operation_id:operationId}=record;
+  if(typeof practiceId!=='string'||!practiceId)fail('unavailable');
+  if(typeof operationId!=='string'||!operationId){missingProof++;continue;}
+  const args=[practiceId,instant,operationId,'scheduled'];
+  const pending=await q(db,eventCte+"SELECT CASE WHEN EXISTS(SELECT 1 FROM diff WHERE "+positiveDeferred+") THEN 1 ELSE 0 END AS pending",...args).first();
+  if(![0,1].includes(pending?.pending))fail('unavailable');
+  if(pending.pending===0){already++;continue;}
+  // The mutation rechecks setup, canonical confirmation receipt, current
+  // eligibility, program status and actual remaining delta in one batch.
+  const proof=q(db,eventParams+"proof AS (SELECT "+eventProof+" AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2) AS ok) SELECT CASE WHEN ok=1 THEN 1 ELSE json_extract('SMASH_DEFERRED_PROOF','$.ok') END AS authorized FROM proof",...args);
+  let result;
+  try{
+   result=await db.batch([proof,q(db,eventInsert,...args),q(db,'SELECT changes() AS n'),q(db,eventBonus,...args)]);
+  }catch{fail('result_unknown');}
+  if(!Array.isArray(result)||result.length!==4||result.some(x=>x?.success!==true)||result[0].results?.[0]?.authorized!==1)fail('result_unknown');
+  const changes=result[2].results?.[0]?.n;
+  if(!Number.isSafeInteger(changes)||changes<0)fail('result_unknown');
+  if(changes===0)already++;else settled++;
+ }
+ return {checked:found.results.length,settled,already,missingProof};
 }

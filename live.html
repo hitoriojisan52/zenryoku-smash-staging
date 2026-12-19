@@ -19,7 +19,7 @@
 .stage-ui .cash-count-btn{width:44px;min-width:44px;height:44px;min-height:44px;border-radius:6px;padding:0;font-size:22px}
 .stage-ui .cash-count-minus{background:#ffebee;color:#a91f22}
 .stage-ui .cash-count-plus{background:#e3f2fd;color:#145a9a}
-.cash-count-display{min-width:28px;text-align:center;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.stage-ui input.cash-count-display{box-sizing:border-box;width:46px;min-width:46px;max-width:46px;height:36px;padding:3px;text-align:center;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
 .cash-subtotal{width:83px;text-align:right;font-size:13px;color:#566573;font-variant-numeric:tabular-nums}
 .cash-actions{display:flex;gap:8px;margin-top:5px}
 .cash-actions button{flex:1;min-width:0}
@@ -35,14 +35,30 @@
 .stage-ui .schedule-card-detail{display:flex;flex-direction:column;gap:2px;margin:6px 0;color:#465460;font-size:13px}
 .stage-ui .schedule-card-actions{display:flex;justify-content:flex-end;gap:5px;margin-top:6px}
 .stage-ui .schedule-card-actions button{min-height:40px;font-size:13px;padding:6px 10px}
-.stage-ui .schedule-card-actions--with-lock{align-items:center;flex-wrap:nowrap}
-.stage-ui .schedule-card-actions .schedule-card-lock{flex:none;flex-direction:row;align-items:center;gap:4px;margin:0 auto 0 0;min-height:40px;white-space:nowrap}
+.stage-ui .schedule-card-actions--with-lock{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);align-items:center;justify-content:stretch}
+.stage-ui .schedule-card-actions .schedule-card-lock{flex:none;flex-direction:row;align-items:center;gap:4px;margin:0;min-height:40px;white-space:nowrap;justify-self:start}
 .stage-ui .schedule-card-lock input{width:16px;height:16px;margin:0}
 .stage-ui .schedule-card-actions--with-lock > button{flex:0 1 auto;min-width:0;white-space:nowrap}
 @media(max-width:390px){
   .stage-ui .schedule-card-actions--with-lock{gap:4px}
   .stage-ui .schedule-card-actions--with-lock > button{padding-inline:5px}
 }
+.stage-ui .schedule-card-editor{display:grid;gap:8px;color:var(--sky-ink,#203442)}
+.stage-ui .schedule-card-editor fieldset{min-width:0;margin:0;padding:6px;border:1px solid var(--sky-border,#b9ddeb);border-radius:8px}
+.stage-ui .schedule-card-editor legend{font-weight:700;font-size:13px}
+.stage-ui .schedule-card-editor .schedule-card-cal-head{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.stage-ui .schedule-card-editor .schedule-card-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;align-items:center}
+.stage-ui .schedule-card-editor .schedule-card-cal-grid button{font-size:12px;min-width:0;min-height:32px;padding:3px 0}
+.stage-ui .schedule-card-editor .schedule-card-cal-grid > :nth-child(7n+1):not([aria-pressed=true]){color:#b4242d}
+.stage-ui .schedule-card-editor .schedule-card-cal-grid > :nth-child(7n):not([aria-pressed=true]){color:#12589e}
+.stage-ui .schedule-card-editor .schedule-card-times{display:grid;grid-template-columns:1fr minmax(48px,65px) auto minmax(48px,65px);gap:4px;align-items:center;margin:4px 0}
+.stage-ui .schedule-card-editor .schedule-card-times select{min-width:0;width:100%;margin:0}
+.stage-ui .schedule-card-editor .schedule-card-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.stage-ui .schedule-card-editor .schedule-card-venues{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stage-ui .schedule-card-editor .schedule-card-venues button:last-child{grid-column:1/-1}
+.stage-ui .schedule-card-editor .schedule-card-options button{min-width:0;padding:4px;white-space:normal}
+.stage-ui .schedule-card-editor button[aria-pressed=true]:not(:disabled){background:var(--sky-action,#1769aa);color:#fff}
+.stage-ui .schedule-card-editor [hidden]{display:none!important}
 .stage-ui .schedule-note{font-size:12px;color:#65737c;margin:7px 0}
 .stage-ui #scheduleEditDialog{max-width:390px}
 .stage-ui #scheduleEditForm .dialog-label{margin-top:6px}
@@ -150,6 +166,7 @@ body.visitor-member #visitorMemberHome button{width:100%}
   <button id="visitorRegisterMenu" type="button" class="btn-outline">＋ ビジター申請</button>
   <button id="matchManage" type="button" class="btn-outline">🏸 対戦表</button>
   <span class="manage-section-heading" id="manageAdminSection" role="heading" aria-level="3" hidden>管理者メニュー</span>
+  <button id="manageParking" type="button" class="btn-outline" hidden disabled>駐車場管理</button>
   <button id="manageSchedules" type="button" class="btn-outline" hidden disabled>📅 練習日程マスタ</button>
   <button id="visitorAdminMenu" type="button" class="btn-outline" hidden>👤 ビジター管理</button>
   <button id="manageAccess" type="button" class="btn-outline" hidden>🔐 メンバー権限管理</button>
@@ -351,19 +368,27 @@ body.visitor-member #visitorMemberHome button{width:100%}
  <div id="scheduleList" class="schedule-list"></div>
  <div class="modal-actions"><button id="scheduleClose" type="button" class="btn-outline">✕ 閉じる</button></div>
 </dialog>
+<dialog id="parkingDialog" class="stage-has-toolbar" aria-labelledby="parkingTitle">
+ <header class="stage-dialog-toolbar"><h2 id="parkingTitle">駐車場管理</h2><div class="stage-dialog-toolbar-actions"><button id="parkingClose" class="btn-outline stage-dialog-top-close" aria-label="閉じる" type="button">✕ 閉じる</button></div></header>
+ <div class="schedule-actions"><select id="parkingPractice" class="dialog-select" aria-label="対象日程"></select><button id="parkingRefresh" class="btn-outline" type="button">🔄 更新</button></div>
+ <p id="parkingStatus" role="status" aria-live="polite"></p>
+ <section id="parkingRequests"></section>
+</dialog>
 <dialog id="scheduleEditDialog" aria-labelledby="scheduleEditTitle">
  <h2 id="scheduleEditTitle">日程の追加</h2>
  <form id="scheduleEditForm">
-  <label for="scheduleDate" class="dialog-label">開催日</label><span class="payout-date-field"><input id="scheduleDate" class="dialog-input" type="date" lang="ja" required><small id="scheduleWeekday" class="weekday-hint" aria-live="polite"></small></span>
-  <label for="scheduleTimeSlot" class="dialog-label">時間帯 (例: 9:00-13:00)</label><input id="scheduleTimeSlot" class="dialog-input" type="text" maxlength="11" placeholder="9:00-13:00" required>
-  <label for="scheduleHours" class="dialog-label">時間区分</label>
-  <select id="scheduleHours" class="dialog-select"><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option></select>
-  <label for="schedulePlace" class="dialog-label">開催場所</label>
-  <select id="schedulePlace" class="dialog-select">
-   <option value="曽谷公民館">曽谷公民館</option><option value="北方小学校">北方小学校</option>
-   <option value="勤労福祉センター">勤労福祉センター</option><option value="信篤市民体育館">信篤市民体育館</option>
-   <option value="塩浜市民体育館">塩浜市民体育館</option><option value="東部公民館">東部公民館</option>
-  </select>
+  <div id="scheduleGui" class="schedule-card-editor"></div>
+  <div hidden>
+   <span class="payout-date-field"><input id="scheduleDate" class="dialog-input" type="date" lang="ja" required><small id="scheduleWeekday" class="weekday-hint" aria-live="polite"></small></span>
+   <input id="scheduleTimeSlot" type="text">
+   <select id="scheduleHours" class="dialog-select"><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option></select>
+   <select id="schedulePlace">
+    <option value="曽谷公民館">曽谷公民館</option><option value="北方小学校">北方小学校</option>
+    <option value="勤労福祉センター">勤労福祉センター</option><option value="信篤市民体育館">信篤市民体育館</option>
+    <option value="塩浜市民体育館">塩浜市民体育館</option><option value="東部公民館">東部公民館</option>
+   </select>
+  </div>
+  <label id="scheduleParkingLabel" hidden><input id="scheduleParkingEnabled" type="checkbox"> 駐車場管理</label>
   <label for="scheduleRemark" class="dialog-label">備考 (任意)</label><input id="scheduleRemark" class="dialog-input" type="text" maxlength="200" >
   <div class="modal-actions"><button id="scheduleEditCancel" type="button" class="btn-outline">キャンセル</button><button id="scheduleEditSubmit" type="submit" class="btn-green">保存する</button></div>
  </form>

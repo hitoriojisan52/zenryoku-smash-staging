@@ -1,0 +1,65 @@
+import {entryMenuVisible,entryRecruitmentOpen} from './tournament-entry-notice.mjs';
+import {PRODUCTION_NORMAL_RUNTIME} from './runtime-identity.mjs';
+export const MENU_CHANNEL='2013279510';
+export const MENU_ORIGIN='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev';
+export const MENU_ROOT='/d1-app/miniapp-menu';
+export const menuEnabled=(env,origin)=>!PRODUCTION_NORMAL_RUNTIME&&origin===MENU_ORIGIN&&
+ env.APP_NATIVE_BUSINESS_ENABLED==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true';
+const live='/d1-app/liff/live.html';
+const screens={
+ registration:'/d1-app/liff/registration.html',attendance:'/d1-app/liff/attendance.html',
+ visitor:'/d1-app/liff/visitor.html',participants:'/d1-app/liff/participants.html',match:'/d1-app/liff/match-view.html',
+ management:live,ledger:live+'?screen=ledger',reimbursement:live+'?screen=reimbursement',
+ participantManage:live+'?screen=participantManage',matchManage:'/d1-app/liff/match.html',
+ dutyManagement:live+'?screen=dutyManagement',adminManagement:live+'?screen=adminManagement',
+ scheduleMaster:'/d1-app/liff/schedule-master.html',visitorAdmin:'/d1-app/liff/visitor-admin.html',access:'/d1-app/liff/access.html',
+ tournamentEntry:'/d1-app/liff/tournament-entry.html',tournamentManage:'/d1-app/liff/tournament-entry.html?view=manage',
+ mySmash:'/d1-app/liff/my-smash.html',mySmashGacha:'/d1-app/liff/my-smash-gacha.html'
+};
+export function menuTarget(entries,entry){return entries.includes(entry)&&Object.hasOwn(screens,entry)?screens[entry]:null}
+export function menuEntries(role,features){
+ const e=[];if(!['member','duty','admin'].includes(role))return e;
+ if(features.participation)e.push('attendance','visitor','participants');
+ if(features.match)e.push('match');
+ if(features.smash)e.push('mySmash');
+ if(features.gacha)e.push('mySmashGacha');
+ if(features.tournamentVisible)e.push('tournamentEntry');
+ if(role!=='member'){
+  if(features.collection)e.push('management','reimbursement');
+  if(features.ledger)e.push('ledger');
+  if(features.participation)e.push('participantManage','dutyManagement');
+  if(features.match)e.push('matchManage');
+ }
+ if(role==='admin'){
+  if(features.schedule)e.push('scheduleMaster');
+  if(features.participation)e.push('visitorAdmin','adminManagement');
+  if(features.members)e.push('access');
+  if(features.tournament)e.push('tournamentManage');
+ }
+ return e;
+}
+const fmt=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short'});
+export function nextPractice(mine,now){
+ if(!Array.isArray(mine?.practices)||!Array.isArray(mine?.answers)||!(now instanceof Date)||!Number.isFinite(+now))return {practiceState:'error'};
+ const iso=(d,h)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(h)?d+'T'+h+':00+09:00':null;
+ const candidates=[];
+ for(const p of mine.practices){
+  const start=iso(p.date,p.startTime),end=iso(p.date,p.endTime);
+  if(!start||!end||+new Date(end)<=+new Date(start)||typeof p.place!=='string')return {practiceState:'error'};
+  if(p.enabled===true&&new Date(end)>now)candidates.push({...p,start,end});
+ }
+ candidates.sort((a,b)=>a.start.localeCompare(b.start)||a.practiceId.localeCompare(b.practiceId));
+ const p=candidates[0];if(!p)return {practiceState:'none'};
+ const compact=s=>s.slice(0,19).replace(/[-:]/g,'');
+ const url=new URL('https://calendar.google.com/calendar/render');
+ for(const [k,v] of Object.entries({action:'TEMPLATE',text:'全力☆スマッシュ 練習',dates:compact(p.start)+'/'+compact(p.end),ctz:'Asia/Tokyo',location:p.place}))url.searchParams.set(k,v);
+ const a=mine.answers.find(x=>x.practiceId===p.practiceId);
+ const answer=Object.hasOwn({attend:1,undecided:1,absent:1,unanswered:1},a?.attendanceStatus)?
+  a.attendanceStatus==='attend'?'attending':a.attendanceStatus:null;
+ return {practiceState:'ready',practice:{dateLabel:fmt.format(new Date(p.start)),timeLabel:p.startTime+'～'+p.endTime,place:p.place,answer,calendarUrl:url.href}};
+}
+
+export async function menuTournament(db,now){
+ if(!await entryMenuVisible(db,now))return null;
+ return await entryRecruitmentOpen(db,now)?'open':'after';
+}

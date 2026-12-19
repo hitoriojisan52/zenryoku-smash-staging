@@ -30,7 +30,7 @@ const nowJst = now => {
 };
 function normalizeAdd(body, today) {
   const fields = ['operationId','practiceId','date','place','startTime',
-    'endTime','hours','remark'];
+    'endTime','hours','remark',...(Object.hasOwn(body??{},'parkingEnabled')?['parkingEnabled']:[])];
   if (!body || typeof body !== 'object' || Array.isArray(body) ||
       Object.keys(body).length !== fields.length ||
       fields.some(key => !Object.prototype.hasOwnProperty.call(body,key)))
@@ -42,7 +42,8 @@ function normalizeAdd(body, today) {
   if(!validDate(date)||date<today)deny('invalid_input','SCHEDULE_DATE');
   if(!place||place.length>100||remark===null||remark.length>200)deny('invalid_input','SCHEDULE_TEXT');
   if(!validTime(startTime)||!validTime(endTime)||startTime>=endTime||!Number.isSafeInteger(hours)||![2,3,4].includes(hours))deny('invalid_input','SCHEDULE_TIME');
-  return {operationId,practiceId,date,place,startTime,endTime,hours,remark};
+  if(Object.hasOwn(body,'parkingEnabled')&&typeof body.parkingEnabled!=='boolean')deny('invalid_input');
+  return {operationId,practiceId,date,place,startTime,endTime,hours,remark,...(Object.hasOwn(body,'parkingEnabled')?{parkingEnabled:body.parkingEnabled}:{})};
 }
 async function hashRequest(key, value) {
   if (typeof key !== 'string' || key.length < 32) deny('unavailable');
@@ -113,7 +114,7 @@ export async function addAppNativeSchedule({db,verifiedLineSubject,body,
   const reqHash = await hashRequest(auditHmacKey,[
     'schedule.add',verifiedLineSubject, normalized.practiceId, normalized.date,
     normalized.place,normalized.startTime,normalized.endTime,
-    normalized.hours,normalized.remark
+    normalized.hours,normalized.remark,...(normalized.parkingEnabled===undefined?[]:[{parkingEnabled:normalized.parkingEnabled}])
   ]);
   const previous=await lookupOperation(db,normalized.operationId);
   if (previous) {
@@ -138,10 +139,10 @@ export async function addAppNativeSchedule({db,verifiedLineSubject,body,
   let result;
   try {
     result=await db.batch([
-      db.prepare(SCHEDULE_ADD_SQL).bind(
+      db.prepare(normalized.parkingEnabled===undefined?SCHEDULE_ADD_SQL:SCHEDULE_ADD_SQL.replace('remark,version)','remark,version,parking_enabled,parking_open)').replace('0,?,1','0,?,1,?,?')).bind(
         normalized.practiceId,normalized.date,normalized.place,
         normalized.startTime,normalized.endTime,normalized.hours,
-        normalized.remark,memberId,verifiedLineSubject),
+        normalized.remark,...(normalized.parkingEnabled===undefined?[]:[+normalized.parkingEnabled,+normalized.parkingEnabled]),memberId,verifiedLineSubject),
       db.prepare(SCHEDULE_ADD_AUDIT_SQL).bind(
         normalized.operationId,memberId,at,normalized.practiceId,
         JSON.stringify({requestHash:reqHash,response}),
