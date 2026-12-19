@@ -4,6 +4,11 @@ const fs=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
 (async()=>{
  const {buildAuditV2Query,projectAuditV2,auditEntrySchemaQuery,auditEntrySchemaState,auditReadWitnessSql,readAuditHistory,mergeAuditV2Rows,readAuditMembers,buildAuditLastOperationQueries,mergeAuditLastOperations,auditLastOperationWitnessSql}=await import('../d1-staging/app-native/developer-audit.mjs');
+ for(const [op,label] of [['parking.configure','駐車場利用設定'],['parking.set-open','駐車場希望受付の変更'],['parking.confirm','駐車場利用者確定']]){
+  const view=projectAuditV2({source:'core',operation:op,actor_member_id:'MEM-1',actor_name:'架空',practice_date:'2026-12-03',target_id:'PR-1',timestamp_raw:'2026-12-03T00:00:00.000Z',result_json:JSON.stringify({requestHash:'secret-hash',response:{practiceId:'PR-1',enabled:true,selectedIds:['secret-selection']}})});
+  assert.equal(view.label,label);assert.ok(!/secret-(?:hash|selection)/.test(JSON.stringify(view)));
+  if(op==='parking.configure')assert.ok(view.details.includes('設定：ON'));
+ }
  const db=new DatabaseSync(':memory:');
  const sql=[
  'CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,name_kana TEXT,active INTEGER,is_admin INTEGER,line_user_id TEXT)',
@@ -336,6 +341,7 @@ const {DatabaseSync}=require('node:sqlite');
     "member/manage/role",
     "member/manage/withdraw",
     "member/status",
+    "miniapp-menu/", // Identity/session, navigation and read-only summaries; no business operation.
     "my-smash/",
     "my-smash/activity",
     "my-smash/admin/change",
@@ -351,6 +357,9 @@ const {DatabaseSync}=require('node:sqlite');
     "notification/history",
     "notification/settings",
     "overview",
+    "parking/change", // Writes an atomic parking.* audit receipt.
+    "parking/list", // Authorized read only.
+    "parking/lookup", // Existing receipt readback only.
     "participant/add",
     "participant/add-candidates",
     "participant/add-lookup",
@@ -407,7 +416,7 @@ const {DatabaseSync}=require('node:sqlite');
     "const matchWrites=new Set(['match/create','match/change','match/delete','match/restore','match/share','match/share/revoke'].map(x=>P+x));",
     "const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a)]);",
     "const mySmashWrites=new Set(['profile','draw','exchange','cancel','settle','admin/change','admin/lookup','managed/save','managed/lookup','mark'].map(p=>P+'my-smash/'+p));",
-    "const participationWrites=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));",
+    "const participationWrites=new Set(['parking/change','attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));",
     "const receiptManagementWrites=new Set([P+'receipt/manage-trash',P+'receipt/manage-reconcile']);"
   ],
   "entryWriteSets": [
