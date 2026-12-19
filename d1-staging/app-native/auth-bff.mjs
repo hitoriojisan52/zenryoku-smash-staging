@@ -265,13 +265,14 @@ async function startLiff(req,c,clock,mini=false){
 }
 async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null){
  const mini=miniChannel!==null;
+ if(mini)c={...c,clientId:miniChannel};
  requireApi(req,c,true);
  const b=await readBody(req,20000);
  if(Object.keys(b).length!==3||!TOKEN.test(b.challenge||'')||typeof b.idToken!=='string'||typeof b.accessToken!=='string')deny(400,'invalid_input');
  const bh=await digest(getCookie(req,B)),ch=await digest(mini?'miniapp:'+b.challenge:b.challenge),now=time(clock);
  const claim=await run(c,"UPDATE app_liff_challenges SET claimed_at=? WHERE challenge_hash=? AND browser_hash=? AND claimed_at IS NULL AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",now,ch,bh,now,bh,now);
  if(!changes(claim))deny(401,'unauthorized');
- const proof=await verifyLiffIdentity({idToken:b.idToken,accessToken:b.accessToken,channelId:mini?miniChannel:c.clientId,fetchImpl,clock});
+ const proof=await verifyLiffIdentity({idToken:b.idToken,accessToken:b.accessToken,channelId:c.clientId,fetchImpl,clock});
  const at=time(clock),browser=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
  if(!browser)deny(401,'unauthorized');
  const accessKey=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -296,7 +297,9 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  h.append('set-cookie',cookie(S,sessionRaw,(plan?plan.expiry:expiry)-at));
  // The access token and subject have already been verified and session committed.
  // Never accept a client-supplied friend flag; notification observation cannot fail login.
- if(!mini)await queueMemberFriendship(env,c,proof.subject,b.accessToken,fetchImpl,clock,waitUntil);
+ if(!mini){
+ await queueMemberFriendship(env,c,proof.subject,b.accessToken,fetchImpl,clock,waitUntil);
+ }
  return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
 }
 async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
@@ -471,6 +474,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // lookup errors still fail closed through the existing outer catch.
   if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))
    deny(503,'unavailable');
+  if(path===P+'auth/start')return await start(req,c,clock);
+  if(path===CB)return await callback(req,c,clock,fetchImpl);
   if(path.startsWith(P+'miniapp-menu/')){
    if(PRODUCTION_NORMAL_RUNTIME||!miniMenu?.menuEnabled(env,c.origin)||!c.liffId||!c.membersEnabled||c.url.search)deny(404,'not_found');
    const kind=path.slice((P+'miniapp-menu/').length);
@@ -502,8 +507,6 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(after.sh!==actor.sh||after.bh!==actor.bh||after.sub!==actor.sub||after.memberBinding!==actor.memberBinding)deny(403,'forbidden');
    return json(200,{ok:true,data:{...miniMenu.nextPractice(mine?.data??mine,now),tournament}});
   }
-  if(path===P+'auth/start')return await start(req,c,clock);
-  if(path===CB)return await callback(req,c,clock,fetchImpl);
   if([P+'auth/liff/challenge',P+'auth/liff/exchange'].includes(path)){
    if(!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.ZS_APP_STAGE_SCHEDULE_UI!=='true')deny(404,'not_found');
    if(req.method!=='POST')deny(405,'method_not_allowed');
