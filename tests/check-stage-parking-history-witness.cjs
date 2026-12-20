@@ -71,12 +71,12 @@ for(const [mutation,reason] of [
  ["UPDATE operation_audit SET result_json='{}' WHERE rowid=1",'FIXTURE_ORIGIN'],
  ["UPDATE operation_audit SET result_json='{}' WHERE rowid=2",'FIXTURE_PUBLICATION'],
  ["UPDATE practices SET confirm_operation_id=NULL",'FIXTURE_PUBLICATION'],
- ["UPDATE practices SET enabled=0",'FIXTURE_ORIGIN'],
- ["UPDATE practices SET place='Changed venue'",'FIXTURE_ORIGIN'],
- ["UPDATE practices SET version=4",'FIXTURE_ORIGIN'],
+ ["UPDATE practices SET enabled=0",'FIXTURE_CHAIN'],
+ ["UPDATE practices SET place='Changed venue'",'FIXTURE_ATTRIBUTES'],
+ ["UPDATE practices SET version=4",'FIXTURE_CHAIN'],
  ["UPDATE operation_audit SET actor_member_id='TEST-ADMIN' WHERE rowid=2",'FIXTURE_PUBLICATION'],
  ["UPDATE operation_audit SET operation='schedule.confirm' WHERE rowid=2",'FIXTURE_PUBLICATION'],
- ["UPDATE operation_audit SET operation='schedule.edit' WHERE rowid=2",'FIXTURE_PUBLICATION'],
+ ["UPDATE operation_audit SET operation='schedule.edit' WHERE rowid=2",'FIXTURE_CHAIN'],
  ["UPDATE operation_audit SET result_json='{}' WHERE rowid=3",'RECEIPT'],
  ["DELETE FROM operation_audit WHERE rowid=1",'CREATION_RECORD'],
  ["INSERT INTO practice_parking_requests VALUES(1)",'REQUESTS_OR_SNAPSHOT'],
@@ -84,4 +84,24 @@ for(const [mutation,reason] of [
  db.exec('SAVEPOINT invalid_fixture');
  try{db.exec(mutation);assert.throws(fixed,new RegExp('_'+reason+'$'),mutation);}finally{db.exec('ROLLBACK TO invalid_fixture; RELEASE invalid_fixture');}
 }
-console.log('Fixed staging fixture: signed creation, normal Cron publication, and exact subsequent parking history only');
+db.exec('DELETE FROM operation_audit');
+const edited=['2026-12-30','Edited synthetic venue','09:00','12:00',3,'edited'];
+const editId='TEST-PARKING-EDIT-01',confirmId='TEST-PARKING-PUBLISH-01';
+db.prepare('UPDATE practices SET practice_date=?,place=?,start_time=?,end_time=?,hours=?,remark=?,confirm_operation_id=?,version=4,parking_enabled=0,parking_open=0,parking_revision=2').run(...edited,confirmId);
+write.run(fixture.OP,fixture.TYPE,null,fixture.ID,at,JSON.stringify(fixture.record(seed,date)));
+write.run(editId,'schedule.edit',actor,fixture.ID,at,JSON.stringify({expectedVersion:1,requestHash:hash(['schedule.edit',subject,fixture.ID,1,...edited,{parkingEnabled:true}]),response:{practiceId:fixture.ID,action:'edit',version:2}}));
+write.run(confirmId,'schedule.confirm',actor,fixture.ID,at,JSON.stringify({expectedVersion:2,requestHash:hash(['schedule.confirm',subject,fixture.ID,2]),response:{practiceId:fixture.ID,action:'confirm',version:3,ledgerCreated:true}}));
+write.run(c1,'parking.configure',actor,fixture.ID,at,JSON.stringify({requestHash:hash(['parking.configure',actor,fixture.ID,3,false]),response:{practiceId:fixture.ID,action:'configure',operationId:c1,enabled:false}}));
+assert.deepEqual(fixed(),{tables:['practices'],configureThrough:4});
+for(const [mutation,reason] of [
+ ["UPDATE practices SET place='Other venue'",'FIXTURE_EDIT'],
+ ["UPDATE operation_audit SET result_json='{}' WHERE operation='schedule.edit'",'FIXTURE_EDIT'],
+ ["UPDATE operation_audit SET result_json='{}' WHERE operation='schedule.confirm'",'FIXTURE_PUBLICATION'],
+ ["UPDATE operation_audit SET actor_member_id='UNKNOWN' WHERE operation='schedule.confirm'",'FIXTURE_PUBLICATION'],
+ ["UPDATE practices SET parking_revision=1",'STATE_MISMATCH'],
+ ["INSERT INTO operation_audit SELECT 'EXTRA-TEST-EDIT-01',operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation='schedule.edit'",'FIXTURE_CHAIN'],
+]){
+ db.exec('SAVEPOINT edited_invalid');
+ try{db.exec(mutation);assert.throws(fixed,new RegExp('_'+reason+'$'),mutation);}finally{db.exec('ROLLBACK TO edited_invalid; RELEASE edited_invalid');}
+}
+console.log('Verified fixed fixture with one signed edit, manual publication, and a signed parking change; refused insufficient evidence');
