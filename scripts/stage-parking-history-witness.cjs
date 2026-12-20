@@ -19,52 +19,54 @@ const rehearsalSql=`SELECT (SELECT COUNT(*) FROM practice_parking_requests) AS r
 const opId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
 const actorId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 function verifyRehearsalSnapshot(rows,key){
- const fail=()=>{throw Error('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED');};
- if(!Array.isArray(rows)||rows.length!==1||typeof key!=='string'||!/^[0-9a-f]{64}$/.test(key))fail();
+ // Only fixed categories; never attach row values, counts, receipts or key material.
+ const fail=reason=>{throw Error('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_'+reason);};
+ if(!Array.isArray(rows)||rows.length!==1||typeof key!=='string'||!/^[0-9a-f]{64}$/.test(key))fail('SNAPSHOT');
  const row=rows[0];
  // Request/decision receipts currently omit data required by this limited witness.
  // Keep the gate closed instead of treating a plausible-looking row as authorized.
- if(row.requests!==0||!Number.isSafeInteger(row.parking_operations)||row.parking_operations<0||!Number.isSafeInteger(row.audit_cursor)||row.audit_cursor<1||!Number.isSafeInteger(row.modified)||row.modified<1||row.modified>maxRows||typeof row.states!=='string'||row.states.length>300000)fail();
+ if(row.requests!==0)fail('REQUESTS_OR_SNAPSHOT');
+ if(!Number.isSafeInteger(row.parking_operations)||row.parking_operations<0||!Number.isSafeInteger(row.audit_cursor)||row.audit_cursor<1||!Number.isSafeInteger(row.modified)||row.modified<1||row.modified>maxRows||typeof row.states!=='string'||row.states.length>300000)fail('SNAPSHOT');
  const verify=(parts,hash)=>{
   if(typeof hash!=='string'||!/^[0-9a-f]{64}$/.test(hash))return false;
   return crypto.timingSafeEqual(crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest(),Buffer.from(hash,'hex'));
  };
- let states;try{states=JSON.parse(row.states);}catch{fail();}
- if(!Array.isArray(states)||states.length!==row.modified||new Set(states.map(p=>p?.id)).size!==states.length)fail();
+ let states;try{states=JSON.parse(row.states);}catch{fail('SNAPSHOT');}
+ if(!Array.isArray(states)||states.length!==row.modified||new Set(states.map(p=>p?.id)).size!==states.length)fail('SNAPSHOT');
  let totalConfigs=0;
  for(const p of states){
   if(!p||!/^PR-[A-Za-z0-9_-]{8,96}$/.test(p.id)||![0,1].includes(p.enabled)||p.open!==p.enabled||p.confirmed!==0||
    !Number.isSafeInteger(p.version)||!Number.isSafeInteger(p.revision)||p.revision<0||
-   !Array.isArray(p.ops)||p.ops[0]?.op!=='schedule.add'||p.ops.length>maxOperations||new Set(p.ops.map(a=>a?.id)).size!==p.ops.length)fail();
+   !Array.isArray(p.ops)||p.ops[0]?.op!=='schedule.add'||p.ops.length>maxOperations||new Set(p.ops.map(a=>a?.id)).size!==p.ops.length)fail('PRACTICE_OR_AUDIT_SHAPE');
   let initial=0,configs=0,changes=0;
   const configCount=p.ops.filter(a=>a?.op==='parking.configure').length;
-  if(p.version-configCount<1)fail();
+  if(p.version-configCount<1)fail('PRACTICE_OR_AUDIT_SHAPE');
   for(let i=0;i<p.ops.length;i++){
    const a=p.ops[i];
    if(!a||!opId(a.id)||!actorId(a.actor)||typeof a.at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(a.at)||
-      typeof a.receipt!=='string'||a.receipt.length>4096)fail();
-   let receipt;try{receipt=JSON.parse(a.receipt);}catch{fail();}
+      typeof a.receipt!=='string'||a.receipt.length>4096)fail('RECEIPT');
+   let receipt;try{receipt=JSON.parse(a.receipt);}catch{fail('RECEIPT');}
    const response=receipt?.response;
-   if(response?.practiceId!==p.id)fail();
+   if(response?.practiceId!==p.id)fail('RECEIPT');
    if(a.op==='schedule.add'){
-    if(i!==0||response.action!=='add'||response.version!==1||!/^U[0-9a-f]{32}$/i.test(a.subject))fail();
+    if(i!==0||response.action!=='add'||response.version!==1||!/^U[0-9a-f]{32}$/i.test(a.subject))fail('RECEIPT');
     const parts=['schedule.add',a.subject,p.id,p.date,p.place,p.start,p.end,p.hours,p.remark];
     // Validate the existing signed receipt against the current schedule snapshot.
     const unsigned=verify(parts,receipt.requestHash),off=verify([...parts,{parkingEnabled:false}],receipt.requestHash),on=verify([...parts,{parkingEnabled:true}],receipt.requestHash);
-    if(!unsigned&&!off&&!on)fail();
+    if(!unsigned&&!off&&!on)fail('RECEIPT');
     initial=+on;
    }else if(a.op==='parking.configure'){
     if(response.action!=='configure'||response.operationId!==a.id||typeof response.enabled!=='boolean'||
-       !verify([a.op,a.actor,p.id,p.version-configCount+configs,response.enabled],receipt.requestHash))fail();
+       !verify([a.op,a.actor,p.id,p.version-configCount+configs,response.enabled],receipt.requestHash))fail('RECEIPT');
     configs++;
     if(initial!==+response.enabled)changes++;
     initial=+response.enabled;
-   }else fail();
+   }else fail('RECEIPT');
   }
-  if(configs!==configCount||changes!==p.revision||initial!==p.enabled)fail();
+  if(configs!==configCount||changes!==p.revision||initial!==p.enabled)fail('STATE_MISMATCH');
   totalConfigs+=configs;
  }
- if(totalConfigs!==row.parking_operations)fail();
+ if(totalConfigs!==row.parking_operations)fail('AUDIT_COVERAGE');
  return {verified:states.length,configureThrough:totalConfigs?row.audit_cursor:0};
 }
 module.exports={rehearsalSql,verifyRehearsalSnapshot};
