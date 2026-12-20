@@ -49,3 +49,17 @@ for(const [path,entry] of [[attendance,'attendance'],[smash,'mySmash']]){
  assert.equal((await get(path+'?liff.hback=2',routeEnv,opts,{method:'POST'})).status,404);
 }
 console.log('Mini App first link: normal authentication still required; other queries stay rejected');
+
+const assetFiles=(await import('../scripts/app-native-miniapp-menu-stage.cjs')).default.stageMenuAssets(new URL('..',import.meta.url).pathname);
+for(const key of ['profile','gacha']){
+ const path='/d1-app/miniapp-menu/reward-'+key+'.svg',data=assetFiles['miniapp-reward-'+key+'.svg'];
+ assert.match(data,/<svg .*viewBox="0 0 80 80"/);
+ assert.doesNotMatch(data,/<(?:script|foreignObject)\b|\bhref\s*=|\son\w+=/i);
+ const assetOpts={miniMenu:{...miniMenu,assets:assetFiles}};
+ const delivered=await get(path,routeEnv,assetOpts);
+ assert.equal(delivered.status,200);
+ assert.match(delivered.headers.get('content-type'),/^image\/svg\+xml/);
+ assert.equal(await delivered.text(),data);
+ assert.equal((await get(path+'?extra=1',routeEnv,assetOpts)).status,404);
+ assert.equal((await handleAppNativeWorker(new Request(at(path,'https://production.example')),{...routeEnv,APP_NATIVE_BFF_ORIGIN:'https://production.example'},assetOpts)).status,404);
+}
