@@ -1339,9 +1339,22 @@ function createScheduleParkingManager_(){
   }
   const load=async(practiceId)=>{
    currentId=practiceId;const g=++generation;select.disabled=refresh.disabled=true;body.replaceChildren();status.className='stage-system-message stage-system-message--processing';status.textContent='駐車場希望を読み込んでいます…';
+   let selectFixed=false;
    try{
-    const visible=SC.rows.find(row=>row.practiceId===practiceId&&row.enabled&&row.date>=today());
+    // The card/previous month snapshot is only a month hint, never proof of OFF.
+    // Refresh just this month before deciding not to query the parking list.
+    const hint=SC.rows.find(row=>row.practiceId===practiceId);
+    let visible=null;
+    if(hint){
+     const fresh=await call('/api/schedule/list',{month:hint.date.slice(0,7)});
+     if(g!==generation)return;
+     if(!Array.isArray(fresh?.schedules))throw Error('invalid_schedule');
+     visible=fresh.schedules.find(row=>row.practiceId===practiceId);
+     if(!visible?.enabled||visible.date<today()||!scheduleDateValid_(visible.date)||typeof visible.parkingEnabled!=='boolean'||!Number.isSafeInteger(visible.version))throw Error('stale_schedule');
+     if(fresh.parkingPending===true)SC.parkingUncertain=true;
+    }
     if(visible?.parkingEnabled===false){
+     selectFixed=true;
      unknown=SC.parkingUncertain===true||D1_TRANSPORT.pending();
      select.replaceChildren(new Option(scheduleDateLabel_(visible.date)+' '+visible.place,visible.practiceId));select.value=practiceId;
      status.className='stage-system-message stage-system-message--'+(unknown?'warning':'neutral');
@@ -1380,7 +1393,7 @@ function createScheduleParkingManager_(){
     rows.forEach(x=>x.check.addEventListener('change',recount));recount();control();
     body.append(toolbar,counts,...rows.map(x=>{const row=document.createElement('p');row.append(x.label);return row;}),bar);
    }catch(e){if(g===generation){status.className='stage-system-message stage-system-message--error';status.textContent='駐車場希望を読み込めません。更新してください。';}}
-   finally{if(g===generation){select.disabled=SC.rows.some(x=>x.practiceId===practiceId&&x.parkingEnabled===false);refresh.disabled=false;}}
+   finally{if(g===generation){select.disabled=selectFixed;refresh.disabled=false;}}
   };
 
   const panel=$('parkingDialog');
