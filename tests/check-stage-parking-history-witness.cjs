@@ -2,8 +2,9 @@
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
 const {verifyStageParkingForSetup}=require('../scripts/app-native-business-stage.cjs');
 const {rehearsalSql,verifyRehearsalSnapshot}=require('../scripts/stage-parking-history-witness.cjs');
+const fixture=require('../scripts/app-native-match-fixture.cjs');
 const db=new DatabaseSync(':memory:');
-db.exec('CREATE TABLE practices(practice_id TEXT,parking_enabled INT,parking_open INT,parking_confirmed INT,parking_revision INT,version INT,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,hours INT,remark TEXT);CREATE TABLE practice_parking_requests(id INT);CREATE TABLE members(member_id TEXT,line_user_id TEXT);CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,timestamp_raw TEXT,result_json TEXT)');
+db.exec('CREATE TABLE practices(practice_id TEXT,parking_enabled INT,parking_open INT,parking_confirmed INT,parking_revision INT,version INT,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,hours INT,remark TEXT,enabled INT DEFAULT 0,confirm_operation_id TEXT);CREATE TABLE practice_parking_requests(id INT);CREATE TABLE members(member_id TEXT,line_user_id TEXT);CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,timestamp_raw TEXT,result_json TEXT)');
 const key='8'.repeat(64),id='PR-TEST-PRACTICE1',actor='TEST-ADMIN',subject='U'+'7'.repeat(32),at='2026-12-20T08:00:00.000Z';
 // Match the real staging runner's SQL gate as well as SQLite grammar.
 const read=s=>{assert.ok(s.startsWith('SELECT ')&&!s.includes(';'),'D1 staging read gate');return db.prepare(s).all();},tables=['practices','practice_parking_requests'],overlay={present:true,tables:['practice_parking_requests']};
@@ -11,7 +12,7 @@ const check=k=>verifyStageParkingForSetup(read,tables,overlay,k);
 const reject=reason=>assert.throws(()=>check(key),error=>error.message===`ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_${reason}`);
 const hash=parts=>crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest('hex');
 const schedule=['2027-01-28','Synthetic court','09:00','13:00',4,''];
-db.prepare('INSERT INTO practices VALUES(?,0,0,0,0,1,?,?,?,?,?,?)').run(id,...schedule);
+db.prepare('INSERT INTO practices(practice_id,parking_enabled,parking_open,parking_confirmed,parking_revision,version,practice_date,place,start_time,end_time,hours,remark) VALUES(?,0,0,0,0,1,?,?,?,?,?,?)').run(id,...schedule);
 db.prepare('INSERT INTO members VALUES(?,?)').run(actor,subject);
 assert.deepEqual(check(key),{tables:['practices'],configureThrough:0});
 function log(op,opId,fields,parts){
@@ -54,3 +55,33 @@ for(const [mutation,reason] of [
 assert.throws(()=>verifyRehearsalSnapshot(read(rehearsalSql),'9'.repeat(64)),/PARKING_HISTORY_UNVERIFIED/);
 assert.match('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_RECEIPT',/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/);
 console.log('Staging parking audit: unused and verified add/ON/OFF; refusals for state drift, altered receipts, unsupported requests and missing proof');
+
+db.exec('DELETE FROM operation_audit; DELETE FROM practices;');
+const seed='s'.repeat(43),date='2026-12-31';
+const pub='AUTO-'+crypto.createHash('sha256').update('schedule.auto|'+fixture.ID+'|1').digest('hex');
+db.prepare("INSERT INTO practices VALUES(?,1,1,0,1,3,?,?,'13:00','16:00',3,?,1,?)").run(fixture.ID,date,fixture.PLACE,fixture.MEMO,pub);
+const write=db.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)');
+write.run(fixture.OP,fixture.TYPE,null,fixture.ID,at,JSON.stringify(fixture.record(seed,date)));
+write.run(pub,'schedule.auto',null,fixture.ID,at,JSON.stringify({requestHash:hash(['schedule.auto',fixture.ID,1]),expectedVersion:1,response:{practiceId:fixture.ID,action:'auto_confirm',version:2,ledgerCreated:true}}));
+write.run(c1,'parking.configure',actor,fixture.ID,at,JSON.stringify({requestHash:hash(['parking.configure',actor,fixture.ID,2,true]),response:{practiceId:fixture.ID,action:'configure',operationId:c1,enabled:true}}));
+const fixed=()=>verifyStageParkingForSetup(read,tables,overlay,key,seed);
+assert.deepEqual(fixed(),{tables:['practices'],configureThrough:3});
+assert.throws(()=>check(key),/FIXTURE_ORIGIN/);
+for(const [mutation,reason] of [
+ ["UPDATE operation_audit SET result_json='{}' WHERE rowid=1",'FIXTURE_ORIGIN'],
+ ["UPDATE operation_audit SET result_json='{}' WHERE rowid=2",'FIXTURE_PUBLICATION'],
+ ["UPDATE practices SET confirm_operation_id=NULL",'FIXTURE_PUBLICATION'],
+ ["UPDATE practices SET enabled=0",'FIXTURE_ORIGIN'],
+ ["UPDATE practices SET place='Changed venue'",'FIXTURE_ORIGIN'],
+ ["UPDATE practices SET version=4",'FIXTURE_ORIGIN'],
+ ["UPDATE operation_audit SET actor_member_id='TEST-ADMIN' WHERE rowid=2",'FIXTURE_PUBLICATION'],
+ ["UPDATE operation_audit SET operation='schedule.confirm' WHERE rowid=2",'FIXTURE_PUBLICATION'],
+ ["UPDATE operation_audit SET operation='schedule.edit' WHERE rowid=2",'FIXTURE_PUBLICATION'],
+ ["UPDATE operation_audit SET result_json='{}' WHERE rowid=3",'RECEIPT'],
+ ["DELETE FROM operation_audit WHERE rowid=1",'CREATION_RECORD'],
+ ["INSERT INTO practice_parking_requests VALUES(1)",'REQUESTS_OR_SNAPSHOT'],
+]){
+ db.exec('SAVEPOINT invalid_fixture');
+ try{db.exec(mutation);assert.throws(fixed,new RegExp('_'+reason+'$'),mutation);}finally{db.exec('ROLLBACK TO invalid_fixture; RELEASE invalid_fixture');}
+}
+console.log('Fixed staging fixture: signed creation, normal Cron publication, and exact subsequent parking history only');
