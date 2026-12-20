@@ -8,7 +8,7 @@ const key='8'.repeat(64),id='PR-TEST-PRACTICE1',actor='TEST-ADMIN',subject='U'+'
 // Match the real staging runner's SQL gate as well as SQLite grammar.
 const read=s=>{assert.ok(s.startsWith('SELECT ')&&!s.includes(';'),'D1 staging read gate');return db.prepare(s).all();},tables=['practices','practice_parking_requests'],overlay={present:true,tables:['practice_parking_requests']};
 const check=k=>verifyStageParkingForSetup(read,tables,overlay,k);
-const reject=()=>assert.throws(()=>check(key),/PARKING_HISTORY_UNVERIFIED/);
+const reject=reason=>assert.throws(()=>check(key),error=>error.message===`ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_${reason}`);
 const hash=parts=>crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest('hex');
 const schedule=['2027-01-28','Synthetic court','09:00','13:00',4,''];
 db.prepare('INSERT INTO practices VALUES(?,0,0,0,0,1,?,?,?,?,?,?)').run(id,...schedule);
@@ -30,21 +30,23 @@ const c2='TEST-PARKING-CONFIG-02';
 log('parking.configure',c2,{action:'configure',enabled:true,operationId:c2},['parking.configure',actor,id,2,true]);
 db.exec('UPDATE practices SET parking_enabled=1,parking_open=1,parking_revision=2,version=3');
 assert.deepEqual(check(key),{tables:['practices'],configureThrough:3});
-for(const mutation of [
- 'UPDATE practices SET parking_confirmed=1',
- 'UPDATE practices SET parking_open=0',
- 'UPDATE practices SET parking_revision=1',
- 'UPDATE practices SET version=4',
- "DELETE FROM operation_audit WHERE operation='schedule.add'",
- "INSERT INTO operation_audit SELECT 'TEST-ADDED-DUPLICATE-01',operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation='schedule.add'",
- "UPDATE operation_audit SET result_json='{}' WHERE rowid=3",
- "UPDATE operation_audit SET actor_member_id='UNAUTHENTICATED' WHERE rowid=3",
- "UPDATE operation_audit SET target_id='PR-OTHER-TEST01' WHERE rowid=3",
- "UPDATE operation_audit SET operation='parking.set-open' WHERE rowid=3",
- 'INSERT INTO practice_parking_requests VALUES(1)'
+for(const [mutation,reason] of [
+ ['UPDATE practices SET parking_confirmed=1','PRACTICE_OR_AUDIT_SHAPE'],
+ ['UPDATE practices SET parking_open=0','PRACTICE_OR_AUDIT_SHAPE'],
+ ['UPDATE practices SET parking_revision=1','STATE_MISMATCH'],
+ ['UPDATE practices SET version=4','RECEIPT'],
+ ["DELETE FROM operation_audit WHERE operation='schedule.add'",'PRACTICE_OR_AUDIT_SHAPE'],
+ ["INSERT INTO operation_audit SELECT 'TEST-ADDED-DUPLICATE-01',operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation='schedule.add'",'RECEIPT'],
+ ["UPDATE operation_audit SET result_json='{}' WHERE rowid=3",'RECEIPT'],
+ ["UPDATE operation_audit SET actor_member_id='UNAUTHENTICATED' WHERE rowid=3",'RECEIPT'],
+ ["UPDATE operation_audit SET target_id='PR-OTHER-TEST01' WHERE rowid=3",'RECEIPT'],
+ ["UPDATE operation_audit SET operation='parking.set-open' WHERE rowid=3",'RECEIPT'],
+ ["INSERT INTO operation_audit SELECT 'TEST-UNRELATED-CFG-01',operation,actor_member_id,'PR-OTHER-TEST01',timestamp_raw,result_json FROM operation_audit WHERE rowid=3",'AUDIT_COVERAGE'],
+ ['INSERT INTO practice_parking_requests VALUES(1)','REQUESTS_OR_SNAPSHOT'],
 ]){
  db.exec('SAVEPOINT check_invalid');
- try{db.exec(mutation);reject();}finally{db.exec('ROLLBACK TO check_invalid; RELEASE check_invalid');}
+ try{db.exec(mutation);reject(reason);}finally{db.exec('ROLLBACK TO check_invalid; RELEASE check_invalid');}
 }
 assert.throws(()=>verifyRehearsalSnapshot(read(rehearsalSql),'9'.repeat(64)),/PARKING_HISTORY_UNVERIFIED/);
+assert.match('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_RECEIPT',/^ZS_(?:APP_STAGE|MATCH_FIXTURE)_NO_GO_[A-Z0-9_]+$/);
 console.log('Staging parking audit: unused and verified add/ON/OFF; refusals for state drift, altered receipts, unsupported requests and missing proof');
