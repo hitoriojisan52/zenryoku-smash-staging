@@ -508,7 +508,7 @@ function verifyStageParkingForSetup(read,tables,parking,key){
  }
  const witness=require('./stage-parking-history-witness.cjs');
  const snapshot=read(witness.rehearsalSql);
- // Audit details and IDs remain inside the staging runner.
+ // No record contents go to stdout; the SELECT must meet query()'s exact read-only contract.
  const proof=witness.verifyRehearsalSnapshot(snapshot,key);
  console.log('ZS_APP_STAGE_PARKING_HISTORY_VERIFIED: '+JSON.stringify({practices:proof.verified}));
  return {tables:tables.filter(n=>n!=='practice_parking_requests'),configureThrough:proof.configureThrough};
