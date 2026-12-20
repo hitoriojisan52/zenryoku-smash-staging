@@ -345,6 +345,7 @@ const engineScope={};
     var settings={enabledCourts:courts,lookaheadCount:count,excludedIds:(input.excludedIds||[]).slice(),fixedGroups:clone(input.fixedGroups||[])};
     if(input.singlesIds!==undefined)settings.singlesIds=clone(input.singlesIds);
     if(input.weightedFairness===true)settings.weightedFairness=true;
+    if(typeof input.showParticipantNumbers==='boolean')settings.showParticipantNumbers=input.showParticipantNumbers;
     return settings;
   }
   function appendPlanned(state, input) {
@@ -429,6 +430,8 @@ const engineScope={};
     }else if(kind==='courts'){
       before={enabledCourts:clone(s.settings.enabledCourts)};
       if(input.weightedFairness!==undefined)before.weightedFairness=s.settings.weightedFairness===true;
+    }else if(kind==='numberDisplay'){
+      before={showParticipantNumbers:s.settings.showParticipantNumbers};
     }else if(kind==='groups'){
       before={fixedGroups:clone(s.settings.fixedGroups)};
     }else if(kind==='singles'){
@@ -463,6 +466,9 @@ const engineScope={};
       s.settings.enabledCourts=clone(b.enabledCourts);
       if(b.weightedFairness===true)s.settings.weightedFairness=true;
       if(b.weightedFairness===false)delete s.settings.weightedFairness;
+    }else if(k==='numberDisplay'){
+      if(typeof b.showParticipantNumbers==='boolean')s.settings.showParticipantNumbers=b.showParticipantNumbers;
+      else delete s.settings.showParticipantNumbers;
     }else if(k==='groups'){
       s.settings.fixedGroups=clone(b.fixedGroups);
     }else if(k==='singles'){
@@ -540,6 +546,10 @@ const engineScope={};
       s.settings.enabledCourts=validCourts(input.enabledCourts);s.settingsVersion++;
       if(input.weightedFairness===true)s.settings.weightedFairness=true;
       if(input.weightedFairness===false)delete s.settings.weightedFairness;
+    }else if(kind==='numberDisplay'){
+      if(s.sessionState==='finished')fail('INVALID_STATE','終了済みです');
+      if(typeof input.showParticipantNumbers!=='boolean')fail('BAD_REQUEST','項番表示設定が必要です');
+      s.settings.showParticipantNumbers=input.showParticipantNumbers;s.settingsVersion++;
     }else if(kind==='groups'){
       var groups=validGroups(input.fixedGroups,new Set(s.people.map(id)));
       validSingles(s.settings.singlesIds,new Set(s.people.map(id)),groups);
