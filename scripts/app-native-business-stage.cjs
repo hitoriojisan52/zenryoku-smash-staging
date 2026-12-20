@@ -508,7 +508,7 @@ function verifyStageParkingForSetup(read,tables,parking,key){
  }
  const witness=require('./stage-parking-history-witness.cjs');
  const snapshot=read(witness.rehearsalSql);
- // The witness reports only a fixed reason on failure, never record contents. The SELECT still uses query()'s read-only contract.
+ // Fixed refusal reasons distinguish unsupported record shapes without exposing any row values. The SELECT still uses query()'s read-only contract.
  const proof=witness.verifyRehearsalSnapshot(snapshot,key);
  console.log('ZS_APP_STAGE_PARKING_HISTORY_VERIFIED: '+JSON.stringify({practices:proof.verified}));
  return {tables:tables.filter(n=>n!=='practice_parking_requests'),configureThrough:proof.configureThrough};
