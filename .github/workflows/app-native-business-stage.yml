@@ -12,6 +12,7 @@ on:
       - 'tests/check-tournament-entry-deployment.cjs'
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/app-native-miniapp-menu-stage.cjs'
       - 'scripts/stage-participation-lock-schema.cjs'
       - 'tests/check-stage-participation-lock-schema.cjs'
       - 'scripts/tournament-entry-deployment-witness.cjs'
@@ -83,6 +84,7 @@ on:
       - 'tests/check-receipt-management-deployment.cjs'
       - 'tests/check-app-native-business-stage.cjs'
       - 'tests/check-miniapp-proof.mjs'
+      - 'tests/check-miniapp-menu-return.cjs'
       - 'tests/check-app-native-build-assets.cjs'
       - 'tests/check-app-native-receipt-gas.cjs'
       - 'tests/check-my-smash-webgl-browser.cjs'
@@ -101,6 +103,7 @@ on:
     paths:
       - 'd1-staging/app-native/**'
       - 'scripts/app-native-business-stage.cjs'
+      - 'scripts/app-native-miniapp-menu-stage.cjs'
       - 'scripts/stage-participation-lock-schema.cjs'
       - 'tests/check-stage-participation-lock-schema.cjs'
       - 'scripts/tournament-entry-deployment-witness.cjs'
@@ -272,6 +275,7 @@ jobs:
           node tests/check-receipt-management-deployment.cjs
           node tests/check-app-native-business-stage.cjs
           node --test tests/check-miniapp-proof.mjs
+          node tests/check-miniapp-menu-return.cjs
           node tests/check-unified-audit-history.cjs
           node tests/check-member-last-access.cjs
           node tests/check-native-attendance-ui.cjs
