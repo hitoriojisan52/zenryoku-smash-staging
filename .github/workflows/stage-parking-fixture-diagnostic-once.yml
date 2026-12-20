@@ -11,9 +11,6 @@ on:
       - '.github/workflows/stage-parking-fixture-diagnostic-once.yml'
 permissions:
   contents: read
-concurrency:
-  group: stage-parking-fixture-1172-diagnostic-once
-  cancel-in-progress: false
 jobs:
   offline-contract:
     runs-on: ubuntu-latest
@@ -28,6 +25,9 @@ jobs:
     needs: [offline-contract]
     if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.before == '0c589a5a7313f3b7516027eb65bab33ce93caeb7' && startsWith(github.event.head_commit.message, '#1172 approved read-only parking fixture diagnostic once')
     environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
