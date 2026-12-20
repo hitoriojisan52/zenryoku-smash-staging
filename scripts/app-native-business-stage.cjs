@@ -413,7 +413,7 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
  const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows'&&!n.startsWith('app_developer_')&&!n.startsWith('app_notification_')&&!n.startsWith('app_smash_')&&!n.startsWith('app_tournament_')&&!n.startsWith('app_entry_'))));
  if(setupState||scheduleState){const parkingCheck=verifyStageParkingForSetup(sql=>query(c,conf,sql),tables,parking,
-  !initial&&scheduleState&&memberState?crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex'):null);
+  !initial&&scheduleState&&memberState?crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex'):null,!initial&&scheduleState&&memberState?c.seed:null);
  const rows=query(c,conf,setupWitnessSql(parkingCheck.tables,scheduleState,deletion,memberState,guestState,receiptState,developerState,pinState,masterState,notificationState,receiptOverlay.installed,receiptOverlay.recoveryInstalled===true,receiptOverlay.closeInstalled===true,financeOverlay.installed,optionalOverlay.installed,lastAccessState,parkingCheck.configureThrough));const state=memberState?verifyMemberSetupWitness(rows,developerState,developerState?query(c,conf,developerRegistrationWitnessSql()):null):classifySetupWitness(rows);if(memberState){verifyManagedProxyProofs(sql=>query(c,conf,sql),crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex'));const locks=query(c,conf,scheduleParticipationLockWitnessSql());if(locks.length!==1||locks[0].bad!==0)stop('SCHEDULE_PARTICIPATION_LOCK_AUDIT_WITNESS');const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
@@ -501,7 +501,7 @@ function verifyInactiveParkingForSetup(read,tables,parking){
  if(rows.length!==1||rows[0]?.pending_rows!==0||rows[0]?.modified_rows!==0)stop('PARKING_SETUP_NOT_INACTIVE');
  return tables.filter(n=>n!==name);
 }
-function verifyStageParkingForSetup(read,tables,parking,key){
+function verifyStageParkingForSetup(read,tables,parking,key,stageSeed){
  try{return {tables:verifyInactiveParkingForSetup(read,tables,parking),configureThrough:0};}
  catch(error){
   if(!key||error?.message!=='ZS_APP_STAGE_NO_GO_PARKING_SETUP_NOT_INACTIVE')throw error;
@@ -509,7 +509,7 @@ function verifyStageParkingForSetup(read,tables,parking,key){
  const witness=require('./stage-parking-history-witness.cjs');
  const snapshot=read(witness.rehearsalSql);
  // Fixed refusal reasons distinguish unsupported record shapes without exposing any row values. The SELECT still uses query()'s read-only contract.
- const proof=witness.verifyRehearsalSnapshot(snapshot,key);
+ const proof=witness.verifyRehearsalSnapshot(snapshot,key,stageSeed);
  console.log('ZS_APP_STAGE_PARKING_HISTORY_VERIFIED: '+JSON.stringify({practices:proof.verified}));
  return {tables:tables.filter(n=>n!=='practice_parking_requests'),configureThrough:proof.configureThrough};
 }
