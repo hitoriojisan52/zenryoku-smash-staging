@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 const base='d1-staging/app-native';
-const menuFiles=['miniapp-menu.html','miniapp-menu.css','miniapp-menu.js','miniapp-menu-logo.webp'];
+const menuFiles=['miniapp-menu.html','miniapp-menu.css','miniapp-menu.js','miniapp-menu-logo.webp','miniapp-reward-profile.svg','miniapp-reward-gacha.svg'];
 function stageMenuAssets(root){
  return Object.fromEntries(menuFiles.map(name=>[name,fs.readFileSync(path.join(root,base,name),name.endsWith('.webp')?'base64':'utf8')]));
 }

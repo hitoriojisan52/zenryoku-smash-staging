@@ -852,7 +852,9 @@ export async function handleAppNativeWorker(req,env,options={}){
     [MENU_ROOT]:['miniapp-menu.html','text/html'],
     [MENU_ROOT+'/menu.css']:['miniapp-menu.css','text/css'],
     [MENU_ROOT+'/menu.js']:['miniapp-menu.js','text/javascript'],
-    [MENU_ROOT+'/logo.webp']:['miniapp-menu-logo.webp','image/webp']
+    [MENU_ROOT+'/logo.webp']:['miniapp-menu-logo.webp','image/webp'],
+    [MENU_ROOT+'/reward-profile.svg']:['miniapp-reward-profile.svg','image/svg+xml'],
+    [MENU_ROOT+'/reward-gacha.svg']:['miniapp-reward-gacha.svg','image/svg+xml']
    }[url.pathname];
    if(!asset||url.search&&url.pathname!==MENU_ROOT||!miniMenu.assets?.[asset[0]])deny(404,'not_found');
    const data=miniMenu.assets[asset[0]];
