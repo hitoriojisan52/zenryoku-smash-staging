@@ -3,8 +3,7 @@ const crypto=require('node:crypto');
 const maxRows=20,maxOperations=20;
 const active='p.parking_enabled IS NOT 0 OR p.parking_open IS NOT 0 OR p.parking_confirmed IS NOT 0 OR p.parking_revision IS NOT 0';
 // One bounded snapshot. Never emit IDs, schedule fields, or audit rows.
-const rehearsalSql=`SELECT
- (SELECT COUNT(*) FROM practice_parking_requests) AS requests,
+const rehearsalSql=`SELECT (SELECT COUNT(*) FROM practice_parking_requests) AS requests,
  (SELECT COUNT(*) FROM operation_audit WHERE operation LIKE 'parking.%') AS parking_operations,
  (SELECT COALESCE(MAX(rowid),0) FROM operation_audit) AS audit_cursor,
  (SELECT COUNT(*) FROM practices p WHERE ${active}) AS modified,

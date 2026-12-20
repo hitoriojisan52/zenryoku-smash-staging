@@ -5,7 +5,8 @@ const {rehearsalSql,verifyRehearsalSnapshot}=require('../scripts/stage-parking-h
 const db=new DatabaseSync(':memory:');
 db.exec('CREATE TABLE practices(practice_id TEXT,parking_enabled INT,parking_open INT,parking_confirmed INT,parking_revision INT,version INT,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,hours INT,remark TEXT);CREATE TABLE practice_parking_requests(id INT);CREATE TABLE members(member_id TEXT,line_user_id TEXT);CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,timestamp_raw TEXT,result_json TEXT)');
 const key='8'.repeat(64),id='PR-TEST-PRACTICE1',actor='TEST-ADMIN',subject='U'+'7'.repeat(32),at='2026-12-20T08:00:00.000Z';
-const read=s=>db.prepare(s).all(),tables=['practices','practice_parking_requests'],overlay={present:true,tables:['practice_parking_requests']};
+// Match the real staging runner's SQL gate as well as SQLite grammar.
+const read=s=>{assert.ok(s.startsWith('SELECT ')&&!s.includes(';'),'D1 staging read gate');return db.prepare(s).all();},tables=['practices','practice_parking_requests'],overlay={present:true,tables:['practice_parking_requests']};
 const check=k=>verifyStageParkingForSetup(read,tables,overlay,k);
 const reject=()=>assert.throws(()=>check(key),/PARKING_HISTORY_UNVERIFIED/);
 const hash=parts=>crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest('hex');
