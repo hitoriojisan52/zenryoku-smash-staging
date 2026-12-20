@@ -1054,6 +1054,38 @@ require('./check-miniapp-menu-return.cjs');
  assert.throws(()=>d.setupWitnessSql([...guestTables,'unknown_table'],true,true,true,true),/SCHEMA_WITNESS_INVALID/);
  assert.throws(()=>d.setupWitnessSql(guestTables,true,true,false,true),/SCHEMA_WITNESS_INVALID/);
  {
+  // Use the same exact overlay shape and initialized guest fixture as the
+  // ordinary remote stage, without persisting any parking activity.
+  const parking=require('../scripts/stage-parking-schema-shape.cjs');
+  db.exec('SAVEPOINT parking_stage_witness');
+  try{
+   const baseSql=d.setupWitnessSql(guestTables,true,true,true,true);
+   assert.equal(parking.inspectParkingSchema(db.prepare(parking.namespaceSql).all()).present,false);
+   db.exec(parking.ddl.join('\n'));
+   const shape=parking.inspectParkingSchema(db.prepare(parking.namespaceSql).all());
+   assert.equal(shape.present,true);
+   const tables=guestTables.concat(shape.tables);
+   const sql=t=>d.setupWitnessSql(t,true,true,true,true,false,false,false,false,false,false,false,false,false,false,false,shape.present);
+   assert.throws(()=>d.setupWitnessSql(tables,true,true,true,true),/SCHEMA_WITNESS_INVALID/);
+   assert.throws(()=>sql(guestTables),/SCHEMA_WITNESS_INVALID/);
+   assert.throws(()=>sql(tables.concat('unknown_table')),/SCHEMA_WITNESS_INVALID/);
+   const witness=sql(tables);
+   assert.ok(Buffer.byteLength(witness)<32768);
+   assert.deepEqual(db.prepare(witness).all(),db.prepare(baseSql).all());
+   const practice=db.prepare('SELECT practice_id AS id FROM practices LIMIT 1').get();
+   assert.ok(practice);
+   db.prepare('UPDATE practices SET parking_enabled=1 WHERE practice_id=?').run(practice.id);
+   assert.throws(()=>d.classifySetupWitness(db.prepare(witness).all(),true),/MEMBER_STATE_INCONSISTENT/);
+   db.prepare('UPDATE practices SET parking_enabled=0 WHERE practice_id=?').run(practice.id);
+   const member=db.prepare('SELECT member_id AS id FROM members LIMIT 1').get();
+   db.prepare("INSERT INTO practice_parking_requests VALUES(?,?,'pending')").run(practice.id,member.id);
+   db.prepare('UPDATE practices SET parking_revision=0 WHERE practice_id=?').run(practice.id);
+   assert.throws(()=>d.classifySetupWitness(db.prepare(witness).all(),true),/MEMBER_STATE_INCONSISTENT/);
+  } finally{
+   db.exec('ROLLBACK TO parking_stage_witness; RELEASE parking_stage_witness');
+  }
+ }
+ {
  // Exercise the actual direct-registration API, followed by promotion and
  // withdrawal, against the same SQL deployed as the safety witness.
  db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/developer-candidate.sql'),'utf8'));

@@ -412,7 +412,7 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  const marker=query(c,conf,"SELECT COUNT(*) AS n FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1");
  if(marker.length!==1||marker[0].n!==1)stop('GUARD_MISMATCH');
  const tables=schema.tables.filter(n=>n!=='zs_app_business_stage_guard'&&(initial||(!n.startsWith('app_auth_')&&!n.startsWith('app_liff_')&&n!=='app_session_windows'&&!n.startsWith('app_developer_')&&!n.startsWith('app_notification_')&&!n.startsWith('app_smash_')&&!n.startsWith('app_tournament_')&&!n.startsWith('app_entry_'))));
- if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState,deletion,memberState,guestState,receiptState,developerState,pinState,masterState,notificationState,receiptOverlay.installed,receiptOverlay.recoveryInstalled===true,receiptOverlay.closeInstalled===true,financeOverlay.installed,optionalOverlay.installed,lastAccessState));const state=memberState?verifyMemberSetupWitness(rows,developerState,developerState?query(c,conf,developerRegistrationWitnessSql()):null):classifySetupWitness(rows);if(memberState){verifyManagedProxyProofs(sql=>query(c,conf,sql),crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex'));const locks=query(c,conf,scheduleParticipationLockWitnessSql());if(locks.length!==1||locks[0].bad!==0)stop('SCHEDULE_PARTICIPATION_LOCK_AUDIT_WITNESS');const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
+ if(setupState||scheduleState){const rows=query(c,conf,setupWitnessSql(tables,scheduleState,deletion,memberState,guestState,receiptState,developerState,pinState,masterState,notificationState,receiptOverlay.installed,receiptOverlay.recoveryInstalled===true,receiptOverlay.closeInstalled===true,financeOverlay.installed,optionalOverlay.installed,lastAccessState,parking.present));const state=memberState?verifyMemberSetupWitness(rows,developerState,developerState?query(c,conf,developerRegistrationWitnessSql()):null):classifySetupWitness(rows);if(memberState){verifyManagedProxyProofs(sql=>query(c,conf,sql),crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex'));const locks=query(c,conf,scheduleParticipationLockWitnessSql());if(locks.length!==1||locks[0].bad!==0)stop('SCHEDULE_PARTICIPATION_LOCK_AUDIT_WITNESS');const auto=query(c,conf,attendanceAutoWitnessSql());if(auto.length!==1||auto[0].n!==0)stop('ATTENDANCE_AUTO_AUDIT_WITNESS');matchFixture.inspect(sql=>query(c,conf,sql),c.seed);}return state;}
  const rows=query(c,conf,'SELECT ('+tables.map(n=>'(SELECT COUNT(*) FROM '+n+')').join('+')+') AS n');
  if(rows.length!==1||rows[0].n!==0)stop('BUSINESS_OR_INITIAL_ROWS_NOT_EMPTY');
 }
@@ -489,7 +489,8 @@ function guestWitnessClauses(){
 function developerZeroAdminProofSql(masterState=false){
  return "EXISTS(SELECT 1 FROM app_developer_accounts d JOIN members m ON m.member_id=d.member_id JOIN app_developer_pin_state p ON p.member_id=d.member_id JOIN operation_audit a ON a.actor_member_id=d.member_id AND a.target_id=d.member_id AND a.operation='developer.self_role' JOIN app_developer_switches x ON a.operation_id='DEV-'||x.request_event AND x.member_id=d.member_id JOIN app_developer_pin_events e ON e.event_hash=x.confirmation_event AND e.member_id=d.member_id WHERE m.active=1 AND m.is_admin=0 AND d.elevated=0 AND d.phrase_hash IS NOT NULL AND length(d.phrase_hash)=64 AND d.role_version=x.expected_version+1 AND x.state='completed' AND x.to_role IN ('member','duty') AND p.duty_override=CASE WHEN x.to_role='duty' THEN 1 ELSE 0 END AND json_extract(a.result_json,'$.response.version')=d.role_version AND json_extract(a.result_json,'$.response.to')=x.to_role AND e.kind='verified' AND (SELECT COUNT(*) FROM operation_audit pa WHERE pa.operation='developer.pin_change' AND pa.actor_member_id=d.member_id AND pa.target_id=d.member_id)=p.pin_version AND (SELECT COUNT(*) FROM app_developer_accounts)=1"+(masterState?" AND p.recovery_hash IS NULL AND EXISTS(SELECT 1 FROM app_developer_master_credentials k WHERE k.member_id=p.member_id AND k.pin_version=p.pin_version)":"")+")";
 }
-function setupWitnessSql(tables,allowSchedule=false,deletion=false,memberState=false,guestState=false,receiptState=false,developerState=false,pinState=false,masterState=false,notificationState=false,receiptTrashState=false,receiptRecoveryState=false,receiptCloseState=false,financeRecoveryState=false,optionalReceiptState=false,lastAccessState=false){
+function setupWitnessSql(tables,allowSchedule=false,deletion=false,memberState=false,guestState=false,receiptState=false,developerState=false,pinState=false,masterState=false,notificationState=false,receiptTrashState=false,receiptRecoveryState=false,receiptCloseState=false,financeRecoveryState=false,optionalReceiptState=false,lastAccessState=false,parkingReady=false){
+ if(parkingReady&&(!allowSchedule||!memberState))stop('PARKING_SCHEMA_SCOPE');
  if(lastAccessState&&(!allowSchedule||!deletion||!memberState||!guestState||!receiptState||!developerState))stop('LAST_ACCESS_WITNESS_SCOPE');
  if(optionalReceiptState&&(!receiptCloseState||!financeRecoveryState))stop('OPTIONAL_RECEIPT_WITNESS_SCOPE');
  if(financeRecoveryState&&(!receiptCloseState||!memberState||!developerState))stop('FINANCE_RECOVERY_WITNESS_SCOPE');
@@ -508,12 +509,18 @@ function setupWitnessSql(tables,allowSchedule=false,deletion=false,memberState=f
  // instead of rejecting a legitimate zero-length remainder.
  if(guestState){
   const inventory=expectedSchema(true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
-  if(lastAccessState){inventory.push(lastAccessDeploy.table);inventory.sort();}
+  if(lastAccessState)inventory.push(lastAccessDeploy.table);
+  if(parkingReady)inventory.push('practice_parking_requests');
+  inventory.sort();
   if(JSON.stringify([...tables].sort())!==JSON.stringify(inventory))stop('SCHEMA_WITNESS_INVALID');
  }
  if((!rest.length&&!guestState)||rest.some(n=>!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(n)))stop('SCHEMA_WITNESS_INVALID');
  const ledger=allowSchedule?" WHERE kind='opening'":"",audits=allowSchedule?" WHERE operation IN ('setup.admin','setup.opening')":"";
  const other=rest.map(n=>"(SELECT COUNT(*) FROM "+n+")");
+ // The approved migration adds an inactive, empty overlay only. The known
+ // request table stays in the empty-table witness; no parking writes are
+ // accepted until the separate parking feature has its own data witness.
+ if(parkingReady)other.push("(SELECT COUNT(*) FROM practices WHERE parking_enabled IS NOT 0 OR parking_open IS NOT 0 OR parking_confirmed IS NOT 0 OR parking_revision IS NOT 0)");
  // This table is deliberately non-empty after real foreground access. Keep
  // its exact DDL check and validate the row shape instead of demanding zero rows.
  if(lastAccessState)other.push("(SELECT COUNT(*) FROM app_member_last_access WHERE typeof(member_id)<>'text' OR length(member_id) NOT BETWEEN 3 AND 100 OR member_id GLOB '*[^A-Za-z0-9_-]*' OR typeof(last_access_at)<>'integer' OR last_access_at<=0 OR last_access_at>8640000000000)");
