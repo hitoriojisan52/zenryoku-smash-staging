@@ -4,7 +4,7 @@ const {verifyStageParkingForSetup}=require('../scripts/app-native-business-stage
 const {rehearsalSql,verifyRehearsalSnapshot}=require('../scripts/stage-parking-history-witness.cjs');
 const fixture=require('../scripts/app-native-match-fixture.cjs');
 const db=new DatabaseSync(':memory:');
-db.exec('CREATE TABLE practices(practice_id TEXT,parking_enabled INT,parking_open INT,parking_confirmed INT,parking_revision INT,version INT,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,hours INT,remark TEXT,enabled INT DEFAULT 0,confirm_operation_id TEXT);CREATE TABLE practice_parking_requests(id INT);CREATE TABLE members(member_id TEXT,line_user_id TEXT);CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,timestamp_raw TEXT,result_json TEXT)');
+db.exec('CREATE TABLE practices(practice_id TEXT,parking_enabled INT,parking_open INT,parking_confirmed INT,parking_revision INT,version INT,practice_date TEXT,place TEXT,start_time TEXT,end_time TEXT,hours INT,remark TEXT,enabled INT DEFAULT 0,confirm_operation_id TEXT,participation_locked INT NOT NULL DEFAULT 0);CREATE TABLE practice_parking_requests(id INT);CREATE TABLE members(member_id TEXT,line_user_id TEXT);CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,timestamp_raw TEXT,result_json TEXT)');
 const key='8'.repeat(64),id='PR-TEST-PRACTICE1',actor='TEST-ADMIN',subject='U'+'7'.repeat(32),at='2026-12-20T08:00:00.000Z';
 // Match the real staging runner's SQL gate as well as SQLite grammar.
 const read=s=>{assert.ok(s.startsWith('SELECT ')&&!s.includes(';'),'D1 staging read gate');return db.prepare(s).all();},tables=['practices','practice_parking_requests'],overlay={present:true,tables:['practice_parking_requests']};
@@ -59,7 +59,7 @@ console.log('Staging parking audit: unused and verified add/ON/OFF; refusals for
 db.exec('DELETE FROM operation_audit; DELETE FROM practices;');
 const seed='s'.repeat(43),date='2026-12-31';
 const pub='AUTO-'+crypto.createHash('sha256').update('schedule.auto|'+fixture.ID+'|1').digest('hex');
-db.prepare("INSERT INTO practices VALUES(?,1,1,0,1,3,?,?,'13:00','16:00',3,?,1,?)").run(fixture.ID,date,fixture.PLACE,fixture.MEMO,pub);
+db.prepare("INSERT INTO practices VALUES(?,1,1,0,1,3,?,?,'13:00','16:00',3,?,1,?,0)").run(fixture.ID,date,fixture.PLACE,fixture.MEMO,pub);
 const write=db.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)');
 write.run(fixture.OP,fixture.TYPE,null,fixture.ID,at,JSON.stringify(fixture.record(seed,date)));
 write.run(pub,'schedule.auto',null,fixture.ID,at,JSON.stringify({requestHash:hash(['schedule.auto',fixture.ID,1]),expectedVersion:1,response:{practiceId:fixture.ID,action:'auto_confirm',version:2,ledgerCreated:true}}));
@@ -105,3 +105,32 @@ for(const [mutation,reason] of [
  try{db.exec(mutation);assert.throws(fixed,new RegExp('_'+reason+'$'),mutation);}finally{db.exec('ROLLBACK TO edited_invalid; RELEASE edited_invalid');}
 }
 console.log('Verified fixed fixture with one signed edit, manual publication, and a signed parking change; refused insufficient evidence');
+
+const lock1='TEST-LOCK-FIXTURE-01',lock2='TEST-LOCK-FIXTURE-02';
+const lockReceipt=(n,state)=>JSON.stringify({expectedVersion:n,requestHash:hash(['schedule.participation-lock',subject,fixture.ID,n,state]),response:{practiceId:fixture.ID,action:'participation-lock',version:n+1,participationLocked:state}});
+write.run(lock1,'schedule.participation-lock',actor,fixture.ID,at,lockReceipt(4,true));
+db.exec('UPDATE practices SET version=5,participation_locked=1');
+assert.deepEqual(fixed(),{tables:['practices'],configureThrough:5});
+for(const mutation of [
+ "UPDATE practices SET participation_locked=0",
+ "UPDATE operation_audit SET actor_member_id='UNKNOWN' WHERE operation='schedule.participation-lock'",
+ "UPDATE operation_audit SET timestamp_raw='2026-12-19T08:00:00.000Z' WHERE operation='schedule.participation-lock'",
+ "UPDATE operation_audit SET result_json=json_set(result_json,'$.expectedVersion',3) WHERE operation='schedule.participation-lock'",
+ "UPDATE operation_audit SET result_json=json_set(result_json,'$.response.participationLocked',json('false')) WHERE operation='schedule.participation-lock'",
+ "UPDATE operation_audit SET result_json=json_set(result_json,'$.requestHash',replace(hex(zeroblob(32)),'A','a')) WHERE operation='schedule.participation-lock'"
+]){
+ db.exec('SAVEPOINT altered_lock');
+ try{db.exec(mutation);assert.throws(fixed,/_FIXTURE_LOCK$/);}finally{db.exec('ROLLBACK TO altered_lock; RELEASE altered_lock');}
+}
+write.run(lock2,'schedule.participation-lock',actor,fixture.ID,at,lockReceipt(5,false));
+db.exec('UPDATE practices SET version=6,participation_locked=0');
+assert.deepEqual(fixed(),{tables:['practices'],configureThrough:6});
+// Place a lock before publication and shift later signed versions accordingly.
+const lastLock=db.prepare("SELECT * FROM operation_audit WHERE operation_id=?").get(lock2);
+db.exec("DELETE FROM operation_audit WHERE operation NOT IN ('stage.fixture.match.v1','schedule.edit')");
+write.run(lastLock.operation_id,'schedule.participation-lock',actor,fixture.ID,at,lockReceipt(2,true));
+write.run(confirmId,'schedule.confirm',actor,fixture.ID,at,JSON.stringify({expectedVersion:3,requestHash:hash(['schedule.confirm',subject,fixture.ID,3]),response:{practiceId:fixture.ID,action:'confirm',version:4,ledgerCreated:true}}));
+write.run(c1,'parking.configure',actor,fixture.ID,at,JSON.stringify({requestHash:hash(['parking.configure',actor,fixture.ID,4,false]),response:{practiceId:fixture.ID,action:'configure',operationId:c1,enabled:false}}));
+db.exec('UPDATE practices SET version=5,participation_locked=1');
+assert.deepEqual(fixed(),{tables:['practices'],configureThrough:5});
+console.log('Verified signed participant-lock records with continuous fixture versions and unchanged strict rejection');
