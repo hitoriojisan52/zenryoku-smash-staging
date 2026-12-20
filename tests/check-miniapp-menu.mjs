@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {menuEntries,menuTarget,nextPractice,menuEnabled,MENU_ORIGIN} from '../d1-staging/app-native/miniapp-menu.mjs';
+import * as miniMenu from '../d1-staging/app-native/miniapp-menu.mjs';
+import {handleAppNativeWorker} from '../d1-staging/app-native/auth-bff.mjs';
+const {menuEntries,menuTarget,nextPractice,menuEnabled,MENU_ORIGIN,menuHistorySearch}=miniMenu;
 const yes={participation:true,collection:true,ledger:true,match:true,smash:true,gacha:false,tournament:true,tournamentVisible:false,schedule:true,members:true};
 const m=menuEntries('member',yes),d=menuEntries('duty',yes),a=menuEntries('admin',yes);
 assert.deepEqual(m,['attendance','visitor','participants','match','mySmash']);
@@ -21,3 +23,29 @@ assert.equal(nextPractice({practices:[p],answers:[]},now).practice.answer,null);
 assert.deepEqual(nextPractice({practices:[p],answers:[]},new Date('2026-12-20T16:00:00+09:00')),{practiceState:'none'});
 assert.deepEqual(nextPractice({practices:[{...p,endTime:'x'}],answers:[]},now),{practiceState:'error'});
 console.log('Mini App menu: staging fence, route and role boundaries, next-practice states passed');
+
+const attendance='/d1-app/liff/attendance.html',smash='/d1-app/liff/my-smash.html',live='/d1-app/liff/live.html';
+const at=(path,origin=MENU_ORIGIN)=>new URL(path,origin);
+assert.equal(menuHistorySearch(at(attendance+'?liff.hback=2')),'');
+assert.equal(menuHistorySearch(at(live+'?liff.hback=2&screen=ledger')),'?screen=ledger');
+for(const bad of [
+ attendance+'?liff.hback=2&',attendance+'?liff.hback=2&liff.hback=3',attendance+'?liff.hback=2&next=any',
+ attendance+'?liff.hback=x',live+'?screen=unknown&liff.hback=2','/d1-app/v1/attendance/mine?liff.hback=2'
+])assert.equal(menuHistorySearch(at(bad)),null,bad);
+const routeEnv={...env,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BFF_ORIGIN:MENU_ORIGIN,
+ APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_LIFF_ENABLED:'true',
+ APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MATCH_ENABLED:'true',APP_NATIVE_DEVELOPER_ENABLED:'true',ZS_APP_STAGE_MESSAGING_ENABLED:'true',LINE_LOGIN_CHANNEL_ID:'1234567890',APP_NATIVE_LIFF_ID:'1234567890-fictional',
+ APP_NATIVE_LINE_CHANNEL_SECRET:'synthetic-secret-not-live',APP_NATIVE_AUTH_KEY_HEX:'ab'.repeat(32),APP_NATIVE_AUDIT_HMAC_KEY:'fictional-key-only-for-route-test',
+ APP_NATIVE_BFF_DB:{prepare(){throw Error('Anonymous route unexpectedly used DB')},batch(){throw Error('Read-only test')}}};
+const opts={miniMenu,legacyAssets:{'attendance.html':'fixture', 'my-smash.html':'fixture'}};
+const get=(path,e=routeEnv,o=opts,extra)=>handleAppNativeWorker(new Request(at(path),extra),e,o);
+for(const [path,entry] of [[attendance,'attendance'],[smash,'mySmash']]){
+ const normal=await get(path); assert.equal(normal.status,303,entry);
+ const first=await get(path+'?liff.hback=2'); assert.equal(first.status,normal.status);
+ assert.equal(first.headers.get('location'),'/d1-app/liff/?entry='+entry);
+ for(const q of ['?liff.hback=2&junk=1','?liff.hback=1&liff.hback=2','?liff.hback=no'])assert.equal((await get(path+q)).status,404);
+ assert.equal((await get(path+'?liff.hback=2',routeEnv,{...opts,miniMenu:null})).status,404);
+ assert.equal((await get(path+'?liff.hback=2',{...routeEnv,ZS_APP_STAGE_SCHEDULE_UI:'false'})).status,404);
+ assert.equal((await get(path+'?liff.hback=2',routeEnv,opts,{method:'POST'})).status,404);
+}
+console.log('Mini App first link: normal authentication still required; other queries stay rejected');

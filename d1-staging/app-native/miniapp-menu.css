@@ -78,11 +78,11 @@ body[data-sky-theme] .smash-row{background:linear-gradient(135deg,#fff,#fff3cb);
 @media(max-width:340px){.attendance-shell{padding:12px 9px}.attendance-header h1{font-size:17px}.attendance-card-header{padding:10px}.attendance-date{font-size:14px}.attendance-badge{padding:3px 6px}}
 .attendance-calendar-final-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 8px;min-width:0}
 .attendance-calendar-final-row .attendance-detail{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.stage-ui .attendance-shell button.attendance-calendar-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:30px;padding:3px 7px;border:1px solid #aac8dc;border-radius:8px;background:#eaf8ff;color:var(--sky-blue,#1565a8);font-size:12px;font-weight:700;line-height:1.35;text-decoration:none;white-space:nowrap}
-.stage-ui .attendance-shell button.attendance-calendar-link:focus-visible{outline:3px solid var(--ui-blue,#1976d2);outline-offset:2px}
-.stage-ui .attendance-shell button.attendance-calendar-link:active{background:#d6edfc}
-@media(max-width:340px){.attendance-calendar-final-row{column-gap:5px}.stage-ui .attendance-shell button.attendance-calendar-link{font-size:11px;padding-inline:5px}}
-.stage-ui .attendance-shell button.attendance-calendar-link{width:auto;margin:0;min-height:30px!important;max-width:100%}
+.stage-ui .attendance-shell a.attendance-calendar-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:30px;padding:3px 7px;border:1px solid #aac8dc;border-radius:8px;background:#eaf8ff;color:var(--sky-blue,#1565a8);font-size:12px;font-weight:700;line-height:1.35;text-decoration:none;white-space:nowrap}
+.stage-ui .attendance-shell a.attendance-calendar-link:focus-visible{outline:3px solid var(--ui-blue,#1976d2);outline-offset:2px}
+.stage-ui .attendance-shell a.attendance-calendar-link:active{background:#d6edfc}
+@media(max-width:340px){.attendance-calendar-final-row{column-gap:5px}.stage-ui .attendance-shell a.attendance-calendar-link{font-size:11px;padding-inline:5px}}
+.stage-ui .attendance-shell a.attendance-calendar-link{width:auto;margin:0;min-height:30px!important;max-width:100%}
 .attendance-calendar-event{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px;background:#eaf8ff;border-radius:8px;font-size:14px;margin:8px 0}
 
 

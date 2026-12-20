@@ -16,6 +16,16 @@ const screens={
  tournamentEntry:'/d1-app/liff/tournament-entry.html',tournamentManage:'/d1-app/liff/tournament-entry.html?view=manage',
  mySmash:'/d1-app/liff/my-smash.html',mySmashGacha:'/d1-app/liff/my-smash-gacha.html'
 };
+// LINE may append this history marker to the first navigation. Only exact
+// registered UI destinations may ignore it; all other query data stays strict.
+const targets=new Set(Object.values(screens));
+export function menuHistorySearch(url){
+ const params=url.search.slice(1).split('&');
+ const marker=params.filter(p=>/^liff\.hback=[0-9]{1,3}$/.test(p));
+ if(marker.length!==1||params.includes(''))return null;
+ const rest=params.filter(p=>p!==marker[0]).join('&'),search=rest?'?'+rest:'';
+ return targets.has(url.pathname+search)?search:null;
+}
 export function menuTarget(entries,entry){return entries.includes(entry)&&Object.hasOwn(screens,entry)?screens[entry]:null}
 export function menuEntries(role,features){
  const e=[];if(!['member','duty','admin'].includes(role))return e;

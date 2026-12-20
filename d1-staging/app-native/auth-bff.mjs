@@ -837,6 +837,12 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
  */
 export async function handleAppNativeWorker(req,env,options={}){
  const url=new URL(req.url);
+ // Keep the original request for authentication; normalize only page routing.
+ if(!PRODUCTION_NORMAL_RUNTIME&&req.method==='GET'&&url.search&&options.miniMenu?.menuEnabled(env,url.origin)){
+  const search=options.miniMenu.menuHistorySearch?.(url);
+  if(typeof search==='string')url.search=search;
+ }
+
  if(url.pathname===MENU_ROOT||url.pathname.startsWith(MENU_ROOT+'/')){
   const miniMenu=options.miniMenu;
   try{
