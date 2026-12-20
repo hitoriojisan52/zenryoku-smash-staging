@@ -110,13 +110,45 @@
    catch{notice('端末で追加できない場合は、LINEのメニューから「ホーム画面に追加」をお試しください。')}
   });shortcut.textContent='ホーム画面に追加';home.append(shortcut);
  }
- async function open({restore=false,reuse=false}={}){
+ // The developing channel has only openid/profile. requestAll must never
+ // request email, messaging or any later/unverified additions.
+ function knownConsentScope(sdk){
+  const scopes=sdk.getContext?.()?.scope;
+  return sdk.isInClient?.()===true&&Array.isArray(scopes)&&scopes.length===2&&scopes.includes('openid')&&scopes.includes('profile');
+ }
+ async function profilePermission(sdk){
+  let timer;
+  try{return (await Promise.race([sdk.permission.query('profile'),new Promise(resolve=>{timer=setTimeout(resolve,3000)})]))?.state;}
+  finally{clearTimeout(timer);}
+ }
+ async function offerProfileConsent(rev,sdk){
+  try{
+   if(!sdk||typeof sdk.permission?.query!=='function'||typeof sdk.permission?.requestAll!=='function'||!knownConsentScope(sdk))return;
+   if(await profilePermission(sdk)!=='prompt'||rev!==generation)return;
+   const box=node('div','feature-card');
+   box.append(node('h2','','LINEの許可を確認してください'),node('p','','LINEの本人確認に必要なプロフィールへのアクセスを、LINEの画面で許可できます。'));
+   const allow=button('btn-blue',async()=>{
+    if(allow.disabled||rev!==generation)return;
+    allow.disabled=true;
+    try{
+     if(!knownConsentScope(sdk))throw Error();
+     await sdk.permission.requestAll();
+     if(rev!==generation)return;
+     if(await profilePermission(sdk)!=='granted')throw Error();
+     if(rev===generation)await open({restore:true,initialized:true,consentAttempted:true});
+    }catch{if(rev===generation){allow.disabled=false;notice('LINEの許可を確認できませんでした。続ける場合はもう一度お試しください。');}}
+   });
+   allow.textContent='LINEで許可を確認する';box.append(allow);
+   home.replaceChildren(box);notice('');
+  }catch{/* Keep the established failure screen if the SDK state cannot be verified. */}
+ }
+ async function open({restore=false,reuse=false,initialized=false,consentAttempted=false}={}){
   const rev=++generation;
   let step='sdk';notice('');
   try{
    if(!reuse){
     const sdk=window.liff;if(!sdk)throw Error();
-    let timer;try{await Promise.race([sdk.init({liffId:'2013279510-9W7sLmMY',withLoginOnExternalBrowser:false}),new Promise((_,rej)=>{timer=setTimeout(rej,15000)})]);}finally{clearTimeout(timer)}
+    if(!initialized){let timer;try{await Promise.race([sdk.init({liffId:'2013279510-9W7sLmMY',withLoginOnExternalBrowser:false}),new Promise((_,rej)=>{timer=setTimeout(rej,15000)})]);}finally{clearTimeout(timer)}}
     step='login';if(!sdk.isLoggedIn())throw Error();
     step='credentials';const idToken=sdk.getIDToken(),accessToken=sdk.getAccessToken();if(!idToken||!accessToken)throw Error();
     step='challenge';const {challenge}=await request('challenge',{});
@@ -134,7 +166,7 @@
     if(rev!==generation)return;summary=result;render();
     if(restore)window.scrollTo(0,Number(saved?.menuScroll)||0);
    }
-  }catch(e){if(rev===generation){menu=undefined;summary=undefined;render();const codes={sdk:'LINE接続',login:'LINEログイン状態',credentials:'LINEの認証情報',challenge:'認証セッションの開始',exchange:'LINE本人確認',membership:'会員・権限の確認'};const status=[401,403,404,405,409,415,429,500,503].includes(e?.status)?' / '+e.status:'';const info=step!=='exchange'?'':e?.exchangeDetail==='LINE_PROOF'?'（LINEの認証情報の検証）':e?.exchangeDetail==='LOCAL_SESSION'?'（アプリの認証セッション）':'';notice('確認できなかった箇所：'+codes[step]+status+info);}}
+  }catch(e){if(rev===generation){menu=undefined;summary=undefined;render();const codes={sdk:'LINE接続',login:'LINEログイン状態',credentials:'LINEの認証情報',challenge:'認証セッションの開始',exchange:'LINE本人確認',membership:'会員・権限の確認'};const status=[401,403,404,405,409,415,429,500,503].includes(e?.status)?' / '+e.status:'';const info=step!=='exchange'?'':e?.exchangeDetail==='LINE_PROOF'?'（LINEの認証情報の検証）':e?.exchangeDetail==='LOCAL_SESSION'?'（アプリの認証セッション）':'';notice('確認できなかった箇所：'+codes[step]+status+info);if(!consentAttempted&&step==='exchange'&&e?.exchangeDetail==='LINE_PROOF')await offerProfileConsent(rev,window.liff);}}
  }
  document.getElementById('closeApp').addEventListener('click',()=>{
   if(window.liff?.isInClient?.()){try{window.liff.closeWindow();return}catch{}}
