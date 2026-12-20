@@ -187,8 +187,10 @@ for(const x of ['id="scheduleHours"','<option value="2">2</option>',
  ok(html.includes(x),'compact fee class dropdown element: '+x);
 }
 ok(ui.includes("' ('+row.hours+'h) '+row.place"),'cards show (2h) style');
-ok(ui.includes("btn.disabled=row.enabled&&action!=='delete'"),
- 'confirmed schedule keeps delete active, other edit actions disabled');
+ok(ui.includes("btn.disabled=done||row.enabled&&action!=='delete'&&!(D1_STANDARD_PATH&&action==='edit'&&scheduleBeforeStart_(row));")&&
+ ui.includes("action==='delete'&&S.actor?.scheduleDeleteAvailable!==true")&&
+ ui.includes("row?.enabled&&(!scheduleBeforeStart_(row)||S.actor?.role!=='admin')"),
+ 'confirmed practice permits only pre-start admin editing, keeps confirmation disabled, and retains the independent delete permission');
 ok(ui.includes("'/api/schedule/delete-preview'"),
  'pre-deletion preview is fetched before final confirmation');
 ok(ui.includes("const access=v.collectionAccess;")&&ui.includes("access?.canCollect===false"),
