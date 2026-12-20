@@ -9,7 +9,7 @@ function stageMenuAssets(root){
 // still run: insert return immediately before the real terminal close.
 const installReturn=String.raw`;(function(w){'use strict';
  const key='zs-miniapp-nav-v1',backKey='zs-miniapp-nested-return-v1',home='/d1-app/miniapp-menu';
- const profile='/d1-app/liff/my-smash.html',gacha='/d1-app/liff/my-smash-gacha.html';
+ const attendance='/d1-app/liff/attendance.html',profile='/d1-app/liff/my-smash.html',gacha='/d1-app/liff/my-smash-gacha.html';
  function route(u=w.location){
   const params=u.search.slice(1).split('&'),h=params.filter(p=>/^liff\.hback=[0-9]{1,3}$/.test(p));
   if(h.length!==1||params.includes(''))return u.pathname+u.search;
@@ -30,7 +30,12 @@ const installReturn=String.raw`;(function(w){'use strict';
  function nested(){return route()===gacha&&(referrer()===profile||w.history.state?.zsMiniAppNested===gacha);}
  function active(){
   const target=route(),m=marker();
-  return !!(m?.target===target&&m.until>Date.now()&&(w.history.state?.zsMiniAppTarget===target||referrer()===home));
+  const now=Date.now();
+  // LINE's first in-client navigation may supply no usable document referrer.
+  // A fresh, same-tab launch record authorizes only these exact two child routes.
+  const recent=(target===attendance||target===profile)&&m?.source===home&&
+   Number.isFinite(m.openedAt)&&m.openedAt<=now&&now-m.openedAt<=30000;
+  return !!(m?.target===target&&m.until>now&&(w.history.state?.zsMiniAppTarget===target||referrer()===home||recent));
  }
  try{
   const back=returnedToProfile(),target=route(),m=marker(),within=nested();
@@ -39,6 +44,12 @@ const installReturn=String.raw`;(function(w){'use strict';
   }
  }catch{}
  w.SMMiniMenuActive=active;
+ w.SMMiniTakePractice=()=>{
+  if(route()!==attendance||!active())return '';
+  const m=marker(),id=m?.practiceId;
+  if(typeof id!=='string'||!id||id.length>200)return '';
+  try{delete m.practiceId;w.sessionStorage.setItem(key,JSON.stringify(m));return id;}catch{return '';}
+ };
  w.SMMiniMenuReturn=()=>{
   if(nested()){
    try{w.sessionStorage.setItem(backKey,JSON.stringify({target:profile,until:Date.now()+8000}));}catch{}
@@ -75,6 +86,15 @@ function stageMenuLegacy(assets){
   const source=assets[name];
   if(typeof source!=='string'||source.split(anchor).length!==2)throw Error('Mini App close hook mismatch: '+name);
   result[name]=source.replace(anchor,name==='d1-my-smash-gacha.js'?'window.SMMiniMenuClose();':h+anchor)+'\n'+installReturn;
+  if(name==='d1-attendance.js'){
+   const reset="auth.hidden=true;selected='';drafts.clear();render();";
+   if(result[name].split(reset).length!==2)throw Error('Mini App attendance focus hook mismatch');
+   result[name]=result[name].replace(reset,reset+
+    "\n  const wanted=window.SMMiniTakePractice?.();if(wanted&&ids.has(wanted)){select(wanted,true);openCard?.scrollIntoView?.({block:'nearest'});}");
+   const select="function select(id){\n  if(busy||closed||uncertain||calendarMode)return;";
+   if(result[name].split(select).length!==2)throw Error('Mini App attendance select hook mismatch');
+   result[name]=result[name].replace(select,"function select(id,initial=false){\n  if((busy&&!initial)||closed||uncertain||calendarMode)return;");
+  }
   changed.set(name,createHash('sha256').update(result[name]).digest('hex'));
  }
  // Reuse the exact two menu drawings at the existing heading dimensions.

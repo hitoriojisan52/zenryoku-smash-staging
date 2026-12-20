@@ -29,15 +29,17 @@
  const button=(cls,fn)=>{const e=node('button',cls);e.type='button';e.addEventListener('click',fn);return e};
  const art=n=>node('span','art art-'+n);
  const arrow=()=>{const a=node('span','chevron','›');a.setAttribute('aria-hidden','true');return a};
- async function enter(id){
+ async function enter(id,practiceId){
   if(!menu?.entries?.includes(id))return;
   try{
    const {target}=await request('launch',{entry:id}),u=new URL(target,location.origin);
    if(u.origin!==location.origin||!u.pathname.startsWith('/d1-app/liff/')||u.hash)throw Error();
-   window.sessionStorage.setItem('zs-miniapp-nav-v1',JSON.stringify({target:u.pathname+u.search,until:Date.now()+900000}));
+   const now=Date.now(),targetPath=u.pathname+u.search;
+   try{window.sessionStorage.setItem('zs-miniapp-nav-v1',JSON.stringify({target:targetPath,source:base,openedAt:now,until:now+900000,
+    ...(id==='attendance'&&typeof practiceId==='string'&&practiceId.length>0&&practiceId.length<=200?{practiceId}:{})}));}catch{}
    const saved={menuTab:tab,menuScroll:window.scrollY};
-   window.sessionStorage.setItem('zs-miniapp-home-v1',JSON.stringify(saved));
-   window.history.replaceState({...history.state,...saved},'');
+   try{window.sessionStorage.setItem('zs-miniapp-home-v1',JSON.stringify(saved));}catch{}
+   try{window.history.replaceState({...history.state,...saved},'');}catch{}
    location.assign(u);
   }catch{notice('この機能を開けませんでした。LINEから開き直してください。')}
  }
@@ -61,7 +63,10 @@
   const c={attending:'attend',undecided:'undecided',absent:'absent',unanswered:'unanswered'}[p.answer];
   if(c&&c!=='unanswered')card.classList.add('choice-'+c);
   if(menu.entries.includes('attendance')){
-   const go=button('next-answer',()=>enter('attendance'));
+   const openPractice=()=>enter('attendance',p.practiceId);
+   const go=button('next-answer',openPractice);
+   card.classList.add('smash-next-linked');
+   card.addEventListener('click',e=>{if(!e.target.closest('a,button'))openPractice();});
    go.setAttribute('aria-label','参加連絡を開く');go.append(node('span','attendance-badge '+(c||''),b||'回答状況不明'),arrow());top.append(go);
   }else top.append(node('span','attendance-badge '+(c||''),b||'回答状況不明'));
   const box=node('div');box.id='smashNextPractice';

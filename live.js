@@ -1433,7 +1433,8 @@ function buildScheduleGui_(row){
  }
  paintCalendar();dayLine();
  const times=field('時間帯'),duration=el('small');duration.setAttribute('aria-live','polite');
- const initial=[$('scheduleTimeSlot').value.split('-')[0],$('scheduleTimeSlot').value.split('-')[1]].map(t=>t.split(':').map(Number));
+ const initial=$('scheduleTimeSlot').value.split(/[～-]/u).map(t=>t.trim().split(':').map(Number));
+ if(initial.length!==2||initial.some(t=>t.length!==2||!Number.isInteger(t[0])||!Number.isInteger(t[1])||t[0]<0||t[0]>23||t[1]<0||t[1]>59))throw Error('時間帯を確認してください');
  const allHours=Array.from({length:24},(_,n)=>n),timeSelects=[];
  for(const [index,title] of ['開始時刻','終了時刻'].entries()){
   const line=el('div',undefined,'schedule-card-times');

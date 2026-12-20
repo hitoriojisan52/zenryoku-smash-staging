@@ -36,7 +36,10 @@
   }catch(e){if(!closed){invalidate();status('error',window.SMD1Errors.details(e).message);}}
   finally{loading=false;if(!closed){$('scheduleReload').disabled=false;$('scheduleContent').inert=false;}}
  }
- $('scheduleAdd').addEventListener('click',()=>{if(ready&&!loading)openScheduleEditor_();});
+ $('scheduleAdd').addEventListener('click',()=>{
+  if(closed||!ready||loading||window.SMStageUX.isBusy()||D1_TRANSPORT.pending())return;
+  try{gateEdit();openScheduleEditor_();}catch(e){void window.SMStageUX.showError(e);}
+ });
  $('scheduleReload').addEventListener('click',load);
  window.SMD1LocalUI.bindScheduleShare(()=>!closed&&!loading&&ready&&S.actor?.role==='admin');
  $('scheduleMonth').addEventListener('change',load);

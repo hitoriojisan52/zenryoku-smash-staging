@@ -113,6 +113,7 @@ body[data-sky-theme] .menu-group :is(.smash-row,.gacha-row){background:linear-gr
 #smashContent .smash-card.smash-next{margin:0 0 9px;padding:10px}
 #smashContent .smash-next-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px}
 #smashContent .smash-next-heading h2{margin:0;color:#174d7a;font-size:15px}
+#smashContent .smash-next-linked{cursor:pointer}
 #smashContent .smash-next-heading button.next-answer{margin:0;width:auto;background:transparent;padding:0;display:flex;align-items:center;gap:4px;color:#1565a8}
 #smashContent .next-answer .chevron{font-size:16px}
 #smashContent .attendance-calendar-final-row .attendance-detail{font-size:13px;color:#405c71}

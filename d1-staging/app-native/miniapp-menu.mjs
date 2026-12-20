@@ -66,7 +66,7 @@ export function nextPractice(mine,now){
  const a=mine.answers.find(x=>x.practiceId===p.practiceId);
  const answer=Object.hasOwn({attend:1,undecided:1,absent:1,unanswered:1},a?.attendanceStatus)?
   a.attendanceStatus==='attend'?'attending':a.attendanceStatus:null;
- return {practiceState:'ready',practice:{dateLabel:fmt.format(new Date(p.start)),timeLabel:p.startTime+'～'+p.endTime,place:p.place,answer,calendarUrl:url.href}};
+ return {practiceState:'ready',practice:{practiceId:p.practiceId,dateLabel:fmt.format(new Date(p.start)),timeLabel:p.startTime+'～'+p.endTime,place:p.place,answer,calendarUrl:url.href}};
 }
 
 export async function menuTournament(db,now){
