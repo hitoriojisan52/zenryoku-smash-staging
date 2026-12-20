@@ -7,7 +7,55 @@ function stageMenuAssets(root){
 }
 // Invoked only for dedicated staging assets. Child's original busy/unsaved guards
 // still run: insert return immediately before the real terminal close.
-const installReturn=`;(function(w){'use strict';const key='zs-miniapp-nav-v1',home='/d1-app/miniapp-menu';function route(){const params=w.location.search.slice(1).split('&'),h=params.filter(p=>/^liff\\.hback=[0-9]{1,3}$/.test(p));if(h.length!==1||params.includes(''))return w.location.pathname+w.location.search;const rest=params.filter(p=>p!==h[0]).join('&');return w.location.pathname+(rest?'?'+rest:'');}function active(){try{const target=route();const ref=new URL(w.document.referrer||'about:blank');const marker=JSON.parse(w.sessionStorage.getItem(key)||'null');const state=w.history.state?.zsMiniAppTarget;return marker?.target===target&&marker.until>Date.now()&&(state===target||(ref.origin===w.location.origin&&ref.pathname===home));}catch{return false;}}if(active()){try{w.history.replaceState({...w.history.state,zsMiniAppTarget:route()},'');}catch{}}w.SMMiniMenuActive=active;w.SMMiniMenuReturn=()=>{if(!active())return false;try{w.sessionStorage.removeItem(key);w.location.replace(home);return true;}catch{return false;}};})(window);\n`;
+const installReturn=String.raw`;(function(w){'use strict';
+ const key='zs-miniapp-nav-v1',backKey='zs-miniapp-nested-return-v1',home='/d1-app/miniapp-menu';
+ const profile='/d1-app/liff/my-smash.html',gacha='/d1-app/liff/my-smash-gacha.html';
+ function route(u=w.location){
+  const params=u.search.slice(1).split('&'),h=params.filter(p=>/^liff\.hback=[0-9]{1,3}$/.test(p));
+  if(h.length!==1||params.includes(''))return u.pathname+u.search;
+  const rest=params.filter(p=>p!==h[0]).join('&');return u.pathname+(rest?'?'+rest:'');
+ }
+ function marker(){try{return JSON.parse(w.sessionStorage.getItem(key)||'null');}catch{return null;}}
+ function referrer(){
+  try{const ref=new URL(w.document.referrer||'about:blank');return ref.origin===w.location.origin?route(ref):'';}
+  catch{return '';}
+ }
+ function returnedToProfile(){
+  if(route()!==profile)return false;
+  try{const r=JSON.parse(w.sessionStorage.getItem(backKey)||'null');
+   w.sessionStorage.removeItem(backKey);
+   return r?.target===profile&&r.until>Date.now();
+  }catch{return false;}
+ }
+ function nested(){return route()===gacha&&(referrer()===profile||w.history.state?.zsMiniAppNested===gacha);}
+ function active(){
+  const target=route(),m=marker();
+  return !!(m?.target===target&&m.until>Date.now()&&(w.history.state?.zsMiniAppTarget===target||referrer()===home));
+ }
+ try{
+  const back=returnedToProfile(),target=route(),m=marker(),within=nested();
+  if(active()||within||back&&m?.target===target&&m.until>Date.now()){
+   w.history.replaceState({...w.history.state,...(within?{zsMiniAppNested:gacha}:{zsMiniAppTarget:target})},'');
+  }
+ }catch{}
+ w.SMMiniMenuActive=active;
+ w.SMMiniMenuReturn=()=>{
+  if(nested()){
+   try{w.sessionStorage.setItem(backKey,JSON.stringify({target:profile,until:Date.now()+8000}));}catch{}
+   w.location.replace(profile);return true;
+  }
+  if(!active())return false;
+  try{w.sessionStorage.removeItem(key);w.location.replace(home);return true;}catch{return false;}
+ };
+ w.SMMiniMenuClose=()=>{
+  if(w.SMMiniMenuReturn())return;
+  try{if(w.liff?.isInClient?.()){w.liff.closeWindow();return;}}catch{}
+  try{w.close();}catch{}
+  const note=w.document.getElementById('smashStandaloneClosed');
+  if(note)note.hidden=false;
+ };
+})(window);
+`;
 const h='if(window.SMMiniMenuReturn?.())return;';
 const before={
  'd1-attendance.js':"try{const sdk=window.liff;if(sdk?.isInClient?.()){sdk.closeWindow();return;}}catch{}",
@@ -26,9 +74,24 @@ function stageMenuLegacy(assets){
  for(const [name,anchor] of Object.entries(before)){
   const source=assets[name];
   if(typeof source!=='string'||source.split(anchor).length!==2)throw Error('Mini App close hook mismatch: '+name);
-  result[name]=source.replace(anchor,h+anchor)+'\n'+installReturn;
+  result[name]=source.replace(anchor,name==='d1-my-smash-gacha.js'?'window.SMMiniMenuClose();':h+anchor)+'\n'+installReturn;
   changed.set(name,createHash('sha256').update(result[name]).digest('hex'));
  }
+ // Reuse the exact two menu drawings at the existing heading dimensions.
+ const rewardCss='d1-my-smash.css',profilePage='my-smash.html',gachaPage='my-smash-gacha.html';
+ const rewardRules=[
+  'body[data-sky-theme] .smash-shell:not(:has(#smashGacha)) .attendance-header h1[data-sky-icon="smash"]::before',
+  'body[data-sky-theme] .smash-shell:has(#smashGacha) .attendance-header h1[data-sky-icon="smash"]::before'
+ ].map((sel,i)=>sel+'{background-image:url("/d1-app/miniapp-menu/reward-'+(i?'gacha':'profile')+'.svg");background-size:contain;background-position:center;background-repeat:no-repeat}').join('\n');
+ result[rewardCss]=assets[rewardCss]+'\n'+rewardRules;
+ changed.set(rewardCss,createHash('sha256').update(result[rewardCss]).digest('hex'));
+ const gachaLink='<a class="smash-menu-link" href="/d1-app/liff/my-smash-gacha.html">';
+ if(assets[profilePage].split(gachaLink).length!==2)throw Error('Mini App nested entry link mismatch');
+ result[profilePage]=assets[profilePage].replace(gachaLink,'<a class="smash-menu-link" referrerpolicy="same-origin" href="/d1-app/liff/my-smash-gacha.html">');
+ // LINE documents that isInClient and closeWindow need no init. Load the existing
+ // SDK on this staging page for close only; do not add login or credentials.
+ if(assets[gachaPage].split('</main>').length!==2)throw Error('Mini App gacha main mismatch');
+ result[gachaPage]=assets[gachaPage].replace('</main>','<p id="smashStandaloneClosed" role="status" hidden>画面を閉じました。LINEのトークへ戻ってください。</p></main><script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>');
  const tour='tournament-entry.html',tourClose="try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return}}catch{}try{window.close()}catch{}";
  if(typeof assets[tour]!=='string'||assets[tour].split(tourClose).length!==2)throw Error('Mini App tournament close hook mismatch');
  result[tour]=assets[tour].replace(tourClose,installReturn+h+tourClose);
@@ -36,7 +99,7 @@ function stageMenuLegacy(assets){
  if(typeof assets[live]!=='string')throw Error('Mini App live close hook mismatch');
  result[live]=assets[live]+'\n'+installReturn+`;(function(w){'use strict';if(!w.SMMiniMenuActive?.())return;const h=w.document.querySelector('.app-header .header-btns');if(!h)return;const b=w.document.createElement('button');b.type='button';b.className='btn-outline';b.textContent='✕ 閉じる';b.addEventListener('click',()=>{if(w.SMStageUX?.isBusy?.()||w.SMD1Transport?.pending?.()||w.document.querySelector('dialog[open]'))return;w.SMMiniMenuReturn?.();});h.append(b);})(window);\n`;
  changed.set(live,createHash('sha256').update(result[live]).digest('hex'));
- for(const [k,v] of Object.entries(result))if(k.endsWith('.html'))result[k]=v.replace(/(src=")([^"<>?]+)(?:\?v=[A-Za-z0-9_-]+)?(")/g,(all,a,src,b)=>changed.has(src)?a+src+'?v='+changed.get(src)+b:all);
+ for(const [k,v] of Object.entries(result))if(k.endsWith('.html'))result[k]=v.replace(/((?:src|href)=")([^"<>?]+)(?:\?v=[A-Za-z0-9_-]+)?(")/g,(all,a,src,b)=>changed.has(src)?a+src+'?v='+changed.get(src)+b:all);
  return result;
 }
 module.exports={stageMenuAssets,stageMenuLegacy,installReturn};
