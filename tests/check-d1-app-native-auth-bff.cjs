@@ -496,8 +496,24 @@ const os=require('node:os');
   assert.equal(response.status,200);return {browser:cookie(response,'__Host-zs_app_browser'),challenge:(await response.json()).data.challenge};
  };
  const exchange=(x,h={},e=le)=>lc('auth/liff/exchange',{...lh,cookie:x.browser,...h},{challenge:x.challenge,idToken:liffToken,accessToken},e);
+ // Stage diagnostics use the real handler and fixture database, never an upstream account.
+ {
+  const stage={...le,APP_NATIVE_MEMBER_ENABLED:'true'},miniMenu={menuEnabled:()=>true,MENU_CHANNEL:'1234567890'};
+  let provider=0;
+  const options={miniMenu,clock:()=>now,fetchImpl:async()=>{provider++;return Response.json({error:'fictional-private-detail'},{status:400});}};
+  const request=(name,h=lh,body={})=>req('miniapp-menu/'+name,'POST',h,body);
+  const started=await handle(request('challenge'),stage,options);assert.equal(started.status,200);
+  const browser=cookie(started,'__Host-zs_app_browser'),{data:{challenge}}=await started.json();
+  const body={challenge,idToken:liffToken,accessToken};
+  const missing=await handle(request('exchange',lh,body),stage,options);assert.equal(missing.status,401);assert.equal(missing.headers.has('set-cookie'),false);
+  assert.deepEqual(await missing.json(),{ok:false,error:'unauthorized',detail:'LOCAL_SESSION'});assert.equal(provider,0);
+  const invalid=await handle(request('exchange',{...lh,cookie:browser},body),stage,options);assert.equal(invalid.status,401);assert.equal(invalid.headers.has('set-cookie'),false);
+  assert.deepEqual(await invalid.json(),{ok:false,error:'unauthorized',detail:'LINE_PROOF'});assert.equal(provider,2);
+  const disabled=await handle(request('exchange',{...lh,cookie:browser},body),stage,{...options,miniMenu:undefined});
+  assert.equal(disabled.status,404);assert.deepEqual(await disabled.json(),{ok:false,error:'not_found'});assert.equal(provider,2);
+ }
  const la=await newChallenge(),lb=await newChallenge();
- assert.equal((await exchange(la,{cookie:lb.browser})).status,401);assert.equal(providerCalls,0);
+ const regularDenial=await exchange(la,{cookie:lb.browser});assert.equal(regularDenial.status,401);assert.deepEqual(await regularDenial.json(),{ok:false,error:'unauthorized'});assert.equal(providerCalls,0);
  otherProfile=true;assert.equal((await exchange(la)).status,401);otherProfile=false;
  const count=providerCalls;assert.equal((await exchange(la)).status,401);assert.equal(providerCalls,count);
  wrongChannel=true;assert.equal((await exchange(lb)).status,401);wrongChannel=false;

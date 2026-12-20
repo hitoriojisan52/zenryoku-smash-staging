@@ -263,7 +263,7 @@ async function startLiff(req,c,clock,mini=false){
  h.append('set-cookie',cookie(B,browser,row.expires_at-now));h.append('set-cookie',clear(S));
  return new Response(JSON.stringify({ok:true,data:{challenge}}),{status:200,headers:h});
 }
-async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null){
+async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null,markProofCheck){
  const mini=miniChannel!==null;
  if(mini)c={...c,clientId:miniChannel};
  requireApi(req,c,true);
@@ -272,7 +272,9 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  const bh=await digest(getCookie(req,B)),ch=await digest(mini?'miniapp:'+b.challenge:b.challenge),now=time(clock);
  const claim=await run(c,"UPDATE app_liff_challenges SET claimed_at=? WHERE challenge_hash=? AND browser_hash=? AND claimed_at IS NULL AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",now,ch,bh,now,bh,now);
  if(!changes(claim))deny(401,'unauthorized');
+ markProofCheck?.(true);
  const proof=await verifyLiffIdentity({idToken:b.idToken,accessToken:b.accessToken,channelId:c.clientId,fetchImpl,clock});
+ markProofCheck?.(false);
  const at=time(clock),browser=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
  if(!browser)deny(401,'unauthorized');
  const accessKey=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -481,7 +483,15 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    const kind=path.slice((P+'miniapp-menu/').length);
    if(kind==='challenge'||kind==='exchange'){
     if(req.method!=='POST')deny(405,'method_not_allowed');
-    return kind==='challenge'?await startLiff(req,c,clock,true):await exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniMenu.MENU_CHANNEL);
+    if(kind==='challenge')return await startLiff(req,c,clock,true);
+    // Staging only, after the existing Mini App gate. Keep 401 fail-closed;
+    // only distinguish LINE proof from local session, never echo requests or errors.
+    let checkingLine=false;
+    try{return await exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniMenu.MENU_CHANNEL,value=>{checkingLine=value;});}
+    catch(e){
+     if(e?.status===401&&e?.code==='unauthorized')return json(401,{ok:false,error:'unauthorized',detail:checkingLine?'LINE_PROOF':'LOCAL_SESSION'});
+     throw e;
+    }
    }
    if(kind!=='launch'&&req.method!=='GET')deny(405,'method_not_allowed');
    if(!['context','summary','launch'].includes(kind))deny(404,'not_found');
