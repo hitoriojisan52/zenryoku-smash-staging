@@ -174,3 +174,9 @@ body[data-sky-theme] .menu-header .main-close:focus-visible{outline:3px solid #2
 .art-9{background-position:33.333333333333336% 100%}
 .art-10{background-position:66.66666666666667% 100%}
 .art-11{background-position:100.0% 100%}
+
+/* #1170: Approved D wordmark; preserve v5 layout and responsive sizing. */
+.menu-header .brand-name{font-style:italic;font-weight:900;letter-spacing:-.075em;color:#075f9c;text-shadow:.3px 0 #075f9c,0 1px white}
+.menu-header .brand-name .lead{color:#153e70}
+.menu-header .brand-name .star{color:#0b8cb6}
+.menu-header .brand-sub{display:inline-block;background:#1866a0;color:#fff;padding:2px 9px 2px 7px;clip-path:polygon(0 0,100% 0,94% 100%,0 100%);font-weight:800;letter-spacing:.12em;margin-top:4px;line-height:1.25}
