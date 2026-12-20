@@ -13,7 +13,7 @@ const rehearsalSql=`SELECT (SELECT COUNT(*) FROM practice_parking_requests) AS r
  FROM (SELECT p.practice_id id,p.parking_enabled e,p.parking_open o,p.parking_confirmed c,p.parking_revision v,p.version pv,p.practice_date d,p.place loc,p.start_time st,p.end_time en,p.hours h,p.remark r,p.enabled published,p.confirm_operation_id publishId,
   COALESCE((SELECT json_group_array(json_object('id',id,'op',op,'actor',actor,'subject',subject,'at',at,'receipt',receipt))
    FROM (SELECT a.operation_id id,a.operation op,a.actor_member_id actor,
-    CASE WHEN a.operation='schedule.add' THEN m.line_user_id ELSE NULL END subject,a.timestamp_raw at,a.result_json receipt
+    CASE WHEN a.operation IN ('schedule.add','schedule.edit','schedule.confirm') THEN m.line_user_id ELSE NULL END subject,a.timestamp_raw at,a.result_json receipt
     FROM operation_audit a LEFT JOIN members m ON m.member_id=a.actor_member_id
     WHERE a.target_id=p.practice_id AND (a.operation='schedule.add' OR a.operation LIKE 'parking.%' OR (p.practice_id='${fixture.ID}' AND a.operation IN ('${fixture.TYPE}','schedule.auto','schedule.confirm','schedule.edit'))) ORDER BY a.rowid LIMIT ${maxOperations+1})), '[]') audits
  FROM practices p WHERE ${active} ORDER BY p.practice_id LIMIT ${maxRows+1})), '[]') AS states`;
@@ -48,20 +48,37 @@ function verifyRehearsalSnapshot(rows,key,stageSeed){
   if(p.version-configCount<1)fail('PRACTICE_REVISION_RANGE');
   let start=0;
   if(fixtureCreated){
-   const [origin,published]=p.ops;
-   if(typeof stageSeed!=='string'||stageSeed.length<43||origin.id!==fixture.OP||origin.actor!==null||
-      p.place!==fixture.PLACE||p.remark!==fixture.MEMO||p.start!=='13:00'||p.end!=='16:00'||p.hours!==3||
-      p.published!==1||p.version!==2+configCount||p.ops.length!==2+configCount||!published)fail('FIXTURE_ORIGIN');
+   const [origin]=p.ops;
+   if(typeof stageSeed!=='string'||stageSeed.length<43||origin.id!==fixture.OP||origin.actor!==null)fail('FIXTURE_ORIGIN');
    const validTime=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
-   let expected,record;
-   try{expected=JSON.stringify(fixture.record(stageSeed,p.date));record=JSON.parse(published.receipt);}catch{fail('FIXTURE_ORIGIN');}
+   const parse=a=>{try{return typeof a?.receipt==='string'&&a.receipt.length<=4096?JSON.parse(a.receipt):null;}catch{return null;}};
+   const admin=a=>actorId(a?.actor)&&/^U[0-9a-f]{32}$/i.test(a.subject);
+   const created=parse(origin);
+   let expected;
+   try{expected=JSON.stringify(fixture.record(stageSeed,created?.response?.date));}catch{fail('FIXTURE_ORIGIN');}
    if(origin.receipt!==expected||!validTime(origin.at))fail('FIXTURE_ORIGIN');
-   const publishId='AUTO-'+crypto.createHash('sha256').update('schedule.auto|'+p.id+'|1').digest('hex');
-   if(published.op!=='schedule.auto'||published.id!==publishId||p.publishId!==publishId||published.actor!==null||
-      !validTime(published.at)||published.at<origin.at||record?.expectedVersion!==1||
-      record.response?.practiceId!==p.id||record.response?.action!=='auto_confirm'||record.response?.version!==2||
-      record.response?.ledgerCreated!==true||!verify(['schedule.auto',p.id,1],record.requestHash))fail('FIXTURE_PUBLICATION');
-   start=2;
+   const hasEdit=p.ops[1]?.op==='schedule.edit',publishIndex=hasEdit?2:1, v=hasEdit?2:1;
+   const published=p.ops[publishIndex],record=parse(published);
+   if(p.published!==1||p.version!==v+1+configCount||p.ops.length!==publishIndex+1+configCount||!published)fail('FIXTURE_CHAIN');
+   if(hasEdit){
+    const edit=p.ops[1],r=parse(edit);
+    const parts=['schedule.edit',edit.subject,p.id,1,p.date,p.place,p.start,p.end,p.hours,p.remark];
+    if(!admin(edit)||!opId(edit.id)||!validTime(edit.at)||edit.at<origin.at||r?.expectedVersion!==1||
+       r.response?.practiceId!==p.id||r.response?.action!=='edit'||r.response?.version!==2)fail('FIXTURE_EDIT');
+    const unchanged=verify(parts,r.requestHash),off=verify([...parts,{parkingEnabled:false}],r.requestHash),on=verify([...parts,{parkingEnabled:true}],r.requestHash);
+    if(!unchanged&&!off&&!on)fail('FIXTURE_EDIT');
+    initial=changes=+on;
+   }else if(p.date!==created.response.date||p.place!==fixture.PLACE||p.remark!==fixture.MEMO||
+            p.start!=='13:00'||p.end!=='16:00'||p.hours!==3)fail('FIXTURE_ATTRIBUTES');
+   const autoId='AUTO-'+crypto.createHash('sha256').update('schedule.auto|'+p.id+'|'+v).digest('hex');
+   const isAuto=published.op==='schedule.auto'&&published.id===autoId&&published.actor===null&&
+     record?.response?.action==='auto_confirm'&&verify(['schedule.auto',p.id,v],record.requestHash);
+   const isManual=published.op==='schedule.confirm'&&opId(published.id)&&admin(published)&&
+     record?.response?.action==='confirm'&&verify(['schedule.confirm',published.subject,p.id,v],record.requestHash);
+   if((!isAuto&&!isManual)||p.publishId!==published.id||!validTime(published.at)||published.at<p.ops[publishIndex-1].at||
+      record?.expectedVersion!==v||record.response?.practiceId!==p.id||record.response?.version!==v+1||
+      record.response?.ledgerCreated!==true)fail('FIXTURE_PUBLICATION');
+   start=publishIndex+1;
   }
   for(let i=start;i<p.ops.length;i++){
    const a=p.ops[i];
