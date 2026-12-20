@@ -7,7 +7,7 @@
   duty:[['management','集金管理',4,4],['ledger','全体収支管理表',5,2],['reimbursement','立替精算',4,2],['participantManage','参加者管理',6,2],['matchManage','対戦表操作',3,2]],
   admin:[['scheduleMaster','練習日程マスタ',8,3],['visitorAdmin','ビジター管理',9,3],['access','利用者情報',10,3],['tournamentManage','大会管理',11,3]]
  };
- const extras={member:[['mySmash','マイ☆スマッシュ',11,'活動記録・称号','smash-row'],['mySmashGacha','全力ガチャ',11,'','gacha-row']],duty:[['dutyManagement','その他管理機能',7]],admin:[['adminManagement','その他管理機能',7]]};
+ const extras={member:[['mySmash','マイ☆スマッシュ','reward-profile','活動記録・称号','smash-row'],['mySmashGacha','全力ガチャ','reward-gacha','','gacha-row']],duty:[['dutyManagement','その他管理機能',7]],admin:[['adminManagement','その他管理機能',7]]};
  const home=document.getElementById('homeContent'),note=document.getElementById('miniappNotice');
  const node=(t,c,v)=>{const e=document.createElement(t);if(c)e.className=c;if(v!==undefined)e.textContent=v;return e};
  let menu,summary,tab='member',generation=0;
