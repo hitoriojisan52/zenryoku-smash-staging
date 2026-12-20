@@ -5,6 +5,7 @@ const readReduction=require('./check-stage-witness-read-reduction.cjs');
 require('./check-1172-cash-count-entry.cjs');
 require('./check-match-scoreboard-1172.cjs');
 require('./check-stage-parking-schema-shape.cjs');
+require('./check-stage-parking-history-witness.cjs');
 require('./check-miniapp-menu-return.cjs');
 (async()=>{
  await import('./check-schedule-parking.mjs');
