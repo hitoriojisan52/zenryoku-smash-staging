@@ -16,7 +16,14 @@
   const headers={'x-zs-request':'1'};
   if(body!==undefined)headers['content-type']='application/json';
   const r=await fetch(api+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',cache:'no-store',redirect:'error',signal:timeout(15000)});
-  if(!r.ok){const e=Error('menu-request');e.status=r.status;throw e}
+  if(!r.ok){
+   const e=Error('menu-request');e.status=r.status;
+   if(path==='exchange'&&r.status===401)try{
+    const detail=(await r.json())?.detail;
+    if(detail==='LINE_PROOF'||detail==='LOCAL_SESSION')e.exchangeDetail=detail;
+   }catch{}
+   throw e;
+  }
   const response=await r.json();if(response.ok!==true)throw Error('menu-response');return response.data;
  }
  const button=(cls,fn)=>{const e=node('button',cls);e.type='button';e.addEventListener('click',fn);return e};
@@ -127,7 +134,7 @@
     if(rev!==generation)return;summary=result;render();
     if(restore)window.scrollTo(0,Number(saved?.menuScroll)||0);
    }
-  }catch(e){if(rev===generation){menu=undefined;summary=undefined;render();const codes={sdk:'LINE接続',login:'LINEログイン状態',credentials:'LINEの認証情報',challenge:'認証セッションの開始',exchange:'LINE本人確認',membership:'会員・権限の確認'};const status=[401,403,404,405,409,415,429,500,503].includes(e?.status)?' / '+e.status:'';notice('確認できなかった箇所：'+codes[step]+status);}}
+  }catch(e){if(rev===generation){menu=undefined;summary=undefined;render();const codes={sdk:'LINE接続',login:'LINEログイン状態',credentials:'LINEの認証情報',challenge:'認証セッションの開始',exchange:'LINE本人確認',membership:'会員・権限の確認'};const status=[401,403,404,405,409,415,429,500,503].includes(e?.status)?' / '+e.status:'';const info=step!=='exchange'?'':e?.exchangeDetail==='LINE_PROOF'?'（LINEの認証情報の検証）':e?.exchangeDetail==='LOCAL_SESSION'?'（アプリの認証セッション）':'';notice('確認できなかった箇所：'+codes[step]+status+info);}}
  }
  document.getElementById('closeApp').addEventListener('click',()=>{
   if(window.liff?.isInClient?.()){try{window.liff.closeWindow();return}catch{}}
