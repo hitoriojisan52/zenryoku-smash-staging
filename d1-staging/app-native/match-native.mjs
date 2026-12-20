@@ -114,14 +114,15 @@ function receipt(a,m,b){
 const generationSql="SELECT COALESCE(MAX(json_extract(result_json,'$.response.sessionVersion')),0) AS sv,COALESCE(MAX(json_extract(result_json,'$.response.settingsVersion')),0) AS tv,COALESCE(MAX(rowid),0) AS last FROM operation_audit WHERE operation='match.change' AND target_id=?";
 async function generation(db,id){const g=await q(db,generationSql,id).first();if(!g||![g.sv,g.tv,g.last].every(x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER-1))fail('conflict');return g;}
 function generationFence(db,id,g){return guard(db,"(SELECT COALESCE(MAX(rowid),0) FROM operation_audit WHERE operation='match.change' AND target_id=?)=? AND (SELECT COALESCE(MAX(json_extract(result_json,'$.response.sessionVersion')),0) FROM operation_audit WHERE operation='match.change' AND target_id=?)=? AND (SELECT COALESCE(MAX(json_extract(result_json,'$.response.settingsVersion')),0) FROM operation_audit WHERE operation='match.change' AND target_id=?)=?",id,g.last,id,g.sv,id,g.tv);}
-const extras={start:[],advance:[],finish:[],undo:['targetOperationId'],regenerate:[],lookahead:['count'],status:['participationId','status'],courts:['enabledCourts','weightedFairness'],groups:['fixedGroups'],singles:['singlesIds','removeConflictingGroups']};
+const extras={start:[],advance:[],finish:[],undo:['targetOperationId'],regenerate:[],lookahead:['count'],status:['participationId','status'],courts:['enabledCourts','weightedFairness'],numberDisplay:['showParticipantNumbers'],groups:['fixedGroups'],singles:['singlesIds','removeConflictingGroups']};
 function checkGroups(v){if(!Array.isArray(v)||v.length>50||v.some(g=>!g||Object.keys(g).some(k=>!['groupId','participationIds','kind','enabled'].includes(k))||!Array.isArray(g.participationIds)||g.participationIds.some(x=>!personOk(x))||g.groupId!==undefined&&!personOk(g.groupId)))fail('invalid_input');}
 function checkSettings(b){if(b.singlesIds!==undefined&&(!Array.isArray(b.singlesIds)||b.singlesIds.length>100||new Set(b.singlesIds).size!==b.singlesIds.length||b.singlesIds.some(x=>!personOk(x))))fail('invalid_input');if(b.removeConflictingGroups!==undefined&&typeof b.removeConflictingGroups!=='boolean')fail('invalid_input');if(b.excludedIds!==undefined&&(!Array.isArray(b.excludedIds)||b.excludedIds.length>100||b.excludedIds.some(x=>!personOk(x))))fail('invalid_input');if(b.fixedGroups!==undefined)checkGroups(b.fixedGroups);if(b.enabledCourts!==undefined&&!Array.isArray(b.enabledCourts))fail('invalid_input');}
 export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKey,now}={},mode){
  if(!b||!['create','change','delete'].includes(mode)||mode==='change'&&!Object.hasOwn(extras,b.action))fail('invalid_input');
- exact(b,mode==='create'?['practiceId','operationId','enabledCourts','lookaheadCount','excludedIds','fixedGroups',...(Object.hasOwn(b,'singlesIds')?['singlesIds']:[]),...(Object.hasOwn(b,'weightedFairness')?['weightedFairness']:[])]:['practiceId','operationId','expectedSessionVersion','expectedSettingsVersion',...(mode==='change'?['action',...extras[b.action].filter(k=>!['removeConflictingGroups','weightedFairness'].includes(k)||Object.hasOwn(b,k))]:[])]);
+ exact(b,mode==='create'?['practiceId','operationId','enabledCourts','lookaheadCount','excludedIds','fixedGroups',...(Object.hasOwn(b,'singlesIds')?['singlesIds']:[]),...(Object.hasOwn(b,'weightedFairness')?['weightedFairness']:[]),...(Object.hasOwn(b,'showParticipantNumbers')?['showParticipantNumbers']:[])]:['practiceId','operationId','expectedSessionVersion','expectedSettingsVersion',...(mode==='change'?['action',...extras[b.action].filter(k=>!['removeConflictingGroups','weightedFairness'].includes(k)||Object.hasOwn(b,k))]:[])]);
  if(!idOk(b.practiceId)||!opOk(b.operationId)||mode!=='create'&&(!ver(b.expectedSessionVersion)||!ver(b.expectedSettingsVersion)))fail('invalid_input');
  if(Object.hasOwn(b,'weightedFairness')&&typeof b.weightedFairness!=='boolean')fail('invalid_input');
+ if((Object.hasOwn(b,'showParticipantNumbers')||b.action==='numberDisplay')&&typeof b.showParticipantNumbers!=='boolean')fail('invalid_input');
  checkSettings(b);if(mode==='change'&&b.action==='singles'&&b.singlesIds===undefined)fail('invalid_input');
  const m=await actor(db,sub,true),id=b.practiceId,action=mode==='change'?b.action:mode,at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,['match.change',m.member_id,mode,...Object.keys(b).filter(k=>k!=='operationId').sort().map(k=>[k,b[k]])]);
@@ -145,7 +146,7 @@ export async function changeMatch({db,verifiedLineSubject:sub,body:b,auditHmacKe
   add("UPDATE guest_links SET revoked_at_raw=? WHERE practice_id=? AND (revoked_at_raw IS NULL OR revoked_at_raw='')",at,id);stmts.push(guard(db,'changes()=?',old.rows.guest_links.filter(x=>!x.revoked_at_raw).length));
   state=null;
  }else{
-  try{state=mode==='create'?Core.create({practiceId:id,people:old.people,enabledCourts:b.enabledCourts,lookaheadCount:b.lookaheadCount,excludedIds:b.excludedIds,fixedGroups:b.fixedGroups,singlesIds:b.singlesIds,weightedFairness:b.weightedFairness,seed:17,candidateCount:120}):Core.action(old.state,action,Object.fromEntries(Object.entries(b).filter(([k])=>!['practiceId','action'].includes(k))));}
+  try{state=mode==='create'?Core.create({practiceId:id,people:old.people,enabledCourts:b.enabledCourts,lookaheadCount:b.lookaheadCount,excludedIds:b.excludedIds,fixedGroups:b.fixedGroups,singlesIds:b.singlesIds,weightedFairness:b.weightedFairness,showParticipantNumbers:b.showParticipantNumbers??false,seed:17,candidateCount:120}):Core.action(old.state,action,Object.fromEntries(Object.entries(b).filter(([k])=>!['practiceId','action'].includes(k))));}
   catch(e){coreFailure(e);}
   // Reject only newly added/changed fixed groups that make all matches impossible.
   // Removal, undo, exclusion and finishing remain available for recovery.
@@ -249,7 +250,8 @@ export async function readMatchGuest({db,body:b,now}={}){
   q(db,'SELECT c.* FROM match_revision_chunks c JOIN match_sessions s ON s.practice_id=c.practice_id AND s.active_revision_id=c.revision_id WHERE s.practice_id=? ORDER BY c.chunk_index',id)]);
  if(pr.length!==1||refs.length>1||!roster[0]||(!refs.length&&chunks.length))fail('conflict');
  const state=await revision(chunks,refs[0]||null,id);
- const names=new Map(Core.numbered(state?fixedPeople(state):[]).map(p=>[p.participationId,p.number+' '+p.displayName]));
+ const showNumbers=state?.settings?.showParticipantNumbers!==false;
+ const names=new Map(Core.numbered(state?fixedPeople(state):[]).map(p=>[p.participationId,showNumbers?p.number+' '+p.displayName:p.displayName]));
  const team=ids=>ids.map(x=>names.get(x)||'参加者');
  return done({practice:{date:pr[0].practice_date,place:pr[0].place},expiresAt:link.expires_at_raw,
   state:state?state.sessionState:'not_created',currentRound:state?state.currentRound:0,

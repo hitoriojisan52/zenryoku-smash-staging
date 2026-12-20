@@ -8,7 +8,7 @@ const behavior=`
  const round=(roundNumber,state)=>({roundNumber,state,courts:[
  {courtNumber:1,teamA:['長い架空の選手氏名サンプル', '架空選手甲','架空選手乙'],teamB:['選手３','選手４']},
  {courtNumber:2,teamA:['選手５'],teamB:['選手６']}]});
- const board=create(), draw=(key,ready,rounds)=>board.render(host,{key,ready,rounds,label:v=>v});
+ const board=create(), draw=(key,ready,rounds,number=false)=>board.render(host,{key,ready,rounds,label:v=>number?'1 '+v:v});
  try {
   draw('a',true,[round(1,'planned'),round(2,'planned'),round(3,'planned')]);
   const [first,second,third]=host.children;
@@ -17,6 +17,10 @@ const behavior=`
   check(second.open&&third.open,'not accordion');
   draw('a',true,[round(1,'planned'),round(2,'planned'),round(3,'planned')]);
   check(host.children[1]===second&&second.open,'same markup and state on refresh');
+  draw('a',true,[round(1,'planned'),round(2,'planned'),round(3,'planned')],true);
+  check(host.children[1].open&&host.children[2].open&&host.textContent.includes('1 架空選手甲'),'number change updates labels but keeps open plans');
+  draw('a',true,[round(1,'planned'),round(2,'planned'),round(3,'planned')]);
+  check(!host.textContent.includes('1 架空選手甲'),'names-only renders on toggle off');
   draw('a',false,[round(1,'running'),round(2,'planned'),round(3,'planned'),round(4,'planned')]);
   check(host.firstElementChild.tagName==='SECTION'&&host.firstElementChild.textContent.includes('進行中'),'running is not collapsible');
   check(host.children[1].open&&host.children[2].open&&!host.children[3].open,'preserve existing states on advance');
@@ -52,6 +56,10 @@ class Element{
  }
  click(){if(this.tagName==='SUMMARY'){this.parent.open=!this.parent.open;this.parent.events.toggle?.();}}
 }
+const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root);
+assert.ok(assets['match.html'].indexOf('id="matchParticipantNumbers"')>=0);
+assert.ok(assets['match.html'].indexOf('id="matchParticipantNumbers"')<assets['match.html'].indexOf('id="matchWeightedFairness"'));
+assert.match(assets['match.js'],/showParticipantNumbers:false/);
 const host=new Element('main'),body=new Element('body');
 const fake={window:{},document:{createElement:t=>new Element(t),querySelector:()=>host,body,documentElement:{scrollWidth:320}},innerWidth:320};
 vm.runInNewContext(fs.readFileSync(path.join(root,'match-scoreboard.js'),'utf8')+'\n'+behavior,fake);
