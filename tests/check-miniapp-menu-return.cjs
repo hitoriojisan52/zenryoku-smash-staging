@@ -74,7 +74,7 @@ for(const launch of [{source:home,openedAt:Date.now()-31000},{source:'https://ex
 }
 assert.match(stage['d1-attendance.js'],/const wanted=window\.SMMiniTakePractice\?\.\(\);if\(wanted&&ids\.has\(wanted\)\)/);
 assert.doesNotMatch(built['d1-attendance.js'],/SMMiniTakePractice/);
-async function scheduleDom(html,script,{role='admin',pending=false,parking=null}={}){
+async function scheduleDom(html,script,{role='admin',pending=false,parking=null,confirmParking=false}={}){
  class E{
   constructor(tag=''){this.tag=tag;this.attrs={};this.children=[];this.dataset={};this.value='';this.events={};this.open=false;this.style={};this.classList={add(){}};}
   get options(){return this.children;} add(e){this.append(e);} append(...e){for(const n of e){if(n&&typeof n==='object')n.parent=this;this.children.push(n);}}
@@ -91,10 +91,10 @@ async function scheduleDom(html,script,{role='admin',pending=false,parking=null}
  let parkingOn=parking;
  const document={getElementById:k=>ents[k]??null,createElement:t=>new E(t),createTextNode:t=>t};
  const w={SMDate:{date:d=>d+' (土)'},SMCashReconcile:{validDate:()=>true},SMD1Errors:{details:e=>({message:e.message})},
-  SMD1Transport:{pending:()=>pending,call:async(p,b)=>{trace.push(p);if(p==='/api/session')return {role,memberId:'TEST-MEMBER'}; if(p==='/api/schedule/list')return {schedules:parkingOn===null?[]:[{...row,parkingEnabled:parkingOn}],availableMonths:[b.month]};if(p==='/api/parking/list'){assert.equal(b.practiceId,parkingId);return {practiceId:parkingId,practices:[{...row,revision:1,confirmed:0,open:true}],requests:[]};}throw Error('unexpected mutation');}},
+  SMD1Transport:{pending:()=>pending,call:async(p,b)=>{trace.push(p);if(p==='/api/session')return {role,memberId:'TEST-MEMBER'}; if(p==='/api/schedule/list')return {schedules:parkingOn===null?[]:[{...row,parkingEnabled:parkingOn}],availableMonths:[b.month]};if(p==='/api/parking/list'){assert.equal(b.practiceId,parkingId);return {practiceId:parkingId,practices:[{...row,revision:1,confirmed:0,open:true}],requests:confirmParking?[{participantId:'M-101',name:'架空名',decision:'allowed'},{participantId:'M-102',name:'架空名2',decision:'pending'}]:[],eligibleToken:'a'.repeat(64)};}if(p==='/api/parking/change'&&confirmParking){assert.equal(b.practiceId,parkingId);assert.equal(b.action,'confirm');assert.equal(b.expectedRevision,1);assert.equal(b.eligibleToken,'a'.repeat(64));assert.equal(JSON.stringify(b.selectedIds),'["M-101"]');return {operationId:b.operationId,practiceId:b.practiceId,action:b.action};}throw Error('unexpected mutation');}},
   SMStageUX:{isBusy:()=>false,showError:async e=>errors.push(e.message)},SMD1LocalUI:{scheduleShareReady(){},schedule(){},bindScheduleShare(){}}};
  class FixedDate extends Date{static now(){return Date.parse('2027-01-07T00:00:00Z');} constructor(...args){super(...(args.length?args:['2027-01-07T00:00:00Z']));}}
- vm.runInNewContext(script,{window:w,document,Option:Opt,Intl,Date:FixedDate,console});
+ vm.runInNewContext(script,{window:w,document,Option:Opt,Intl,Date:FixedDate,console,crypto:require("node:crypto").webcrypto});
  await new Promise(setImmediate);
  if(role!=='admin'||pending){
   assert.equal(ents.scheduleAdd.disabled,true);assert.equal(ents.scheduleEditDialog.open,false);return;
@@ -128,6 +128,7 @@ async function scheduleDom(html,script,{role='admin',pending=false,parking=null}
    assert.equal(toggle.attrs['aria-pressed'],'true');
    assert.equal(page.find(x=>x.textContent==='許可者コピー').disabled,true);
    assert.ok(!page.some(x=>x.textContent==='受付設定'||x.textContent?.includes('希望者：')));
+   if(confirmParking){await page.find(x=>x.textContent==='確定').events.click();await new Promise(setImmediate);assert.equal(errors.length,0);}
    parkingOn=false;
    ents.parkingRefresh.events.click();await new Promise(setImmediate);
    assert.match(ents.parkingStatus.textContent,/受け付けていません/);
@@ -136,7 +137,7 @@ async function scheduleDom(html,script,{role='admin',pending=false,parking=null}
   }else assert.equal(parkingButton,undefined);
  }
  assert.deepEqual(trace,['/api/session','/api/schedule/list',
-  ...(parking===true?['/api/schedule/list','/api/parking/list','/api/schedule/list']:[])]);
+  ...(parking===true?['/api/schedule/list','/api/parking/list',...(confirmParking?['/api/parking/change','/api/schedule/list','/api/parking/list']:[]),'/api/schedule/list']:[])]);
 
 }
 
@@ -144,7 +145,7 @@ async function scheduleDom(html,script,{role='admin',pending=false,parking=null}
  const menu=await import('../d1-staging/app-native/miniapp-menu.mjs');
  const result=menu.nextPractice({practices:[{practiceId:'synthetic-A',date:'2027-01-04',startTime:'09:00',endTime:'13:00',place:'架空会場',enabled:true},{practiceId:'synthetic-B',date:'2027-01-04',startTime:'15:00',endTime:'19:00',place:'架空会場',enabled:true}],answers:[]},new Date('2027-01-04T08:00:00+09:00'));
  assert.equal(result.practice?.practiceId,'synthetic-A','choose exact practice, not just date');
- for(const options of [{},{role:'member'},{pending:true},{parking:true},{parking:false}])await scheduleDom(stage['schedule-master.html'],stage['d1-schedule-master.js'],options);
+ for(const options of [{},{role:'member'},{pending:true},{parking:true},{parking:true,confirmParking:true},{parking:false}])await scheduleDom(stage['schedule-master.html'],stage['d1-schedule-master.js'],options);
  assert.match(stage['d1-sky-premium.css'],/#participantViewCards \.participation-category-stack\{flex-direction:row/);
  assert.match(stage['d1-sky-premium.css'],/#scheduleEditDialog .schedule-card-editor button\.btn-outline\[aria-pressed="true"\]/);
  console.log('Schedule selection and dedicated parking panel (ON/OFF): real generated DOM, no write on navigation, admin/pending gates preserved');

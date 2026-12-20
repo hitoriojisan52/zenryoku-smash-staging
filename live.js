@@ -1368,6 +1368,7 @@ function createScheduleParkingManager_(){
     select.replaceChildren(new Option('対象日程を選択',''),...list.map(p=>new Option(scheduleDateLabel_(p.date)+' '+p.startTime+'～'+p.endTime+' '+p.place,p.practiceId)));select.value=practiceId;
     status.className='stage-system-message stage-system-message--'+(unknown?'warning':'neutral');status.textContent=unknown?'保存結果が不明です。再送せず現在の表示と操作履歴を確認してください。':'';
     const p=list.find(x=>x.practiceId===practiceId);if(!p){if(!unknown)status.textContent=list.length?'対象日程を選択してください。':'駐車場希望を受け付けている日程はありません。';return;}
+    if(typeof data.eligibleToken!=='string'||!/^[a-f0-9]{64}$/.test(data.eligibleToken))throw Error('invalid_snapshot');
     const reportTime=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
     const rows=data.requests.map(x=>{
      const label=t('label',''),check=document.createElement('input'),name=t('span',x.name);
@@ -1401,7 +1402,7 @@ function createScheduleParkingManager_(){
     });
     toolbar.append(setting,copy);
     const all=b('全選択','btn-outline',()=>rows.forEach(x=>x.check.checked=true));
-    const commit=b('確定','btn-green',()=>save('confirm',{selectedIds:rows.filter(x=>x.check.checked).map(x=>x.x.participantId)}));
+    const commit=b('確定','btn-green',()=>save('confirm',{eligibleToken:data.eligibleToken,selectedIds:rows.filter(x=>x.check.checked).map(x=>x.x.participantId)}));
     const revise=b('修正','btn-outline',()=>{editing=true;control();});
     const bar=document.createElement('div');bar.className='schedule-actions';bar.append(all,commit,revise);
     let editing=p.confirmed!==1;
