@@ -31,17 +31,21 @@ log('parking.configure',c2,{action:'configure',enabled:true,operationId:c2},['pa
 db.exec('UPDATE practices SET parking_enabled=1,parking_open=1,parking_revision=2,version=3');
 assert.deepEqual(check(key),{tables:['practices'],configureThrough:3});
 for(const [mutation,reason] of [
- ['UPDATE practices SET parking_confirmed=1','PRACTICE_OR_AUDIT_SHAPE'],
- ['UPDATE practices SET parking_open=0','PRACTICE_OR_AUDIT_SHAPE'],
+ ['UPDATE practices SET parking_confirmed=1','PARKING_STATUS'],
+ ['UPDATE practices SET parking_open=0','PARKING_STATUS'],
+ ["UPDATE practices SET practice_id='SYNTHETIC_VALUE_NOT_FOR_LOGS'",'PRACTICE_ID_FORMAT'],
+ ["UPDATE practices SET version='SYNTHETIC_VALUE_NOT_FOR_LOGS'",'PRACTICE_REVISION_FORMAT'],
+ ['UPDATE practices SET version=2','PRACTICE_REVISION_RANGE'],
  ['UPDATE practices SET parking_revision=1','STATE_MISMATCH'],
  ['UPDATE practices SET version=4','RECEIPT'],
- ["DELETE FROM operation_audit WHERE operation='schedule.add'",'PRACTICE_OR_AUDIT_SHAPE'],
+ ["DELETE FROM operation_audit WHERE operation='schedule.add'",'CREATION_RECORD'],
  ["INSERT INTO operation_audit SELECT 'TEST-ADDED-DUPLICATE-01',operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation='schedule.add'",'RECEIPT'],
  ["UPDATE operation_audit SET result_json='{}' WHERE rowid=3",'RECEIPT'],
  ["UPDATE operation_audit SET actor_member_id='UNAUTHENTICATED' WHERE rowid=3",'RECEIPT'],
  ["UPDATE operation_audit SET target_id='PR-OTHER-TEST01' WHERE rowid=3",'RECEIPT'],
  ["UPDATE operation_audit SET operation='parking.set-open' WHERE rowid=3",'RECEIPT'],
  ["INSERT INTO operation_audit SELECT 'TEST-UNRELATED-CFG-01',operation,actor_member_id,'PR-OTHER-TEST01',timestamp_raw,result_json FROM operation_audit WHERE rowid=3",'AUDIT_COVERAGE'],
+ ["INSERT INTO operation_audit SELECT operation_id,operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE rowid=3",'HISTORY_BOUND_OR_DUPLICATE'],
  ['INSERT INTO practice_parking_requests VALUES(1)','REQUESTS_OR_SNAPSHOT'],
 ]){
  db.exec('SAVEPOINT check_invalid');

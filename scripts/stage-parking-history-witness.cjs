@@ -35,12 +35,15 @@ function verifyRehearsalSnapshot(rows,key){
  if(!Array.isArray(states)||states.length!==row.modified||new Set(states.map(p=>p?.id)).size!==states.length)fail('SNAPSHOT');
  let totalConfigs=0;
  for(const p of states){
-  if(!p||!/^PR-[A-Za-z0-9_-]{8,96}$/.test(p.id)||![0,1].includes(p.enabled)||p.open!==p.enabled||p.confirmed!==0||
-   !Number.isSafeInteger(p.version)||!Number.isSafeInteger(p.revision)||p.revision<0||
-   !Array.isArray(p.ops)||p.ops[0]?.op!=='schedule.add'||p.ops.length>maxOperations||new Set(p.ops.map(a=>a?.id)).size!==p.ops.length)fail('PRACTICE_OR_AUDIT_SHAPE');
+  if(!p||!/^PR-[A-Za-z0-9_-]{8,96}$/.test(p.id))fail('PRACTICE_ID_FORMAT');
+  if(![0,1].includes(p.enabled)||p.open!==p.enabled||p.confirmed!==0)fail('PARKING_STATUS');
+  if(!Number.isSafeInteger(p.version)||!Number.isSafeInteger(p.revision)||p.revision<0)fail('PRACTICE_REVISION_FORMAT');
+  if(!Array.isArray(p.ops))fail('HISTORY_FORMAT');
+  if(p.ops[0]?.op!=='schedule.add')fail('CREATION_RECORD');
+  if(p.ops.length>maxOperations||new Set(p.ops.map(a=>a?.id)).size!==p.ops.length)fail('HISTORY_BOUND_OR_DUPLICATE');
   let initial=0,configs=0,changes=0;
   const configCount=p.ops.filter(a=>a?.op==='parking.configure').length;
-  if(p.version-configCount<1)fail('PRACTICE_OR_AUDIT_SHAPE');
+  if(p.version-configCount<1)fail('PRACTICE_REVISION_RANGE');
   for(let i=0;i<p.ops.length;i++){
    const a=p.ops[i];
    if(!a||!opId(a.id)||!actorId(a.actor)||typeof a.at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(a.at)||
