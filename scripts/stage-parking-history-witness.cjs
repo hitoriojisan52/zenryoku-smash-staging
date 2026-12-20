@@ -36,7 +36,7 @@ function verifyRehearsalSnapshot(rows,key){
  for(const p of states){
   if(!p||!/^PR-[A-Za-z0-9_-]{8,96}$/.test(p.id)||![0,1].includes(p.enabled)||p.open!==p.enabled||p.confirmed!==0||
    !Number.isSafeInteger(p.version)||!Number.isSafeInteger(p.revision)||p.revision<0||
-   !Array.isArray(p.ops)||!p.ops.length||p.ops.length>maxOperations||new Set(p.ops.map(a=>a?.id)).size!==p.ops.length)fail();
+   !Array.isArray(p.ops)||p.ops[0]?.op!=='schedule.add'||p.ops.length>maxOperations||new Set(p.ops.map(a=>a?.id)).size!==p.ops.length)fail();
   let initial=0,configs=0,changes=0;
   const configCount=p.ops.filter(a=>a?.op==='parking.configure').length;
   if(p.version-configCount<1)fail();

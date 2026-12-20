@@ -34,6 +34,8 @@ for(const mutation of [
  'UPDATE practices SET parking_open=0',
  'UPDATE practices SET parking_revision=1',
  'UPDATE practices SET version=4',
+ "DELETE FROM operation_audit WHERE operation='schedule.add'",
+ "INSERT INTO operation_audit SELECT 'TEST-ADDED-DUPLICATE-01',operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation='schedule.add'",
  "UPDATE operation_audit SET result_json='{}' WHERE rowid=3",
  "UPDATE operation_audit SET actor_member_id='UNAUTHENTICATED' WHERE rowid=3",
  "UPDATE operation_audit SET target_id='PR-OTHER-TEST01' WHERE rowid=3",
