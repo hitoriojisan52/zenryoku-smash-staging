@@ -117,7 +117,7 @@
    }
    step='membership';menu=await request('context');
    if(rev!==generation)return;
-   if(!Array.isArray(menu?.entries))throw Error();
+   if(!Array.isArray(menu?.entries)||menu.state==='denied')throw Error();
    let saved=history.state;
    if(restore)try{saved=JSON.parse(window.sessionStorage.getItem('zs-miniapp-home-v1')||'null')??saved;}catch{}
    if(restore&&Object.hasOwn(roles,saved?.menuTab))tab=saved.menuTab;
