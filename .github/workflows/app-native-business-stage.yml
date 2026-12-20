@@ -14,6 +14,8 @@ on:
       - 'scripts/app-native-business-stage.cjs'
       - 'scripts/app-native-miniapp-menu-stage.cjs'
       - 'scripts/stage-participation-lock-schema.cjs'
+      - 'scripts/stage-parking-history-witness.cjs'
+      - 'tests/check-stage-parking-history-witness.cjs'
       - 'tests/check-stage-participation-lock-schema.cjs'
       - 'scripts/tournament-entry-deployment-witness.cjs'
       - 'scripts/cron-invocation-inspect.cjs'
@@ -105,6 +107,8 @@ on:
       - 'scripts/app-native-business-stage.cjs'
       - 'scripts/app-native-miniapp-menu-stage.cjs'
       - 'scripts/stage-participation-lock-schema.cjs'
+      - 'scripts/stage-parking-history-witness.cjs'
+      - 'tests/check-stage-parking-history-witness.cjs'
       - 'tests/check-stage-participation-lock-schema.cjs'
       - 'scripts/tournament-entry-deployment-witness.cjs'
       - 'scripts/cron-invocation-inspect.cjs'
@@ -262,6 +266,7 @@ jobs:
       - name: New environment and existing business regression
         run: |
           node tests/check-stage-participation-lock-schema.cjs
+          node tests/check-stage-parking-history-witness.cjs
           node --check scripts/app-native-business-stage.cjs
           node tests/check-app-native-build-assets.cjs
           node --check scripts/d1-quota-preflight.cjs
