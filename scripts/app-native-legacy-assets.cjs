@@ -162,7 +162,7 @@ const formValidationUiEdits=[
   ],
   [
     "if(!scheduleDateValid_(date)||date<today())throw new Error('本日以降の開催日を入力してください');",
-    "if(!scheduleDateValid_(date)||date<today())throw Object.assign(new Error('本日以降の開催日を入力してください'),{formField:'scheduleGuiCalendarPrev'});"
+    "if(!scheduleDateValid_(date)||date<today())throw Object.assign(new Error('本日以降の開催日を入力してください'),{formField:'scheduleDate'});"
   ],
   [
     "if(!match||Number(match[1])>23||Number(match[3])>23)throw new Error('時間帯を確認してください');",
@@ -274,8 +274,8 @@ const releaseUiEdits=[
     "e.textContent='この月の開催予定はありません。';"
   ],
   [
-    "btn.disabled=row.enabled&&action!=='delete'&&!parkingOnly;",
-    "btn.disabled=row.date<today()||(row.enabled&&action!=='delete'&&!parkingOnly);"
+    "btn.disabled=done||row.enabled&&action!=='delete'&&!(D1_STANDARD_PATH&&action==='edit'&&scheduleBeforeStart_(row));",
+    "btn.disabled=row.date<today()||done||(row.enabled&&action!=='delete'&&!(D1_STANDARD_PATH&&action==='edit'&&scheduleBeforeStart_(row)));"
   ],
   [
     "close('scheduleEditDialog');SC.editing=null;\n  await loadScheduleMaster_();",
@@ -870,7 +870,7 @@ function legacyAssets(root){
  const scheduleScripts=['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-schedule-master.js'];
  const scheduleTags=scriptTagsFor(scheduleScripts);
  // Reuse existing schedule card rules without allowing inline style blocks.
- const scheduleCss=html.split('\n').filter(line=>/^\s*\.stage-ui \.schedule-(?:list|card|note)/.test(line)).join('\n');
+ const scheduleCss=html.split('\n').filter(line=>/^\s*\.stage-ui \.schedule-(?:list|card|note|editor)|^\s*\.stage-ui :is\(#scheduleEditDialog,#parkingDialog\)|^\s*\.stage-ui #(?:scheduleEditDialog|parkingDialog)/.test(line)).join('\n');
  if(!scheduleCss.includes('.schedule-card-actions'))throw Error('schedule style contract');
  assets['d1-schedule-master.css']=scheduleCss+'\n.stage-ui .visitor-shell .schedule-list{max-height:none;overflow:visible}.stage-ui .schedule-list-toolbar{display:flex;gap:6px;justify-content:space-between;margin:8px 0}.stage-ui .ledger-controls{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.stage-ui .ledger-controls select{flex:1;min-width:100px}.stage-ui .payout-date-field{display:flex;align-items:center;gap:5px}';
  assets['schedule-master.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ 練習日程マスタ</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"><link rel="stylesheet" href="d1-schedule-master.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="scheduleDialog" class="visitor-shell"><header class="visitor-page-header"><h1>📅 練習日程マスタ</h1><button id="schedulePageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="schedulePageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">練習日程を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="scheduleContent">'+scheduleContent+'</section><p id="scheduleClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+scheduleDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+scheduleTags+'</body></html>';

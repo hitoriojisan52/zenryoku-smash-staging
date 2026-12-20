@@ -1,6 +1,6 @@
 'use strict';
 (() => {
- const base='/d1-app/miniapp-menu', api='/d1-app/v1/miniapp-menu/';
+ const base='/d1-app/miniapp-menu', api='/d1-app/v1/miniapp-menu/', menuUrl='https://miniapp.line.me/2013279510-9W7sLmMY';
  const roles={member:'メンバー',duty:'当番担当',admin:'管理者'};
  const tiles={
   member:[['attendance','参加連絡',0,4],['visitor','ビジター申請',1,2],['participants','参加者一覧',2,4],['match','対戦表閲覧',3,2]],
@@ -10,7 +10,7 @@
  const extras={member:[['mySmash','マイ☆スマッシュ','reward-profile','活動記録・称号','smash-row'],['mySmashGacha','全力ガチャ','reward-gacha','','gacha-row']],duty:[['dutyManagement','その他管理機能',7]],admin:[['adminManagement','その他管理機能',7]]};
  const home=document.getElementById('homeContent'),note=document.getElementById('miniappNotice');
  const node=(t,c,v)=>{const e=document.createElement(t);if(c)e.className=c;if(v!==undefined)e.textContent=v;return e};
- let menu,summary,tab='member',generation=0;
+ let menu,summary,tab='member',generation=0,launching=false,shareBusy=false,stopRoleHold=()=>{};
  const timeout=ms=>AbortSignal.timeout(ms);
  async function request(path,body){
   const headers={'x-zs-request':'1'};
@@ -30,7 +30,8 @@
  const art=n=>node('span','art art-'+n);
  const arrow=()=>{const a=node('span','chevron','›');a.setAttribute('aria-hidden','true');return a};
  async function enter(id,practiceId){
-  if(!menu?.entries?.includes(id))return;
+  if(launching||!menu?.entries?.includes(id))return;
+  launching=true;
   try{
    const {target}=await request('launch',{entry:id}),u=new URL(target,location.origin);
    if(u.origin!==location.origin||!u.pathname.startsWith('/d1-app/liff/')||u.hash)throw Error();
@@ -41,7 +42,7 @@
    try{window.sessionStorage.setItem('zs-miniapp-home-v1',JSON.stringify(saved));}catch{}
    try{window.history.replaceState({...history.state,...saved},'');}catch{}
    location.assign(u);
-  }catch{notice('この機能を開けませんでした。LINEから開き直してください。')}
+  }catch{launching=false;notice('この機能を開けませんでした。LINEから開き直してください。')}
  }
  function tile([id,title,icon,size],cls='menu-tile',desc=''){
   const t=button(cls,()=>enter(id));if(size)t.dataset.span=size;
@@ -50,6 +51,47 @@
   t.append(art(icon),label);if(!size)t.append(arrow());return t;
  }
  const notice=t=>{note.textContent=t};
+ function roleHold(pill){
+  const events=new AbortController(),opts={signal:events.signal};
+  let hold=null,timer;
+  const cancel=()=>{hold=null;clearTimeout(timer);};
+  stopRoleHold=()=>{cancel();events.abort();};
+  pill.classList.add('role-pill-hold');
+  pill.addEventListener('contextmenu',e=>e.preventDefault(),opts);
+  pill.addEventListener('pointerdown',e=>{
+   if(!e.isPrimary||e.button!==0){cancel();return;}
+   if(hold||launching||document.hidden)return;
+   hold={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now()};
+   function fire(){
+    if(!hold||document.hidden||!pill.isConnected){cancel();return;}
+    const remaining=3000-(performance.now()-hold.at);
+    if(remaining>0){timer=setTimeout(fire,remaining);return;}
+    cancel();void enter('roleSwitch');
+   }
+   timer=setTimeout(fire,3000);
+  },opts);
+  window.addEventListener('pointermove',e=>{if(hold&&e.pointerId===hold.id&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>6)cancel();},opts);
+  window.addEventListener('pointerdown',e=>{if(hold&&e.pointerId!==hold.id)cancel();},opts);
+  window.addEventListener('pointerup',cancel,opts);window.addEventListener('pointercancel',cancel,opts);
+  window.addEventListener('scroll',cancel,{...opts,capture:true,passive:true});
+  window.addEventListener('pagehide',cancel,opts);window.addEventListener('blur',cancel,opts);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();},opts);
+ }
+ async function shareMenu(){
+  if(shareBusy)return;
+  const sdk=window.liff;
+  if(typeof sdk?.shareTargetPicker!=='function'||sdk.isApiAvailable?.('shareTargetPicker')!==true){
+   notice('この環境ではLINE共有をご利用いただけません。');return;
+  }
+  shareBusy=true;notice('');
+  try{await sdk.shareTargetPicker([{type:'flex',altText:'全力☆スマッシュ 全力アプリ',
+   contents:{type:'bubble',header:{type:'box',layout:'vertical',backgroundColor:'#E1F5FC',
+    contents:[{type:'text',text:'全力☆スマッシュ',weight:'bold',color:'#174D7A',size:'lg'},{type:'text',text:'全力アプリ',color:'#2778B0',size:'sm'}]},
+    body:{type:'box',layout:'vertical',contents:[{type:'text',text:'画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。',wrap:true,size:'sm'}]},
+    footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#1769AA',action:{type:'uri',label:'全力アプリを開く',uri:menuUrl}}]}}}]);}
+  catch{notice('LINE共有を開けませんでした。LINEから開き直してください。');}
+  finally{shareBusy=false;}
+ }
  function practiceCard(){
   const state=summary?.practiceState;
   const wrapper=node('div','attendance-shell');wrapper.id='smashContent';
@@ -62,16 +104,20 @@
   const p=summary.practice, b={attending:'参加',undecided:'未定',absent:'欠席',unanswered:'未回答'}[p.answer];
   const c={attending:'attend',undecided:'undecided',absent:'absent',unanswered:'unanswered'}[p.answer];
   if(c&&c!=='unanswered')card.classList.add('choice-'+c);
+  const badge=node('span','attendance-badge '+(c||''),b||'回答状況不明');
+  const fee=p.answer==='attending'&&Number.isSafeInteger(p.fee)&&p.fee>0?node('span','amount','('+p.fee.toLocaleString('ja-JP')+'円)'):null;
   if(menu.entries.includes('attendance')){
    const openPractice=()=>enter('attendance',p.practiceId);
    const go=button('next-answer',openPractice);
    card.classList.add('smash-next-linked');
    card.addEventListener('click',e=>{if(!e.target.closest('a,button'))openPractice();});
-   go.setAttribute('aria-label','参加連絡を開く');go.append(node('span','attendance-badge '+(c||''),b||'回答状況不明'),arrow());top.append(go);
-  }else top.append(node('span','attendance-badge '+(c||''),b||'回答状況不明'));
+   go.setAttribute('aria-label','参加連絡を開く');go.append(badge);if(fee)go.append(fee);go.append(arrow());top.append(go);
+  }else{const status=node('div','next-answer');status.append(badge);if(fee)status.append(fee);top.append(status);}
   const box=node('div');box.id='smashNextPractice';
-  const date=node('div','smash-next-date');date.append(node('strong','',p.dateLabel),node('span','',p.timeLabel));
-  const end=node('div','attendance-calendar-final-row');end.append(node('span','attendance-detail',p.place));
+  const date=node('div','smash-next-date');date.append(node('strong','',p.dateLabel),node('span','','🕒 '+p.timeLabel));
+  const end=node('div','attendance-calendar-final-row v8-next-details'),details=node('div','v8-next-meta');
+  if(p.remark)details.append(node('span','attendance-detail','📝 '+p.remark));
+  details.append(node('span','attendance-detail','📍 '+p.place));end.append(details);
   try{
    const calendar=new URL(p.calendarUrl);
    if(calendar.origin==='https://calendar.google.com'&&calendar.pathname==='/calendar/render'&&calendar.searchParams.get('action')==='TEMPLATE'){
@@ -81,7 +127,7 @@
   box.append(date,end);card.append(box);return wrapper;
  }
  function render(){
-  home.replaceChildren();home.setAttribute('aria-busy','false');
+  stopRoleHold();home.replaceChildren();home.setAttribute('aria-busy','false');
   if(!menu||!Object.hasOwn(roles,menu.role)){
    const box=node('div','feature-card');
    const pending=menu?.state==='pending',fresh=menu?.state==='new';
@@ -90,7 +136,9 @@
    home.append(box);return;
   }
   const tabs=Object.keys(roles).slice(0,Object.keys(roles).indexOf(menu.role)+1);if(!tabs.includes(tab))tab='member';
-  const identity=node('div','menu-user');identity.append(node('span','',menu.displayName+'さん'),node('span','role-pill',roles[menu.role]+(menu.developer===true?' ・開発者':'')));
+  const identity=node('div','menu-user'),pill=node('span','role-pill',roles[menu.role]+(menu.developer===true?' ・開発者':''));
+  identity.append(node('span','',menu.displayName+'さん'),pill);
+  if(menu.entries.includes('roleSwitch'))roleHold(pill);
   home.append(identity,practiceCard());
   const group=node('section','menu-group');group.dataset.section=tab;group.setAttribute('aria-label',roles[tab]+'メニュー');
   if(tabs.length===1)group.append(node('h2','','メンバーメニュー'));
@@ -111,9 +159,11 @@
   for(const [id,label,icon,desc,cls] of extras[tab])if(menu.entries.includes(id))panel.append(tile([id,label,icon,0],'secondary-row '+(cls||''),desc));
   group.append(panel);home.append(group);
   const shortcut=button('shortcut',async()=>{
-   try{if(typeof window.liff?.createShortcutOnHomeScreen!=='function')throw Error();await window.liff.createShortcutOnHomeScreen({url:'https://miniapp.line.me/2013279510-9W7sLmMY'});notice('追加されたかホーム画面でご確認ください。');}
+   try{if(typeof window.liff?.createShortcutOnHomeScreen!=='function')throw Error();notice('');await window.liff.createShortcutOnHomeScreen({url:menuUrl});}
    catch{notice('端末で追加できない場合は、LINEのメニューから「ホーム画面に追加」をお試しください。')}
-  });shortcut.textContent='ホーム画面に追加';home.append(shortcut);
+  });shortcut.textContent='ホーム画面に追加';
+  const share=button('shortcut mini-share',shareMenu);share.textContent='LINE共有';
+  const actions=node('div','v8-menu-actions');actions.append(shortcut,share);home.append(actions);
  }
  // The developing channel has only openid/profile. requestAll must never
  // request email, messaging or any later/unverified additions.
@@ -177,6 +227,6 @@
   if(window.liff?.isInClient?.()){try{window.liff.closeWindow();return}catch{}}
   notice('この画面を閉じて、LINEに戻ってください。');
  });
- window.addEventListener('pageshow',e=>{if(e.persisted)void open({restore:true,reuse:true});});
+ window.addEventListener('pageshow',e=>{if(e.persisted){launching=false;void open({restore:true,reuse:true});}});
  void open({restore:true});
 })();

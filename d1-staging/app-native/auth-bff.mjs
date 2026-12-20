@@ -464,7 +464,7 @@ async function miniMenuActor(req,c,env,clock,miniMenu){
  }
  const entries=miniMenu.menuEntries(role,{participation:c.participationEnabled,match:c.matchEnabled,
   collection:c.collectionEnabled,ledger:c.ledgerEnabled,members:c.membersEnabled,schedule:c.membersEnabled,
-  tournament:entryEnabled(env,c),tournamentVisible:entryEnabled(env,c),smash,gacha:smash&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'});
+  roleSwitch:roleScreenLiffId(env)===c.liffId,tournament:entryEnabled(env,c),tournamentVisible:entryEnabled(env,c),smash,gacha:smash&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'});
  return {actor,role,developer,entries,state:'active',displayName:m.display_name};
 }
 export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu}={}){
@@ -902,7 +902,7 @@ export async function handleAppNativeWorker(req,env,options={}){
    const c=config(env,req),id=roleScreenLiffId(env),clock=options.clock||(()=>new Date());
    if(!id||id!==c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||req.method!=='GET'||url.search)deny(404,'not_found');
    if(!closing){const s=await session(req,c,clock,false);if(s.source!=='liff'||!s.memberBinding)deny(401,'unauthorized');}
-   const n=random(),html=closing?renderDeveloperRoleClose(n,id):renderDeveloperRoleScreen(n);
+   const n=random(),html=closing?renderDeveloperRoleClose(n,id):renderDeveloperRoleScreen(n,!PRODUCTION_NORMAL_RUNTIME&&options.miniMenu?.menuEnabled(env,c.origin)===true);
    return new Response(html,{headers:{...safe,'content-type':'text/html; charset=utf-8','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; script-src 'self' 'nonce-"+n+"'"+(closing?" https://static.line-scdn.net":"")+"; style-src 'self'; connect-src 'self'"+(closing?" https://api.line.me https://access.line.me https://liff.line.me https://static.line-scdn.net":"")+"; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
   }catch(e){if(!closing&&e?.status===401)return redirect('/d1-app/liff/?entry=roleSwitch');return json(e?.status===403?403:404,{ok:false,error:e?.status===403?'forbidden':'not_found'});}
  }

@@ -52,11 +52,10 @@
   memo.disabled=blocked;category.disabled=blocked||choice!=='attend'||a?.categoryLocked===true;$('attendanceCategoryHint').hidden=choice!=='attend'||!a?.categoryLocked;save.disabled=blocked||!Object.hasOwn(choices,choice)||(choice==='undecided'&&!a?.canChooseUndecided)||(choice==='attend'&&!categoryValid(a));cancel.disabled=busy||closed;
   const parking=$('attendanceParking'),parkingWanted=$('attendanceParkingWanted');
   if(parking&&parkingWanted){
-   const eligible=choice==='attend'||choice==='undecided',canRequest=!!a?.parking&&(a.parking.open||a.parking.wanted);
-   parking.hidden=!a?.parking;
-   parkingWanted.disabled=blocked||!eligible||!canRequest;
-   $('attendanceParkingLabel').hidden=!canRequest||choice==='absent';
-   $('attendanceParkingClosed').hidden=!a?.parking||canRequest;
+   const visible=Boolean(a?.parking)&&choice==='attend',open=a?.parking?.open===true;
+   parking.hidden=!visible;
+   parkingWanted.disabled=blocked||!visible||!open;
+   $('attendanceParkingClosed').hidden=!visible||open;
   }
   const fee=$('attendanceFee');if(fee){fee.textContent=choice==='attend'&&categoryValid(a)?feeText(a,category.value):'';fee.hidden=!fee.textContent;}
   reload.disabled=busy||closed;close.disabled=closed;auth.disabled=busy||closed;$('attendanceParticipants').disabled=busy||closed||uncertain||!actor;
@@ -89,19 +88,20 @@
    const a=answers.find(x=>x.practiceId===p.practiceId),open=p.practiceId===selected;
    const card=node('section','attendance-card'+(open?' is-open':''));
    const head=node('button','attendance-card-header');head.type='button';head.setAttribute('aria-expanded',String(open));if(open)head.setAttribute('aria-controls','attendanceEditor');
-   const top=node('div','attendance-card-top'),badge=node('span','attendance-badge '+a.attendanceStatus,labels[a.attendanceStatus]);
-   top.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),badge,node('span','attendance-chevron',open?'⌃':'⌄'),node('span','attendance-detail attendance-time','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')+'('+p.hours+'h)'));
-   if(a.registered&&a.attendanceStatus==='attend'&&!open){
-    const price=feeText(a,a.category),group=node('span','attendance-category-token participation-category-stack');
-    group.append(node('span','participant-card-category',categoryLabels[a.category]));
-    if(price)group.append(node('small','participation-fee',price));
-    top.append(group);
+   const details=node('span','attendance-card-info'),response=node('span','attendance-card-response');
+   details.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),
+    node('span','attendance-detail attendance-time','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')+'('+p.hours+'h)'),
+    node('span','attendance-detail','📍 '+p.place));
+   if(a.parking)details.append(node('span','attendance-parking-badge','駐車場要調整'));
+   if(p.remark)details.append(node('span','attendance-detail','📝 '+p.remark));
+   if(a.memo&&!open)details.append(node('span','attendance-saved-memo','備考：'+a.memo));
+   if(a.locked)details.append(node('span',a.participationLocked?'stage-system-message stage-system-message--warning attendance-lock-badge':'attendance-hint',a.participationLocked?'受付終了':'変更できない日程です'));
+   response.append(node('span','attendance-badge '+a.attendanceStatus,labels[a.attendanceStatus]));
+   if(a.registered&&a.attendanceStatus==='attend'){
+    response.append(node('span','participant-card-category',categoryLabels[a.category]));
+    const price=feeText(a,a.category);if(price)response.append(node('small','participation-fee',price));
    }
-   head.append(top,node('span','attendance-detail','📍 '+p.place));
-   if(p.remark)head.append(node('span','attendance-detail','📝 '+p.remark));
-   if(a.memo&&!open)head.append(node('span','attendance-saved-memo','備考：'+a.memo));
-   if(a.parking?.state==='pending'||a.parking?.state==='allowed')head.append(node('span','attendance-parking-badge '+a.parking.state,a.parking.state==='allowed'?'駐車場利用可':'駐車場希望'));
-   if(a.locked)head.append(node('span','attendance-hint',a.participationLocked?'受付終了':'変更できない日程です'));
+   head.append(details,response,node('span','attendance-chevron',open?'⌃':'⌄'));
    head.addEventListener('click',()=>select(p.practiceId));headers.push(head);card.append(head);
    if(open){
     openCard=card;editor.hidden=false;

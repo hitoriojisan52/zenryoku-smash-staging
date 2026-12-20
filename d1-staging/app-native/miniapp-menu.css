@@ -184,3 +184,22 @@ body[data-sky-theme] .menu-header .main-close:focus-visible{outline:3px solid #2
 .menu-header .brand-name .lead{color:#153e70}
 .menu-header .brand-name .star{color:#0b8cb6}
 .menu-header .brand-sub{display:inline-block;background:#1866a0;color:#fff;padding:2px 9px 2px 7px;clip-path:polygon(0 0,100% 0,94% 100%,0 100%);font-weight:800;letter-spacing:.12em;margin-top:4px;line-height:1.25}
+
+/* Approved V8: compact guidance and independent same-row actions. */
+body[data-sky-theme] #app .menu-header{min-height:66px;padding-block:6px 7px}
+#app #smashContent .smash-next{padding-block:8px}
+#app #smashContent .smash-next-heading{gap:5px;margin-bottom:3px}
+#app #smashContent .smash-next-date{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+#app #smashContent .smash-next-date>*{white-space:nowrap}
+#app #smashContent .v8-next-details{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;margin-top:5px;padding-top:5px;border-top:1px solid #cbdde9}
+#app #smashContent .v8-next-meta{display:grid;gap:2px;min-width:0}
+#app #smashContent .v8-next-meta .attendance-detail{font-size:13px;color:#3d5d77;white-space:normal;overflow-wrap:anywhere}
+#app #smashContent .next-answer{gap:3px}
+#app #smashContent .next-answer .amount{font-size:12px;color:#1565c0;font-weight:700;white-space:nowrap;margin:0}
+#app .v8-menu-actions{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:6px}
+#app .v8-menu-actions .shortcut{min-width:0;white-space:nowrap;padding-inline:3px}
+#app .role-pill-hold{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y}
+@media(max-width:350px){
+ #app #smashContent .smash-next-date strong{font-size:15px}#app #smashContent .smash-next-date>span{font-size:12px}
+ #app #smashContent .v8-next-details .attendance-calendar-link{font-size:10px;padding-inline:3px}
+}
