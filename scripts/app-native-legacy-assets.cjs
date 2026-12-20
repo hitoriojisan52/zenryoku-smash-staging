@@ -1107,6 +1107,7 @@ body[data-match-mode="management"] #currentGroups{max-height:var(--match-groups-
 body[data-match-mode="management"] .native-match-lookahead-row{flex-wrap:nowrap;gap:4px;min-width:0;margin-bottom:0}
 body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:48px;min-width:36px;flex:0 1 48px}
 body[data-match-mode="management"] .native-match-lookahead-row #saveLookahead{flex:none;white-space:nowrap}
+body[data-match-mode="management"] .native-match-number-row{margin-block:8px 0}
 body[data-match-mode="management"] .native-match-weighted-row{margin-top:8px;gap:8px}
 body[data-match-mode="management"] .native-match-weighted-row #deleteMatch{margin-inline-start:auto;flex:none;white-space:nowrap;min-width:0;font-size:12px;padding-inline:6px}
 @media(max-width:350px){body[data-match-mode="management"] .native-match-lookahead-row{gap:3px;font-size:11px}body[data-match-mode="management"] .native-match-lookahead-row input[type=number]{width:38px;flex-basis:38px}body[data-match-mode="management"] .native-match-lookahead-row button{font-size:11px;padding-inline:4px}}
