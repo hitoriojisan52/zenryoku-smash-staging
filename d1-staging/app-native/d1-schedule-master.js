@@ -12,7 +12,7 @@
  function gateEdit(){if(closed||!ready||S.actor?.role!=='admin')throw Object.assign(Error('管理者権限と最新の日程を確認してください'),{code:'forbidden',status:403});}
  async function call(path,body){
   if(closed)throw Error('画面を閉じました');
-  if(path==='/api/schedule/change'||path==='/api/schedule/delete-preview')gateEdit();
+  if(path==='/api/schedule/change'||path==='/api/schedule/delete-preview'||path==='/api/parking/list'||path==='/api/parking/change')gateEdit();
   try{return await D1_TRANSPORT.call(path,body);}
   catch(e){if(!closed&&(path==='/api/schedule/list'||e?.code==='D1_OPERATION_UNKNOWN'||[401,403,409].includes(e?.status)))invalidate();throw e;}
  }

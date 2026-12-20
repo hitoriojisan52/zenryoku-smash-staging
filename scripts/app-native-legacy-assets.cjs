@@ -866,7 +866,7 @@ function legacyAssets(root){
  const scheduleClose=/<div class="modal-actions">\s*<button\b[^>]*\bid="scheduleClose"[^>]*>[^<]*<\/button>\s*<\/div>/;
  if(!scheduleClose.test(scheduleContent))throw Error('schedule close contract');
  scheduleContent=scheduleContent.replace(scheduleClose,'');
- const scheduleDialogs=['scheduleEditDialog','scheduleActionDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
+ const scheduleDialogs=['scheduleEditDialog','scheduleActionDialog','parkingDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
  const scheduleScripts=['date-format.js','cash-reconcile.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-schedule-master.js'];
  const scheduleTags=scriptTagsFor(scheduleScripts);
  // Reuse existing schedule card rules without allowing inline style blocks.

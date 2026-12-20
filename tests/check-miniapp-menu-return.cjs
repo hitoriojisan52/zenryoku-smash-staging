@@ -74,23 +74,26 @@ for(const launch of [{source:home,openedAt:Date.now()-31000},{source:'https://ex
 }
 assert.match(stage['d1-attendance.js'],/const wanted=window\.SMMiniTakePractice\?\.\(\);if\(wanted&&ids\.has\(wanted\)\)/);
 assert.doesNotMatch(built['d1-attendance.js'],/SMMiniTakePractice/);
-async function scheduleDom(html,script,{role='admin',pending=false}={}){
+async function scheduleDom(html,script,{role='admin',pending=false,parking=null}={}){
  class E{
-  constructor(tag=''){this.tag=tag;this.attrs={};this.children=[];this.dataset={};this.value='';this.events={};this.open=false;}
+  constructor(tag=''){this.tag=tag;this.attrs={};this.children=[];this.dataset={};this.value='';this.events={};this.open=false;this.style={};this.classList={add(){}};}
   get options(){return this.children;} add(e){this.append(e);} append(...e){for(const n of e){if(n&&typeof n==='object')n.parent=this;this.children.push(n);}}
+  prepend(...e){this.children.unshift(...e);}
   replaceChildren(...e){this.children=[];this.append(...e);} remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);}
   addEventListener(n,f){this.events[n]=f;}
-  setAttribute(k,v){this.attrs[k]=v;} querySelector(){return new E('label');} querySelectorAll(){return this.children.filter(x=>x.tag==='button');}
+  setAttribute(k,v){this.attrs[k]=v;} querySelector(sel){return this.children.find(x=>x?.tag===sel)||new E('label');} querySelectorAll(){return this.children.filter(x=>x.tag==='button');}
   showModal(){this.open=true;} close(){this.open=false;} focus(){}
  }
  class Opt extends E{constructor(label,value){super('option');this.value=value;this.textContent=label;}}
  const ents=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(([,x])=>[x,new E()]));
  ents.schedulePlace.add(new Opt('曽谷公民館','曽谷公民館'));
- const trace=[],errors=[],document={getElementById:k=>ents[k]??null,createElement:t=>new E(t),createTextNode:t=>t};
+ const trace=[],errors=[],parkingId='PR-SYNTHETIC01',row={practiceId:parkingId,date:'2027-01-28',place:'架空会場',startTime:'09:00',endTime:'13:00',hours:4,version:3,enabled:true,parkingEnabled:parking};
+ const document={getElementById:k=>ents[k]??null,createElement:t=>new E(t),createTextNode:t=>t};
  const w={SMDate:{date:d=>d+' (土)'},SMCashReconcile:{validDate:()=>true},SMD1Errors:{details:e=>({message:e.message})},
-  SMD1Transport:{pending:()=>pending,call:async(p,b)=>{trace.push(p);if(p==='/api/session')return {role,memberId:'TEST-MEMBER'}; if(p==='/api/schedule/list')return {schedules:[],availableMonths:[b.month]};throw Error('unexpected mutation');}},
+  SMD1Transport:{pending:()=>pending,call:async(p,b)=>{trace.push(p);if(p==='/api/session')return {role,memberId:'TEST-MEMBER'}; if(p==='/api/schedule/list')return {schedules:parking===null?[]:[row],availableMonths:[b.month]};if(p==='/api/parking/list'){assert.equal(b.practiceId,parkingId);return {practiceId:parkingId,practices:[{...row,revision:1,confirmed:0,open:true}],requests:[]};}throw Error('unexpected mutation');}},
   SMStageUX:{isBusy:()=>false,showError:async e=>errors.push(e.message)},SMD1LocalUI:{scheduleShareReady(){},schedule(){},bindScheduleShare(){}}};
- vm.runInNewContext(script,{window:w,document,Option:Opt,Intl,Date,console});
+ class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2027-01-07T00:00:00Z']));}}
+ vm.runInNewContext(script,{window:w,document,Option:Opt,Intl,Date:FixedDate,console});
  await new Promise(setImmediate);
  if(role!=='admin'||pending){
   assert.equal(ents.scheduleAdd.disabled,true);assert.equal(ents.scheduleEditDialog.open,false);return;
@@ -100,14 +103,32 @@ async function scheduleDom(html,script,{role='admin',pending=false}={}){
  assert.equal(ents.scheduleEditDialog.open,true,JSON.stringify(errors));
  assert.equal(ents.scheduleEditTitle.textContent,'日程の追加');
  assert.equal(ents.scheduleEditSubmit.disabled,false);
+ const all=e=>typeof e==='object'&&e?[e,...(e.children||[]).flatMap(all)]:[];
+ let selected=all(ents.scheduleGui).filter(x=>x.attrs?.['aria-pressed']==='true');
+ assert.ok(selected.some(b=>b.textContent==='7')&&selected.some(b=>b.textContent==='4時間')&&selected.some(b=>b.textContent==='曽谷公民館'));
+ all(ents.scheduleGui).find(x=>x.textContent==='2時間').events.click();
+ assert.equal(all(ents.scheduleGui).find(x=>x.textContent==='2時間').attrs['aria-pressed'],'true');
+ assert.equal(all(ents.scheduleGui).find(x=>x.textContent==='4時間').attrs['aria-pressed'],'false');
  ents.scheduleEditCancel.events.click();assert.equal(ents.scheduleEditDialog.open,false);
- assert.deepEqual(trace,['/api/session','/api/schedule/list']);
+ if(parking!==null){
+  const b=all(ents.scheduleList).find(n=>n.textContent==='駐車場');assert.equal(b?.disabled,false);
+  b.events.click();await new Promise(setImmediate);
+  assert.equal(ents.parkingDialog.open,true);assert.equal(ents.scheduleEditDialog.open,false);
+  const page=all(ents.parkingRequests);
+  assert.ok(page.some(x=>x.textContent==='受付設定'));
+  if(parking)assert.ok(page.some(x=>x.textContent==='希望者：0名　選択：0名'));
+  else assert.match(ents.parkingStatus.textContent,/受け付けていません/);
+  ents.parkingClose.events.click();assert.equal(ents.parkingDialog.open,false);
+ }
+ assert.deepEqual(trace,['/api/session','/api/schedule/list',...(parking===true?['/api/parking/list']:[])]);
 }
 
 ;(async()=>{
  const menu=await import('../d1-staging/app-native/miniapp-menu.mjs');
  const result=menu.nextPractice({practices:[{practiceId:'synthetic-A',date:'2027-01-04',startTime:'09:00',endTime:'13:00',place:'架空会場',enabled:true},{practiceId:'synthetic-B',date:'2027-01-04',startTime:'15:00',endTime:'19:00',place:'架空会場',enabled:true}],answers:[]},new Date('2027-01-04T08:00:00+09:00'));
  assert.equal(result.practice?.practiceId,'synthetic-A','choose exact practice, not just date');
- for(const options of [{},{role:'member'},{pending:true}])await scheduleDom(stage['schedule-master.html'],stage['d1-schedule-master.js'],options);
- console.log('Next practice and generated standalone schedule Add/cancel: no writes, admin/pending gates preserved');
+ for(const options of [{},{role:'member'},{pending:true},{parking:true},{parking:false}])await scheduleDom(stage['schedule-master.html'],stage['d1-schedule-master.js'],options);
+ assert.match(stage['d1-sky-premium.css'],/#participantViewCards \.participation-category-stack\{flex-direction:row/);
+ assert.match(stage['d1-sky-premium.css'],/#scheduleEditDialog .schedule-card-editor button\.btn-outline\[aria-pressed="true"\]/);
+ console.log('Schedule selection and dedicated parking panel (ON/OFF): real generated DOM, no write on navigation, admin/pending gates preserved');
 })().catch(error=>{console.error(error);process.exitCode=1;});
