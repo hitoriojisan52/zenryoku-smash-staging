@@ -267,6 +267,7 @@ jobs:
         run: |
           node tests/check-stage-participation-lock-schema.cjs
           node tests/check-stage-parking-history-witness.cjs
+          node tests/check-schedule-edit-draft-witness-1172.mjs
           node --check scripts/app-native-business-stage.cjs
           node tests/check-app-native-build-assets.cjs
           node --check scripts/d1-quota-preflight.cjs
