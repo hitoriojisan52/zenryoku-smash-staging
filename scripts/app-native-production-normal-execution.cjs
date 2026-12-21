@@ -1009,6 +1009,39 @@ async function proveParticipationLockContinuity({get,fetcher,token,scope,approve
  if(log.requestedJobId!==v.jobId)fail('PARTICIPATION_LOCK_V20_EVIDENCE');
  verifyParticipationLockV20Log(log.content,{start:js,end:je});
 }
+// #1172: the completed schema receipt is evidence only. Existing lock
+// evidence, exact current owner release approval, and all other gates remain.
+const parkingReleaseCatalog=require('./app-native-production-parking-release-catalog.cjs');
+function parkingReleaseScopeMatches(p,operation){
+ const w=parkingReleaseCatalog.addition;
+ const a=require('./app-native-production-receipt-schema-execution.cjs').parking.scopeFor(w.revision,w.runNumber);
+ return ['v16_ordinary','v16_ordinary_rollback'].includes(operation)&&p?.activeNumber===a.activeVersion&&p.priorRevision===a.activeRevision&&
+  p.priorVersionHash===a.activeVersionHash&&p.priorDeploymentHash===a.activeDeploymentHash&&p.targetHash===a.targetHash&&
+  p.participationLockSchemaDigest===a.beforeDigest&&p.parkingSchemaDigest===a.afterDigest&&p.parkingSchemaRunId===w.runId&&p.parkingSchemaJobId===w.jobId;
+}
+function verifyParkingReleaseLog(log){
+ const bad=()=>fail('PARKING_RELEASE_SCHEMA_LOG');
+ if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024)bad();
+ const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
+ const indexes=p=>lines.flatMap((l,i)=>l.startsWith(p+' ')?[i]:[]);
+ const prefix='PRODUCTION_PARKING_SCHEMA_PHASE ',result='PRODUCTION_PARKING_SCHEMA_RESULT';
+ const order=[prefix+'RECOVERY_POINT_VERIFIED',prefix+'DDL_INTENT',prefix+'DDL_ACK_NOT_FINAL',result].map(indexes);
+ if(order.some((a,i)=>a.length!==1||(i>0&&a[0]<=order[i-1][0]))||indexes(prefix+'STOP').length)bad();
+ try{return parkingReleaseCatalog.verifyProductionParkingAdditionResult(entryLogJson(lines[order[3][0]].slice(result.length+1)))}catch{bad()}
+}
+async function proveParkingReleaseSchema({get,fetcher,token,scope,approved,runId}){
+ const w=parkingReleaseCatalog.addition,currentFailure=()=>fail('PARKING_RELEASE_SCHEMA_EVIDENCE');
+ const a=await get('/actions/runs/'+w.runId,'PARKING_RELEASE_SCHEMA_RUN');
+ const b=await get('/actions/jobs/'+w.jobId,'PARKING_RELEASE_SCHEMA_JOB');
+ const at=Date.parse(a?.created_at),js=Date.parse(b?.started_at),je=Date.parse(b?.completed_at),end=Date.parse(a?.updated_at);
+ if(a?.id!==w.runId||w.runId===runId||a.workflow_id!==w.workflowId||a.run_number!==w.runNumber||a.run_attempt!==1||
+  a.head_sha!==w.revision||a.head_branch!=='main'||a.event!=='workflow_dispatch'||![participationLockWorkflow,participationLockWorkflow+'@main',participationLockWorkflow+'@refs/heads/main'].includes(a.path)||
+  a.status!=='completed'||a.conclusion!=='success'||a.actor?.id!==ownerId||a.triggering_actor?.id!==ownerId||a.repository?.id!==repositoryId||a.head_repository?.id!==repositoryId||
+  b?.id!==w.jobId||b.run_id!==w.runId||(b.run_attempt!==undefined&&b.run_attempt!==1)||b.name!=='prepare_parking_schema'||b.head_sha!==w.revision||
+  b.status!=='completed'||b.conclusion!=='success'||![at,js,je,end,approved].every(Number.isFinite)||!(at<=js&&js<=je&&je<=end&&end<=approved))currentFailure();
+ const log=await readPublicPushStageLog({fetcher,token,jobId:w.jobId});
+ if(log.requestedJobId!==w.jobId||verifyParkingReleaseLog(log.content)!==scope.parkingSchemaDigest)currentFailure();
+}
 async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={},publicMode,v14Operation,connected=false){
  if(connected?v14MatchOperation(event)!==v14Operation:(v14MatchOperation(event)||entryPublicMode(event)||publicOrdinaryMode(event)!==publicMode))fail('ORDINARY_MODE');
  const rev=env?.GITHUB_SHA,runId=Number(env?.GITHUB_RUN_ID),runNumber=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
@@ -1060,12 +1093,21 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     }
    }
    const lockFields=['participationLockSchemaRunId','participationLockSchemaJobId','participationLockSchemaDigest'];
-   const lockContinuity=participationLockContinuityMatches(p,v14Operation);
+   const parkingScope=publicMode&&connected&&parkingReleaseScopeMatches(p,v14Operation);
+   // Rollback of this exact successor restores V22 code, not the old
+   // catalog. The existing separately approved rollback proof stays required.
+   const lockContinuity=participationLockContinuityMatches(p,v14Operation)||
+    (parkingScope&&v14Operation==='v16_ordinary_rollback'&&participationLockContinuityMatches(p,'v16_ordinary'));
    if(lockFields.some(k=>Object.hasOwn(p,k))){
     if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||(!participationLockScopeMatches(p)&&!lockContinuity)||
       !pos(p.participationLockSchemaRunId)||!pos(p.participationLockSchemaJobId))
      fail('PARTICIPATION_LOCK_SCHEMA_SCOPE');
     for(const k of lockFields)approvalScope[k]=p[k];
+   }
+   const parkingFields=['parkingSchemaRunId','parkingSchemaJobId','parkingSchemaDigest'];
+   if(parkingFields.some(k=>Object.hasOwn(p,k))){
+    if(!parkingScope||!lockContinuity)fail('PARKING_RELEASE_SCHEMA_SCOPE');
+    for(const k of parkingFields)approvalScope[k]=p[k];
    }
    const nrPurpose=publicMode?publicNrPurpose(p,approvalScope,v14Operation,connected):null;
    if(nrPurpose?.entryRetain&&((event.inputs.entry_line_catalog!==undefined&&event.inputs.entry_line_catalog!=='none')||(event.inputs.entry_recovery!==undefined&&event.inputs.entry_recovery!=='false')))fail('ENTRY_ORDINARY_MODE');
@@ -1087,6 +1129,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    if(publicMode){const prod=await get('/branches/production','PUBLIC_PRODUCTION_REF');if(prod?.commit?.sha!==p.previousProductionRevision||(nrPurpose?.prechangeResume||nrPurpose?.recovery53||nrPurpose?.entryRetain)&&prod.protected!==true)fail('PUBLIC_PRODUCTION_CHANGED');}
    if(connected&&!pin)await verifyV14MatchWorkflowGate(get,runId,rev);
    if(!pin&&approvalScope.participationLockSchemaDigest)await (lockContinuity?proveParticipationLockContinuity:proveParticipationLockSchemaRelease)({get,fetcher,token:env.GITHUB_TOKEN,scope:approvalScope,approved,runId});
+   if(!pin&&approvalScope.parkingSchemaDigest)await proveParkingReleaseSchema({get,fetcher,token:env.GITHUB_TOKEN,scope:approvalScope,approved,runId});
    if(v14Operation==='v16_recover'&&!pin)await verifyRetained1121Source({get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,runNumber});
    let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null,lateWitness,lateSourceRunEndedAt,retainResumeWitness;
    if(is1121ResumeOperation(v14Operation)&&!pin){
@@ -1444,7 +1487,7 @@ function v14MatchRuntimePins(w,targetHash=w.targetHash){
  return {targetHash,sourceRevision:w.priorRevision,activeVersionHash:w.priorVersionHash,activeDeploymentHash:w.priorDeploymentHash,
   packageDigest:w.priorPackageDigest,assetDigest:w.assetDigest,activeNumber:w.activeNumber,versionCount:w.versionCount,deploymentCount:w.deploymentCount,
   priorTagPrefix:w.priorTagPrefix,nrRefreshTransition:'retain',entryReleaseTransition:'retain',
-  ...(w.participationLockSchemaDigest!==undefined?{participationLockSchemaDigest:w.participationLockSchemaDigest}:{})};
+  ...(w.participationLockSchemaDigest!==undefined?{participationLockSchemaDigest:w.participationLockSchemaDigest}:{}),...(w.parkingSchemaDigest!==undefined?{parkingSchemaDigest:w.parkingSchemaDigest}:{})};
 }
 async function runOfflineV14MatchUpdate({authorize,assertExclusive,...options}={}){
  const authority=publicOrdinaryAuthorizations.get(authorize);
@@ -2591,7 +2634,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  if(await verifyNormalReceiptCompatibility({input,seed:env.ZS_APP_PROD_KEY_SEED,report:name=>report(name,{})})!==true)fail('RECEIPT_COMPATIBILITY');
  await authorize();
  report('NORMAL_RECEIPT_COMPATIBILITY_VERIFIED',{protocol:2,probes:3});
- const pins={targetHash:targetCommitment({accountId:account,workerId,databaseId:target.databaseId}),sourceRevision:pin.priorRevision,activeVersionHash:pin.priorVersionHash,activeDeploymentHash:pin.priorDeploymentHash,packageDigest:pin.priorPackageDigest,assetDigest:pin.assetDigest,activeNumber:pin.activeNumber,versionCount:pin.versionCount,deploymentCount:pin.deploymentCount,priorTagPrefix:pin.priorTagPrefix,nrRefreshTransition:pin.nrRefreshTransition,...(pin.approvalScope?.participationLockSchemaDigest?{participationLockSchemaDigest:pin.approvalScope.participationLockSchemaDigest}:{}),...(retain?{entryReleaseTransition:'retain'}:{})};
+ const pins={targetHash:targetCommitment({accountId:account,workerId,databaseId:target.databaseId}),sourceRevision:pin.priorRevision,activeVersionHash:pin.priorVersionHash,activeDeploymentHash:pin.priorDeploymentHash,packageDigest:pin.priorPackageDigest,assetDigest:pin.assetDigest,activeNumber:pin.activeNumber,versionCount:pin.versionCount,deploymentCount:pin.deploymentCount,priorTagPrefix:pin.priorTagPrefix,nrRefreshTransition:pin.nrRefreshTransition,...(pin.approvalScope?.participationLockSchemaDigest?{participationLockSchemaDigest:pin.approvalScope.participationLockSchemaDigest}:{}),...(pin.approvalScope?.parkingSchemaDigest?{parkingSchemaDigest:pin.approvalScope.parkingSchemaDigest}:{}),...(retain?{entryReleaseTransition:'retain'}:{})};
  // Approved HEAD/tree only. Build tool receives no production credentials.
  let pack;
  if(!pin.nrRecovery&&!pin.resume57&&!restoring&&!matchRollback&&!retainedV16&&!resume1121){
@@ -2630,14 +2673,15 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   const schemaPlan=entryMode?require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan():require('./app-native-production-receipt-schema.cjs').productionReceiptSchemaPlan();
   const sampleCheck=(entry1121||retain1121)&&!matchRollback&&['BEFORE','UPLOADED','V16_RETAINED_BEFORE'].includes(phase);
   const sampleTools=sampleCheck?require('./app-native-production-1121.cjs'):null;
-  const body=JSON.stringify({batch:[schemaPlan.query,...(sampleCheck?[sampleTools.sampleCatalogQuery]:[])]});
+  const releaseSchema=pin.approvalScope?.participationLockSchemaDigest?parkingReleaseCatalog.selectProductionParkingReleaseCatalog(pin.approvalScope):null;
+  const body=JSON.stringify({batch:[releaseSchema?.query??schemaPlan.query,...(sampleCheck?[sampleTools.sampleCatalogQuery]:[])]});
   rate.before();
   const r=await transport(prefix+'d1/database/'+target.databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body,signal:AbortSignal.timeout(20000)});
   mutationRate(r.headers,pre,report,2);rate.afterMutation({headers:r.headers,status:r.status,globalName:pre.name});
   const b=await r.json();
   if(sampleCheck){const s=sampleTools.verifySampleCatalog(b);rowsRead+=s.rowsRead;report('ENTRY_1121_SAMPLE_CATALOG_VERIFIED',{scanned:s.scanned,slots:s.slots,staticSlots:s.staticSlots,selectable:s.selectable,rowsRead:s.rowsRead});}
   const catalog=sampleCheck?{...b,result:[b.result[0]]}:b;
-  const v=(pin.approvalScope?.participationLockSchemaDigest?require('./app-native-production-participation-lock-schema.cjs').verifyParticipationLockCatalog:
+  const v=(releaseSchema?releaseSchema.verify:
    entryMode?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema:require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema)(catalog);rowsRead+=v.rowsRead;
   confirmBracket(pre,await fresh(),report);
   return catalog;
@@ -3468,4 +3512,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
 module.exports={entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,verifyRetainResumeDeployLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
-Object.assign(module.exports,{v14MatchRuntimePins,participationLockRecoveryWitnessMatches,participationLockScopeMatches,participationLockRepairCompare,participationLockContinuityMatches,verifyParticipationLockV20Log,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
+Object.assign(module.exports,{parkingReleaseScopeMatches,verifyParkingReleaseLog,v14MatchRuntimePins,participationLockRecoveryWitnessMatches,participationLockScopeMatches,participationLockRepairCompare,participationLockContinuityMatches,verifyParticipationLockV20Log,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});
