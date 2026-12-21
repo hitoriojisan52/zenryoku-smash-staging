@@ -44,7 +44,7 @@ for(const [mutation,reason] of [
  ["UPDATE operation_audit SET result_json='{}' WHERE rowid=3",'RECEIPT'],
  ["UPDATE operation_audit SET actor_member_id='UNAUTHENTICATED' WHERE rowid=3",'RECEIPT'],
  ["UPDATE operation_audit SET target_id='PR-OTHER-TEST01' WHERE rowid=3",'RECEIPT'],
- ["UPDATE operation_audit SET operation='parking.set-open' WHERE rowid=3",'RECEIPT'],
+ ["UPDATE operation_audit SET operation='parking.unknown' WHERE rowid=3",'RECEIPT'],
  ["INSERT INTO operation_audit SELECT 'TEST-UNRELATED-CFG-01',operation,actor_member_id,'PR-OTHER-TEST01',timestamp_raw,result_json FROM operation_audit WHERE rowid=3",'AUDIT_COVERAGE'],
  ["INSERT INTO operation_audit SELECT operation_id,operation,actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE rowid=3",'HISTORY_BOUND_OR_DUPLICATE'],
  ['INSERT INTO practice_parking_requests VALUES(1)','REQUESTS_OR_SNAPSHOT'],
@@ -134,3 +134,30 @@ write.run(c1,'parking.configure',actor,fixture.ID,at,JSON.stringify({requestHash
 db.exec('UPDATE practices SET version=5,participation_locked=1');
 assert.deepEqual(fixed(),{tables:['practices'],configureThrough:5});
 console.log('Verified signed participant-lock records with continuous fixture versions and unchanged strict rejection');
+
+ // Only authenticated reception toggles with zero parking requests/confirmed state may pass.
+const staged=()=>verifyRehearsalSnapshot(read(rehearsalSql),key,seed);
+const scopeFixture=(op,opId,fields,parts)=>write.run(opId,op,actor,fixture.ID,at,JSON.stringify({requestHash:hash(parts),response:{practiceId:fixture.ID,...fields}}));
+const onId='TEST-PARKING-FIXTURE-ON01',closeId='TEST-PARKING-RECEPTION-CLOSE',openId='TEST-PARKING-RECEPTION-OPEN';
+scopeFixture('parking.configure',onId,{action:'configure',enabled:true,operationId:onId},['parking.configure',actor,fixture.ID,5,true]);
+scopeFixture('parking.set-open',closeId,{action:'set-open',operationId:closeId},['parking.set-open',actor,fixture.ID,3,false]);
+db.exec('UPDATE practices SET version=6,parking_enabled=1,parking_open=0,parking_revision=4');
+assert.equal(staged().verified,1);
+scopeFixture('parking.set-open',openId,{action:'set-open',operationId:openId},['parking.set-open',actor,fixture.ID,4,true]);
+db.exec('UPDATE practices SET parking_open=1,parking_revision=5');
+assert.equal(staged().verified,1);
+for(const [sql,expected] of [
+ [`UPDATE operation_audit SET result_json=json_set(result_json,'$.requestHash','bad') WHERE operation_id='${closeId}'`,/_RECEPTION_PROOF$/],
+ [`UPDATE operation_audit SET operation='parking.unknown' WHERE operation_id='${closeId}'`,/_FIXTURE_CHAIN$/],
+ ['UPDATE practices SET parking_revision=4',/_STATE_MISMATCH$/],
+ ['UPDATE practices SET parking_open=0',/_STATE_MISMATCH$/],
+ ['UPDATE practices SET parking_confirmed=1',/_PARKING_STATUS$/],
+ ['INSERT INTO practice_parking_requests VALUES(1)',/_REQUESTS_OR_SNAPSHOT$/],
+ [`UPDATE operation_audit SET operation='parking.confirm' WHERE operation_id='${closeId}'`,/_FIXTURE_CHAIN$/],
+ [`UPDATE operation_audit SET timestamp_raw='2026-12-19T08:00:00.000Z' WHERE operation_id='${openId}'`,/_RECEPTION_SCOPE$/],
+ [`UPDATE operation_audit SET result_json=json_set(result_json,'$.response.operationId','wrong') WHERE operation_id='${openId}'`,/_RECEPTION_RECEIPT$/],
+]){
+ db.exec('SAVEPOINT reception_proof');
+ try{db.exec(sql);assert.throws(staged,expected);}finally{db.exec('ROLLBACK TO reception_proof; RELEASE reception_proof');}
+}
+console.log('Authenticated reception history replay: closure, reopening and strict rejection controls');

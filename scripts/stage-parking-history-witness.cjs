@@ -18,6 +18,7 @@ const rehearsalSql=`SELECT (SELECT COUNT(*) FROM practice_parking_requests) AS r
     WHERE a.target_id=p.practice_id AND (a.operation='schedule.add' OR a.operation LIKE 'parking.%' OR (a.operation='schedule.edit' AND json_valid(a.result_json) AND json_type(a.result_json,'$.editWitness') IS NOT NULL) OR (p.practice_id='${fixture.ID}' AND a.operation IN ('${fixture.TYPE}','schedule.auto','schedule.confirm','schedule.edit','schedule.participation-lock'))) ORDER BY a.rowid LIMIT ${maxOperations+1})), '[]') audits
  FROM practices p WHERE ${active} ORDER BY p.practice_id LIMIT ${maxRows+1})), '[]') AS states`;
 const opId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
+const validTime=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
 const actorId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
 function verifyRehearsalSnapshot(rows,key,stageSeed){
  // Only fixed categories; never attach row values, counts, receipts or key material.
@@ -34,10 +35,10 @@ function verifyRehearsalSnapshot(rows,key,stageSeed){
  };
  let states;try{states=JSON.parse(row.states);}catch{fail('SNAPSHOT');}
  if(!Array.isArray(states)||states.length!==row.modified||new Set(states.map(p=>p?.id)).size!==states.length)fail('SNAPSHOT');
- let totalConfigs=0;
+ let totalVerifiedParkingOps=0;
  for(const p of states){
   if(!p||!/^PR-[A-Za-z0-9_-]{8,96}$/.test(p.id))fail('PRACTICE_ID_FORMAT');
-  if(![0,1].includes(p.enabled)||p.open!==p.enabled||p.confirmed!==0)fail('PARKING_STATUS');
+  if(![0,1].includes(p.enabled)||![0,1].includes(p.open)||p.open>p.enabled||p.confirmed!==0)fail('PARKING_STATUS');
   if(!Number.isSafeInteger(p.version)||!Number.isSafeInteger(p.revision)||p.revision<0)fail('PRACTICE_REVISION_FORMAT');
   if(!Array.isArray(p.ops))fail('HISTORY_FORMAT');
   const fixtureCreated=p.id===fixture.ID&&p.ops[0]?.op===fixture.TYPE;
@@ -68,12 +69,16 @@ function verifyRehearsalSnapshot(rows,key,stageSeed){
    originAttrs=w.before;
   }
   const configCount=p.ops.filter(a=>a?.op==='parking.configure').length;
+  const receptionCount=p.ops.filter(a=>a?.op==='parking.set-open').length;
+  // Do not admit any other parking operations. Only proved reception changes may explain closed status.
+  if(!receptionCount&&p.open!==p.enabled)fail('PARKING_STATUS');
+  if(receptionCount&&(p.published!==1||!opId(p.publishId)||p.ops.some((op,i)=>!validTime(op?.at)||(i>0&&op.at<p.ops[i-1].at))))fail('RECEPTION_SCOPE');
+  let open=0,receptions=0;
   if(p.version-configCount-publishedEdits.size<1)fail('PRACTICE_REVISION_RANGE');
   let start=0,fixtureVersions=null,ops=p.ops;
   if(fixtureCreated){
    const [origin]=p.ops;
    if(typeof stageSeed!=='string'||stageSeed.length<43||origin.id!==fixture.OP||origin.actor!==null)fail('FIXTURE_ORIGIN');
-   const validTime=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
    const parse=a=>{try{return typeof a?.receipt==='string'&&a.receipt.length<=4096?JSON.parse(a.receipt):null;}catch{return null;}};
    const admin=a=>actorId(a?.actor)&&/^U[0-9a-f]{32}$/i.test(a.subject);
    const created=parse(origin);
@@ -83,10 +88,11 @@ function verifyRehearsalSnapshot(rows,key,stageSeed){
    // The fixture starts at version 1. Every admitted operation changes it once.
    const locks=p.ops.filter(a=>a?.op==='schedule.participation-lock');
    ops=p.ops.filter(a=>a?.op!=='schedule.participation-lock');
-   fixtureVersions=new Map(p.ops.map((op,i)=>[op,i]));
+   let version=0;
+   fixtureVersions=new Map(p.ops.map(op=>{const entry=[op,version];if(op?.op!=='parking.set-open')version++;return entry;}));
    const hasEdit=ops[1]?.op==='schedule.edit',publishIndex=hasEdit?2:1;
    const published=ops[publishIndex],v=fixtureVersions.get(published),record=parse(published);
-   if(p.published!==1||p.version!==p.ops.length||ops.length!==publishIndex+1+configCount+publishedEdits.size||!published)fail('FIXTURE_CHAIN');
+   if(p.published!==1||p.version!==p.ops.length-receptionCount||ops.length!==publishIndex+1+configCount+publishedEdits.size+receptionCount||!published)fail('FIXTURE_CHAIN');
    if(locks.length){
     if(![0,1].includes(p.locked)||p.ops.some((a,i)=>!validTime(a?.at)||(i&&a.at<p.ops[i-1].at)))fail('FIXTURE_LOCK');
     let locked=0;
@@ -106,7 +112,7 @@ function verifyRehearsalSnapshot(rows,key,stageSeed){
        r.response?.practiceId!==p.id||r.response?.action!=='edit'||r.response?.version!==n+1)fail('FIXTURE_EDIT');
     const unchanged=verify(parts,r.requestHash),off=verify([...parts,{parkingEnabled:false}],r.requestHash),on=verify([...parts,{parkingEnabled:true}],r.requestHash);
     if(!unchanged&&!off&&!on)fail('FIXTURE_EDIT');
-    initial=changes=+on;
+    initial=open=changes=+on;
    }else if(originAttrs.date!==created.response.date||originAttrs.place!==fixture.PLACE||originAttrs.remark!==fixture.MEMO||
             originAttrs.startTime!=='13:00'||originAttrs.endTime!=='16:00'||originAttrs.hours!==3)fail('FIXTURE_ATTRIBUTES');
    const autoId='AUTO-'+crypto.createHash('sha256').update('schedule.auto|'+p.id+'|'+v).digest('hex');
@@ -134,25 +140,33 @@ function verifyRehearsalSnapshot(rows,key,stageSeed){
     // Validate the existing signed receipt against the current schedule snapshot.
     const unsigned=verify(parts,receipt.requestHash),off=verify([...parts,{parkingEnabled:false}],receipt.requestHash),on=verify([...parts,{parkingEnabled:true}],receipt.requestHash);
     if(!unsigned&&!off&&!on)fail('RECEIPT');
-    initial=+on;
+    initial=open=+on;
    }else if(a.op==='parking.configure'){
     if(response.action!=='configure'||response.operationId!==a.id||typeof response.enabled!=='boolean'||
        !verify([a.op,a.actor,p.id,(fixtureCreated?fixtureVersions.get(a):p.version-configCount-publishedEdits.size+configs+edits),response.enabled],receipt.requestHash))fail('RECEIPT');
     configs++;
-    if(initial!==+response.enabled)changes++;
+    if(initial!==+response.enabled){changes++;open=+response.enabled;}
     initial=+response.enabled;
+   }else if(a.op==='parking.set-open'){
+    // The existing request signature binds actor, day, prior parking revision and the boolean.
+    // Verify both allowed booleans using the supported scheme; the receipt omits this field.
+    if(initial!==1||response.action!=='set-open'||response.operationId!==a.id)fail('RECEPTION_RECEIPT');
+    const before=[a.op,a.actor,p.id,changes];
+    const closing=verify([...before,false],receipt.requestHash),opening=verify([...before,true],receipt.requestHash);
+    if(closing===opening)fail('RECEPTION_PROOF');
+    open=+opening;receptions++;changes++;
    }else if(publishedEdits.has(a)){
     const w=publishedEdits.get(a);
     const expected=fixtureCreated?fixtureVersions.get(a):p.version-configCount-publishedEdits.size+configs+edits;
     if(w.expectedVersion!==expected||+w.before.parkingEnabled!==initial)fail('PUBLISHED_EDIT');
-    changes+=Number(w.before.parkingEnabled!==w.after.parkingEnabled);
+    if(w.before.parkingEnabled!==w.after.parkingEnabled){changes++;open=+w.after.parkingEnabled;}
     initial=+w.after.parkingEnabled;edits++;
    }else fail('RECEIPT');
   }
-  if(configs!==configCount||edits!==publishedEdits.size||changes!==p.revision||initial!==p.enabled)fail('STATE_MISMATCH');
-  totalConfigs+=configs;
+  if(configs!==configCount||receptions!==receptionCount||edits!==publishedEdits.size||changes!==p.revision||initial!==p.enabled||open!==p.open)fail('STATE_MISMATCH');
+  totalVerifiedParkingOps+=configs+receptions;
  }
- if(totalConfigs!==row.parking_operations)fail('AUDIT_COVERAGE');
- return {verified:states.length,configureThrough:totalConfigs?row.audit_cursor:0};
+ if(totalVerifiedParkingOps!==row.parking_operations)fail('AUDIT_COVERAGE');
+ return {verified:states.length,configureThrough:totalVerifiedParkingOps?row.audit_cursor:0};
 }
 module.exports={rehearsalSql,verifyRehearsalSnapshot};
