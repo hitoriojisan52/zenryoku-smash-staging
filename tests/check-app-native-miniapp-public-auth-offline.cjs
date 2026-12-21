@@ -62,6 +62,38 @@ const root=path.resolve(__dirname,'..'), base=path.join(root,'d1-staging/app-nat
   assert.equal((await fixtureFetch(testPage,off)).status,404);
   assert.equal((await fixtureFetch(testPage,liveEnv)).status,200);
   assert.equal((await fixtureFetch(new Request(origin+'/d1-app/liff/'),off)).status,200);
+  // Execute the exact entry source used by the normal bundler before Wrangler.
+  const {renderWorkerEntry}=require('../scripts/app-native-production-normal-package.cjs');
+  const pdfPath='/d1-app/receipt-pdf-6.5.438/build/pdf.mjs';
+  const childOverrides=Object.fromEntries(Object.entries(withMenu.legacyAssets).filter(([k,v])=>standard.legacyAssets[k]!==v));
+  const entrySource=renderWorkerEntry({initialRelease:true,miniappConnection:true,menuAssets:withMenu.miniMenu.assets,childOverrides,
+   assets:standard.legacyAssets,initialOverrides:standard.nrInitialAssetOverrides,tags:standard.nrImageEtags,t:built.target,
+   builtAt:'2026-12-22T00:00:00.000Z',pdf:{manifest:{[pdfPath]:{}}}});
+  const entryPath=path.join(dir,'entry.mjs');fs.writeFileSync(entryPath,entrySource);
+  const {default:entry}=await import(pathToFileURL(entryPath).href);
+  const ctx={waitUntil(){}};
+  assert.equal((await entry.fetch(testPage,{...liveEnv,ZS_APP_PRODUCTION_RELEASE_ENABLED:'false'},ctx)).status,503);
+  assert.equal((await entry.fetch(testPage,{...liveEnv,ZS_APP_PRODUCTION_REVISION:'x'},ctx)).status,503);
+  for(const flag of [undefined,'false','TRUE',true])assert.equal((await entry.fetch(testPage,{...liveEnv,ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:flag},ctx)).status,404);
+  assert.equal((await entry.fetch(testPage,liveEnv,ctx)).status,200);
+  for(const pathName of ['/d1-app/liff/','/d1-app/liff/d1-live-transport.js']){
+   const request=new Request(origin+pathName),prior=await fixtureFetch(request,off);
+   assert.equal(prior.status,200);
+   const normalizeNonce=html=>html.replace(/nonce="[A-Za-z0-9_-]+"/g,'nonce="TEST_NONCE"');
+   const priorBody=normalizeNonce(await prior.text());
+   for(const bindings of [off,liveEnv]){
+    const current=await entry.fetch(request,bindings,ctx);
+    assert.equal(current.status,prior.status);
+    assert.equal(current.headers.get('referrer-policy'),prior.headers.get('referrer-policy'));
+    assert.equal(normalizeNonce(await current.text()),priorBody);
+   }
+  }
+  const pdfRequest=new Request(origin+pdfPath);let pdfCalls=0;
+  const pdfEnv={...liveEnv,APP_NATIVE_PDF_ASSETS:{fetch:async()=>{pdfCalls++;return new Response('synthetic-pdf');}}};
+  assert.equal(await (await entry.fetch(pdfRequest,pdfEnv,ctx)).text(),'synthetic-pdf');
+  assert.equal((await entry.fetch(new Request(origin+pdfPath+'?extra=1'),pdfEnv,ctx)).status,503);
+  assert.equal(pdfCalls,1);
+
   const when=new Date('2026-12-22T00:00:00Z'), now=when.getTime()/1000;
   const fetchImpl=async(url,opts)=>{
    provider++;const u=new URL(url); assert.equal(u.origin,'https://api.line.me');
