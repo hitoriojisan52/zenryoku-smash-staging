@@ -28,7 +28,7 @@ function assertMain(sha){
  const git=(...a)=>execFileSync('git',a,{encoding:'utf8',maxBuffer:65536,timeout:15000}).trim();
  if(git('rev-parse','HEAD')!==sha||git('rev-parse','HEAD^')!==PARENT||git('ls-remote','origin','refs/heads/main')!==sha+'\trefs/heads/main')fail('MAIN_MOVED');
  const changed=git('diff','--name-only','HEAD^','HEAD').split('\n').sort();
- if(json(changed)!==json(['.github/workflows/stage-v8-encrypted-backup-once.yml','scripts/stage-v8-encrypted-backup-once.cjs','tests/check-stage-v8-encrypted-backup-once.cjs'].sort()))fail('DIFF_SCOPE');
+ if(json(changed)!==json(['.github/workflows/stage-v8-encrypted-backup-once.yml','docs/ACTIVE_TASK.md','scripts/stage-v8-encrypted-backup-once.cjs','tests/check-stage-v8-encrypted-backup-once.cjs'].sort()))fail('DIFF_SCOPE');
  for(const p of ['scripts/stage-parking-history-witness.cjs','scripts/app-native-match-fixture.cjs','scripts/d1-quota-preflight.cjs','scripts/stage-parking-recovery-evidence-once.cjs'])if(git('rev-parse',PARENT+':'+p)!==git('hash-object',p))fail('WITNESS_MOVED');
 }
 const schemaSql="SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE substr(name,1,7)<>'sqlite_' AND name<>'_cf_KV' ORDER BY type,name";
