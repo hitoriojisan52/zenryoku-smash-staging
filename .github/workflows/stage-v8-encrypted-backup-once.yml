@@ -23,7 +23,7 @@ jobs:
       - run: node tests/check-stage-v8-encrypted-backup-once.cjs
   backup:
     needs: offline
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.before == 'b641688997fbd06fe22d677b29c7f93ca3581062' && startsWith(github.event.head_commit.message, '#1172 approved encrypted stage backup preflight fix once')
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.before == 'f0565d32f3bca70e8d07105eb138594bb552da35' && startsWith(github.event.head_commit.message, '#1172 approved encrypted stage backup capacity once')
     environment: app-native-business-stage
     concurrency:
       group: app-native-business-stage
@@ -38,7 +38,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/stage-v8-encrypted-backup-once.cjs
+      - id: seal
+        run: node scripts/stage-v8-encrypted-backup-once.cjs
         env:
           ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
           ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
@@ -48,11 +49,228 @@ jobs:
           ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
           ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
-      - name: Upload authenticated ciphertext only
+      - name: Upload encrypted part 001 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 1
         uses: actions/upload-artifact@v4
         with:
-          name: zs-stage-backup-v8-encrypted
-          path: ${{ runner.temp }}/zs-stage-backup-v8.enc.json
+          name: zs-stage-backup-v8-001
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-001.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 002 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-002
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-002.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 003 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-003
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-003.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 004 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-004
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-004.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 005 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-005
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-005.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 006 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 6
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-006
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-006.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 007 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 7
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-007
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-007.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 008 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 8
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-008
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-008.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 009 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 9
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-009
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-009.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 010 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 10
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-010
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-010.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 011 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 11
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-011
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-011.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 012 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 12
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-012
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-012.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 013 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 13
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-013
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-013.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 014 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 14
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-014
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-014.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 015 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 15
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-015
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-015.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 016 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 16
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-016
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-016.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 017 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 17
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-017
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-017.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 018 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 18
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-018
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-018.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 019 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 19
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-019
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-019.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 020 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 20
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-020
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-020.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 021 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 21
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-021
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-021.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 022 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-022
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-022.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 023 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 23
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-023
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-023.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 024 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 24
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-024
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-024.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Upload encrypted part 025 only
+        if: success() && steps.seal.outputs.parts != '' && fromJSON(steps.seal.outputs.parts) >= 25
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-025
+          path: ${{ runner.temp }}/zs-stage-backup-v8-parts/zs-stage-backup-v8-part-025.enc.json
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
