@@ -12,6 +12,26 @@ require('./check-miniapp-menu-return.cjs');
  await import('./check-miniapp-menu.mjs');
  await require('./check-miniapp-menu-client-diagnostic.cjs')();
  await import('./check-stage-practice-reward-schedule.mjs');
+ // #1172: valid post-auto participation locks must explain each version,
+ // not relax the publication or ledger witness. No reads for exact legacy version.
+ {
+  const crypto=require('node:crypto'),key='a'.repeat(64),id='PR-synthetic-lock',subject='U'+'1'.repeat(32),actor='member-1';
+  const sign=parts=>crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest('hex');
+  const op='AUTO-'+crypto.createHash('sha256').update('schedule.auto|'+id+'|1').digest('hex');
+  const rec={requestHash:sign(['schedule.auto',id,1]),expectedVersion:1,response:{practiceId:id,action:'auto_confirm',version:2,ledgerCreated:true}};
+  const x={practice_id:id,practice_date:'2026-12-21',ledger_date:'2026-12-21',version:4,participation_locked:0,enabled:1,actor_member_id:null,created_by_member_id:null,publish_operation_id:op,operation_id:op,kind:'practice',result_json:JSON.stringify(rec),audit_rowid:10,timestamp_raw:'2026-12-21T00:00:00.000Z'};
+  const mk=(v,locked,rowid)=>({audit_rowid:rowid,operation_id:'synthetic-lock-'+rowid,operation:'schedule.participation-lock',actor_member_id:actor,subject,target_id:id,timestamp_raw:'2026-12-21T00:00:01.000Z',result_json:JSON.stringify({requestHash:sign(['schedule.participation-lock',subject,id,v,locked]),expectedVersion:v,response:{practiceId:id,action:'participation-lock',version:v+1,participationLocked:locked}})});
+  const rows=[mk(2,true,11),mk(3,false,12)],verify=(v=x,a=rows,k=key)=>d.verifyCurrentAutoPublication(v,(p,c)=>{assert.equal(p,id);assert.equal(c,10);return a;},k);
+  assert.equal(verify(),true);
+  assert.equal(d.verifyCurrentAutoPublication({...x,version:2},()=>{throw Error('unnecessary read');},null),true);
+  for(const bad of [rows.slice(1),[rows[1],rows[0]],[rows[0],{...rows[1],audit_rowid:11}],[rows[0],{...rows[1],subject:'U'+'2'.repeat(32)}],[rows[0],{...rows[1],operation:'schedule.edit'}],[rows[0],{...rows[1],target_id:'PR-other-id'}],[rows[0],{...rows[1],timestamp_raw:'2026-12-20T00:00:00.000Z'}],[rows[0],{...rows[1],result_json:JSON.stringify({...JSON.parse(rows[1].result_json),requestHash:'0'.repeat(64)})}]])assert.equal(verify(x,bad),false);
+  assert.equal(verify({...x,participation_locked:1}),false);
+  assert.equal(verify({...x,version:5}),false);
+  assert.equal(verify({...x,ledger_date:'2026-12-22'}),false);
+  assert.equal(verify({...x,operation_id:'AUTO-incorrect',publish_operation_id:'AUTO-incorrect'}),false);
+  assert.equal(verify({...x,result_json:JSON.stringify({...rec,requestHash:'0'.repeat(64)})}),false);
+  assert.equal(verify(x,rows,'b'.repeat(64)),false);
+ }
  // #1154: accept only well-formed participation-lock audit receipts.
  {
   const wdb=new DatabaseSync(':memory:');
