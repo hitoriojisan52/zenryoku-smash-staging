@@ -23,7 +23,7 @@ jobs:
       - run: node tests/check-stage-v8-encrypted-backup-once.cjs
   backup:
     needs: offline
-    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.before == '842db5ea258aca3154dc67f8191a92ef6fb150bb' && startsWith(github.event.head_commit.message, '#1172 approved encrypted stage backup once')
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.before == 'b641688997fbd06fe22d677b29c7f93ca3581062' && startsWith(github.event.head_commit.message, '#1172 approved encrypted stage backup preflight fix once')
     environment: app-native-business-stage
     concurrency:
       group: app-native-business-stage
