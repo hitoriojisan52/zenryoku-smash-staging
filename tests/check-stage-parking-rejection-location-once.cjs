@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {classify,guardedSql,readScope}=require('../scripts/stage-parking-rejection-location-once.cjs');
+const who='DO_NOT_OUTPUT_THIS';
+const row={requests:0,parking_operations:0,audit_cursor:1,modified:1,states:JSON.stringify([{id:'PR-fixture1234',enabled:1,open:1,confirmed:0,revision:1,version:1,date:'2027-01-01',remark:who,ops:[]}])};
+assert.deepEqual(classify(row,'a'.repeat(45)),{status:'REJECTION',date:'2027-01-01',op:'SCHEDULE_ADD'});
+assert.deepEqual(classify({...row,requests:1},'a'.repeat(45)),{status:'NO_LOCALIZED_REJECTION'});
+assert.deepEqual(classify({...row,states:row.states.replace('2027-01-01',who)},'a'.repeat(45)),{status:'NO_LOCALIZED_REJECTION'});
+assert(!JSON.stringify(classify(row,'a'.repeat(45))).includes(who));
+assert(guardedSql().startsWith('SELECT '));assert(!guardedSql().includes(';'));
+assert.throws(()=>readScope({GITHUB_RUN_ATTEMPT:'2'},{}),/ONE_TIME_SCOPE/);
+console.log('PASS scoped synthetic diagnosis');
