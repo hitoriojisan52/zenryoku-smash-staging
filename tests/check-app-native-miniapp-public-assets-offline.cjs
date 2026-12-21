@@ -34,4 +34,25 @@ for(const [page,search,file] of [['/d1-app/liff/live.html','?screen=ledger','liv
  assert.deepEqual(exercise({page,search,file,ref:origin+home,marker:{...marker,target:page+search}}),{id:'',returned:true,nav:[home]});
  assert.deepEqual(exercise({page,search,file}),{id:'',returned:false,nav:[]});
 }
-console.log('PASS: published asset candidate only; safe profile consent; attendance focus, bounded same-tab return and ordinary fallback');
+const profile='/d1-app/liff/my-smash.html', gacha='/d1-app/liff/my-smash-gacha.html';
+const gachaLink=result['my-smash.html'].match(/<a\b[^>]*href="\/d1-app\/liff\/my-smash-gacha\.html"[^>]*>/);
+assert.ok(gachaLink,'MySmash contains the existing local Gacha entry');
+assert.doesNotMatch(assets['my-smash.html'],/referrerpolicy="same-origin"/);
+assert.throws(()=>candidateChildAssets({...assets,"my-smash.html":""}),/SOURCE_DRIFT/);
+function nestedRoundTrip(sameOrigin){
+ const nav=[], storage=new Map([['zs-miniapp-nav-v1',JSON.stringify({...marker,target:profile,openedAt:now-40_000,until:now+60_000})]]);
+ function open(page,file,referrer){
+  const w={location:{origin,pathname:page,search:'',replace:p=>nav.push(p)},document:{referrer,querySelector:()=>null},history:{state:null,replaceState(s){this.state=s}},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}};
+  vm.runInNewContext(result[file].slice(result[file].indexOf(';(function(w)')),{window:w,URL,Date});
+  return w;
+ }
+ // Model the production document's no-referrer default and the link-level exception.
+ const g=open(gacha,'d1-my-smash-gacha.js',sameOrigin&&gachaLink[0].includes('referrerpolicy="same-origin"')?origin+profile:'');
+ const gachaReturned=g.SMMiniMenuReturn();
+ const p=open(profile,'d1-my-smash.js','');
+ const profileReturned=p.SMMiniMenuReturn();
+ return {gachaReturned,profileReturned,nav};
+}
+assert.deepEqual(nestedRoundTrip(true),{gachaReturned:true,profileReturned:true,nav:[profile,home]});
+assert.deepEqual(nestedRoundTrip(false),{gachaReturned:false,profileReturned:false,nav:[]});
+console.log('PASS: published asset candidate only; consent, attendance focus, ordinary fallback and Gacha round trip after 30s');

@@ -42,6 +42,12 @@ function candidateChildAssets(assets){
   out[name]=js+'\n'+installReturn;
   changed.set(name,hash(out[name]));
  }
+ // Keep the referrer on this same-origin hop only, as in stageMenuLegacy;
+ // the existing page-wide no-referrer policy remains in force elsewhere.
+ const profile='my-smash.html', gachaPath='/d1-app/liff/my-smash-gacha.html';
+ out[profile]=replace(assets[profile],
+  '<a class="smash-menu-link" href="'+gachaPath+'">',
+  '<a class="smash-menu-link" referrerpolicy="same-origin" href="'+gachaPath+'">');
  const match='match.js',matchClose="if(!nativeReadOnly()&&new URLSearchParams(location.search).get('from')!=='line')";
  out[match]=replace(assets[match],matchClose,'if(window.SMMiniMenuReturn?.())return;'+matchClose)+'\n'+installReturn;
  changed.set(match,hash(out[match]));
