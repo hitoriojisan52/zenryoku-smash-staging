@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto');
 const fixture=require('./app-native-match-fixture.cjs');
-const maxRows=20,maxOperations=20;
+const maxRows=20,maxOperations=20,draftReceiptLimit=4608;
 const active='p.parking_enabled IS NOT 0 OR p.parking_open IS NOT 0 OR p.parking_confirmed IS NOT 0 OR p.parking_revision IS NOT 0';
 // One bounded snapshot. Never emit IDs, schedule fields, or audit rows.
 const rehearsalSql=`SELECT (SELECT COUNT(*) FROM practice_parking_requests) AS requests,
@@ -25,6 +25,8 @@ const attrs=x=>[x.date,x.place,x.startTime,x.endTime,x.hours,x.remark];
 const validState=x=>x&&typeof x.parkingEnabled==='boolean'&&typeof x.date==='string'&&
  /^\d{4}-\d\d-\d\d$/.test(x.date)&&typeof x.place==='string'&&typeof x.remark==='string'&&
  /^\d\d:\d\d$/.test(x.startTime)&&/^\d\d:\d\d$/.test(x.endTime)&&x.startTime<x.endTime&&[2,3,4].includes(x.hours);
+const exactKeys=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const editStateKeys=['date','place','startTime','endTime','hours','remark','parkingEnabled'];
 const currentAttrs=p=>({date:p.date,place:p.place,startTime:p.start,endTime:p.end,hours:p.hours,remark:p.remark});
 const sameAttrs=(a,b)=>JSON.stringify(attrs(a))===JSON.stringify(attrs(b));
 // Exact forward replay for signed draft-edit evidence; absence or gaps are never backfilled.
@@ -55,7 +57,9 @@ function verifyExactScheduleHistory(p,fixtureCreated,verify,stageSeed,fail){
  const applyParking=value=>{if(value!==enabled){revision++;open=value;}enabled=value;};
  for(const a of ops){
   const r=parseReceipt(a), out=r?.response;
-  if(!a||!opId(a.id)||!validTime(a.at)||a.at<previousAt||typeof a.receipt!=='string'||a.receipt.length>4096||
+  // Only draft.v1 contains both full before and after values at the larger bound.
+  const isDraft=a?.op==='schedule.edit'&&r?.editWitness?.kind==='draft.v1';
+  if(!a||!opId(a.id)||!validTime(a.at)||a.at<previousAt||typeof a.receipt!=='string'||a.receipt.length>(isDraft?draftReceiptLimit:4096)||
      out?.practiceId!==p.id)reject();
   previousAt=a.at;
   const next=out.version===version+1&&r.expectedVersion===version;
@@ -64,6 +68,9 @@ function verifyExactScheduleHistory(p,fixtureCreated,verify,stageSeed,fail){
    if(!admin(a)||!next||out.action!=='edit'||!validState(w?.before)||!validState(w?.after)||
       !sameAttrs(w.before,state)||w.before.parkingEnabled!==enabled)reject();
    const draft=w.kind==='draft.v1';
+   if(draft&&(!exactKeys(r,['requestHash','expectedVersion','response','editWitness'])||
+      !exactKeys(out,['practiceId','action','version'])||!exactKeys(w,['kind','before','after','hash'])||
+      !exactKeys(w.before,editStateKeys)||!exactKeys(w.after,editStateKeys)))reject();
    if(draft?published!==null||Object.hasOwn(w,'confirmedOperationId'):
      Object.hasOwn(w,'kind')||published===null||w.confirmedOperationId!==published||w.before.date!==w.after.date)reject();
    const tuples=[w.before,w.after].flatMap(x=>[...attrs(x),x.parkingEnabled]);

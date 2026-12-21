@@ -44,6 +44,8 @@ function scheduleUpdate(db,sql,n,expectedVersion){
   .bind(n.date,n.place,n.startTime,n.endTime,n.hours,n.remark,...(parking===undefined?[]:[+parking,+parking,+parking,+parking]),n.practiceId,expectedVersion);
 }
 const checked=(db,condition)=>db.prepare("SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('EDIT_GUARD_FAILED','$.ok') END AS eligible");
+// Same bound as the draft.v1 verifier; legacy operation limits are unchanged.
+const draftReceiptLimit=4608;
 const witnessAttrs=x=>[x.date,x.place,x.startTime,x.endTime,x.hours,x.remark,x.parkingEnabled];
 function scheduleEvidence(snapshot,n){
  if(![0,1].includes(snapshot.parking_enabled))deny('unavailable');
@@ -120,11 +122,12 @@ export async function editAppNativeSchedule({db,verifiedLineSubject,body,auditHm
  const [practiceId,version,...existingGuards]=params;
  const exactDraftParams=[practiceId,version,...witnessAttrs(before).slice(0,-1),...(withParking?[+before.parkingEnabled]:[]),...existingGuards];
  const response={practiceId:n.practiceId,action:'edit',version:expectedVersion+1};
+ const receipt=JSON.stringify({requestHash:hash,expectedVersion,response,
+  editWitness:{kind:'draft.v1',before,after,hash:witnessHash}});
+ if(receipt.length>draftReceiptLimit)deny('unavailable');
  const statements=[checked(db,draftGuard(withParking)).bind(...exactDraftParams),
   scheduleUpdate(db,update,n,expectedVersion),checked(db,'changes()=1'),
-  db.prepare(audit).bind(n.operationId,memberId,now.toISOString(),n.practiceId,
-   JSON.stringify({requestHash:hash,expectedVersion,response,
-    editWitness:{kind:'draft.v1',before,after,hash:witnessHash}})),checked(db,'changes()=1')];
+  db.prepare(audit).bind(n.operationId,memberId,now.toISOString(),n.practiceId,receipt),checked(db,'changes()=1')];
  let results;
  try{results=await db.batch(statements);}catch{deny('result_unknown');}
  if(!Array.isArray(results)||results.length!==statements.length||results.some((r,i)=>r?.success!==true||

@@ -79,6 +79,27 @@ for(const s of [
  finally{sqlite.exec('ROLLBACK TO failure_case; RELEASE failure_case');}
 }
 console.log('draft schedule history: signed 2 edits, exact creation and version replay around lock/publish/parking, idempotency, guarded snapshots, atomic rollback, 13 negative cases');
+// Escaping two valid full-length snapshots can exceed the old single-record limit.
+const expandedId='PR-'+'W'.repeat(96),expandedOp='draft-wide-add01',expandedEditOp='draft-wide-edit1';
+const field=(x,limit)=>'A'+String.fromCharCode(x).repeat(limit-2)+'Z';
+const expanded={...add,practiceId:expandedId,operationId:expandedOp,date:'2026-12-30',place:field(1,100),remark:field(2,200)};
+await addAppNativeSchedule(props(expanded));
+const expandedEdit={...expanded,operationId:expandedEditOp,expectedVersion:1,place:field(3,100),remark:field(4,200)};
+assert.equal((await editAppNativeSchedule(props(expandedEdit))).data.version,2);
+const longReceipt=sqlite.prepare('SELECT result_json FROM operation_audit WHERE operation_id=?').get(expandedEditOp).result_json;
+assert(longReceipt.length>4096&&longReceipt.length<=4608);
+assert.equal(read().verified,2);
+sqlite.exec('SAVEPOINT boundary_checks');
+try{
+ sqlite.prepare("UPDATE operation_audit SET result_json=json_set(result_json,'$.extra',?) WHERE operation_id=?").run('unexpected',expandedEditOp);
+ assert.throws(read,/EXACT_SCHEDULE_HISTORY/);
+ sqlite.prepare('UPDATE operation_audit SET result_json=? WHERE operation_id=?').run(longReceipt,expandedEditOp);
+ sqlite.prepare('UPDATE practices SET remark=? WHERE practice_id=?').run('L'.repeat(5000),expandedId);
+ await assert.rejects(editAppNativeSchedule(props({...expandedEdit,expectedVersion:2,operationId:'draft-wide-edit2'})),e=>e.code==='unavailable');
+ assert.equal(sqlite.prepare('SELECT version FROM practices WHERE practice_id=?').get(expandedId).version,2);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE operation_id='draft-wide-edit2'").get().n,0);
+}finally{sqlite.exec('ROLLBACK TO boundary_checks; RELEASE boundary_checks');}
+console.log('draft receipt escaping boundary: authentic long receipt accepted, unknown fields and invalid oversized original rejected');
 // Legacy schema compatibility and fail-closed handling of corrupt modern parking fields.
 const legacyId='PR-LEGACY-TEST-001',legacy={practiceId:legacyId,operationId:'draft-legacy-add',date:'2026-12-31',place:'Legacy',startTime:'13:00',endTime:'15:00',hours:2,remark:''};
 await addAppNativeSchedule(props(legacy));
