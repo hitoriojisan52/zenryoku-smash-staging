@@ -136,13 +136,15 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
     if(sql==='SELECT marker FROM zs_app_business_production_guard WHERE marker=? AND auth_only=1')return {bind(marker){assert.equal(marker,spec.marker);return {async first(){return {marker}}}}};
     if(sql==="SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2")return {async first(){return {generation:2}}};
     throw Error('UNEXPECTED_MENU_D1');
-   }};
+   },batch(){throw Error('UNEXPECTED_MENU_D1_BATCH')}};
    const miniEnv={...env1121,APP_NATIVE_BFF_DB:menuDb};
    const enabled={...miniEnv,ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:'true'};
    assert.equal((await miniActual.fetch(newPage,{...enabled,[closedFlag]:'false'},ctx)).status,503);
    for(const flag of [undefined,'false','TRUE',true]){
     assert.equal((await miniActual.fetch(newPage,{...miniEnv,ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:flag},ctx)).status,404);
    }
+   // The BFF requires a D1-shaped binding even when this GET performs no batch.
+   assert.equal((await miniActual.fetch(newPage,{...enabled,APP_NATIVE_BFF_DB:{prepare:menuDb.prepare}},ctx)).status,404);
    assert.equal((await miniActual.fetch(newPage,enabled,ctx)).status,200);
    assert.equal((await miniActual.fetch(new Request(input.origin+menuRoot+'/menu.js?unexpected=1'),enabled,ctx)).status,404);
    assert.equal((await miniActual.fetch(new Request(input.origin+menuRoot,{method:'POST'}),enabled,ctx)).status,404);
