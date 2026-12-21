@@ -1,0 +1,56 @@
+name: Stage V8 discard two backed-up schedules once
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stage-v8-discard-once.yml'
+      - 'scripts/stage-v8-discard-once.cjs'
+      - 'tests/check-stage-v8-discard-once.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_main_sha:
+        description: Fixed approved main commit SHA
+        required: true
+        type: string
+      approval:
+        description: Fixed approval phrase for the two backed-up schedules only
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/check-stage-v8-discard-once.cjs
+  discard:
+    needs: offline
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor_id == '357278270' && inputs.expected_main_sha == github.sha && inputs.approval == 'discard-two-backed-up-schedules-1172'
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      queue: max
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/stage-v8-discard-once.cjs
+        env:
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
+          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
