@@ -72,7 +72,7 @@ async function run({env,event,fetcher=fetch,checkMain=assertMain,quota=require('
  const db=await request(dp,d1);
  // API file_size is optional; preserve identity and actual row/quota/download bounds.
  if(db?.name!==NAME+'-d1'||db.uuid!==id)fail('DB_IDENTITY');
- if(Number.isSafeInteger(db.file_size)&&db.file_size>LIMIT)fail('DB_SIZE_BOUND');
+ if(Number.isSafeInteger(db.file_size)&&db.file_size>16*1024*1024)fail('DB_SIZE_BOUND');
  const settings=await request('/workers/scripts/'+NAME+'/settings',worker),b=settings?.bindings?.filter(x=>x.name==='APP_NATIVE_BFF_DB');
  if(b?.length!==1||b[0].type!=='d1'||b[0].id!==id||settings.bindings.some(x=>x.name==='APP_NATIVE_DB'))fail('DB_BINDING');
  let usage;try{usage=await quota({account,token:analytics,env},()=>{});}catch{fail('QUOTA');}

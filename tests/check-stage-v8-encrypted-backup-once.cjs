@@ -27,7 +27,7 @@ const bookmark='synthetic-bookmark-1234',calls=[],logs=[];let wrongIdentity=fals
 const ok=result=>({ok:true,redirected:false,json:async()=>({success:true,result})});
 async function mock(url,options){const u=String(url),body=options.body&&JSON.parse(options.body);calls.push({u,body});
  if(u.endsWith('/settings'))return ok({bindings:[{name:'APP_NATIVE_BFF_DB',type:'d1',id}]});
- if(u.endsWith('/'+id))return ok({name:wrongIdentity?'wrong-db':'zenryoku-smash-app-native-business-stage-d1',uuid:id,...(oversize?{file_size:64*1024*1024}:{})});
+ if(u.endsWith('/'+id))return ok({name:wrongIdentity?'wrong-db':'zenryoku-smash-app-native-business-stage-d1',uuid:id,...(oversize?{file_size:17*1024*1024}:{})});
  if(u.endsWith('/bookmark'))return ok({bookmark});
  if(u.endsWith('/query')){assert.ok(body.sql.startsWith('SELECT '));return ok([{success:true,results:read(body.sql),meta:{rows_written:0,rows_read:1}}]);}
  if(u.endsWith('/export'))return body.current_bookmark?ok({at_bookmark:bookmark,type:'export',success:true,status:'complete',result:{signed_url:'https://sample.r2.cloudflarestorage.com/export?synthetic=secret'}}):ok({at_bookmark:bookmark,type:'export',success:true,status:'active'});
