@@ -1,0 +1,58 @@
+name: Stage V8 encrypted backup once
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stage-v8-encrypted-backup-once.yml'
+      - 'scripts/stage-v8-encrypted-backup-once.cjs'
+      - 'tests/check-stage-v8-encrypted-backup-once.cjs'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/stage-v8-encrypted-backup-once.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/check-stage-v8-encrypted-backup-once.cjs
+  backup:
+    needs: offline
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.before == '842db5ea258aca3154dc67f8191a92ef6fb150bb' && startsWith(github.event.head_commit.message, '#1172 approved encrypted stage backup once')
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      queue: max
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/stage-v8-encrypted-backup-once.cjs
+        env:
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_KEY_SEED: ${{ secrets.ZS_APP_STAGE_KEY_SEED }}
+          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+      - name: Upload authenticated ciphertext only
+        uses: actions/upload-artifact@v4
+        with:
+          name: zs-stage-backup-v8-encrypted
+          path: ${{ runner.temp }}/zs-stage-backup-v8.enc.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
