@@ -88,4 +88,42 @@ function parkingSchemaPlan(){
  return memo=Object.freeze({before,objects,query,batch,digest:digest(batch),beforeDigest:digest(serial(before)),afterDigest:digest(serial(objects)),remoteAuthorized:false,retryAllowed:false});
 }
 function verifyParkingCatalog(body,after=false){const p=parkingSchemaPlan();return verifyExactCatalog(body,after?p.objects:p.before)}
-module.exports={parkingSchemaPlan,verifyParkingCatalog,initialOff};
+const {participationLockReadPlan}=require('./app-native-production-participation-lock-schema.cjs');
+const {normalize}=require('./app-native-production-apac-migration.cjs');
+function parkingReadPlan(after=false){
+ const {tables,batch}=participationLockReadPlan(false);
+ return {tables,batch:[...batch,...(after?[q('SELECT CASE WHEN '+initialOff+' THEN 1 ELSE 0 END AS default_off')]:[])]};
+}
+const nat=n=>Number.isSafeInteger(n)&&n>=0;
+function verifyParkingRead(body,after=false){
+ const {tables,batch}=parkingReadPlan(after),rs=body?.result;
+ need(body?.success===true&&(body.errors==null||Array.isArray(body.errors)&&body.errors.length===0)&&Array.isArray(rs)&&rs.length===batch.length,'READ_RESULT');
+ let rowsRead=0;
+ for(const r of rs){
+  need(r?.success===true&&Array.isArray(r.results)&&nat(r.meta?.rows_read)&&r.meta?.rows_written===0,'READ_METRICS');
+  rowsRead+=r.meta.rows_read;
+ }
+ need(rowsRead<24000,'READ_BUDGET');
+ const {catalogDigest}=verifyParkingCatalog({success:true,result:[rs[0]]},after);
+ const data=tables.map((t,i)=>{
+  const rows=normalize(rs[i+1].results);
+  need(rows.length<=2000&&rows.every(x=>x.length===t.columns.length),'READ_ROWS');
+  return rows;
+ });
+ if(after)need(json(rs.at(-1).results)===json([{default_off:1}]),'NOT_ALL_OFF');
+ return Object.freeze({catalogDigest,dataDigest:digest(data),counts:data.map(x=>x.length),rowsRead});
+}
+function verifyParkingAck(body,{rowsReadLimit,rowsWrittenLimit}={}){
+ const rs=body?.result,len=parkingSchemaPlan().batch.length;
+ need(nat(rowsReadLimit)&&rowsReadLimit<50000&&nat(rowsWrittenLimit)&&rowsWrittenLimit<2000,'DDL_BUDGET');
+ need(body?.success===true&&(body.errors==null||Array.isArray(body.errors)&&body.errors.length===0)&&Array.isArray(rs)&&rs.length===len,'DDL_RESULT');
+ let rowsRead=0,rowsWritten=0;
+ for(const [i,r] of rs.entries()){
+  const guard=i===0||i===len-1;
+  need(r?.success===true&&json(r.results)===json(guard?[{authorized:1}]:[])&&nat(r.meta?.rows_read)&&nat(r.meta?.rows_written)&&(!guard||r.meta.rows_written===0),'DDL_ACK');
+  rowsRead+=r.meta.rows_read;rowsWritten+=r.meta.rows_written;
+ }
+ need(rowsRead<=rowsReadLimit&&rowsWritten<=rowsWrittenLimit,'DDL_BUDGET');
+ return Object.freeze({rowsRead,rowsWritten,ddlAcknowledged:true,final:false,retryAllowed:false});
+}
+module.exports={parkingSchemaPlan,verifyParkingCatalog,initialOff,parkingReadPlan,verifyParkingRead,verifyParkingAck};

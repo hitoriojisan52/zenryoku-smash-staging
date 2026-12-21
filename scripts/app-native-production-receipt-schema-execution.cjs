@@ -5,6 +5,7 @@
 const fs=require('node:fs'),{createHash,createHmac,createCipheriv,createDecipheriv,randomBytes}=require('node:crypto'),{execFileSync}=require('node:child_process');
 const receiptSchema=require('./app-native-production-receipt-schema.cjs');
 const entrySchema=require('./app-native-production-entry-schema.cjs');
+const parkingSchema=require('./app-native-production-parking-schema.cjs');
 const lockSchema=require('./app-native-production-participation-lock-schema.cjs');
 const {verifyInitialFriendshipSchema}=require('./app-native-production-last-access-schema.cjs');
 const {plan:tablePlan,normalize,verifyDatabases}=require('./app-native-production-apac-migration.cjs');
@@ -29,13 +30,15 @@ const workflow='.github/workflows/app-native-production-last-access-schema.yml',
 // Fixed modes, private separate authorization sets and recovery keys.
 // No input-supplied plan, SQL, target, or alternate executable.
 function schemaExecutor(mode){
-const entryMode=mode==='entry',lockMode=mode==='participation-lock';
+const entryMode=mode==='entry',lockMode=mode==='participation-lock',parkingMode=mode==='parking',scheduleMode=lockMode||parkingMode;
 const {productionReceiptSchemaPlan,verifyProductionReceiptSchema,verifyProductionReceiptSchemaBatch}=receiptSchema;
-const planFor=lockMode?lockSchema.participationLockPlan:entryMode?entrySchema.productionEntrySchemaPlan:productionReceiptSchemaPlan,verifyBefore=entryMode?verifyProductionReceiptSchema:verifyInitialFriendshipSchema,verifyAfter=entryMode?entrySchema.verifyProductionEntrySchema:verifyProductionReceiptSchema,verifyAck=lockMode?lockSchema.verifyParticipationLockAck:entryMode?entrySchema.verifyProductionEntrySchemaBatch:verifyProductionReceiptSchemaBatch;
-const job=lockMode?'prepare_participation_lock_schema':entryMode?'prepare_entry_schema':'repair_receipt_schema',issue=lockMode?1154:entryMode?731:1094,kind=lockMode?'zs-prod-1154-participation-lock-schema':entryMode?'zs-prod-entry-schema':'zs-prod-receipt-schema';
-const snapshotNames=lockMode?['attendances','practices']:entryMode?['app_setup_state','ledger_rows','operation_audit','app_entry_friendship','app_smash_ticket_journal']:['app_setup_state','ledger_rows','operation_audit'];
+const planFor=parkingMode?parkingSchema.parkingSchemaPlan:lockMode?lockSchema.participationLockPlan:entryMode?entrySchema.productionEntrySchemaPlan:productionReceiptSchemaPlan,verifyBefore=entryMode?verifyProductionReceiptSchema:verifyInitialFriendshipSchema,verifyAfter=entryMode?entrySchema.verifyProductionEntrySchema:verifyProductionReceiptSchema,verifyAck=parkingMode?parkingSchema.verifyParkingAck:lockMode?lockSchema.verifyParticipationLockAck:entryMode?entrySchema.verifyProductionEntrySchemaBatch:verifyProductionReceiptSchemaBatch;
+const job=parkingMode?'prepare_parking_schema':lockMode?'prepare_participation_lock_schema':entryMode?'prepare_entry_schema':'repair_receipt_schema',issue=parkingMode?1172:lockMode?1154:entryMode?731:1094,kind=parkingMode?'zs-prod-1172-parking-schema':lockMode?'zs-prod-1154-participation-lock-schema':entryMode?'zs-prod-entry-schema':'zs-prod-receipt-schema';
+const snapshotNames=scheduleMode?['attendances','practices']:entryMode?['app_setup_state','ledger_rows','operation_audit','app_entry_friendship','app_smash_ticket_journal']:['app_setup_state','ledger_rows','operation_audit'];
 const appTarget='8d7ae6622c831c98bdd322ccdbbd55a1a1672c51';
-const pins=lockMode?Object.freeze({revision:'832f226eba74da5dfc97c81c9a2bcb2ff19575e8',version:19,
+const pins=parkingMode?Object.freeze({revision:'bab70f8f9da7efaf07c150a79dc9720e28f51659',version:22,
+ versionCount:21,deploymentCount:20,versionHash:'b3b5b2263c1517c21a36313e06435f180107b5478ec5db1091f6ec81d294620a',
+ deploymentHash:'f310582efb6103a9f1ffb0f3677098d4cfd2cba40f3537fe9b99965d4aac0030',versionRun:50355891097}):lockMode?Object.freeze({revision:'832f226eba74da5dfc97c81c9a2bcb2ff19575e8',version:19,
  versionCount:18,deploymentCount:17,versionHash:'d3e8a6ad5ce7780c64e36951eed52b80cb017f92d6fb33590279f5532a41e731',
  deploymentHash:'7e0f6e813cc789a31cd12282fa1271f91f82f3ae037256f3f2ba240f9437b8c5',versionRun:50112343915}):Object.freeze({revision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',version:13,versionCount:12,deploymentCount:11,versionHash:'ae8440f4f87008cabe62c962eaaa3dbfc6547e06ebdcd7625c988a9e6768546b',deploymentHash:'49351bf9437f8348dab7b39cf734c0b4459eabb90681d44f20725dc6e6895585',versionRun:48757900188,receiptRun:entryMode?48990556160:48946754912});
 const limits=Object.freeze({maxRead:49000,maxWrite:1999,maxDdlBatches:1,maxCfCalls:60});
@@ -48,7 +51,7 @@ const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).len
 function scopeFor(revision,runNumber){
  need(hex40(revision)&&pos(runNumber),'SCOPE');
  const p=planFor();
- return {revision,workflowId,runNumber,targetHash,database:apac.database,...(lockMode?{applicationRevision:appTarget}:{}),activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,versionRun:pins.versionRun,...(lockMode?{}:{receiptRun:pins.receiptRun}),planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,...limits};
+ return {revision,workflowId,runNumber,targetHash,database:apac.database,...(lockMode?{applicationRevision:appTarget}:{}),activeVersion:pins.version,activeRevision:pins.revision,activeVersionHash:pins.versionHash,activeDeploymentHash:pins.deploymentHash,versionRun:pins.versionRun,...(scheduleMode?{}:{receiptRun:pins.receiptRun}),planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,...limits};
 }
 // #1094 GEN11: preserve the exact current bookmark, not an assumed
 // equivalent timestamp-derived point. Use the existing protected production
@@ -95,8 +98,10 @@ function sealRecoveryPoint(seed,scope,runId,point,proof){
 const approvals=new WeakSet();
 async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  const rev=env?.GITHUB_SHA,run=Number(env?.GITHUB_RUN_ID),n=Number(env?.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
- need(env?.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB===job&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&hex40(rev)&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&(lockMode?event.inputs.participation_lock_schema==='true'&&event.inputs.entry_schema_prepare==='false'&&event.inputs.receipt_schema_recovery==='false':
-  (event.inputs.participation_lock_schema===undefined||event.inputs.participation_lock_schema==='false')&&(entryMode?event.inputs.entry_schema_prepare==='true'&&event.inputs.receipt_schema_recovery==='false':event.inputs.receipt_schema_recovery==='true'&&(event.inputs.entry_schema_prepare===undefined||event.inputs.entry_schema_prepare==='false')))&&event.inputs.initial_friendship==='false'&&['main','refs/heads/main'].includes(event.ref)&&[run,n,id].every(pos)&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')&&/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&typeof proveMain==='function','AUTH');
+ need(env?.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repoId)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_JOB===job&&env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_ACTOR===owner&&env.GITHUB_WORKFLOW_REF===repo+'/'+workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&env.ZS_APP_PROD_EXPECTED_SHA===rev&&hex40(rev)&&event?.repository?.id===repoId&&event.sender?.id===ownerId&&event.sender.login===owner&&event.inputs?.expected_sha===rev&&
+   (parkingMode?event.inputs.parking_schema_prepare==='true'&&event.inputs.participation_lock_schema==='false'&&event.inputs.entry_schema_prepare==='false'&&event.inputs.receipt_schema_recovery==='false':
+    (event.inputs.parking_schema_prepare===undefined||event.inputs.parking_schema_prepare==='false')&&(lockMode?event.inputs.participation_lock_schema==='true'&&event.inputs.entry_schema_prepare==='false'&&event.inputs.receipt_schema_recovery==='false':
+  (event.inputs.participation_lock_schema===undefined||event.inputs.participation_lock_schema==='false')&&(entryMode?event.inputs.entry_schema_prepare==='true'&&event.inputs.receipt_schema_recovery==='false':event.inputs.receipt_schema_recovery==='true'&&(event.inputs.entry_schema_prepare===undefined||event.inputs.entry_schema_prepare==='false'))))&&event.inputs.initial_friendship==='false'&&['main','refs/heads/main'].includes(event.ref)&&[run,n,id].every(pos)&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')&&/^\S{20,500}$/.test(env.GITHUB_TOKEN||'')&&typeof proveMain==='function','AUTH');
  const scope=scopeFor(rev,n);
  const get=async p=>{
   const r=await fetcher('https://api.github.com/repos/'+repo+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+env.GITHUB_TOKEN,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
@@ -125,6 +130,7 @@ async function authorize({env,event,proveMain,fetcher=fetch,clock=Date.now}={}){
  await check();approvals.add(auth);return auth;
 }
 function snapshotPlan(after=false){
+ if(parkingMode)return parkingSchema.parkingReadPlan(after);
  if(lockMode)return lockSchema.participationLockReadPlan(after);
  const p=planFor();
  // Reuse typed, ordered, capped rows from the previously verified APAC
@@ -134,6 +140,7 @@ function snapshotPlan(after=false){
  return {tables,batch:[p.query,...tables.map(t=>({sql:t.sql,params:[]}))]};
 }
 function verifySnapshot(body,after=false){
+ if(parkingMode)return parkingSchema.verifyParkingRead(body,after);
  if(lockMode)return lockSchema.verifyParticipationLockRead(body,after);
  const plan=snapshotPlan(),rs=body?.result;
  need(body?.success===true&&(body.errors==null||empty(body.errors))&&Array.isArray(rs)&&rs.length===plan.batch.length,'READ_RESULT');
@@ -160,7 +167,7 @@ function verifyLiveBindings(active,settings){
 // catalog growth. Guard allowance assumes the existing indexed terminal lookup;
 // it is a planning estimate, not a provider-enforced SQL consumption cap.
 function readBudget(before){
- if(lockMode){
+ if(scheduleMode){
   need(before?.counts?.length===2&&before.counts.every(n=>nonneg(n)&&n<=2000)&&nonneg(before.rowsRead),'READ_BUDGET');
   // Guard scans the same exact catalog twice and checks existing rows are OFF.
   const post=Math.max(7000,before.rowsRead+4000),guard=4096+4*before.counts.reduce((x,y)=>x+y,0);
@@ -224,6 +231,10 @@ function createSequence({observe,probe,measure,read,bookmark,protect,authorize,f
    need(reads<=limits.maxRead&&after.catalogDigest===p.afterDigest&&before.dataDigest===after.dataDigest&&same(before.counts,after.counts),'DATA_OR_CATALOG_DRIFT');
    need(await bookmark()===second,'CONCURRENT_WRITE');
    need(same(await observe(),initial)&&await authorize()===true,'FINAL_TARGET');room();
+   if(parkingMode)return Object.freeze({state:'parking-schema-verified',activeVersion:pins.version,activeRevision:pins.revision,
+    planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,
+    rowsRead:reads,rowsWritten:ack.rowsWritten,ddlBatches:1,defaultOff:true,parkingRequests:0,existingPracticesAndAttendancesPreserved:true,
+    bookmarkVerified:true,workerInvocations:0,deploymentPosts:0,retryAllowed:false});
    if(lockMode)return Object.freeze({state:'participation-lock-schema-verified',activeVersion:19,applicationRevision:appTarget,
     planDigest:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,
     rowsRead:reads,rowsWritten:ack.rowsWritten,ddlBatches:1,defaultOff:true,existingPracticesAndAttendancesPreserved:true,
@@ -293,7 +304,7 @@ async function execute({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}={})
  const probe=async()=>{
   need(receipt!==null&&!sent,'RECEIPT_SCOPE');
   // No receipt API interaction for the schedule/attendance-only schema job.
-  if(lockMode)return true;
+  if(scheduleMode)return true;
   const {createReceiptGasStore}=await import('../d1-staging/app-native/receipt-gas-store.mjs');
   const store=createReceiptGasStore({url:receipt.receiptUrl,key:receiptKey(seed)});
   return verifyReceiptCompatibility({bindings:receipt.bindings,store,report:n=>report(n,{})});
@@ -317,14 +328,15 @@ async function main(){
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
  const auth=await authorize({env,event,proveMain:createMainProof(execFileSync)});
  const result=await execute({env,auth,report:(n,d)=>{
-  const line=(lockMode?'PRODUCTION_PARTICIPATION_LOCK_SCHEMA_PHASE ':entryMode?'PRODUCTION_ENTRY_SCHEMA_PHASE ':'PRODUCTION_RECEIPT_SCHEMA_PHASE ')+n+' '+JSON.stringify(d??{});
+  const line=(parkingMode?'PRODUCTION_PARKING_SCHEMA_PHASE ':lockMode?'PRODUCTION_PARTICIPATION_LOCK_SCHEMA_PHASE ':entryMode?'PRODUCTION_ENTRY_SCHEMA_PHASE ':'PRODUCTION_RECEIPT_SCHEMA_PHASE ')+n+' '+JSON.stringify(d??{});
   if(n==='RECOVERY_POINT_VERIFIED')return new Promise((resolve,reject)=>process.stdout.write(line+'\n',e=>e?reject(e):resolve(true)));
   console.log(line);
  }});
- console.log((lockMode?'PRODUCTION_PARTICIPATION_LOCK_SCHEMA_RESULT ':entryMode?'PRODUCTION_ENTRY_SCHEMA_RESULT ':'PRODUCTION_RECEIPT_SCHEMA_RESULT ')+JSON.stringify(result));
+ console.log((parkingMode?'PRODUCTION_PARKING_SCHEMA_RESULT ':lockMode?'PRODUCTION_PARTICIPATION_LOCK_SCHEMA_RESULT ':entryMode?'PRODUCTION_ENTRY_SCHEMA_RESULT ':'PRODUCTION_RECEIPT_SCHEMA_RESULT ')+JSON.stringify(result));
 }
 return Object.freeze({scopeFor,snapshotPlan,verifySnapshot,verifyLiveBindings,readBudget,dispatchSql,createSequence,authorize,execute,sealRecoveryPoint,openRecoveryPoint,main});
 }
-const receipt=schemaExecutor('receipt'),entry=schemaExecutor('entry'),lock=schemaExecutor('participation-lock');
-if(require.main===module)(process.env.GITHUB_JOB==='prepare_participation_lock_schema'?lock:process.env.GITHUB_JOB==='prepare_entry_schema'?entry:receipt).main().catch(e=>{console.error(/^PRODUCTION_(?:RECEIPT_SCHEMA_EXECUTION|PARTICIPATION_LOCK_SCHEMA)_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_STOP');process.exitCode=1});
-module.exports={...receipt,entry,lock};
+const receipt=schemaExecutor('receipt'),entry=schemaExecutor('entry'),lock=schemaExecutor('participation-lock'),parking=schemaExecutor('parking');
+if(require.main===module)(process.env.GITHUB_JOB==='prepare_parking_schema'?parking:process.env.GITHUB_JOB==='prepare_participation_lock_schema'?lock:process.env.GITHUB_JOB==='prepare_entry_schema'?entry:receipt).main().catch(e=>{console.error(/^PRODUCTION_(?:RECEIPT_SCHEMA_EXECUTION|PARTICIPATION_LOCK_SCHEMA|PARKING_SCHEMA)_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_RECEIPT_SCHEMA_EXECUTION_NO_GO_STOP');process.exitCode=1});
+module.exports={...receipt,entry,lock,parking};
+

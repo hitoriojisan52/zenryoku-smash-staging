@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {DatabaseSync}=require('node:sqlite');
-const {parkingSchemaPlan,verifyParkingCatalog,initialOff}=require('../scripts/app-native-production-parking-schema.cjs');
+const {parkingSchemaPlan,verifyParkingCatalog,initialOff,parkingReadPlan,verifyParkingRead,verifyParkingAck}=require('../scripts/app-native-production-parking-schema.cjs');
 const p=parkingSchemaPlan();
 const catalog=db=>db.prepare(p.query.sql).all();
 const envelope=results=>({success:true,result:[{success:true,results,meta:{rows_read:results.length,rows_written:0}}]});
@@ -41,9 +41,16 @@ db.exec(`
  VALUES ('old','fixture.test','2099-01-01T00:00:00Z','{}');
 `);
 const before=rows(db);
+const readback=(after)=>({success:true,result:parkingReadPlan(after).batch.map(({sql,params})=>{
+ const results=db.prepare(sql).all(...params);return {success:true,results,meta:{rows_read:results.length,rows_written:0}};
+})});
+const beforeRead=verifyParkingRead(readback(false));
 assert.equal(verifyParkingCatalog(envelope(catalog(db))).catalogDigest,p.beforeDigest);
 run(db);
 assert.deepEqual(rows(db),before);
+const afterRead=verifyParkingRead(readback(true),true);
+assert.equal(afterRead.dataDigest,beforeRead.dataDigest);
+assert.deepEqual(afterRead.counts,beforeRead.counts);
 assert.equal(verifyParkingCatalog(envelope(catalog(db)),true).catalogDigest,p.afterDigest);
 assert.equal(db.prepare('SELECT '+initialOff+' AS ok').get().ok,1);
 assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
@@ -51,6 +58,7 @@ assert.throws(()=>run(db));
 assert.deepEqual(rows(db),before);
 db.exec("UPDATE practices SET parking_enabled=1 WHERE practice_id='p'; INSERT INTO practice_parking_requests VALUES ('p','m','pending')");
 assert.equal(db.prepare("SELECT parking_revision FROM practices WHERE practice_id='p'").get().parking_revision,1);
+assert.throws(()=>verifyParkingRead(readback(true),true),/NOT_ALL_OFF/);
 db.exec("UPDATE practices SET parking_enabled=0 WHERE practice_id='p'");
 assert.equal(db.prepare("SELECT count(*) AS n FROM practice_parking_requests").get().n,0);
 db.close();
@@ -65,4 +73,11 @@ for(const sql of [p.batch[1].sql,'CREATE TABLE unrelated_fixture(x)']){
  assert.throws(()=>verifyParkingCatalog(envelope(prior)));
  assert.throws(()=>run(d));assert.deepEqual(catalog(d),prior);d.close();
 }
+const ack={success:true,result:p.batch.map((_,i)=>({success:true,results:i===0||i===p.batch.length-1?[{authorized:1}]:[],meta:{rows_read:1,rows_written:0}}))};
+const limits={rowsReadLimit:100,rowsWrittenLimit:100};
+assert.equal(verifyParkingAck(ack,limits).final,false);
+assert.throws(()=>verifyParkingAck({...ack,result:ack.result.slice(1)},limits));
+assert.throws(()=>verifyParkingAck(ack,{...limits,rowsReadLimit:3}));
+ack.result[0].meta.rows_written=1;
+assert.throws(()=>verifyParkingAck(ack,limits));
 console.log('PASS: exact 4 columns / 1 table / 8 triggers, preserved fixture records, initially OFF, partial/drift/duplicate rejected, atomic rollbacks.');
