@@ -17,6 +17,7 @@ const initialReleaseModuleName='d1-staging/app-native/production-initial-release
 const entryReleaseModuleName='d1-staging/app-native/production-entry.offline-candidate.mjs';
 // #1121 separate offline identity; no existing live upload contract accepts it.
 const entry1121ModuleName='d1-staging/app-native/production-entry-1121.offline-candidate.mjs';
+const miniappConnectionModuleName='d1-staging/app-native/production-miniapp-link.offline-candidate.mjs';
 const closedFlag='ZS_APP_PRODUCTION_RELEASE_ENABLED';
 const expectedRetained=Object.freeze(['PHASE39_BOOTSTRAP_KEY','PHASE39_BOOTSTRAP_SUB_SHA256']);
 const assetBinding='APP_NATIVE_PDF_ASSETS';
@@ -83,26 +84,44 @@ function materializeBundle(options){return buildBundle(options,false);}
  require('./app-native-production-1121.cjs').proposedBindings(activationAt);
  return Object.freeze({...buildBundle(options,true,true,activationAt),activationAt});
 }
-function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false,activationAt=null){
+// Build with the standard toolchain, but never hand this identity to an uploader.
+function materializeOfflineMiniappConnectionBundle(options,activationAt){
+ require('./app-native-production-1121.cjs').proposedBindings(activationAt);
+ return buildBundle(options,true,true,activationAt,true);
+}
+function renderWorkerEntry({initialRelease,miniappConnection=false,menuAssets,childOverrides,assets,initialOverrides,tags,t,builtAt,pdf}){
+ // In nonpublic form even a direct request is closed before DB/LINE access.
+ // No release flag is ever supplied by the current workflow.
+ const imports=initialRelease?"handleProductionBusiness,handleProductionScheduledCandidate,initialReleaseReady":"handleProductionBusiness";
+ return "import {"+imports+"} from './d1-staging/app-native/production-normal.generated.mjs';\n"+
+  (miniappConnection?"import {publicMenuEnabled,PUBLIC_MENU_CHANNEL} from './d1-staging/app-native/miniapp-public-surface.generated.mjs';\n"+
+    "import {PRODUCTION_NORMAL_RUNTIME} from './d1-staging/app-native/runtime-identity.mjs';\n"+
+    "import * as menu from './d1-staging/app-native/miniapp-menu.mjs';\n"+
+    'const menuAssets='+JSON.stringify(menuAssets)+';\n'+
+    'const miniappChildOverrides='+JSON.stringify(childOverrides)+';\n':'')+
+  buildAssetDeclarations(assets,initialOverrides,tags,{revision:t.revision,builtAt})+
+  "const closed=()=>new Response(JSON.stringify({ok:false,error:'production_not_approved'}),{status:503,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});\n"+
+  'const pdfPaths=new Set('+JSON.stringify(Object.keys(pdf.manifest).sort())+');\n'+
+  'const target='+JSON.stringify({origin:t.origin,revision:t.revision,login:t.loginChannelId})+';\n'+
+  "export default {async fetch(req,env,ctx){if(env?.ZS_APP_PRODUCTION_RELEASE_ENABLED!=='true')return closed();const u=new URL(req.url);if(u.origin!==target.origin||env.APP_NATIVE_BFF_ORIGIN!==target.origin||env.ZS_APP_PRODUCTION_REVISION!==target.revision||env.LINE_LOGIN_CHANNEL_ID!==target.login||env.APP_NATIVE_SETUP_ENABLED!=='false')return closed();"+(initialRelease?"if(!initialReleaseReady(env))return closed();":"")+"if(pdfPaths.has(u.pathname)){if(!['GET','HEAD'].includes(req.method)||u.search||!env.APP_NATIVE_PDF_ASSETS?.fetch)return closed();return env.APP_NATIVE_PDF_ASSETS.fetch(req);}"+(miniappConnection?"const miniappActive=publicMenuEnabled(env,u.origin,{production:PRODUCTION_NORMAL_RUNTIME,releaseReady:true});if(miniappActive)return handleProductionBusiness(req,env,{legacyAssets:{...legacyAssets,...miniappChildOverrides},miniMenu:{...menu,MENU_CHANNEL:PUBLIC_MENU_CHANNEL,publicReleaseReady:true,assets:menuAssets},nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)});":"")+"return handleProductionBusiness(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)});},scheduled:"+(initialRelease?"async(controller,env)=>{if(!initialReleaseReady(env))throw Error('PRODUCTION_NOT_APPROVED');return handleProductionScheduledCandidate(controller,env);}":"()=>{throw Error('PRODUCTION_NOT_APPROVED')}")+"};\n";
+}
+function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false,activationAt=null,miniappConnection=false){
  if(!path.isAbsolute(root)||!path.isAbsolute(dir)||!path.isAbsolute(runtimeDir)||!Number.isFinite(Date.parse(builtAt))||new Date(builtAt).toISOString()!==builtAt)fail('BUILD_CONFIG');
- const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=activationAt!==null?require('./app-native-production-1121.cjs').prepareOffline1121Sources(input,read,activationAt):(entryRelease?require('./app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources:initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=miniappConnection?require('./app-native-miniapp-public-auth-offline.cjs').preparePublicSources(input,read,activationAt):activationAt!==null?require('./app-native-production-1121.cjs').prepareOffline1121Sources(input,read,activationAt):(entryRelease?require('./app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources:initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
  const sourceRoot=path.join(dir,'src'),out=path.join(dir,'out');
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
  const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'line-messaging.mjs':g.messagingAlias,'runtime-identity.mjs':g.runtimeIdentity};
  if(entryRelease)Object.assign(gen,{'line-friendship.mjs':g.friendship,'tournament-entry-navigation.mjs':g.navigation,'tournament-entry-native.mjs':g.entryNative});
+ if(miniappConnection)gen['miniapp-public-surface.generated.mjs']=read('scripts/app-native-miniapp-public-surface.mjs');
  for(const [p,s] of Object.entries(gen))fs.writeFileSync(path.join(sourceRoot,base,p),s);
  const nr=prepareBuildAssets(root),assets=convertNormalAssets(g,nr.assets),tags=nrDeliveryEtags(assets);
+ const miniapp=miniappConnection?require('./app-native-miniapp-public-assets-offline.cjs'):null;
+ const menuAssets=miniapp?.candidateMenuAssets(root);
+ const projected=miniapp?.candidateChildAssets(assets);
+ const childOverrides=projected&&Object.fromEntries(Object.entries(projected).filter(([name,v])=>assets[name]!==v));
  const pdf=pdfPlan(loadPdfAssets(pdfDist));
  const entry=path.join(sourceRoot,'entry.mjs');
- // In nonpublic form even a direct request is closed before DB/LINE access.
- // No release flag is ever supplied by the current workflow.
- const imports=initialRelease?"handleProductionBusiness,handleProductionScheduledCandidate,initialReleaseReady":"handleProductionBusiness";
- fs.writeFileSync(entry,"import {"+imports+"} from './d1-staging/app-native/production-normal.generated.mjs';\n"+
-  buildAssetDeclarations(assets,nr.initialOverrides,tags,{revision:t.revision,builtAt})+
-  "const closed=()=>new Response(JSON.stringify({ok:false,error:'production_not_approved'}),{status:503,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});\n"+
-  'const pdfPaths=new Set('+JSON.stringify(Object.keys(pdf.manifest).sort())+');\n'+
-  'const target='+JSON.stringify({origin:t.origin,revision:t.revision,login:t.loginChannelId})+';\n'+
-  "export default {async fetch(req,env,ctx){if(env?.ZS_APP_PRODUCTION_RELEASE_ENABLED!=='true')return closed();const u=new URL(req.url);if(u.origin!==target.origin||env.APP_NATIVE_BFF_ORIGIN!==target.origin||env.ZS_APP_PRODUCTION_REVISION!==target.revision||env.LINE_LOGIN_CHANNEL_ID!==target.login||env.APP_NATIVE_SETUP_ENABLED!=='false')return closed();"+(initialRelease?"if(!initialReleaseReady(env))return closed();":"")+"if(pdfPaths.has(u.pathname)){if(!['GET','HEAD'].includes(req.method)||u.search||!env.APP_NATIVE_PDF_ASSETS?.fetch)return closed();return env.APP_NATIVE_PDF_ASSETS.fetch(req);}return handleProductionBusiness(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)});},scheduled:"+(initialRelease?"async(controller,env)=>{if(!initialReleaseReady(env))throw Error('PRODUCTION_NOT_APPROVED');return handleProductionScheduledCandidate(controller,env);}":"()=>{throw Error('PRODUCTION_NOT_APPROVED')}")+"};\n");
+ fs.writeFileSync(entry,renderWorkerEntry({initialRelease,miniappConnection,menuAssets,childOverrides,assets,initialOverrides:nr.initialOverrides,tags,t,builtAt,pdf}));
  const conf=path.join(dir,'wrangler.json');
  fs.writeFileSync(conf,JSON.stringify({name:t.workerName,main:entry,compatibility_date:'2026-11-24',workers_dev:false}));
  const cli=path.join(runtimeDir,'node_modules','.bin','wrangler');fs.accessSync(cli,fs.constants.X_OK);
@@ -114,7 +133,7 @@ function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,
  const bytes=Buffer.byteLength(source);
  if(!bytes||bytes>64*1024*1024)fail('BUNDLE_SIZE');
  if(!source.includes(closedFlag)||!source.includes('production_not_approved')||!source.includes('PRODUCTION_NOT_APPROVED'))fail('BUNDLE_FENCE');
- const main=activationAt!==null?entry1121ModuleName:entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
+ const main=miniappConnection?miniappConnectionModuleName:activationAt!==null?entry1121ModuleName:entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
  return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,materializeOffline1121Bundle,entry1121ModuleName,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,materializeOffline1121Bundle,materializeOfflineMiniappConnectionBundle,renderWorkerEntry,miniappConnectionModuleName,entry1121ModuleName,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};

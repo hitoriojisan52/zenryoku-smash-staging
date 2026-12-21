@@ -119,6 +119,48 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   assert.equal(await (await actual1121.fetch(pdfRequest,env1121,{})).text(),'fixture-pdf');assert.equal(entryAssetCalls,2);
   console.log('PRODUCTION_1121_BUNDLE_OFFLINE: exact four bindings, real Wrangler artifact, old executors reject, PDF assets preserved PASS');
 
+  if(process.env.GITHUB_EVENT_NAME==='pull_request'||process.env.ZS_TEST_MINIAPP_CONNECTION==='true'){
+   // #1170: consume the exact production-toolchain candidate, not the fixture module.
+   const miniDir=path.join(tmp,'miniapp-link');fs.mkdirSync(miniDir);
+   const mini=entryTools.materializeOfflineMiniappConnectionBundle({input,root,dir:miniDir,runtimeDir:deps,builtAt:'2026-12-05T00:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST},boundary1121);
+   assert.equal(mini.main,entryTools.miniappConnectionModuleName);
+   assert.notEqual(mini.main,pack1121.main);assert.notEqual(mini.digest,pack1121.digest);
+   assert.equal(mini.pdf.digest,pack1121.pdf.digest);
+   assert.equal(mini.releaseAllowed,false);assert.equal(mini.deploymentAllowed,false);
+   for(const name of ['prepareOrdinaryClosedUpload','prepareInitialReleaseClosedUpload','preparePublicOrdinaryUpdate','prepareOfflineEntryOrdinaryPreflight','prepareOfflineEntryReleasePreflight'])assert.throws(()=>existingExecutors[name]({pack:mini}),/PACKAGE/);
+   const miniFile=path.join(miniDir,mini.main);fs.mkdirSync(path.dirname(miniFile),{recursive:true});fs.writeFileSync(miniFile,mini.modules[mini.main]);
+   const miniActual=(await import(require('node:url').pathToFileURL(miniFile).href)).default;
+   const menuRoot='/d1-app/miniapp-menu', newPage=new Request(input.origin+menuRoot);
+   const ctx={waitUntil(){}};
+   const menuDb={prepare(sql){
+    if(sql==='SELECT marker FROM zs_app_business_production_guard WHERE marker=? AND auth_only=1')return {bind(marker){assert.equal(marker,spec.marker);return {async first(){return {marker}}}}};
+    if(sql==="SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2")return {async first(){return {generation:2}}};
+    throw Error('UNEXPECTED_MENU_D1');
+   },batch(){throw Error('UNEXPECTED_MENU_D1_BATCH')}};
+   const miniEnv={...env1121,APP_NATIVE_BFF_DB:menuDb};
+   const enabled={...miniEnv,ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:'true'};
+   assert.equal((await miniActual.fetch(newPage,{...enabled,[closedFlag]:'false'},ctx)).status,503);
+   for(const flag of [undefined,'false','TRUE',true]){
+    assert.equal((await miniActual.fetch(newPage,{...miniEnv,ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:flag},ctx)).status,404);
+   }
+   // The BFF requires a D1-shaped binding even when this GET performs no batch.
+   assert.equal((await miniActual.fetch(newPage,{...enabled,APP_NATIVE_BFF_DB:{prepare:menuDb.prepare}},ctx)).status,404);
+   assert.equal((await miniActual.fetch(newPage,enabled,ctx)).status,200);
+   assert.equal((await miniActual.fetch(new Request(input.origin+menuRoot+'/menu.js?unexpected=1'),enabled,ctx)).status,404);
+   assert.equal((await miniActual.fetch(new Request(input.origin+menuRoot,{method:'POST'}),enabled,ctx)).status,404);
+   const original=new Request(input.origin+'/d1-app/liff/');
+   const prev=await actual1121.fetch(original,miniEnv,ctx);
+   assert.equal(prev.status,200);
+   for(const activeEnv of [miniEnv,enabled]){
+    const res=await miniActual.fetch(original,activeEnv,ctx);
+    assert.equal(res.status,prev.status);
+    assert.equal(res.headers.get('location'),prev.headers.get('location'));
+    assert.equal(res.headers.get('referrer-policy'),prev.headers.get('referrer-policy'));
+   }
+   console.log('PRODUCTION_MINIAPP_LINK_BUNDLE_OFFLINE: default deny, strict opt-in, ordinary entry, PDF digest and uploader rejection PASS');
+
+  }
+
   // Exercise the new closed-only contract with the actual Wrangler artifact,
   // not only the miniature source used in the inventory unit fixtures.
   const d=require('../scripts/app-native-production-normal-deployment.cjs'),{publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
