@@ -6,9 +6,10 @@ function once(s,a,b){
 }
 function authCandidate(source){
  let s=once(source,"const MENU_ROOT='/d1-app/miniapp-menu';",[
- "import {PUBLIC_MENU_CHANNEL,publicMenuRequest,publicMenuActiveMember} from './miniapp-public-surface.generated.mjs';",
+ "import {PUBLIC_MENU_CHANNEL,publicMenuEnabled,publicMenuRequest,publicMenuActiveMember} from './miniapp-public-surface.generated.mjs';",
  "const MENU_ROOT='/d1-app/miniapp-menu';",
  "const publicMenuAllowed=(req,env,adapter)=>PRODUCTION_NORMAL_RUNTIME&&adapter?.MENU_CHANNEL===PUBLIC_MENU_CHANNEL&&publicMenuRequest(req,env,{production:PRODUCTION_NORMAL_RUNTIME,releaseReady:adapter.publicReleaseReady});",
+ "const publicMenuNavigation=(env,origin,adapter)=>PRODUCTION_NORMAL_RUNTIME&&adapter?.MENU_CHANNEL===PUBLIC_MENU_CHANNEL&&publicMenuEnabled(env,origin,{production:PRODUCTION_NORMAL_RUNTIME,releaseReady:adapter.publicReleaseReady});",
  "const liffChallengeScope=(mini,challenge)=>mini==='published'?'miniapp-published:'+PUBLIC_MENU_CHANNEL+':'+challenge:mini?'miniapp:'+challenge:challenge;"
  ].join('\n'));
  s=once(s,"digest(mini?'miniapp:'+challenge:challenge)","digest(liffChallengeScope(mini,challenge))");
@@ -25,6 +26,8 @@ function authCandidate(source){
  s=once(s,"const {entries,actor}=await miniMenuActor(req,c,env,clock,miniMenu);","const {entries,actor}=await miniMenuActor(req,c,env,clock,miniMenu,published);");
  s=once(s,"const {actor,...context}=await miniMenuActor(req,c,env,clock,miniMenu);","const {actor,...context}=await miniMenuActor(req,c,env,clock,miniMenu,published);");
  s=once(s,"if(PRODUCTION_NORMAL_RUNTIME||!miniMenu?.menuEnabled(env,c.origin)||!c.liffId||!c.membersEnabled||req.method!=='GET')deny(404,'not_found');","if((PRODUCTION_NORMAL_RUNTIME?!publicMenuAllowed(req,env,miniMenu):!miniMenu?.menuEnabled(env,c.origin))||!c.liffId||!c.membersEnabled||req.method!=='GET')deny(404,'not_found');");
+ s=once(s,"if(!PRODUCTION_NORMAL_RUNTIME&&req.method==='GET'&&url.search&&options.miniMenu?.menuEnabled(env,url.origin)){","if(req.method==='GET'&&url.search&&(PRODUCTION_NORMAL_RUNTIME?publicMenuNavigation(env,url.origin,options.miniMenu):options.miniMenu?.menuEnabled(env,url.origin))){");
+ s=once(s,"renderDeveloperRoleScreen(n,!PRODUCTION_NORMAL_RUNTIME&&options.miniMenu?.menuEnabled(env,c.origin)===true)","renderDeveloperRoleScreen(n,PRODUCTION_NORMAL_RUNTIME?publicMenuNavigation(env,c.origin,options.miniMenu):options.miniMenu?.menuEnabled(env,c.origin)===true)");
  return s;
 }
 function workerCandidate(source){

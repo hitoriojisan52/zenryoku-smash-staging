@@ -42,6 +42,15 @@ function candidateChildAssets(assets){
   out[name]=js+'\n'+installReturn;
   changed.set(name,hash(out[name]));
  }
+ const match='match.js',matchClose="if(!nativeReadOnly()&&new URLSearchParams(location.search).get('from')!=='line')";
+ out[match]=replace(assets[match],matchClose,'if(window.SMMiniMenuReturn?.())return;'+matchClose)+'\n'+installReturn;
+ changed.set(match,hash(out[match]));
+ const tour='tournament-entry.html',tourClose="try{if(window.liff?.isInClient?.()){window.liff.closeWindow();return}}catch{}try{window.close()}catch{}";
+ out[tour]=replace(assets[tour],tourClose,installReturn+'if(window.SMMiniMenuReturn?.())return;'+tourClose);
+ const live='live.js';
+ if(typeof assets[live]!=='string'||assets[live].includes('SMMiniMenuActive'))throw Error('MINIAPP_PUBLIC_CHILD_SOURCE_DRIFT');
+ out[live]=assets[live]+'\n'+installReturn+`;(function(w){'use strict';if(!w.SMMiniMenuActive?.())return;const h=w.document.querySelector('.app-header .header-btns');if(!h)return;const b=w.document.createElement('button');b.type='button';b.className='btn-outline';b.textContent='✕ 閉じる';b.addEventListener('click',()=>{if(w.SMStageUX?.isBusy?.()||w.SMD1Transport?.pending?.()||w.document.querySelector('dialog[open]'))return;w.SMMiniMenuReturn?.();});h.append(b);})(window);\n`;
+ changed.set(live,hash(out[live]));
  for(const [k,v] of Object.entries(out))if(k.endsWith('.html')){
   out[k]=v.replace(/((?:src|href)=")([^"<>?]+)(?:\?v=[A-Za-z0-9_-]+)?(")/g,(all,a,src,b)=>changed.has(src)?a+src+'?v='+changed.get(src)+b:all);
  }
