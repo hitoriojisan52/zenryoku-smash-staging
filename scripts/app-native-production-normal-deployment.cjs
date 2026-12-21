@@ -591,7 +591,7 @@ function ordinarySettingsEvidence(settings,worker,runtimeVersions=[]){
 // Non-linear history after rollback needs independently verified reconciliation.
 const publicUpdates=new WeakMap(),publicActivations=new WeakMap(),entryUpdates=new WeakMap(),entryActivations=new WeakMap(),entryObservedActivations=new WeakMap(),entryCronPlans=new WeakMap(),entryRecoveryObserved=new WeakMap(),entryRecoveryTransitions=new WeakMap();
 const publicCron=['0 15 * * *','0-9 3 * * *'];
-function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared=false,entryCronPrepared=false,participationLockSchemaDigest}){
+function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared=false,entryCronPrepared=false,participationLockSchemaDigest,parkingSchemaDigest}){
  const target=require('./app-native-production-target.cjs').validateProductionTarget(input),w=x?.worker,s=x?.subdomain;
  const empty=a=>Array.isArray(a)&&a.length===0;
  const schedules=x?.schedules;
@@ -609,9 +609,11 @@ function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared
  const live=normalizeBindings(x.settings?.bindings);
  if(!eq(live,expected)&&(!alternate||!eq(live,alternate)))fail('PUBLIC_SETTINGS');
  if(!Array.isArray(x.secrets)||x.secrets.some(b=>b?.type!=='secret_text')||!eq(x.secrets.map(b=>b.name).sort(),expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('PUBLIC_SECRETS');
- if(participationLockSchemaDigest!==undefined){
-  const actual=require('./app-native-production-participation-lock-schema.cjs').verifyParticipationLockCatalog(x.schema).catalogDigest;
-  if(!entrySchemaPrepared||!entryCronPrepared||actual!==participationLockSchemaDigest)fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
+ if(participationLockSchemaDigest!==undefined||parkingSchemaDigest!==undefined){
+  if(!entrySchemaPrepared||!entryCronPrepared)fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
+  const plan=require('./app-native-production-parking-release-catalog.cjs').selectProductionParkingReleaseCatalog({participationLockSchemaDigest,parkingSchemaDigest});
+  const actual=plan.verify(x.schema).catalogDigest;
+  if(actual!==(parkingSchemaDigest??participationLockSchemaDigest))fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
   return actual;
  }
  return (entrySchemaPrepared?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema(x.schema):require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema(x.schema)).catalogDigest;
@@ -929,11 +931,11 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  const next=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):baseNext;
  const changed=next.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name);
  if(entry1121&&(next.length!==old.length+4||next.length>64||!eq([...changed].sort(),delta.changes.map(b=>b.name).sort())))fail('ENTRY_1121_BINDINGS');
- const participationLockSchemaDigest=pins.participationLockSchemaDigest;
+ const {participationLockSchemaDigest,parkingSchemaDigest}=pins;
  if(participationLockSchemaDigest!==undefined&&(!retain1121||!Number.isSafeInteger(pins.activeNumber)||pins.activeNumber<19||
   participationLockSchemaDigest!==require('./app-native-production-participation-lock-schema.cjs').participationLockPlan().afterDigest))fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
- const schemaDigest=publicSnapshot({input,workerId,x,expected:old,entrySchemaPrepared:true,entryCronPrepared:true,participationLockSchemaDigest}),v=x.version;
- if(schemaDigest!==(participationLockSchemaDigest??require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan().afterDigest))fail('ENTRY_ORDINARY_SCHEMA');
+ const schemaDigest=publicSnapshot({input,workerId,x,expected:old,entrySchemaPrepared:true,entryCronPrepared:true,participationLockSchemaDigest,parkingSchemaDigest}),v=x.version;
+ if(schemaDigest!==(parkingSchemaDigest??participationLockSchemaDigest??require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan().afterDigest))fail('ENTRY_ORDINARY_SCHEMA');
  const prior=verifyOrdinaryPrior({versions:x.versions,deployments:x.deployments,priorId:v?.id,priorRevision:pins.sourceRevision,now:x.now});
  if(prior.priorNumber!==pins.activeNumber||v.number!==pins.activeNumber||versionPin(v.id)!==pins.activeVersionHash||
   x.versions.result.length!==pins.versionCount||x.deployments.result.deployments.length!==pins.deploymentCount||
@@ -966,7 +968,7 @@ function prepareOfflineEntryOrdinaryUploadFor({input,workerId,before:x,pack,pins
  const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.append(main,new Blob([code],{type:'application/javascript+module'}),main);
  const candidate=Object.freeze({method:'POST',path:'workers/scripts/'+spec.worker+'/versions?bindings_inherit=strict',form,sourceVersion:proof.activeNumber,sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest,tag,assetReuseRequested:true,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
  releaseVersionCandidates.set(candidate,{main,closed:{activeVersion:proof.activeNumber,deploymentHash:pins.activeDeploymentHash,packageDigest:pack.digest,assetDigest:pack.pdf.digest},code,expected,old,versions:JSON.parse(JSON.stringify(x.versions)),deployments:JSON.parse(JSON.stringify(x.deployments)),at:x.now});
- publicUpdates.set(candidate,{retainEntry:true,main,...(entry1121?{entry1121:true,activationAt,priorMain}:{}),...(retain1121?{retain1121:true,activationAt,priorMain}:{}),input:JSON.parse(JSON.stringify(input)),workerId,old,expected,priorId:v.id,priorNumber:v.number,priorCode,priorTag,code,tag,schemaDigest:proof.schemaDigest,participationLockSchemaDigest:pins.participationLockSchemaDigest,pins:Object.freeze({...pins})});
+ publicUpdates.set(candidate,{retainEntry:true,main,...(entry1121?{entry1121:true,activationAt,priorMain}:{}),...(retain1121?{retain1121:true,activationAt,priorMain}:{}),input:JSON.parse(JSON.stringify(input)),workerId,old,expected,priorId:v.id,priorNumber:v.number,priorCode,priorTag,code,tag,schemaDigest:proof.schemaDigest,participationLockSchemaDigest:pins.participationLockSchemaDigest,parkingSchemaDigest:pins.parkingSchemaDigest,pins:Object.freeze({...pins})});
  return candidate;
 }
 function verifyOfflineEntryOrdinaryCreated(options){return verifyPublicOrdinaryCreatedFor(options,true)}

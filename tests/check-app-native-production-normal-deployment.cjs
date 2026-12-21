@@ -603,6 +603,22 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
 
  const lockRolled={...args19.before,versions:lockCreated.versions,deployments:deps([di(19,retainDeployAt+1000,901),...lockHistory]),now:retainDeployAt+1000};
  assert.equal(pub.verifyOffline1121RetainActivation({plan:lockActivated.rollbackPlan,observation:lockRolled,notBefore:retainDeployAt}).activeVersion,19);
+ // The scoped forward/rollback snapshot chain never assumes that the
+ // parking catalog disappears when switching back to the prior app version.
+ const pk=require('../scripts/app-native-production-parking-schema.cjs').parkingSchemaPlan();
+ const parkingSchema={success:true,result:[{success:true,results:pk.objects,meta:{rows_read:330,rows_written:0}}]};
+ const pkArgs={...args19,pins:{...args19.pins,parkingSchemaDigest:pk.afterDigest},before:{...args19.before,schema:parkingSchema}};
+ const pkCandidate=pub.prepareOffline1121RetainUpload(pkArgs);
+ const pkCreatedVersion={...lockCreatedVersion,annotations:{'workers/tag':pkCandidate.tag}};
+ const pkCreated={...lockCreated,created:pkCreatedVersion,schema:parkingSchema};
+ const pkActivation=pub.prepareOffline1121RetainActivation({candidate:pkCandidate,observation:pkCreated});
+ const pkAfter={...lockAfter,created:pkCreatedVersion,version:pkCreatedVersion,activeVersion:pkCreatedVersion,schema:parkingSchema};
+ const pkActivated=pub.verifyOffline1121RetainActivation({plan:pkActivation,observation:pkAfter,notBefore:retainCreatedAt});
+ assert.equal(pkActivated.activeVersion,20);
+ assert.throws(()=>pub.verifyOffline1121RetainActivation({plan:pkActivation,observation:{...pkAfter,schema:lockSchema},notBefore:retainCreatedAt}),/CATALOG/);
+ assert.throws(()=>pub.prepareOffline1121RetainUpload({...pkArgs,pins:args19.pins}),/CATALOG/);
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:pkActivated.rollbackPlan,observation:{...lockRolled,schema:parkingSchema},notBefore:retainDeployAt}).activeVersion,19);
+ console.log('PASS: exact post-parking catalog used for offline upload/activation/rollback observations');
  const lockSource={runId:301,jobId:302,revision:retainRevision,activationAt:boundary1121,
   priorVersionHash:args19.pins.activeVersionHash,priorDeploymentHash:args19.pins.activeDeploymentHash,
   createdVersionHash:lockActivated.versionHash,deploymentHash:lockActivated.deploymentHash,
