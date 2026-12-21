@@ -79,3 +79,20 @@ for(const s of [
  finally{sqlite.exec('ROLLBACK TO failure_case; RELEASE failure_case');}
 }
 console.log('draft schedule history: signed 2 edits, exact creation and version replay around lock/publish/parking, idempotency, guarded snapshots, atomic rollback, 13 negative cases');
+// Legacy schema compatibility and fail-closed handling of corrupt modern parking fields.
+const legacyId='PR-LEGACY-TEST-001',legacy={practiceId:legacyId,operationId:'draft-legacy-add',date:'2026-12-31',place:'Legacy',startTime:'13:00',endTime:'15:00',hours:2,remark:''};
+await addAppNativeSchedule(props(legacy));
+const lEdit={...legacy,operationId:'draft-legacy-edit',expectedVersion:1,remark:'Legacy changed'};
+sqlite.prepare('UPDATE practices SET parking_enabled=NULL WHERE practice_id=?').run(legacyId);
+await assert.rejects(editAppNativeSchedule(props(lEdit)),e=>e.code==='unavailable');
+assert.equal(sqlite.prepare('SELECT version FROM practices WHERE practice_id=?').get(legacyId).version,1);
+sqlite.exec('ALTER TABLE practices DROP COLUMN parking_enabled');
+await assert.rejects(editAppNativeSchedule(props({...lEdit,parkingEnabled:true})),e=>e.code==='unavailable');
+assert.equal(sqlite.prepare('SELECT version FROM practices WHERE practice_id=?').get(legacyId).version,1);
+assert.equal((await editAppNativeSchedule(props(lEdit))).data.version,2);
+const legacyWitness=audit(lEdit.operationId).editWitness;
+assert.equal(legacyWitness.before.parkingEnabled,false);
+assert.equal(legacyWitness.after.parkingEnabled,false);
+assert.equal(legacyWitness.before.remark,'');
+assert.equal(legacyWitness.after.remark,'Legacy changed');
+console.log('legacy no-column draft edit remains signed; missing-column explicit input and corrupt modern values are rejected');
