@@ -1,24 +1,29 @@
 'use strict';
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const {pathToFileURL}=require('node:url'), {DatabaseSync}=require('node:sqlite');
-const {authCandidate,workerCandidate}=require('../scripts/app-native-miniapp-public-auth-offline.cjs');
+const {authCandidate,preparePublicSources}=require('../scripts/app-native-miniapp-public-auth-offline.cjs');
+const {spec}=require('../scripts/app-native-production-target.cjs');
 const root=path.resolve(__dirname,'..'), base=path.join(root,'d1-staging/app-native');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-miniapp-public-test-'));let sql;
  try{
   const dest=path.join(dir,'d1-staging');fs.cpSync(path.join(root,'d1-staging'),dest,{recursive:true});
   const a=path.join(dest,'app-native'), read=f=>fs.readFileSync(path.join(base,f),'utf8'), put=(f,s)=>fs.writeFileSync(path.join(a,f),s);
-  const revision='f'.repeat(40), origin='https://zenryoku-smash-app-prd.zensuma.workers.dev', login='2012934945', mini='2013279512', fullLiffId=login+'-TestApp123';
+  const revision='f'.repeat(40), origin='https://zenryoku-smash-app-prd.zensuma.workers.dev', login='9000000001', mini='2013279512', fullLiffId=login+'-AbCd1234';
+  const synthetic={revision,accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fixture-production-gas-deployment',receiptFolderId:'fixture-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],origins:['https://zenryoku-smash-app-native-business-stage.fictional.workers.dev'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fixture-protected-gas-deployment'],receiptFolderIds:['fixture-protected-folder']}};
+  const built=preparePublicSources(synthetic,f=>fs.readFileSync(path.join(root,f),'utf8'),'2026-12-16T15:00:00.000Z');
+  assert.equal(built.releaseAllowed,false);
+  assert.equal(built.deploymentAllowed,false);
+  const builtAuth=built.auth,builtWorker=built.worker;
+  assert.ok(builtAuth.includes('publicMenuActiveMember')&&builtWorker.includes('const publicMenuRoute='));
+  assert.match(builtWorker,/fetch:\(\)=>reply\(503/);
+  assert.match(builtWorker,/throw Error\('PRODUCTION_NOT_APPROVED'\)/);
   const auth=read('auth-bff.mjs');
   assert.throws(()=>authCandidate(auth.replace("const MENU_ROOT=","const OTHER_ROOT=")),/SOURCE_DRIFT/);
-  put('auth-bff.mjs',authCandidate(auth));
-  put('business-stage-worker.mjs',workerCandidate(read('business-stage-worker.mjs')));
+  for(const [file,source] of Object.entries({'production-auth.generated.mjs':builtAuth,'production-normal.generated.mjs':builtWorker,'production-rich-menu.generated.mjs':built.menus,'production-rich-menu-tabs.generated.mjs':built.tabs,'production-line-messaging.generated.mjs':built.messaging,'line-messaging.mjs':built.messagingAlias,'runtime-identity.mjs':built.runtimeIdentity,'line-friendship.mjs':built.friendship,'tournament-entry-navigation.mjs':built.navigation,'tournament-entry-native.mjs':built.entryNative}))put(file,source);
   put('miniapp-public-surface.generated.mjs',fs.readFileSync(path.join(root,'scripts/app-native-miniapp-public-surface.mjs'),'utf8'));
-  const ident=read('runtime-identity.mjs');
-  assert.match(ident,/const NORMAL_TARGET=null;/);
-  put('runtime-identity.mjs',ident.replace('const NORMAL_TARGET=null;','const NORMAL_TARGET='+JSON.stringify({revision,origin,loginChannelId:login,fullLiffId,messagingChannelId:'1234567890'})+';'));
   const imp=f=>import(pathToFileURL(path.join(a,f)).href);
-  const [{handleAppNativeBff:handle,handleAppNativeWorker:worker},menu]=await Promise.all([imp('auth-bff.mjs'),imp('miniapp-menu.mjs'),imp('business-stage-worker.mjs')]);
+  const [{handleAppNativeBff:handle,handleAppNativeWorker:worker},menu]=await Promise.all([imp('production-auth.generated.mjs'),imp('miniapp-menu.mjs'),imp('production-normal.generated.mjs')]);
   sql=new DatabaseSync(':memory:');sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,line_user_id TEXT UNIQUE,active INTEGER,is_admin INTEGER); CREATE TABLE app_auth_browsers(browser_hash TEXT PRIMARY KEY, expires_at INTEGER, revoked_at INTEGER);CREATE TABLE app_auth_sessions(session_hash TEXT PRIMARY KEY,browser_hash TEXT,subject_ciphertext TEXT,csrf_hash TEXT,expires_at INTEGER,revoked_at INTEGER,member_binding TEXT);CREATE TABLE duty_teams(team_id TEXT PRIMARY KEY,active INTEGER);CREATE TABLE team_memberships(team_id TEXT,member_id TEXT,active INTEGER);CREATE TABLE app_developer_pin_state(member_id TEXT PRIMARY KEY,duty_override INTEGER);");
   sql.exec(read('liff-auth-schema-candidate.sql'));sql.exec("ALTER TABLE app_liff_sessions ADD COLUMN member_binding TEXT;");
   const known='U'+'a'.repeat(32),unknown='U'+'b'.repeat(32);
@@ -31,7 +36,7 @@ const root=path.resolve(__dirname,'..'), base=path.join(root,'d1-staging/app-nat
    if(disableOnCommit&&s[0].isRead){disableOnCommit=false;sql.exec('UPDATE members SET active=0');}
    sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const x of s)out.push(x.isRead?await x.all():await x.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}
   }};
-  const env={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_BFF_DB:db,APP_NATIVE_BFF_ORIGIN:origin,LINE_LOGIN_CHANNEL_ID:login,APP_NATIVE_LINE_CHANNEL_SECRET:'only-synthetic-fixture-value',APP_NATIVE_AUTH_KEY_HEX:'a'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'b'.repeat(64),APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:fullLiffId,ZS_APP_STAGE_SCHEDULE_UI:'true',ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_DEVELOPER_ENABLED:'true',APP_NATIVE_DEVELOPER_PIN_ENABLED:'true',APP_NATIVE_DEVELOPER_MASTER_ENABLED:'true',ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:'true'};
+  const env={ZS_APP_PRODUCTION_REVISION:revision,APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_BFF_DB:db,APP_NATIVE_BFF_ORIGIN:origin,LINE_LOGIN_CHANNEL_ID:login,APP_NATIVE_LINE_CHANNEL_SECRET:'only-synthetic-fixture-value',APP_NATIVE_AUTH_KEY_HEX:'a'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'b'.repeat(64),APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:fullLiffId,ZS_APP_STAGE_SCHEDULE_UI:'true',ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_DEVELOPER_ENABLED:'true',APP_NATIVE_DEVELOPER_PIN_ENABLED:'true',APP_NATIVE_DEVELOPER_MASTER_ENABLED:'true',ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:'true'};
   const when=new Date('2026-12-22T00:00:00Z'), now=when.getTime()/1000;
   const fetchImpl=async(url,opts)=>{
    provider++;const u=new URL(url); assert.equal(u.origin,'https://api.line.me');

@@ -32,4 +32,19 @@ function workerCandidate(source){
  const s=once(source,"  if(!auth.includes(u.pathname)&&!menuRoute&&!sampleRoute","  const publicMenuRoute=PRODUCTION_NORMAL_RUNTIME&&liffOnly&&options.miniMenu?.MENU_CHANNEL===PUBLIC_MENU_CHANNEL&&publicMenuRequest(req,env,{production:PRODUCTION_NORMAL_RUNTIME,releaseReady:options.miniMenu.publicReleaseReady});\n  if(!auth.includes(u.pathname)&&!menuRoute&&!publicMenuRoute&&!sampleRoute");
  return "import {PUBLIC_MENU_CHANNEL,publicMenuRequest} from './miniapp-public-surface.generated.mjs';\n"+s;
 }
-module.exports={authCandidate,workerCandidate};
+function preparePublicSources(input,read,activationAt){
+ const {prepareOffline1121Sources}=require('./app-native-production-1121.cjs');
+ const prefix='d1-staging/app-native/';
+ const auth=authCandidate(read(prefix+'auth-bff.mjs'));
+ const worker=workerCandidate(read(prefix+'business-stage-worker.mjs'));
+ const built=prepareOffline1121Sources(input,p=>p===prefix+'auth-bff.mjs'?auth:p===prefix+'business-stage-worker.mjs'?worker:read(p),activationAt);
+ const first='async function miniMenuActor(req,c,env,clock,miniMenu,published=false){', end='export async function handleAppNativeBff(';
+ const i=auth.indexOf(first),j=auth.indexOf(end);
+ if(i<0||j<=i||built.releaseAllowed!==false||built.deploymentAllowed!==false||!built.worker.includes('const publicMenuRoute=')||!built.auth.includes('const publicMenuAllowed=')||built.auth.includes(first))throw Error('MINIAPP_PUBLIC_SOURCE_DRIFT');
+ // The normal generator drops the slice containing stage setup plus this
+ // helper. Restore only the bounded menu actor, never setup/provisioning.
+ const actor=auth.slice(i,j);
+ if(!actor.includes('publicMenuActiveMember')||actor.includes('provisionApprovedStage'))throw Error('MINIAPP_PUBLIC_SOURCE_DRIFT');
+ return Object.freeze({...built,auth:once(built.auth,end,actor+end)});
+}
+module.exports={authCandidate,workerCandidate,preparePublicSources};
