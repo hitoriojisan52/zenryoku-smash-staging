@@ -176,6 +176,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  }
  console.log('Schedule LINE share: both actual markup and bindings, shared handler, public URI, success/cancel/unknown/unavailable/admin gate PASS');
  await require('./check-member-roster-browser.cjs')(assets);
+ await require('./check-practice-v8-browser.cjs')(assets);
  await require('./check-follow-plan-browser.cjs')(assets);
  await require('./check-tournament-device-ui.cjs')(assets);
  await require('./check-my-smash-device-ui.cjs')(assets);
@@ -191,6 +192,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const calendarClicks=[],timers=[];let storageTouches=0;const oldStored=new Map([['zs-attendance-calendar-provider-v1','galaxy']]),storage={getItem:k=>{storageTouches++;return oldStored.get(k)??null;},setItem:(k,v)=>{storageTouches++;oldStored.set(k,v);},removeItem:k=>{storageTouches++;oldStored.delete(k);}};
  const sampleRemark='予定 & 第2体育室\n入口変更 #A + 100% ;,\\ '+ '長い備考🏸'.repeat(25);
  const $=id=>nodes[id],calls=[],nav=[],sub='M-fictional',pr='PR-fictional-one',pr2='PR-fictional-two';
+ let parkingOpen=true,parkingWanted=false;
  let role='member',locked=false,version=null,status='unanswered',category='member',memo='',failWrite=false,failRead=false,gate=null,today='2026-12-28';
  const call=async(p,b)=>{
   calls.push([p,b]);assert.ok(['/api/session','/api/attendance/mine','/api/attendance/submit','/api/attendance/schedule'].includes(p));
@@ -198,9 +200,9 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   if(p==='/api/attendance/schedule')return {readOnly:true,currentMonth:'2026-12',asOf:'2026-12-28T04:00:00Z',schedules:[{date:'2026-12-28',place:'終了会場',startTime:'09:00',endTime:'12:00',hours:3,remark:''},{date:'2026-12-31',place:'体育館',startTime:'09:00',endTime:'12:00',hours:3,remark:sampleRemark},{date:'2027-02-01',place:'別会場',startTime:'13:00',endTime:'17:00',hours:4,remark:''}]};
   if(p==='/api/attendance/mine'){
    if(gate)await gate;if(failRead)throw Error('read failure');
-   return {memberName:'架空本人',today,practices:[{practiceId:pr,date:'2026-12-31',place:'体育館',startTime:'09:00',endTime:'12:00',hours:3},{practiceId:pr2,date:'2027-01-01',place:'別会場',startTime:'13:00',endTime:'17:00',hours:4}],answers:[{practiceId:pr,attending:status==='attend'||status==='unanswered',attendanceStatus:status,canChooseUndecided:true,category,categoryLocked:false,registered:version!==null,feeByCategory:{member:450,student:300},memo,version,locked,reportedAt:version===null?null:'2026-11-25T00:00:00Z',lastReportedAt:null},{practiceId:pr2,attending:false,attendanceStatus:'absent',canChooseUndecided:false,category:'duty',categoryLocked:role==='member',registered:true,memo:'',version:0,locked:false}]};
+   return {memberName:'架空本人',today,practices:[{practiceId:pr,date:'2026-12-31',place:'体育館',startTime:'09:00',endTime:'12:00',hours:3},{practiceId:pr2,date:'2027-01-01',place:'別会場',startTime:'13:00',endTime:'17:00',hours:4}],answers:[{practiceId:pr,attending:status==='attend'||status==='unanswered',attendanceStatus:status,canChooseUndecided:true,category,categoryLocked:false,registered:version!==null,feeByCategory:{member:450,student:300},parking:{open:parkingOpen,wanted:parkingWanted},memo,version,locked,reportedAt:version===null?null:'2026-11-25T00:00:00Z',lastReportedAt:null},{practiceId:pr2,attending:false,attendanceStatus:'absent',canChooseUndecided:false,category:'duty',categoryLocked:role==='member',registered:true,memo:'',version:0,locked:false}]};
   }
-  assert.equal(b.practiceId,pr);assert.equal(b.expectedVersion,version);version=version===null?0:version+1;status=b.attendanceStatus;assert.equal(b.attending,status==='attend');memo=b.memo;if(Object.hasOwn(b,'category'))category=b.category;
+  assert.equal(b.practiceId,pr);assert.equal(b.expectedVersion,version);version=version===null?0:version+1;status=b.attendanceStatus;assert.equal(b.attending,status==='attend');memo=b.memo;if(Object.hasOwn(b,'parkingWanted')){assert.equal(status,'attend');assert.equal(parkingOpen,true);parkingWanted=b.parkingWanted;}if(Object.hasOwn(b,'category'))category=b.category;
   if(failWrite)throw Error('lost response');return {operationId:b.operationId,practiceId:pr,participantId:sub,version,attendanceStatus:status,category,reportedAt:'2026-11-25T00:00:00Z'};
  };
  let done;gate=new Promise(r=>{done=r;});let sdkClose=0,seq=0,calendarOpened=[],calendarOpenFails=false,inClient=true,initCalls=[],resolveSdk;const sdkGate=new Promise(r=>{resolveSdk=r;});
@@ -209,7 +211,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  const flush=()=>new Promise(r=>setImmediate(r)),event={preventDefault(){}},open=i=>$('attendanceCards').children[i].children[0].handlers.click();
  assert.equal($('attendanceClose').disabled,false);done();gate=null;await flush();
  assert.equal($('attendanceName').textContent,'架空本人 さん');assert.equal($('attendanceEditor').hidden,true);assert.equal($('attendanceSummary').textContent,'📊 回答状況　1/2件回答済み');assert.equal($('attendanceProgress').value,1);assert.equal($('attendanceCards').children.length,2);
- assert.equal($('attendanceUrgent').hidden,false);assert.equal($('attendanceUrgent').textContent,'開催日まで3日以内の未回答が1件あります。');assert.match($('attendanceCards').children[0].children[0].children[0].children[3].textContent,/9:00～12:00\(3h\)/);
+ assert.equal($('attendanceUrgent').hidden,false);assert.equal($('attendanceUrgent').textContent,'開催日まで3日以内の未回答が1件あります。');assert.match($('attendanceCards').children[0].children[0].children[0].children[1].textContent,/9:00～12:00\(3h\)/);
  today='2026-12-27';await $('attendanceReload').handlers.click();assert.equal($('attendanceUrgent').hidden,true);today='2026-12-31';await $('attendanceReload').handlers.click();assert.equal($('attendanceUrgent').hidden,false);today='2026-12-28';await $('attendanceReload').handlers.click();
  assert.match(assets['attendance.html'],/id="attendanceNameRow"[^>]*>[\s\S]*?id="attendanceParticipants"/);
  assert.match(assets['attendance.html'],/id="attendanceClose" class="btn-outline"/);
@@ -252,11 +254,17 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  locked=true;await $('attendanceReload').handlers.click();open(0);assert.equal($('attendanceSave').disabled,true);let n2=calls.length;await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n2);
  locked=false;await $('attendanceReload').handlers.click();open(0);$('attendanceAttend').handlers.click();failWrite=true;await $('attendanceForm').handlers.submit(event);assert.equal(version,1);assert.equal($('attendanceSave').disabled,true);assert.match($('attendanceStatus').className,/error/);n2=calls.length;await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n2);
  failWrite=false;await $('attendanceReload').handlers.click();assert.equal($('attendanceUndecided').hidden,true);open(0);assert.equal($('attendanceAttend').attributes['aria-pressed'],'true');assert.equal($('attendanceSave').disabled,false);
+  assert.equal($('attendanceParking').hidden,false);assert.equal($('attendanceParkingWanted').disabled,false);
+ $('attendanceMaybe').handlers.click();assert.equal($('attendanceParking').hidden,true);assert.equal($('attendanceParkingWanted').disabled,true);
+ $('attendanceAttend').handlers.click();parkingOpen=false;await $('attendanceReload').handlers.click();open(0);
+ assert.equal($('attendanceParking').hidden,false);assert.equal($('attendanceParkingWanted').disabled,true);assert.equal($('attendanceParkingClosed').hidden,false);
+ $('attendanceParkingWanted').checked=true;await $('attendanceForm').handlers.submit(event);
+ assert.ok(!Object.hasOwn(calls.filter(x=>x[0]==='/api/attendance/submit').at(-1)[1],'parkingWanted'));
  const headCard=()=>$('attendanceCards').children[0].children[0];
  if(headCard().attributes['aria-expanded']==='true')open(0);
- const feeStack=headCard().children[0].children.find(x=>x.className==='attendance-category-token participation-category-stack');
- assert.ok(feeStack);assert.equal(feeStack.children[0].textContent,'メンバー');
- assert.equal(feeStack.children[0].className,'participant-card-category');assert.equal(feeStack.children[1]?.textContent,'(450円)');
+ const feeStack=headCard().children.find(x=>x.className==='attendance-card-response');
+ assert.ok(feeStack);assert.equal(feeStack.children[1].textContent,'メンバー');
+ assert.equal(feeStack.children[1].className,'participant-card-category');assert.equal(feeStack.children[2]?.textContent,'(450円)');
  for(const elevated of ['duty','admin']){role=elevated;await $('attendanceReload').handlers.click();open(0);assert.deepEqual($('attendanceCategory').children.map(x=>x.value),['','member','student','duty','shuttle']);assert.equal($('attendanceCategory').disabled,false);$('attendanceCategory').value='duty';$('attendanceCategory').handlers.change();assert.equal($('attendanceSave').disabled,false);open(1);$('attendanceAttend').handlers.click();assert.equal($('attendanceCategory').disabled,false);assert.equal($('attendanceCategory').value,'duty');}
  failRead=true;await $('attendanceReload').handlers.click();assert.equal($('attendanceSave').disabled,true);
  await $('attendanceClose').handlers.click();assert.equal(sdkClose,1);assert.deepEqual(nav,[]);assert.equal($('attendanceForm').hidden,true);

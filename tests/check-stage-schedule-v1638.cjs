@@ -158,35 +158,28 @@ ok(html.includes('id="scheduleHours" class="dialog-select"')&&html.includes('時
 ok(!html.includes('部内戦候補日 など'),'remark placeholder removed');
 ok(ui.includes("'/api/schedule/list'")&&ui.includes("'/api/schedule/change'"),'UI calls schedule APIs');
 ok(ui.includes("SC.rows=d.schedules.slice()"),'schedule UI uses server result, not demo data');
-ok(ui.includes("btn.disabled=row.enabled&&action!=='delete'"),'delete remains enabled after schedule confirmation');
 const cardSource=ui.slice(ui.indexOf('function renderScheduleMaster_(){'),ui.indexOf('async function loadScheduleMaster_('));
 const makeScheduleNode=tag=>({
- tag,children:[],classList:{add(){}},
+ tag,children:[],attributes:{},
  append(...children){this.children.push(...children);},
- prepend(...children){this.children.unshift(...children);},
  replaceChildren(){this.children=[];},
- addEventListener(){},setAttribute(){},style:{},
+ addEventListener(){},setAttribute(k,v){this.attributes[k]=v;},style:{},
 });
 const scheduleList=makeScheduleNode('list');
-const renderScheduleCard=new Function('$','SC','document','D1_STANDARD_PATH','S','D1_TRANSPORT','scheduleDateLabel_',cardSource+'\nreturn renderScheduleMaster_();');
-const scheduleRow={date:'2026-12-19',startTime:'09:00',endTime:'13:00',hours:4,place:'体育館',enabled:false,participationLocked:true};
-const fakeScheduleDocument={createElement:makeScheduleNode,createTextNode:text=>({textContent:text})};
-const readScheduleActions=role=>{
- renderScheduleCard(()=>scheduleList,{rows:[scheduleRow]},fakeScheduleDocument,true,{actor:{role,scheduleDeleteAvailable:true}},{pending:()=>false},date=>date);
- return scheduleList.children[0].children[2].children;
+const renderScheduleCard=new Function('$','SC','document','D1_STANDARD_PATH','S','D1_TRANSPORT','scheduleDateLabel_','scheduleMoment_','scheduleBeforeStart_','paintScheduleToggle_',cardSource+'\nreturn renderScheduleMaster_();');
+const scheduleRow={date:'2026-12-19',startTime:'09:00',endTime:'13:00',hours:4,place:'体育館',enabled:true,parkingEnabled:true,participationLocked:true};
+const fakeScheduleDocument={createElement:makeScheduleNode};
+const readScheduleCard=(role,ended=false,started=false)=>{
+ renderScheduleCard(()=>scheduleList,{rows:[scheduleRow]},fakeScheduleDocument,true,{actor:{role,scheduleDeleteAvailable:true}},{pending:()=>false},date=>date,()=>ended?0:Infinity,()=>!started&&!ended,(b,on)=>b.setAttribute('aria-pressed',String(on)));
+ return scheduleList.children[0].children;
 };
-const scheduleAdminActions=readScheduleActions('admin');
-ok(scheduleAdminActions.map(el=>el.tag).join(',')==='label,button,button,button'
- &&scheduleAdminActions[0].children[0].textContent==='参加者ロック'
- &&scheduleAdminActions[0].children[1].checked===true
- &&scheduleAdminActions.slice(1).map(el=>el.textContent).join('/')==='修正/削除/確定',
- 'participation lock is first in the same action row and preserves the buttons and checked state');
-ok(readScheduleActions('member').map(el=>el.tag).join(',')==='button,button,button',
- 'participation lock is not shown on the action row for non-admins');
-ok(html.includes('.schedule-card-actions--with-lock{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);align-items:center;justify-content:stretch}')
- &&html.includes('gap:4px;margin:0;min-height:40px;white-space:nowrap;justify-self:start')
- &&html.includes('schedule-card-actions--with-lock > button{padding-inline:5px}'),
- 'the left-anchored participation lock and actions keep a compact single row on narrow screens');
+const adminCard=readScheduleCard('admin');
+ok(adminCard[1].children[1].textContent==='駐車場管理'&&adminCard[1].children[2].children[0].textContent==='参加者ロック'&&adminCard[1].children[2].children[1].attributes['aria-pressed']==='true', 'parking then participant lock with adjacent toggle');
+ok(adminCard[2].children.map(x=>x.textContent).join('/')==='修正/削除/確定済'&&!adminCard[2].children[0].disabled,'confirmed edit allowed before start, with actions in one separate row');
+ok(readScheduleCard('admin',false,true)[2].children[0].disabled,'confirmed edit disabled after start');
+const endedCard=readScheduleCard('admin',true);
+ok(endedCard[1].children.length===2&&endedCard[1].children[1].disabled&&endedCard[2].children.every(x=>x.disabled),'ended practice hides lock and disables actions');
+ok(readScheduleCard('member')[1].children.length===1,'management controls hidden for non-admin');
 ok(ui.includes("S.updateEpoch++"),'schedule change invalidates stale overview reads');
 ok(ui.includes("'前回確認後に帳簿残金が変わりました'"),'cash warning shortened');
 ok(!ui.includes('前回の現金確認後に帳簿残金が変更されています。内容を確認してください。'),
@@ -222,7 +215,8 @@ console.log('PASS '+n+'/'+n+' legacy-v7 schedule, cash wording, auth, and financ
  const e=tag('scheduleGuiEndMinute');e.value='00';e.listeners.change();assert.equal(payload().hours,2);
  e.value='30';e.listeners.change();assert.equal(payload().hours,3);assert.equal(payload().endTime,'11:30');
  flatten(fields.scheduleGui).find(x=>x.tag==='button'&&x.textContent==='4時間').listeners.click();
- const leap=flatten(fields.scheduleGui).find(x=>x.tag==='button'&&x.attributes['aria-label']==='2028-02-29');leap.listeners.click();
+ assert.match(html,/id="scheduleDate"[^>]*type="date"/);
+ fields.scheduleDate.value='2028-02-29';
  assert.equal(payload().hours,4);assert.equal(payload().date,'2028-02-29');
  const other=tag('scheduleOtherPlace');other.value='  新会場  ';assert.equal(payload().place,'新会場');other.value=' ';assert.throws(payload,/開催場所/);
  tag('scheduleGuiEndHour').value='08';tag('scheduleGuiEndHour').listeners.change();assert.equal(fields.scheduleEditSubmit.disabled,true);assert.throws(payload,/終了時刻/);

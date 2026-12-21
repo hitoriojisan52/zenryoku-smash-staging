@@ -7,7 +7,7 @@ export const menuEnabled=(env,origin)=>!PRODUCTION_NORMAL_RUNTIME&&origin===MENU
  env.APP_NATIVE_BUSINESS_ENABLED==='true'&&env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true';
 const live='/d1-app/liff/live.html';
 const screens={
- registration:'/d1-app/liff/registration.html',attendance:'/d1-app/liff/attendance.html',
+ roleSwitch:'/d1-app/liff/role-switch.html',registration:'/d1-app/liff/registration.html',attendance:'/d1-app/liff/attendance.html',
  visitor:'/d1-app/liff/visitor.html',participants:'/d1-app/liff/participants.html',match:'/d1-app/liff/match-view.html',
  management:live,ledger:live+'?screen=ledger',reimbursement:live+'?screen=reimbursement',
  participantManage:live+'?screen=participantManage',matchManage:'/d1-app/liff/match.html',
@@ -29,6 +29,7 @@ export function menuHistorySearch(url){
 export function menuTarget(entries,entry){return entries.includes(entry)&&Object.hasOwn(screens,entry)?screens[entry]:null}
 export function menuEntries(role,features){
  const e=[];if(!['member','duty','admin'].includes(role))return e;
+ if(features.roleSwitch)e.push('roleSwitch');
  if(features.participation)e.push('attendance','visitor','participants');
  if(features.match)e.push('match');
  if(features.smash)e.push('mySmash');
@@ -48,7 +49,7 @@ export function menuEntries(role,features){
  }
  return e;
 }
-const fmt=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short'});
+const fmt=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',weekday:'short'});
 export function nextPractice(mine,now){
  if(!Array.isArray(mine?.practices)||!Array.isArray(mine?.answers)||!(now instanceof Date)||!Number.isFinite(+now))return {practiceState:'error'};
  const iso=(d,h)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(h)?d+'T'+h+':00+09:00':null;
@@ -66,7 +67,10 @@ export function nextPractice(mine,now){
  const a=mine.answers.find(x=>x.practiceId===p.practiceId);
  const answer=Object.hasOwn({attend:1,undecided:1,absent:1,unanswered:1},a?.attendanceStatus)?
   a.attendanceStatus==='attend'?'attending':a.attendanceStatus:null;
- return {practiceState:'ready',practice:{practiceId:p.practiceId,dateLabel:fmt.format(new Date(p.start)),timeLabel:p.startTime+'～'+p.endTime,place:p.place,answer,calendarUrl:url.href}};
+ const yen=answer==='attending'&&typeof a?.category==='string'&&Object.hasOwn(a.feeByCategory??{},a.category)?a.feeByCategory[a.category]:null;
+ return {practiceState:'ready',practice:{practiceId:p.practiceId,
+  dateLabel:p.date.replaceAll('-','/')+'('+fmt.format(new Date(p.start))+')',timeLabel:p.startTime+'～'+p.endTime,place:p.place,
+  remark:typeof p.remark==='string'?p.remark:'',answer,fee:Number.isSafeInteger(yen)&&yen>0?yen:null,calendarUrl:url.href}};
 }
 
 export async function menuTournament(db,now){

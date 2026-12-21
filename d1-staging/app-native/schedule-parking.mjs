@@ -21,26 +21,32 @@ async function batch(db,statements,write=false){
  if(!Array.isArray(r)||r.length!==statements.length||r.some(x=>!x?.success))fail(write?'result_unknown':'unavailable');
  return r;
 }
-const currentRequest="r.decision IN ('pending','allowed','denied') AND m.active=1 AND a.category<>'visitor' AND (a.attending=1 OR p.practice_date>? AND EXISTS(SELECT 1 FROM operation_audit o WHERE o.rowid=(SELECT MAX(z.rowid) FROM operation_audit z WHERE z.target_id=(a.practice_id||'|'||a.participant_id) AND z.operation IN ('attendance.submit','attendance.proxy','participant.change')) AND json_extract(o.result_json,'$.response.attendanceStatus')='undecided'))";
-export async function readScheduleParking({db,verifiedLineSubject:sub,body,now=new Date()}={}){
+const currentRequest="r.decision IN ('pending','allowed','denied') AND m.active=1 AND a.category<>'visitor' AND a.attending=1";
+const firstReported="(SELECT MIN(o.timestamp_raw) FROM operation_audit o WHERE o.target_id=(a.practice_id||'|'||a.participant_id) AND (o.operation='attendance.proxy' OR (o.operation='attendance.submit' AND o.actor_member_id=a.participant_id)) AND length(o.timestamp_raw)=24 AND strftime('%Y-%m-%dT%H:%M:%fZ',o.timestamp_raw)=o.timestamp_raw)";
+const eligibleIds=requests=>requests.map(x=>x.participantId).sort();
+const snapshotToken=(key,actor,practiceId,revision,ids)=>appNativeHashRequest(key,['parking.eligible-set.v1',actor,practiceId,revision,ids]);
+export async function readScheduleParking({db,verifiedLineSubject:sub,body,auditHmacKey,now=new Date()}={}){
  exact(body,['practiceId']);if(body.practiceId!==''&&!idOk(body.practiceId))fail('invalid_input');
  const id=await admin(db,sub),today=appNativeNowJst(now);
  const [_,ps,rs]=await batch(db,[fence(db,sub,id),
   q(db,'SELECT practice_id AS practiceId,practice_date AS date,start_time AS startTime,end_time AS endTime,place,parking_open AS open,parking_confirmed AS confirmed,parking_revision AS revision FROM practices WHERE enabled=1 AND parking_enabled=1 AND practice_date>=? ORDER BY practice_date,start_time,practice_id',today),
-  q(db,"SELECT r.participant_id AS participantId,m.display_name AS name,a.category,r.decision,CASE WHEN a.attending=1 THEN 'attend' ELSE 'undecided' END AS attendanceStatus FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=? AND p.parking_enabled=1 AND p.enabled=1 AND p.practice_date>=? ORDER BY m.name_kana,m.display_name,m.member_id",today,body.practiceId,today)]);
+  q(db,"SELECT r.participant_id AS participantId,m.display_name AS name,a.category,r.decision,'attend' AS attendanceStatus,"+firstReported+" AS firstReportedAt FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=? AND p.parking_enabled=1 AND p.enabled=1 AND p.practice_date>=? ORDER BY firstReportedAt IS NULL,firstReportedAt,m.name_kana,m.display_name,m.member_id",body.practiceId,today)]);
  const practices=ps.results,selected=practices.find(x=>x.practiceId===body.practiceId);
  if(body.practiceId&&!selected)fail('not_found');
- return done({practices,practiceId:body.practiceId,requests:selected?rs.results:[]});
+ const requests=selected?rs.results:[];
+ const eligibleToken=selected?await snapshotToken(auditHmacKey,id,body.practiceId,selected.revision,eligibleIds(requests)):null;
+ return done({practices,practiceId:body.practiceId,requests,eligibleToken});
 }
 
 export async function changeScheduleParking({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date()}={}){
  const action=b?.action,valueKey=action==='confirm'?'selectedIds':action==='set-open'?'open':action==='configure'?'enabled':null;
- if(!valueKey)fail('invalid_input');exact(b,['action','practiceId','operationId','expectedRevision',valueKey]);
+ if(!valueKey)fail('invalid_input');exact(b,['action','practiceId','operationId','expectedRevision',valueKey,...(action==='confirm'?['eligibleToken']:[])]);
  if(!idOk(b.practiceId)||!opOk(b.operationId)||!Number.isSafeInteger(b.expectedRevision)||b.expectedRevision<0)fail('invalid_input');
  if((action==='configure'||action==='set-open')&&typeof b[valueKey]!=='boolean'||action==='confirm'&&(!Array.isArray(b.selectedIds)||b.selectedIds.length>70||!b.selectedIds.every(personOk)||new Set(b.selectedIds).size!==b.selectedIds.length))fail('invalid_input');
+ if(action==='confirm'&&(typeof b.eligibleToken!=='string'||!/^[a-f0-9]{64}$/.test(b.eligibleToken)))fail('invalid_input');
  const id=await admin(db,sub),today=appNativeNowJst(now),op='parking.'+action,target=b.practiceId;
  const value=action==='confirm'?[...b.selectedIds].sort():b[valueKey];
- const hash=await appNativeHashRequest(auditHmacKey,[op,id,target,b.expectedRevision,value]);
+ const hash=await appNativeHashRequest(auditHmacKey,[op,id,target,b.expectedRevision,value,...(action==='confirm'?[b.eligibleToken]:[])]);
  const old=await appNativeLookupOperation(db,b.operationId);
  if(old){
   let saved;try{saved=JSON.parse(old.result_json);}catch{fail('conflict','OPERATION_MISMATCH');}
@@ -57,17 +63,24 @@ export async function changeScheduleParking({db,verifiedLineSubject:sub,body:b,a
    q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,id,now.toISOString(),target,JSON.stringify({requestHash:hash,response})),guard(db,'changes()=1')],true);
   return done(response);
  }
- const snapshot=(await readScheduleParking({db,verifiedLineSubject:sub,body:{practiceId:target},now})).data;
+ const snapshot=(await readScheduleParking({db,verifiedLineSubject:sub,body:{practiceId:target},auditHmacKey,now})).data;
  const p=snapshot.practices.find(x=>x.practiceId===target);
  if(p.revision!==b.expectedRevision)fail('conflict','VERSION_CHANGED');
- const eligible=snapshot.requests.map(x=>x.participantId).sort();
- if(action==='confirm'&&value.some(x=>!eligible.includes(x)))fail('conflict','VERSION_CHANGED');
+ const eligible=eligibleIds(snapshot.requests);
+ // Attendance changes can alter membership without changing parking_revision.
+ // Refuse stale displayed sets before writing, then re-check this set in the batch.
+ if(action==='confirm'&&(snapshot.eligibleToken!==b.eligibleToken||value.some(x=>!eligible.includes(x))))fail('conflict','VERSION_CHANGED');
  const steps=[fence(db,sub,id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND enabled=1 AND parking_enabled=1 AND practice_date>=? AND parking_revision=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",target,today,b.expectedRevision,b.operationId)];
  if(action==='confirm'){
-  steps.push(guard(db,"(SELECT COUNT(*) FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=?)=? AND NOT EXISTS(SELECT 1 FROM json_each(?) chosen WHERE NOT EXISTS(SELECT 1 FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=? AND r.participant_id=chosen.value))",today,target,eligible.length,JSON.stringify(eligible),today,target));
+  steps.push(guard(db,"(SELECT COUNT(*) FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=?)=? AND NOT EXISTS(SELECT 1 FROM json_each(?) chosen WHERE NOT EXISTS(SELECT 1 FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=? AND r.participant_id=chosen.value))",target,eligible.length,JSON.stringify(eligible),target));
   steps.push(q(db,"UPDATE practice_parking_requests SET decision=CASE WHEN participant_id IN (SELECT value FROM json_each(?)) THEN 'allowed' ELSE 'denied' END WHERE practice_id=? AND participant_id IN (SELECT value FROM json_each(?))",JSON.stringify(value),target,JSON.stringify(eligible)));
  }
- steps.push(q(db,'UPDATE practices SET parking_open=CASE WHEN ? IS NULL THEN parking_open ELSE ? END,parking_confirmed=CASE WHEN ?=1 THEN 1 ELSE parking_confirmed END,parking_revision=parking_revision+1 WHERE practice_id=?',typeof b.open==='boolean'?+b.open:null,typeof b.open==='boolean'?+b.open:null,action==='confirm'?1:0,target),guard(db,'changes()=1'));
+ // Closing alone preserves the decision phase, but a reopening invalidates
+ // finalization without erasing stored selections. The same batch writes
+ // all target decisions and closes+finalizes, including zero selections.
+ steps.push(action==='confirm'?
+  q(db,'UPDATE practices SET parking_open=0,parking_confirmed=1,parking_revision=parking_revision+1 WHERE practice_id=?',target):
+  q(db,'UPDATE practices SET parking_open=?,parking_confirmed=CASE WHEN parking_open=0 AND ?=1 THEN 0 ELSE parking_confirmed END,parking_revision=parking_revision+1 WHERE practice_id=?',+b.open,+b.open,target),guard(db,'changes()=1'));
  const response={operationId:b.operationId,practiceId:target,action};
  steps.push(q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,id,now.toISOString(),target,JSON.stringify({requestHash:hash,response})),guard(db,'changes()=1'));
  await batch(db,steps,true);return done(response);

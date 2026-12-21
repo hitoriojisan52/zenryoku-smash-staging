@@ -1,4 +1,4 @@
-/** Edit an unpublished practice; no ledger, archive or other business writes.
+/** Edit practices with publication, finance and original start-time fences.
  * The same D1 transaction fences the session (BFF), current administrator,
  * setup, expected version, related data and uniqueness before any mutation.
  */
@@ -22,6 +22,62 @@ const readGuard='SELECT CASE WHEN '+guard+' THEN 1 ELSE 0 END AS eligible';
 const writeGuard="SELECT CASE WHEN "+guard+" THEN 1 ELSE json_extract('EDIT_GUARD_FAILED','$.ok') END AS eligible";
 const update="UPDATE practices SET practice_date=?,place=?,start_time=?,end_time=?,hours=?,remark=?,version=version+1 WHERE practice_id=? AND version=? AND enabled=0";
 const audit="INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'schedule.edit',?,?,?,?)";
+const publishedSnapshot='SELECT * FROM practices WHERE practice_id=? AND version=? AND enabled=1';
+const publishedGuard=`EXISTS(SELECT 1 FROM practices p JOIN ledger_rows l
+ ON l.row_id='P-'||p.practice_id AND l.practice_id=p.practice_id AND l.kind='practice'
+ AND l.ledger_date=p.practice_date AND l.publish_operation_id=p.confirm_operation_id
+ WHERE p.practice_id=? AND p.version=? AND p.enabled=1 AND p.confirm_operation_id=?
+ AND p.practice_date=? AND (p.practice_date>? OR (p.practice_date=? AND p.start_time>?))
+ AND l.label=p.place AND (p.place=? OR l.status='open')
+ AND (p.hours=? OR (l.status='open' AND NOT EXISTS(
+ SELECT 1 FROM payments a WHERE a.practice_id=p.practice_id AND a.completed=1)
+ AND NOT EXISTS(SELECT 1 FROM cash_audits a WHERE a.practice_id=p.practice_id)))
+ AND EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)
+ AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2))`;
+const editPublished=update.replace('enabled=0','enabled=1');
+const parkingColumns='version=version+1,parking_revision=parking_revision+CASE WHEN parking_enabled<>? THEN 1 ELSE 0 END,parking_open=CASE WHEN ?=0 THEN 0 WHEN parking_enabled=0 THEN 1 ELSE parking_open END,parking_confirmed=CASE WHEN parking_enabled<>? THEN 0 ELSE parking_confirmed END,parking_enabled=?';
+function scheduleUpdate(db,sql,n,expectedVersion){
+ const parking=n.parkingEnabled;
+ return db.prepare(parking===undefined?sql:sql.replace('version=version+1',parkingColumns))
+  .bind(n.date,n.place,n.startTime,n.endTime,n.hours,n.remark,...(parking===undefined?[]:[+parking,+parking,+parking,+parking]),n.practiceId,expectedVersion);
+}
+const checked=(db,condition)=>db.prepare("SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('EDIT_GUARD_FAILED','$.ok') END AS eligible");
+function minuteJst(now){
+ return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(now);
+}
+async function confirmedEdit(db,n,expectedVersion,today,now,memberId,sub,key,hash,snapshot){
+ const confirmedOperationId=snapshot.confirm_operation_id;
+ const values={date:snapshot.practice_date,place:snapshot.place,startTime:snapshot.start_time,
+  endTime:snapshot.end_time,hours:snapshot.hours,remark:snapshot.remark,parkingEnabled:snapshot.parking_enabled};
+ const clock=minuteJst(now);
+ if(!validOp(confirmedOperationId)||n.date!==values.date)deny('conflict','SCHEDULE_EDIT_DATE_FIXED');
+ if(n.date<today||n.date===today&&(values.startTime<=clock||n.startTime<=clock))
+  deny('conflict','SCHEDULE_EDIT_ALREADY_STARTED');
+ if(![0,1].includes(values.parkingEnabled))deny('unavailable');
+ const before={...values,parkingEnabled:values.parkingEnabled===1};
+ const after={date:n.date,place:n.place,startTime:n.startTime,endTime:n.endTime,
+  hours:n.hours,remark:n.remark,parkingEnabled:n.parkingEnabled??before.parkingEnabled};
+ const witnessHash=await appNativeHashRequest(key,['schedule.edit.confirmed.v1',sub,n.practiceId,
+  expectedVersion,confirmedOperationId,...[before,after].flatMap(x=>[x.date,x.place,x.startTime,x.endTime,x.hours,x.remark,x.parkingEnabled])]);
+ const args=[n.practiceId,expectedVersion,confirmedOperationId,n.date,today,today,clock,n.place,n.hours,memberId,sub];
+ let eligible;
+ try{eligible=await db.prepare('SELECT CASE WHEN '+publishedGuard+' THEN 1 ELSE 0 END AS eligible').bind(...args).first();}catch{deny('unavailable');}
+ if(eligible?.eligible!==1)deny('conflict','SCHEDULE_EDIT_ACCOUNTING_OR_VERSION');
+ const response={practiceId:n.practiceId,action:'edit',version:expectedVersion+1};
+ const statements=[checked(db,publishedGuard).bind(...args),scheduleUpdate(db,editPublished,n,expectedVersion),checked(db,'changes()=1')];
+ if(n.place!==before.place){
+  statements.push(db.prepare("UPDATE ledger_rows SET label=?,version=version+1 WHERE row_id='P-'||? AND practice_id=? AND publish_operation_id=? AND status='open' AND label=?")
+   .bind(n.place,n.practiceId,n.practiceId,confirmedOperationId,before.place),checked(db,'changes()=1'));
+ }
+ statements.push(db.prepare(audit).bind(n.operationId,memberId,now.toISOString(),n.practiceId,
+  JSON.stringify({requestHash:hash,expectedVersion,response,editWitness:{confirmedOperationId,before,after,hash:witnessHash}})),checked(db,'changes()=1'));
+ let results;
+ try{results=await db.batch(statements);}catch{deny('result_unknown');}
+ if(!Array.isArray(results)||results.length!==statements.length||results.some((r,i)=>!r?.success||
+    (i%2===0&&i<results.length-2&&r.results?.[0]?.eligible!==1))||
+    results.at(-1)?.results?.[0]?.eligible!==1)deny('result_unknown');
+ return {ok:true,data:response};
+}
 function parse(a,memberId,b){
  if(!a||a.operation!=='schedule.edit'||a.actor_member_id!==memberId||a.target_id!==b.practiceId)return null;
  try{
@@ -42,6 +98,9 @@ export async function editAppNativeSchedule({db,verifiedLineSubject,body,auditHm
   if(!prior||prior.requestHash!==hash)deny('conflict','OPERATION_MISMATCH');
   return {ok:true,data:prior.response,replayed:true};
  }
+ let snapshot;
+ try{snapshot=await db.prepare(publishedSnapshot).bind(n.practiceId,expectedVersion).first();}catch{deny('unavailable');}
+ if(snapshot)return confirmedEdit(db,n,expectedVersion,today,now,memberId,verifiedLineSubject,auditHmacKey,hash,snapshot);
  const params=[n.practiceId,expectedVersion,today,n.date,memberId,verifiedLineSubject];
  let eligible;
  try{eligible=await db.prepare(readGuard).bind(...params).first();}catch{deny('unavailable');}
@@ -51,7 +110,7 @@ export async function editAppNativeSchedule({db,verifiedLineSubject,body,auditHm
  try{
   results=await db.batch([
    db.prepare(writeGuard).bind(...params),
-   db.prepare(n.parkingEnabled===undefined?update:update.replace('version=version+1','version=version+1,parking_revision=parking_revision+CASE WHEN parking_enabled<>? THEN 1 ELSE 0 END,parking_open=CASE WHEN ?=0 THEN 0 WHEN parking_enabled=0 THEN 1 ELSE parking_open END,parking_confirmed=CASE WHEN parking_enabled<>? THEN 0 ELSE parking_confirmed END,parking_enabled=?')).bind(n.date,n.place,n.startTime,n.endTime,n.hours,n.remark,...(n.parkingEnabled===undefined?[]:[+n.parkingEnabled,+n.parkingEnabled,+n.parkingEnabled,+n.parkingEnabled]),n.practiceId,expectedVersion),
+   scheduleUpdate(db,update,n,expectedVersion),
    db.prepare(audit).bind(n.operationId,memberId,now.toISOString(),n.practiceId,JSON.stringify({requestHash:hash,expectedVersion,response}))
   ]);
  }catch{deny('result_unknown');}

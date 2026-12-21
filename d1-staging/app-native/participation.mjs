@@ -220,7 +220,7 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  if(hasParking&&typeof b.parkingWanted!=='boolean')fail('invalid_input');
  if(hasCategory&&!['member','student','duty','shuttle'].includes(b.category))fail('invalid_input');
  const status=explicit?b.attendanceStatus:b.attending?'attend':'absent';
- if(!['attend','undecided','absent'].includes(status)||b.attending!==(status==='attend'))fail('invalid_input');
+ if(!['attend','undecided','absent'].includes(status)||b.attending!==(status==='attend')||hasParking&&status!=='attend')fail('invalid_input');
  if(!opOk(b.operationId)||!idOk(b.practiceId)||typeof b.attending!=='boolean'||typeof b.memo!=='string'||b.memo.length>200||/[\u0000-\u001f]/.test(b.memo)||!(b.expectedVersion===null||Number.isSafeInteger(b.expectedVersion)&&b.expectedVersion>=0))fail('invalid_input');
  const m=await actor(db,sub),today=appNativeNowJst(now),target=b.practiceId+'|'+m.member_id,at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,['attendance.submit',m.member_id,b.practiceId,b.attending,b.memo,b.expectedVersion,...(explicit?[status]:[]),...(hasCategory?[b.category]:[]),...(hasParking?[{parkingWanted:b.parkingWanted}]:[])]);
@@ -261,11 +261,10 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
   statements.push(guard(db,"NOT EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=?)",b.practiceId,m.member_id,b.practiceId,m.member_id));
   add("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,?,?,?,0,?)",b.practiceId,m.member_id,m.display_name,m.name_kana,category,b.attending?1:0,b.memo,m.member_id);one();
  }
- if(hasParking&&status!=='absent'){
-  if(p.parking_enabled!==1)fail('conflict','VERSION_CHANGED');
+ if(hasParking){
+  if(p.parking_enabled!==1||p.parking_open!==1)fail('conflict','VERSION_CHANGED');
   const oldParking=await q(db,'SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
-  if(b.parkingWanted&&!oldParking&&p.parking_open!==1)fail('conflict','VERSION_CHANGED');
-  statements.push(guard(db,"EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_enabled=1 AND parking_revision=?)",b.practiceId,p.parking_revision));
+  statements.push(guard(db,"EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_enabled=1 AND parking_open=1 AND parking_revision=?)",b.practiceId,p.parking_revision));
   if(b.parkingWanted&&!oldParking){
    add("INSERT INTO practice_parking_requests(practice_id,participant_id,decision) VALUES(?,?,'pending')",b.practiceId,m.member_id);one();
   }else if(!b.parkingWanted&&oldParking){

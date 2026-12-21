@@ -87,7 +87,7 @@ window.ledgerTest={
  const attendanceMock=`window.attendanceTest={calls:[],closed:false};
 window.liff={isInClient:()=>true,init:async config=>{attendanceTest.sdkInit=config},openWindow:opts=>{if(attendanceTest.failOpen)throw Error('fixture open error');attendanceTest.calendarOpened=opts;},closeWindow:()=>{attendanceTest.closed=true}};
 const dates=[{practiceId:'PR-fictional-one',date:'2099-12-28',place:'架空体育館',startTime:'09:00',endTime:'13:00',hours:4,remark:'部内戦開催日'},{practiceId:'PR-fictional-two',date:'2099-12-31',place:'架空公民館',startTime:'13:00',endTime:'17:00',hours:4}];
-const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,category:i===0?'member':'duty',categoryLocked:i!==0,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
+const answers=dates.map((p,i)=>({practiceId:p.practiceId,attending:i===0,registered:i!==0,attendanceStatus:i===0?'unanswered':'absent',canChooseUndecided:true,category:i===0?'member':'duty',feeByCategory:{member:800},categoryLocked:i!==0,memo:'',version:i===0?null:0,locked:false,reportedAt:null,lastReportedAt:null}));
 window.SMD1Transport={call:async(path,body)=>{
  attendanceTest.calls.push([path,body]);
  if(path==='/api/session')return {role:'member',memberId:'M-fictional',participationAvailable:true};
@@ -601,9 +601,9 @@ throw Error('unexpected path '+path);}};`;
   assert.equal(await evalInPage('document.getElementById("attendanceMemo").value'),'予定確認中');assert.equal(await evalInPage('document.getElementById("attendanceCategory").value'),'');assert.equal(await evalInPage('document.getElementById("attendanceCategory").disabled'),true);
   assert.equal(await evalInPage('document.getElementById("attendanceMaybe").getAttribute("aria-pressed")'),'true');
   await evalInPage('document.getElementById("attendanceAttend").click();document.getElementById("attendanceSave").click()');
-  await until(()=>evalInPage('!!document.querySelector(".attendance-category-token")&&!document.getElementById("attendanceReload").disabled'));
-  const categoryLayout=await evalInPage('(()=>{const t=document.querySelector(".attendance-category-token"),b=t.parentElement.querySelector(".attendance-badge"),r=t.getBoundingClientRect(),s=b.getBoundingClientRect();return {below:r.top>=s.bottom,aligned:Math.abs((r.left+r.right-s.left-s.right)/2)<=2,text:t.textContent}})()');
-  assert.deepEqual(categoryLayout,{below:true,aligned:true,text:'メンバー'});
+  await until(()=>evalInPage('!!document.querySelector(".attendance-card-response .participant-card-category")&&!document.getElementById("attendanceReload").disabled'));
+  const categoryLayout=await evalInPage('(()=>{const t=document.querySelector(".attendance-card-response .participant-card-category"),b=t.parentElement.querySelector(".attendance-badge"),r=t.getBoundingClientRect(),s=b.getBoundingClientRect(),fee=t.parentElement.querySelector(".participation-fee");return {below:r.top>=s.bottom,aligned:Math.abs((r.left+r.right-s.left-s.right)/2)<=2,text:t.textContent,fee:fee?.textContent,feeBelow:fee?.getBoundingClientRect().top>=r.bottom}})()');
+  assert.deepEqual(categoryLayout,{below:true,aligned:true,text:'メンバー',fee:'(800円)',feeBelow:true});
   await evalInPage('attendanceTest.refuse=true;document.querySelector(".attendance-card-header").click();document.getElementById("attendanceAbsent").click();document.getElementById("attendanceSave").click()');
   await until(()=>evalInPage('!document.getElementById("attendanceReload").disabled&&document.getElementById("attendanceStatus").textContent.includes("収支は確定済み")'));
   assert.equal(await evalInPage('document.getElementById("attendanceSave").disabled'),true);
