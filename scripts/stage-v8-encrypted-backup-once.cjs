@@ -2,7 +2,7 @@
 // Fixed stage-only one-time backup; plaintext and credentials stay in memory.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process'),{DatabaseSync}=require('node:sqlite');
-const REPO='hitoriojisan52/zenryoku-smash-staging', PARENT='842db5ea258aca3154dc67f8191a92ef6fb150bb',TITLE='#1172 approved encrypted stage backup once';
+const REPO='hitoriojisan52/zenryoku-smash-staging', PARENT='b641688997fbd06fe22d677b29c7f93ca3581062',TITLE='#1172 approved encrypted stage backup preflight fix once';
 const NAME='zenryoku-smash-app-native-business-stage',MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 const PUBLIC="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxi84aic7rOR7lbh8yknc\nHjZsJrnozWEvUlw3ww3lifinzCfVsUDWU1Hk82gLvSvpGuUyTVV7lMyq1IgaCZ1s\nT+dAkJ1nfCT6GrEqYoKOIbC/kk8+6rm82Wyq22vVc4IXbtY1NsEENbOpuFGxb39b\notYEtavvJL0Iuv1vYce0H5m8l5lrLmE+/1DTpinWtfiH8sI8oXZVELXGc7/3M2tw\n6oW4Xpo4UINqE0aR8A8GZjc9wzjor0gOBMfrOF2UuMsPuBsGnbfoKiDXXuV/Ypwu\nVU+FoNkd/eP+yBrZF7sjfbUW472zxkSb+SMYgLgvoDnuLryl82PP8k/5wfXeWqiQ\njDhXZ2chiVxjD5TOF7nT/DjjYYbXeW1PLr4m0xcII//qbL5fJjaelnGkkLM9a5mb\ncxuSlCl/1JInMe8EE8xAVQI8po6vvB22uHrgOgSI8wmdiC4wzbDMxvnQzzOk2BKh\nwmMab52P0l1ZV/QHkFVG4QXssfjaymRP/pgKLfq0y6j5AgMBAAE=\n-----END PUBLIC KEY-----\n";
 const FINGERPRINT='dae42d7b0ee2f03be8c65ded23113da199e079ac346d33eff0e8316c37e12ca7';
@@ -69,7 +69,10 @@ async function run({env,event,fetcher=fetch,checkMain=assertMain,quota=require('
  const api='https://api.cloudflare.com/client/v4/accounts/'+account,dp='/d1/database/'+id,out=path.join(env.RUNNER_TEMP||'','zs-stage-backup-v8.enc.json');
  if(!path.isAbsolute(env.RUNNER_TEMP||'')||fs.existsSync(out))fail('OUTPUT');
  async function request(route,token,body){let res,data;try{res=await fetcher(api+route,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,accept:'application/json',...(body===undefined?{}:{'content-type':'application/json'})},redirect:'manual',signal:AbortSignal.timeout(20000),...(body===undefined?{}:{body:json(body)})});data=await res.json();}catch{fail('REMOTE_UNCONFIRMED');}if(!res.ok||res.redirected||data?.success!==true)fail('REMOTE_UNCONFIRMED');return data.result;}
- const db=await request(dp,d1);if(db?.name!==NAME+'-d1'||db.uuid!==id||!Number.isSafeInteger(db.file_size)||db.file_size<=0||db.file_size>16*1024*1024)fail('DB_NAME_SIZE');
+ const db=await request(dp,d1);
+ // API file_size is optional; preserve identity and actual row/quota/download bounds.
+ if(db?.name!==NAME+'-d1'||db.uuid!==id)fail('DB_IDENTITY');
+ if(Number.isSafeInteger(db.file_size)&&db.file_size>LIMIT)fail('DB_SIZE_BOUND');
  const settings=await request('/workers/scripts/'+NAME+'/settings',worker),b=settings?.bindings?.filter(x=>x.name==='APP_NATIVE_BFF_DB');
  if(b?.length!==1||b[0].type!=='d1'||b[0].id!==id||settings.bindings.some(x=>x.name==='APP_NATIVE_DB'))fail('DB_BINDING');
  let usage;try{usage=await quota({account,token:analytics,env},()=>{});}catch{fail('QUOTA');}

@@ -23,11 +23,11 @@ function open(tag){const d=crypto.createDecipheriv('aes-256-gcm',key,Buffer.from
 assert.deepEqual(JSON.parse(open(Buffer.from(enc.tag,'base64'))),payload);
 const tampered=Buffer.from(enc.tag,'base64');tampered[0]^=1;assert.throws(()=>open(tampered));
 assert.ok(!JSON.stringify(enc).includes(payload.synthetic));
-const bookmark='synthetic-bookmark-1234',calls=[],logs=[];
+const bookmark='synthetic-bookmark-1234',calls=[],logs=[];let wrongIdentity=false,oversize=false;
 const ok=result=>({ok:true,redirected:false,json:async()=>({success:true,result})});
 async function mock(url,options){const u=String(url),body=options.body&&JSON.parse(options.body);calls.push({u,body});
  if(u.endsWith('/settings'))return ok({bindings:[{name:'APP_NATIVE_BFF_DB',type:'d1',id}]});
- if(u.endsWith('/'+id))return ok({name:'zenryoku-smash-app-native-business-stage-d1',uuid:id,file_size:4096});
+ if(u.endsWith('/'+id))return ok({name:wrongIdentity?'wrong-db':'zenryoku-smash-app-native-business-stage-d1',uuid:id,...(oversize?{file_size:64*1024*1024}:{})});
  if(u.endsWith('/bookmark'))return ok({bookmark});
  if(u.endsWith('/query')){assert.ok(body.sql.startsWith('SELECT '));return ok([{success:true,results:read(body.sql),meta:{rows_written:0,rows_read:1}}]);}
  if(u.endsWith('/export'))return body.current_bookmark?ok({at_bookmark:bookmark,type:'export',success:true,status:'complete',result:{signed_url:'https://sample.r2.cloudflarestorage.com/export?synthetic=secret'}}):ok({at_bookmark:bookmark,type:'export',success:true,status:'active'});
@@ -36,6 +36,8 @@ async function mock(url,options){const u=String(url),body=options.body&&JSON.par
 }
 (async()=>{try{
  const args={env,event,fetcher:mock,checkMain:()=>{},quota:async()=>({rowsRead:1,rowsWritten:0}),wait:async()=>{},report:x=>logs.push(x)};
+ wrongIdentity=true;await assert.rejects(m.run(args),/DB_IDENTITY/);wrongIdentity=false;
+ oversize=true;await assert.rejects(m.run(args),/DB_SIZE_BOUND/);oversize=false;
  await assert.rejects(m.run({...args,quota:async()=>({rowsRead:3499999,rowsWritten:0})}),/QUOTA/);
  assert.equal(calls.filter(x=>x.u.endsWith('/export')).length,0);
  const result=await m.run(args);assert.equal(result.stable,true);assert.equal(result.restored.integrity,true);
