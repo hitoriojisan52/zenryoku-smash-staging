@@ -16,3 +16,9 @@
 4. 公開用LINE設定、Worker配備、有効化の各操作は対象と戻し方を示して承認後に行う。公開側が現行の認証・権限検証を満たす前にURLを会員へ共有しない。公開先を動かせない場合でも既存LINEを継続利用できるようにする。
 
 [LINE公式：カスタム機能](https://developers.line.biz/ja/docs/line-mini-app/discover/custom-features/)／[パーマネントリンク](https://developers.line.biz/ja/docs/line-mini-app/develop/permanent-links/)
+
+## 公開用ルートの単体候補
+
+`node tests/check-app-native-miniapp-public-surface.mjs`：公開本番オリジン・既存の本番準備条件・公開専用の明示フラグ・正規の経路/HTTPメソッド・現役会員と会員紐付けの条件を模擬値で確認。旧LIFFを捕捉せず、既定無効。現在は本番バンドル未接続。
+
+通常LINE Loginの対象チャネルは変更しない。公開専用のチャレンジを既存の通常/検証チャレンジと分離し、既存のLINEトークン検証を固定公開チャネルに対して使い、会員の有効状態をセッション発行トランザクションに含める。通常の画面への遷移・セッション継承、無効化時に新規発行を止める範囲と発行済みセッションの扱い、LINE同意と共有可否は統合試験で確認する。運用中のWorkerへの接続・設定変更は行っていない。
