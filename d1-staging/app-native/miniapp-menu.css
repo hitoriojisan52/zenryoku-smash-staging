@@ -191,7 +191,7 @@ body[data-sky-theme] #app .menu-header{min-height:66px;padding-block:6px 7px}
 #app #smashContent .smash-next-heading{gap:5px;margin-bottom:3px}
 #app #smashContent .smash-next-date{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
 #app #smashContent .smash-next-date>*{white-space:nowrap}
-#app #smashContent .v8-next-details{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;margin-top:5px;padding-top:5px;border-top:1px solid #cbdde9}
+#app #smashContent .v8-next-details{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;margin-top:5px;padding-top:5px}
 #app #smashContent .v8-next-meta{display:grid;gap:2px;min-width:0}
 #app #smashContent .v8-next-meta .attendance-detail{font-size:13px;color:#3d5d77;white-space:normal;overflow-wrap:anywhere}
 #app #smashContent .next-answer{gap:3px}
