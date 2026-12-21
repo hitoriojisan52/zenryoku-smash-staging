@@ -5,6 +5,27 @@ const menuFiles=['miniapp-menu.html','miniapp-menu.css','miniapp-menu.js','minia
 function stageMenuAssets(root){
  return Object.fromEntries(menuFiles.map(name=>[name,fs.readFileSync(path.join(root,base,name),name.endsWith('.webp')?'base64':'utf8')]));
 }
+// Exercise the approved link-only presentation through the existing
+// Developing channel. Keep its LIFF ID, proof and session path unchanged.
+function stageLinkOnlyMenuAssets(root){
+ const assets=stageMenuAssets(root), js=assets['miniapp-menu.js'];
+ const replace=(source,from,to)=>{
+  if(source.split(from).length!==2)throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
+  return source.replace(from,()=>to);
+ };
+ const development='2013279510-9W7sLmMY';
+ if(!js.includes("liffId:'"+development+"'")||!js.includes("menuUrl='https://miniapp.line.me/"+development+"'"))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
+ const start="  const shortcut=button('shortcut',async()=>{", end="  });shortcut.textContent='ホーム画面に追加';\n";
+ const a=js.indexOf(start),b=js.indexOf(end);
+ if(a<0||b<=a||a!==js.lastIndexOf(start)||b!==js.lastIndexOf(end)||!js.slice(a,b).includes('createShortcutOnHomeScreen'))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
+ let link=js.slice(0,a)+js.slice(b+end.length);
+ link=replace(link,'actions.append(shortcut,share);','actions.append(share);');
+ link=replace(link,'画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。','LINEで全力☆スマッシュのメニューを開けます。');
+ if(/ホーム画面に追加|createShortcutOnHomeScreen|2013279511|2013279512/.test(link))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
+ return {...assets,'miniapp-menu.js':link,'miniapp-menu.css':replace(assets['miniapp-menu.css'],
+  '#app .v8-menu-actions{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:6px}',
+  '#app .v8-menu-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}')};
+}
 // Invoked only for dedicated staging assets. Child's original busy/unsaved guards
 // still run: insert return immediately before the real terminal close.
 const installReturn=String.raw`;(function(w){'use strict';
@@ -122,4 +143,4 @@ function stageMenuLegacy(assets){
  for(const [k,v] of Object.entries(result))if(k.endsWith('.html'))result[k]=v.replace(/((?:src|href)=")([^"<>?]+)(?:\?v=[A-Za-z0-9_-]+)?(")/g,(all,a,src,b)=>changed.has(src)?a+src+'?v='+changed.get(src)+b:all);
  return result;
 }
-module.exports={stageMenuAssets,stageMenuLegacy,installReturn};
+module.exports={stageMenuAssets,stageLinkOnlyMenuAssets,stageMenuLegacy,installReturn};
