@@ -41,3 +41,12 @@ jobs:
             node scripts/stage-quota-queue-only.cjs --self-test
             node scripts/stage-quota-queue-only.cjs --verify-pr
           fi
+      - name: Verify LINE Mini App link-only candidate (offline)
+        if: github.event_name == 'pull_request'
+        run: |
+          if grep -Eq '^(scripts/app-native-miniapp-(link-only|public-)|tests/check-app-native-miniapp-(link-only|public-))' "$RUNNER_TEMP/changed-files.txt"; then
+            node tests/check-app-native-miniapp-link-only-offline.cjs
+            node tests/check-app-native-miniapp-public-surface.mjs
+            node tests/check-app-native-miniapp-public-assets-offline.cjs
+            node tests/check-app-native-miniapp-public-auth-offline.cjs
+          fi
