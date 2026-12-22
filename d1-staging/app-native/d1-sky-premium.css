@@ -393,7 +393,7 @@ body[data-sky-theme] #memberAccessDialog .entry-member-role{font-size:12px;font-
 body[data-sky-theme] #memberAccessDialog details[data-entry-member][hidden],body[data-sky-theme] :is(#memberAccessDialog,#d1AuditDialog) .member-roster-empty[hidden]{display:none!important;}
 
 /* Consistent small reading under the name; no change to roster order or numbers. */
-body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards) .participant-card-kana{flex:0 0 100%;font-size:11px;line-height:1.2;font-weight:400;color:#526779;overflow-wrap:anywhere;}
+body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#list) .participant-card-kana{flex:0 0 100%;font-size:11px;line-height:1.2;font-weight:400;color:#526779;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] :is(:is(#participantTabs,#participantViewTabs,#d1CollectionFilter,#visitorAdminTabs,#participantTabsKana) button.btn-outline,button#d1ProxyAttendanceOpen)[aria-pressed="true"]:not(:disabled):not([aria-disabled=true]){background:#1769aa;background-image:none!important;color:#fff;}
 
 /* #892: ordinary selector rows use the remaining content width. Preserve the
@@ -592,3 +592,7 @@ body[data-sky-theme] #scheduleList .schedule-parking-status-row{display:flex;fle
 body[data-sky-theme] #scheduleList .schedule-parking-status{display:inline-flex;align-items:center;white-space:nowrap;border-radius:4px;padding:2px 5px;font-size:12px;font-weight:700;background:#fff5d6;color:#765200;}
 body[data-sky-theme] #scheduleList .schedule-parking-status.confirmed{background:#e6f5e9;color:#196d3c;}
 body[data-sky-theme] #scheduleList .schedule-parking-status-row .schedule-card-parking{padding-block:3px;min-height:26px;}
+
+/* #1221 collection: same kana style as roster, stacked under the name. */
+body.stage-ui[data-sky-theme] #list .collection-name-group{display:flex;flex-direction:column;min-width:0;gap:2px;overflow-wrap:anywhere;}
+body.stage-ui[data-sky-theme] #list .collection-name-group .name{min-width:0;overflow-wrap:anywhere;}

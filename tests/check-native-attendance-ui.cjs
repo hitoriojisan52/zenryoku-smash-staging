@@ -63,6 +63,14 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   assert.equal(feeNode(person).children[1].textContent,'(1,000円)');
   for(const attendanceStatus of ['absent','undecided'])assert.equal(feeNode({...person,attendanceStatus}).className,'participant-card-category');
   assert.equal(feeNode({...person,fee:null}).className,'participant-card-category');
+  const chips=p=>window.SMD1LocalUI.participantCard(p,'メンバー').children[0].children[0].children[1].children.filter(x=>x.className?.includes('participant-parking-badge'));
+  assert.equal(chips({...person,parkingState:'pending'})[0].textContent,'駐車場調整中');
+  assert.equal(chips({...person,parkingState:'allowed'})[0].textContent,'駐車場利用可');
+  assert.equal(chips({...person,parkingState:'denied'}).length,0);
+  assert.equal(chips({...person,parkingState:'allowed',attendanceStatus:'absent'}).length,0);
+  assert.match(assets['live.js'],/kana.textContent=p.nameKana\|\|'カナ未登録';nameGroup.append\(name,kana\)/);
+  assert.match(assets['d1-sky-premium.css'],/#list \.collection-name-group\{display:flex;flex-direction:column/);
+
   assert.match(assets['attendance.html'],/id="attendanceFee"/);
  }
  assert.match(assets['live.html'],/id="participantTabsSearch"[^>]*type="search"/);assert.match(assets['live.js'],/SMD1LocalUI\.participantManagementDetails\(card,content\)/);

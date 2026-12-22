@@ -79,6 +79,7 @@
    categoryItem.append(category,node('small','('+p.fee.toLocaleString('ja-JP')+'円)','participation-fee'));
   }
   group.append(node('span',p.name,'participant-card-name'),categoryItem,node('small',p.nameKana||'カナ未登録','participant-card-kana'));
+  if(p.attendanceStatus==='attend'&&['pending','allowed'].includes(p.parkingState))group.append(node('span',p.parkingState==='allowed'?'駐車場利用可':'駐車場調整中','participant-parking-badge '+p.parkingState));
   if(typeof p.memo==='string'&&p.memo.trim())group.append(node('span','📝 '+p.memo,'participant-card-memo'));
   const number=rosterNumber(p);
   who.append(node('span',number?number+'.':'','participant-card-number'),group);
