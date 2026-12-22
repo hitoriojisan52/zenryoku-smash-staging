@@ -43,7 +43,25 @@ module.exports=async function(){
  // The group aggregate agrees with individual lifetime pages and attendance
  // gates; a peer without current attendance still counts as a known peer.
  const titleCtx={db,memberId:'M-A',verifiedLineSubject:sub,now:ctx().now,auditHmacKey:'fixture-secret-'.repeat(4),sessionTag:'fixture-session'};
- const first=await readMatchTitlePage(titleCtx);assert.equal(first.rows,null);assert.match(first.cursor,/^[\w-]+\.[\w-]+$/);assert.doesNotMatch(first.cursor,/M-A|M-B/);
+ const first=await readMatchTitlePage(titleCtx);assert.equal(first.rows,null);assert.match(first.cursor,/^[\w-]+\.[\w-]+$/);
+ // Ciphertext and nonce are random base64url, so may coincidentally spell
+ // M-A/M-B. Verify actual authenticated encryption, not random substrings.
+ const {createHmac,createDecipheriv}=require('node:crypto');
+ const [encodedIv,encodedBody]=first.cursor.split('.');
+ const iv=Buffer.from(encodedIv,'base64url'),body=Buffer.from(encodedBody,'base64url');
+ assert.equal(iv.length,12);assert.equal(iv.toString('base64url'),encodedIv);
+ assert.equal(body.toString('base64url'),encodedBody);assert.ok(body.length>16);
+ const aad=Buffer.from(JSON.stringify(['my-smash-match-title-cursor-v1',titleCtx.memberId,titleCtx.verifiedLineSubject,titleCtx.sessionTag]));
+ const decrypt=secret=>{
+  const key=createHmac('sha256',secret).update('my-smash-match-title-cursor-v1').digest();
+  const cipher=createDecipheriv('aes-256-gcm',key,iv);cipher.setAAD(aad);cipher.setAuthTag(body.subarray(-16));
+  return JSON.parse(Buffer.concat([cipher.update(body.subarray(0,-16)),cipher.final()]).toString('utf8'));
+ };
+ const payload=decrypt(titleCtx.auditHmacKey);
+ assert.equal(payload.offset,4);assert.equal(payload.total,9);assert.equal(payload.before,'2026-11-02');
+ assert.doesNotMatch(JSON.stringify(payload),/M-A|M-B|古い名前|非公開/);
+ assert.throws(()=>decrypt('incorrect-fixture-secret-'.repeat(4)));
+
  await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor,sessionTag:'different'}),/invalid_input/);
  await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor,memberId:'M-B',verifiedLineSubject:other}),/invalid_input/);
  await assert.rejects(readMatchTitlePage({...titleCtx,cursor:first.cursor.slice(0,-10)+'AAAAAAAAAA'}),/invalid_input/);
