@@ -619,6 +619,64 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.throws(()=>pub.prepareOffline1121RetainUpload({...pkArgs,pins:args19.pins}),/CATALOG/);
  assert.equal(pub.verifyOffline1121RetainActivation({plan:pkActivated.rollbackPlan,observation:{...lockRolled,schema:parkingSchema},notBefore:retainDeployAt}).activeVersion,19);
  console.log('PASS: exact post-parking catalog used for offline upload/activation/rollback observations');
+ // #1170 dedicated publication permit permits precisely one version binding.
+ const miniFlag={name:'ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED',type:'plain_text',text:'true'};
+ const miniPack={...pkArgs.pack,miniappLinkTransition:'enable'};
+ const miniArgs={...pkArgs,pack:miniPack,pins:{...pkArgs.pins,miniappLinkTransition:'enable'}};
+ const miniProof=pub.prepareOffline1121RetainPreflight(miniArgs);
+ assert.deepEqual(miniProof.changedBindingNames.slice().sort(),['ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED','ZS_APP_PRODUCTION_REVISION']);
+ const miniCandidate=pub.prepareOffline1121RetainUpload(miniArgs);
+ const miniBindings=[...retainedBindings,miniFlag].sort((a,b)=>a.name.localeCompare(b.name));
+ const miniCreatedVersion={...pkCreatedVersion,annotations:{'workers/tag':miniCandidate.tag},resources:{bindings:miniBindings}};
+ const miniCreated={...pkCreated,created:miniCreatedVersion,createdBindings:miniBindings};
+ assert.equal(pub.verifyOffline1121RetainCreated({candidate:miniCandidate,observation:miniCreated}).createdVersion,20);
+ const miniActivation=pub.prepareOffline1121RetainActivation({candidate:miniCandidate,observation:miniCreated});
+ const miniAfter={...pkAfter,created:miniCreatedVersion,version:miniCreatedVersion,activeVersion:miniCreatedVersion,bindings:miniBindings,settings:{bindings:miniBindings}};
+ const miniActivated=pub.verifyOffline1121RetainActivation({plan:miniActivation,observation:miniAfter,notBefore:retainCreatedAt});
+ assert.equal(miniActivated.activeVersion,20);
+ assert.throws(()=>pub.verifyOffline1121RetainActivation({plan:miniActivation,observation:{...miniAfter,settings:{bindings:retainedBindings}},notBefore:retainCreatedAt}),/PUBLIC_SETTINGS/);
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:miniActivated.rollbackPlan,observation:{...lockRolled,schema:parkingSchema},notBefore:retainDeployAt}).activeVersion,19);
+ for(const args of [
+  {...miniArgs,pack:pkArgs.pack},
+  {...miniArgs,pins:pkArgs.pins},
+  {...miniArgs,pins:{...miniArgs.pins,parkingSchemaDigest:undefined}},
+  {...miniArgs,pins:{...miniArgs.pins,miniappLinkTransition:'arbitrary'},pack:{...miniPack,miniappLinkTransition:'arbitrary'}},
+  {...miniArgs,before:{...miniArgs.before,bindings:[...miniArgs.before.bindings,miniFlag]}},
+ ])assert.throws(()=>pub.prepareOffline1121RetainUpload(args),/MINIAPP_LINK/);
+ const miniRetain={...args20,before:miniAfter,pins:{...args20.pins,parkingSchemaDigest:pk.afterDigest,activeVersionHash:miniActivated.versionHash,activeDeploymentHash:miniActivated.deploymentHash,miniappLinkTransition:'retain'},pack:{...args20.pack,miniappLinkTransition:'retain'}};
+ assert.deepEqual(pub.prepareOffline1121RetainPreflight(miniRetain).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
+ assert.throws(()=>pub.prepareOffline1121RetainUpload({...miniRetain,pins:{...miniRetain.pins,miniappLinkTransition:undefined},pack:{...miniRetain.pack,miniappLinkTransition:undefined}}),/MINIAPP_LINK/);
+ console.log('#1170 miniapp scoped enable/retain, immutable rollback and unauthorized/wrong flag rejection PASS');
+ // Evidence copied from the actual V23 successful deployment's public commitments only.
+ const v23Exec=require('../scripts/app-native-production-normal-execution.cjs');
+ const w23=require('../scripts/app-native-production-parking-release-catalog.cjs').addition;
+ const o23=require('../scripts/app-native-production-receipt-schema-execution.cjs').parking.scopeFor(w23.revision,w23.runNumber);
+ const v23={revision:'ad998faa210267ba633f6c2b0c9ac0c9c4462c99',versionHash:'68111ca748e4467177ab5bbf7a948f2c7aa0f343bbef136fe53f2399878737fe',deploymentHash:'29a3d853a9ca1c74c5fa0ee0060dd24a02e78f900031f979c5c01777fc84e754',packageDigest:'224a2e57e8ec9be5b369ff419695a4c23fe37ae0dae06f6a4dbd2f098e57a806',assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',activationAt:'2026-12-16T15:00:00.000Z'};
+ const v23Scope={runNumber:72,activeNumber:23,priorRevision:v23.revision,priorVersionHash:v23.versionHash,priorDeploymentHash:v23.deploymentHash,priorPackageDigest:v23.packageDigest,assetDigest:v23.assetDigest,targetHash:o23.targetHash,participationLockSchemaDigest:o23.beforeDigest,parkingSchemaDigest:o23.afterDigest,parkingSchemaRunId:w23.runId,parkingSchemaJobId:w23.jobId};
+ assert.equal(v23Exec.parkingContinuityMatches(v23Scope,'v16_ordinary'),true);
+ assert.equal(v23Exec.parkingContinuityMatches(v23Scope,'v16_ordinary_rollback'),true);
+ for(const changes of [{runNumber:71},{activeNumber:22},{parkingSchemaRunId:1},{parkingSchemaDigest:'0'.repeat(64)},{priorVersionHash:'0'.repeat(64)},{priorPackageDigest:'0'.repeat(64)}])
+  assert.equal(v23Exec.parkingContinuityMatches({...v23Scope,...changes},'v16_ordinary'),false);
+ const at23=1797866735313,base23={sourceVersionHash:o23.activeVersionHash,sourceDeploymentHash:o23.activeDeploymentHash,packageDigest:v23.packageDigest,assetDigest:v23.assetDigest,activationAt:v23.activationAt};
+ const prefix23='PRODUCTION_NORMAL_EXECUTION_PHASE ';
+ const result23={state:'entry-1121-retain-update-verified',activeVersion:23,revision:v23.revision,executionRevision:v23.revision,sourceRevision:o23.activeRevision,versionHash:v23.versionHash,deploymentHash:v23.deploymentHash,packageDigest:v23.packageDigest,assetDigest:v23.assetDigest,activationAt:v23.activationAt,versionCount:22,deploymentCount:21,surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:true,nrRefreshEnabled:true,unauthenticatedRefused:true,cronConfigured:true,cronCount:3,versionUploads:1,deploymentPosts:1,configurationWrites:0,rowsWritten:0,retryAllowed:false};
+ const lines23=[prefix23+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({...base23,intentAt:at23-30000}),prefix23+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:v23.versionHash}),prefix23+'V16_ORDINARY_DEPLOY_AUTHORIZED '+JSON.stringify({...base23,runId:50832573683,executionRevision:v23.revision,applicationRevision:v23.revision,createdVersionHash:v23.versionHash,intentAt:at23}),prefix23+'PUBLIC_DEPLOY_ACK_NOT_FINAL '+JSON.stringify({digest:v23.deploymentHash}),'PRODUCTION_1121_V16_RESULT '+JSON.stringify(result23)];
+ const window23={start:at23-40000,end:at23+40000};
+ assert.equal(v23Exec.verifyParkingV23Log(lines23.join('\n'),window23),true);
+ for(const invalid of [lines23.slice(0,-1),[...lines23,lines23.at(-1)],lines23.map(l=>l.replace('"schemaPreserved":true','"schemaPreserved":false')),[...lines23,prefix23+'PUBLIC_STOP_NO_RETRY {}']])
+   assert.throws(()=>v23Exec.verifyParkingV23Log(invalid.join('\n'),window23),/PARKING_V23_LOG/);
+ console.log('#1170 V23 parking historical evidence is exact and current permit stays separate PASS');
+ const miniPermitContext={publicMode:true,connected:true,operation:'v16_ordinary',parkingContinuity:true};
+ assert.equal(v23Exec.miniappLinkPermitScope({...v23Scope,miniappLinkTransition:'enable'},miniPermitContext),'enable');
+ assert.equal(v23Exec.miniappLinkPermitScope({...v23Scope,activeNumber:24,miniappLinkTransition:'retain'},miniPermitContext),'retain');
+ assert.equal(v23Exec.miniappLinkPermitScope(v23Scope,miniPermitContext),undefined);
+ for(const change of [{publicMode:false},{connected:false},{parkingContinuity:false},{operation:'v16_ordinary_resume'},{resumeApprovalId:999}])
+  assert.throws(()=>v23Exec.miniappLinkPermitScope({...v23Scope,miniappLinkTransition:'enable'},{...miniPermitContext,...change}),/MINIAPP_LINK_PERMIT_SCOPE/);
+ for(const change of [{activeNumber:22},{activeNumber:24},{miniappLinkTransition:'false'},{miniappLinkTransition:'retain'}])
+  assert.throws(()=>v23Exec.miniappLinkPermitScope({...v23Scope,miniappLinkTransition:'enable',...change},miniPermitContext),/MINIAPP_LINK_PERMIT_SCOPE/);
+
+
+
  const lockSource={runId:301,jobId:302,revision:retainRevision,activationAt:boundary1121,
   priorVersionHash:args19.pins.activeVersionHash,priorDeploymentHash:args19.pins.activeDeploymentHash,
   createdVersionHash:lockActivated.versionHash,deploymentHash:lockActivated.deploymentHash,

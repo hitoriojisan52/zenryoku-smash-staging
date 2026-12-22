@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {publicMenuRequest,publicMenuActiveMember,PUBLIC_MENU_CHANNEL,PUBLIC_MENU_ORIGIN as origin} from '../scripts/app-native-miniapp-public-surface.mjs';
+const env={APP_NATIVE_BFF_ORIGIN:origin,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',ZS_APP_STAGE_MEMBER_ENABLED:'true',ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:'true'};
+const trust={production:true,releaseReady:true}, root='/d1-app/miniapp-menu', api='/d1-app/v1/miniapp-menu/';
+const allowed=(path,method='GET',e=env,t=trust,o=origin)=>publicMenuRequest(new Request(o+path,{method}),e,t);
+assert.equal(PUBLIC_MENU_CHANNEL,'2013279512');
+for(const [url,method] of [[root,'GET'],[root+'?liff.state=opaque','GET'],[root+'/menu.css','GET'],[api+'context','GET'],[api+'summary','GET'],[api+'challenge','POST'],[api+'exchange','POST'],[api+'launch','POST']])assert.equal(allowed(url,method),true);
+for(const [url,method] of [[root+'/unknown','GET'],[root+'/menu.js?x=1','GET'],[api+'context?channel=2013279510','GET'],[api+'exchange','GET'],[api+'launch','PUT'],['/d1-app/v1/auth/liff/exchange','POST'],['/d1-app/liff/live.html','GET'],[api+'proof','GET']])assert.equal(allowed(url,method),false);
+for(const k of Object.keys(env))assert.equal(allowed(root,'GET',{...env,[k]:undefined}),false);
+assert.equal(allowed(root,'GET',env,{...trust,production:false}),false);
+assert.equal(allowed(root,'GET',env,{...trust,releaseReady:false}),false);
+assert.equal(allowed(root,'GET',env,trust,'https://example.invalid'),false);
+for(const [member,binding,result] of [[null,'a',false],[{member_id:'a',active:0},'a',false],[{member_id:'a',active:1},'b',false],[{member_id:'',active:1},'',false],[{member_id:'a',active:1},'a',true]])assert.equal(publicMenuActiveMember(member,binding),result);
+console.log('PASS: offline public miniapp surface is fixed-target, opt-in, allowlisted, and member-only');

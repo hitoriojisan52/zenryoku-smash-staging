@@ -898,9 +898,20 @@ function prepareOfflineEntryOrdinaryPreflight(options){return prepareOfflineEntr
 function prepareOffline1121Preflight(options){return prepareOfflineEntryOrdinaryPreflightFor(options,true)}
 // Subsequent V16+ code-only update: retain the already approved benefit flags.
 function prepareOffline1121RetainPreflight(options){return prepareOfflineEntryOrdinaryPreflightFor(options,false,true)}
+const miniappLinkBinding=Object.freeze({name:'ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED',type:'plain_text',text:'true'});
+function miniappBindingScope(old,expected,mode,retain1121){
+ // Prior values and target are exact; no permission widening via arbitrary input.
+ const present=old.filter(b=>b.name===miniappLinkBinding.name);
+ if(mode===undefined){if(present.length)fail('MINIAPP_LINK_SCOPE');return expected;}
+ if(!retain1121||!['enable','retain'].includes(mode)||
+    (mode==='enable'?present.length!==0:present.length!==1||!eq(present[0],miniappLinkBinding)))fail('MINIAPP_LINK_SCOPE');
+ return sorted([...expected.filter(b=>b.name!==miniappLinkBinding.name),miniappLinkBinding]);
+}
 function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,pins,activationAt}={},entry1121,retain1121=false){
  const {entryReleaseModuleName,entry1121ModuleName,offlineEntryReleaseConnectionPlan}=require('./app-native-production-normal-package.cjs');
  verifyPack(pack,entry1121||retain1121?entry1121ModuleName:entryReleaseModuleName);
+ const miniappTransition=pins?.miniappLinkTransition;
+ if(pack?.miniappLinkTransition!==miniappTransition||miniappTransition!==undefined&&(!retain1121||!['enable','retain'].includes(miniappTransition)||!pins?.parkingSchemaDigest))fail('MINIAPP_LINK_PACKAGE');
  const benefits=retain1121?require('./app-native-production-1121.cjs').proposedBindings(activationAt):null;
  if(retain1121&&(pack.activationAt!==activationAt||pins?.activeNumber<16||pins?.nrRefreshTransition!=='retain'))fail('ENTRY_1121_RETAIN_SCOPE');
  if(entry1121){
@@ -920,13 +931,14 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  // Verify the original complete public binding contract on a synthetic view,
  // then compare the actual observed bindings to its exact entry counterpart.
  const pause='APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED';
- const baseline=sorted([...old.filter(b=>!Object.hasOwn(flags,b.name)&&(!benefits||!Object.hasOwn(benefits,b.name))),{name:pause,type:'plain_text',text:'true'}]);
+ const baseline=sorted([...old.filter(b=>!Object.hasOwn(flags,b.name)&&(!benefits||!Object.hasOwn(benefits,b.name))&&b.name!==miniappLinkBinding.name),{name:pause,type:'plain_text',text:'true'}]);
  const standard=publicBindingTransition(input,target,{...x,bindings:baseline},pins);
  const retain=bindings=>sorted([...bindings.filter(b=>!Object.hasOwn(flags,b.name)),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text})),...Object.entries(benefits||{}).map(([name,text])=>({name,type:'plain_text',text}))]);
- const expectedOld=retain(standard.old);
- const baseNext=retain(standard.expected);
- if(!eq(old,expectedOld)||baseNext.length!==old.length||baseNext.length>64||
-  !eq(baseNext.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name),['ZS_APP_PRODUCTION_REVISION']))fail('ENTRY_ORDINARY_BINDINGS');
+ const expectedOld=miniappBindingScope(old,retain(standard.old),miniappTransition==='retain'?'retain':undefined,retain1121);
+ const baseNext=miniappBindingScope(old,retain(standard.expected),miniappTransition,retain1121);
+ const expectedChanged=miniappTransition==='enable'?[miniappLinkBinding.name,'ZS_APP_PRODUCTION_REVISION']:['ZS_APP_PRODUCTION_REVISION'];
+ if(!eq(old,expectedOld)||baseNext.length!==old.length+(miniappTransition==='enable'?1:0)||baseNext.length>64||
+  !eq(baseNext.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name).sort(),expectedChanged.sort()))fail('ENTRY_ORDINARY_BINDINGS');
  const delta=entry1121?require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.sourceRevision,target.revision,activationAt):null;
  const next=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):baseNext;
  const changed=next.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name);
@@ -960,7 +972,7 @@ function prepareOfflineEntryOrdinaryUploadFor({input,workerId,before:x,pack,pins
  const priorMain=retain1121?entry1121ModuleName:entryReleaseModuleName;
  const main=entry1121||retain1121?entry1121ModuleName:priorMain,old=normalizeBindings(x.bindings),baseNext=old.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:proof.revision}:b),v=x.version;
  const delta=entry1121?require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.sourceRevision,proof.revision,activationAt):null;
- const expected=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):baseNext;
+ const expected=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):miniappBindingScope(old,baseNext,pins.miniappLinkTransition,retain1121);
  if(bindingHash(old)!==proof.oldBindingDigest||bindingHash(expected)!==proof.nextBindingDigest)fail('ENTRY_ORDINARY_DELTA');
  const priorCode=Buffer.from(v.modules.find(m=>m.name===priorMain).content_base64,'base64'),priorTag=v.annotations['workers/tag'];
  const code=Buffer.from(pack.modules[main]),tag='zs-entry-offline-'+hash(pack.digest+'\n'+pack.pdf.digest+'\n'+bindingHash(expected)).slice(0,40);
