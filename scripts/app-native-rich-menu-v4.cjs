@@ -23,15 +23,15 @@ function renderV4(tiles){
  for(const label of ['マイ☆スマッシュ','全力ガチャ'])if(tiles.some(t=>t.label===label))replaceLabel(label,'<div class="label">'+label+'</div><span class="go">›</span>');
  const css=`
  .panel{border:2px solid #a4d5ed;border-radius:22px;gap:6px;box-shadow:inset 0 2px 1px white,0 3px 7px #16497525}
- .tile:not(.tab):not([class*="v4-"]) .label{font-size:34px;font-weight:800;line-height:1.18}
- .tile:not(.tab):not([class*="v4-"]) .art{width:86px;height:86px}
- .tile.wide:not(.tab):not([class*="v4-"]) .label{font-size:39px}
- .tile.wide:not(.tab):not([class*="v4-"]) .art{width:104px;height:104px}
- .tile.wide[style*="top:545px"] .art,.tile[style*="top:545px"] .art{width:76px;height:76px}
- .tile.wide[style*="top:545px"] .label{font-size:36px}
- .tile.wide[style*="top:490px"] .art,.tile[style*="top:490px"] .art{width:116px;height:116px}
- .tile[style*="height:230px"] .art{width:148px;height:148px}
- .tile[style*="height:200px"] .art{width:116px;height:116px}
+ /* Set ordinary tile dimensions once; row selectors override a variable
+    rather than competing width/height declarations with special bands. */
+ .tile:not(.tab):not([class*="v4-"]){--ordinary-art:86px;--ordinary-label:34px}
+ .tile.wide:not(.tab):not([class*="v4-"]){--ordinary-art:104px;--ordinary-label:39px}
+ .tile:not(.tab):not([class*="v4-"])[style*="height:230px"],.tile.wide:not(.tab):not([class*="v4-"])[style*="height:230px"]{--ordinary-art:148px}
+ .tile:not(.tab):not([class*="v4-"])[style*="top:490px"],.tile.wide:not(.tab):not([class*="v4-"])[style*="top:490px"]{--ordinary-art:116px}
+ .tile:not(.tab):not([class*="v4-"])[style*="top:545px"],.tile.wide:not(.tab):not([class*="v4-"])[style*="top:545px"]{--ordinary-art:76px;--ordinary-label:36px}
+ .tile:not(.tab):not([class*="v4-"]) .label{font-size:var(--ordinary-label);font-weight:800;line-height:1.18}
+ .tile:not(.tab):not([class*="v4-"]) .art{width:var(--ordinary-art);height:var(--ordinary-art)}
  .tile.tab .label{font-size:37px}
  .tile.v4-brand .panel{flex-direction:row;justify-content:flex-start;gap:24px;padding:8px 28px;border-radius:24px;background:linear-gradient(115deg,#e8f8ff,#c9edff 65%,#9ddff3);color:#075f9c;border-bottom:7px solid #65cfe8}
  .tile.v4-brand .art{background:url(${logo}) center/contain no-repeat;width:122px;height:122px;border-radius:19px}
