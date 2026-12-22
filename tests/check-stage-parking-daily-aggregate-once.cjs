@@ -1,0 +1,40 @@
+'use strict';
+const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
+const {guardedSql,classify,run,readScope,REPO,PARENT,TITLE}=require('../scripts/stage-parking-daily-aggregate-once.cjs');
+const d=new DatabaseSync(':memory:');
+d.exec(`CREATE TABLE practices(practice_id,practice_date,parking_confirmed);
+CREATE TABLE practice_parking_requests(practice_id,participant_id,decision);
+CREATE TABLE payments(practice_id,completed);
+CREATE TABLE operation_audit(target_id,operation);
+CREATE TABLE zs_app_business_stage_guard(marker,auth_only);
+CREATE TABLE app_setup_state(singleton_key,state,generation);
+INSERT INTO zs_app_business_stage_guard VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1);
+INSERT INTO app_setup_state VALUES('app','ready',2);
+INSERT INTO practices VALUES('P1-secret','2026-12-27',0),('P2-secret','2026-12-28',1),('P3-secret','2026-12-29',0);
+INSERT INTO practice_parking_requests VALUES('P1-secret','M-secret','pending'),('P2-secret','M-secret','allowed'),('P2-secret','X-secret','denied');
+INSERT INTO payments VALUES('P2-secret',1);
+INSERT INTO operation_audit VALUES('P2-secret','parking.confirm');`);
+const sql=guardedSql();assert(sql.startsWith('SELECT ')&&!sql.includes(';'));
+const row=d.prepare(sql).get(),result=classify(row);
+assert.deepEqual(result,{dates:[{date:'2026-12-27',requests:1,pending:1,allowed:0,denied:0,confirmed:0,hasConfirmHistory:0,hasPaid:0,practices:1},{date:'2026-12-28',requests:2,pending:0,allowed:1,denied:1,confirmed:1,hasConfirmHistory:1,hasPaid:1,practices:1}],total:3});
+assert(!JSON.stringify(result).includes('secret'));assert.throws(()=>classify({...row,total:99}),/COUNTS/);
+assert.throws(()=>classify({...row,dates:JSON.stringify([{...result.dates[0],private:'secret'}])}),/BOUNDS/);
+d.exec('CREATE TABLE zs_app_native_integration_guard(marker)');assert.equal(d.prepare(sql).get(),undefined);d.close();
+const sha='a'.repeat(40),db='00000000-0000-0000-0000-000000000001',env={GITHUB_REPOSITORY:REPO,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:sha,ZS_APP_STAGE_ACCOUNT_ID:'b'.repeat(32),ZS_APP_STAGE_DB_ID:db,ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'q'.repeat(32),ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ORIGIN:'https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev'};
+const event={repository:{full_name:REPO},ref:env.GITHUB_REF,before:PARENT,after:sha,head_commit:{message:TITLE}};
+assert.throws(()=>readScope({...env,GITHUB_RUN_ATTEMPT:'2'},event),/ONE_TIME_SCOPE/);
+assert.throws(()=>readScope(env,{...event,before:'f'.repeat(40)}),/ONE_TIME_SCOPE/);
+(async()=>{
+ const calls=[],logs=[],json=result=>({ok:true,json:async()=>({success:true,result})});
+ let quota=0;
+ const fetcher=async(url,opts)=>{
+  calls.push(opts.method);
+  if(url.endsWith('/settings'))return json({bindings:[{name:'APP_NATIVE_BFF_DB',type:'d1',id:db}]});
+  if(url.endsWith('/query')){assert(quota>0);assert.equal(JSON.parse(opts.body).sql,sql);return json([{success:true,meta:{rows_written:0},results:[row]}]);}
+  return json({name:'zenryoku-smash-app-native-business-stage-d1',uuid:db});
+ };
+ await run({env,event,fetcher,checkMain:()=>{},quota:async()=>{quota++},report:x=>logs.push(x)});
+ assert.deepEqual(calls,['GET','GET','POST']);assert.equal(logs.length,1);assert(!logs[0].includes('secret'));
+ calls.length=0;await assert.rejects(run({env,event,fetcher,checkMain:()=>{},quota:async()=>{throw Error('private')},report:x=>logs.push(x)}),/QUOTA/);assert.deepEqual(calls,['GET','GET']);
+ console.log('PASS single bounded aggregate, exact scope, quota gate, mock no-write and no personal fields');
+})().catch(e=>{console.error(e);process.exitCode=1});
