@@ -1,0 +1,49 @@
+name: Stage parking - one daily aggregate snapshot
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stage-parking-daily-aggregate-once.yml'
+      - 'scripts/stage-parking-daily-aggregate-once.cjs'
+      - 'tests/check-stage-parking-daily-aggregate-once.cjs'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/stage-parking-daily-aggregate-once.yml'
+permissions:
+  contents: read
+jobs:
+  offline-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/check-stage-parking-daily-aggregate-once.cjs
+  read-only-once:
+    needs: [offline-contract]
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.before == '4aa626b0dbec7d0c42ddf776e133bb5b756b636f' && startsWith(github.event.head_commit.message, '#1222 approved parking daily aggregate once')
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      queue: max
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/stage-parking-daily-aggregate-once.cjs
+        env:
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
