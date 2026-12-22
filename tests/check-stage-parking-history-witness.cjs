@@ -187,6 +187,23 @@ console.log('Authenticated reception history replay: closure, reopening and stri
  const read=()=>{assert.ok(w.archivedParkingSql.startsWith('SELECT ')&&!w.archivedParkingSql.includes(';'),'D1 staging read gate (archived parking)');return d.prepare(w.archivedParkingSql).all();};
  const proof=()=>w.verifyArchivedParking(read(),key,stage.verifyScheduleArchiveRows);
  const p=proof();assert.equal(p.length,1);assert.equal(p[0].id,op);
+ // The real verification run reported two deleted parking receipts.
+ // Compose the archive fence with both kinds, not only a single confirm.
+ {
+  d.exec('SAVEPOINT both_receipts');
+  try{
+   const config='TEST-PARK-CONFIG-02',configAt='2026-12-22T01:01:00.000Z';
+   const rec=JSON.stringify({requestHash:hash(['parking.configure',actor,id,2,true]),response:{operationId:config,practiceId:id,action:'configure',enabled:true}});
+   d.exec("DELETE FROM operation_audit WHERE operation='schedule.delete'");
+   d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(config,'parking.configure',actor,id,configAt,rec);
+   d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(del,'schedule.delete',actor,id,deleted,delAudit);
+   const combined=proof();assert.equal(combined.length,2);
+   assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+stage.parkingArchiveAuditCondition(combined)).get().n,2);
+   d.prepare("UPDATE operation_audit SET result_json=json_set(result_json,'$.requestHash',?) WHERE operation_id=?").run('0'.repeat(64),config);
+   assert.throws(proof,/ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_DELETED_ARCHIVE/);
+  }finally{d.exec('ROLLBACK TO both_receipts; RELEASE both_receipts');}
+ }
+
  const condition=stage.parkingArchiveAuditCondition(p);
  assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+condition).get().n,1);
  const tableNames=stage.expectedSchema(true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
