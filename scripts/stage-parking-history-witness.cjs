@@ -275,7 +275,7 @@ const archivedParkingSql=`SELECT (SELECT COUNT(*) FROM operation_audit o WHERE o
  FROM practice_delete_archive_chunks a JOIN operation_audit d ON d.operation_id=a.operation_id AND d.operation='schedule.delete'
  WHERE EXISTS(SELECT 1 FROM operation_audit o WHERE o.operation LIKE 'parking.%' AND o.target_id=a.practice_id AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=o.target_id))
  ORDER BY a.operation_id,a.chunk_index LIMIT 44)),'[]') AS archives`;
-function verifyArchivedParking(rows,key,verifyArchive){
+function verifyArchivedParkingOne(rows,key,verifyArchive,approvedDate){
  const fail=()=>{throw Error('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_DELETED_ARCHIVE');};
  if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0]?.n)||rows[0].n<0||rows[0].n>maxOperations)fail();
  const {n,ops,archives}=rows[0];
@@ -283,7 +283,7 @@ function verifyArchivedParking(rows,key,verifyArchive){
  let records,chunks;try{records=JSON.parse(ops);chunks=JSON.parse(archives);}catch{fail();}
  if(!Array.isArray(records)||records.length!==n||!Array.isArray(chunks)||(!n&&chunks.length))fail();
  if(!n)return [];
- // Current approved recovery concerns exactly one known deleted rehearsal.
+ // Each independently proved archive must belong to a specifically approved rehearsal.
  if(typeof key!=='string'||!/^[a-f0-9]{64}$/.test(key)||typeof verifyArchive!=='function'||!chunks.length||chunks.length>43)fail();
  const first=chunks[0],target=first.practice_id;
  if(!/^PR-[A-Za-z0-9_-]{8,96}$/.test(target)||!opId(first.operation_id)||!actorId(first.actor_member_id)||!validTime(first.deleted_at)||
@@ -292,7 +292,7 @@ function verifyArchivedParking(rows,key,verifyArchive){
       c.deleted_rowid!==first.deleted_rowid||c.chunk_index!==i+1||c.chunk_count!==chunks.length||c.remains!==0))fail();
  verifyArchive(chunks);
  let archive;try{archive=JSON.parse(chunks.map(c=>c.snapshot_chunk).join(''));}catch{fail();}
- if(archive.practice?.practice_date!=='2026-12-26'||!Number.isSafeInteger(archive.version)||archive.version<1||archive.version>64||
+ if(archive.practice?.practice_date!==approvedDate||!Number.isSafeInteger(archive.version)||archive.version<1||archive.version>64||
     !Array.isArray(archive.related?.attendances)||!Array.isArray(archive.related?.payments)||archive.related.payments.some(p=>p.completed!==0)||
     !Array.isArray(archive.ledgerRemoved)||archive.ledgerRemoved.some(l=>l.status!=='open'||l.income_yen!==0||l.expense_yen!==0))fail();
  const ids=archive.related.attendances.filter(a=>a.attending===1&&a.category!=='visitor').map(a=>a.participant_id);
@@ -328,6 +328,34 @@ function verifyArchivedParking(rows,key,verifyArchive){
  }
  if(confirms!==1)fail();
  return proofs;
+}
+
+
+function verifyArchivedParking(rows,key,verifyArchive){
+ const fail=()=>{throw Error('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_DELETED_ARCHIVE');};
+ if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0]?.n)||rows[0].n<0||rows[0].n>maxOperations)fail();
+ const {n,ops,archives}=rows[0];
+ if(typeof ops!=='string'||ops.length>100000||typeof archives!=='string'||archives.length>650000)fail();
+ let records,chunks;try{records=JSON.parse(ops);chunks=JSON.parse(archives);}catch{fail();}
+ if(!Array.isArray(records)||records.length!==n||!Array.isArray(chunks)||chunks.length>43||(!n&&chunks.length))fail();
+ if(!n)return [];
+ if(records.some(r=>!r||typeof r!=='object'||Array.isArray(r)||typeof r.target!=='string')||chunks.some(c=>!c||typeof c!=='object'||Array.isArray(c)||typeof c.practice_id!=='string'))fail();
+ if(new Set(records.map(x=>x?.rowid)).size!==n||new Set(records.map(x=>x?.id)).size!==n)fail();
+ const targets=[...new Set(records.map(r=>r?.target))];
+ if(targets.length>2||chunks.some(c=>!targets.includes(c?.practice_id)))fail();
+ const usedDates=new Set(),proofs=[];
+ for(const target of targets){
+  const group=chunks.filter(c=>c.practice_id===target);
+  const local=records.filter(r=>r.target===target);
+  let date;try{date=JSON.parse(group.map(c=>c.snapshot_chunk).join('')).practice.practice_date;}catch{fail();}
+  if(!['2026-12-26','2027-01-10'].includes(date)||usedDates.has(date))fail();
+  // Jan10 new limited diagnostic reported exactly one confirm and no configure/open history.
+  if(date==='2027-01-10'&&(local.length!==1||local[0]?.op!=='parking.confirm'))fail();
+  const verified=verifyArchivedParkingOne([{n:local.length,ops:JSON.stringify(local),archives:JSON.stringify(group)}],key,verifyArchive,date);
+  usedDates.add(date);proofs.push(...verified);
+ }
+ if(proofs.length!==n)fail();
+ return proofs.sort((a,b)=>a.rowid-b.rowid);
 }
 
 module.exports={rehearsalSql,verifyRehearsalSnapshot,archivedParkingSql,verifyArchivedParking};
