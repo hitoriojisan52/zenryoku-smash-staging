@@ -726,6 +726,13 @@ function verifyV14MatchSourceLog(log,expected,{start,end,deploymentHash}){
 // Source log commitments for a separate #1121 rollback permit. No log grants authority.
 // Source scope is deliberately flat and exact. An old permit is evidence
 // only; it never grants new authority.
+// Copy only fields already authenticated in the new owner scope. The old
+// upload/resume records must carry precisely the same safety commitments;
+// absence cannot be inferred from the current live catalog.
+function retainedReleaseSafetyScope(scope){
+ const keys=['participationLockSchemaRunId','participationLockSchemaJobId','participationLockSchemaDigest','parkingSchemaRunId','parkingSchemaJobId','parkingSchemaDigest','miniappLinkTransition'];
+ return Object.fromEntries(keys.filter(k=>Object.hasOwn(scope,k)).map(k=>[k,scope[k]]));
+}
 function retainResumeFields(p){
  const f={uploadRunId:p?.uploadRunId,uploadJobId:p?.uploadJobId,uploadApprovalId:p?.uploadApprovalId,uploadPermitId:p?.uploadPermitId,createdVersionHash:p?.createdVersionHash,sourcePackageDigest:p?.sourcePackageDigest,sourcePackageBytes:p?.sourcePackageBytes};
  if(![f.uploadRunId,f.uploadJobId,f.uploadApprovalId,f.uploadPermitId,f.sourcePackageBytes].every(pos)||f.uploadApprovalId===f.uploadPermitId||f.sourcePackageBytes>64*1024*1024||![f.createdVersionHash,f.sourcePackageDigest].every(hex64))fail('ENTRY_1121_RETAIN_RESUME_SCOPE');
@@ -761,7 +768,7 @@ function verifyRetainResumeUploadLog(log,scope,{start,end}){
   !exactKeys(intent.v,{sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,intentAt:at,activationAt:scope.activationAt})||
   !exactKeys(ack.v,{digest:scope.createdVersionHash})||!exactKeys(stop.v,{phase:'UPLOAD',mutationAttempts:1,retryAllowed:false})||
   !Number.isSafeInteger(at)||at<start||at>end||end-at>300000)bad();
- return Object.freeze({revision:scope.applicationRevision,activationAt:scope.activationAt,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:scope.sourcePackageBytes,createdVersionHash:scope.createdVersionHash,uploadIntentAt:at,endedAt:end});
+ return Object.freeze({revision:scope.applicationRevision,activationAt:scope.activationAt,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:scope.sourcePackageBytes,createdVersionHash:scope.createdVersionHash,uploadIntentAt:at,endedAt:end,...(scope.miniappLinkTransition?{miniappLinkTransition:scope.miniappLinkTransition}:{})});
 }
 async function verifyRetainResumeSource({scope,get,comment,body,fetcher,token,approved,currentRun,immediate=false}){
  const f=retainResumeFields(scope),bad=()=>fail('ENTRY_1121_RETAIN_RESUME_SOURCE');
@@ -776,7 +783,7 @@ async function verifyRetainResumeSource({scope,get,comment,body,fetcher,token,ap
   ![start,end,runStart,runEnd,approved].every(Number.isSafeInteger)||!(runStart<=start&&start<=end&&end<=runEnd&&runEnd<=approved))bad();
  const a=await get('/issues/comments/'+f.uploadApprovalId,'RETAIN_RESUME_OLD_APPROVAL'),p=await get('/issues/comments/'+f.uploadPermitId,'RETAIN_RESUME_OLD_PERMIT');
  const old={revision:scope.applicationRevision,workflowId:ordinaryWorkflowId,runNumber:run.run_number,targetHash,applicationRevision:scope.applicationRevision,activationAt:scope.activationAt,
-  priorVersionHash:scope.priorVersionHash,priorDeploymentHash:scope.priorDeploymentHash,priorRevision:scope.priorRevision,priorPackageDigest:scope.priorPackageDigest,assetDigest:scope.assetDigest,activeNumber:scope.activeNumber,versionCount:scope.versionCount,deploymentCount:scope.deploymentCount,priorTagPrefix:scope.priorTagPrefix,previousProductionRevision:scope.previousProductionRevision};
+  priorVersionHash:scope.priorVersionHash,priorDeploymentHash:scope.priorDeploymentHash,priorRevision:scope.priorRevision,priorPackageDigest:scope.priorPackageDigest,assetDigest:scope.assetDigest,activeNumber:scope.activeNumber,versionCount:scope.versionCount,deploymentCount:scope.deploymentCount,priorTagPrefix:scope.priorTagPrefix,previousProductionRevision:scope.previousProductionRevision,...retainedReleaseSafetyScope(scope)};
  if(!comment(a,f.uploadApprovalId)||!comment(p,f.uploadPermitId)||!exactKeys(body(a),{kind:'zs-prod-v16-ordinary-retain-approval-v1',...old}))bad();
  const permit=body(p),expiry=Date.parse(permit.validUntil),aAt=Date.parse(a.created_at),pAt=Date.parse(p.created_at);
  if(!exactKeys(permit,{kind:'zs-prod-v16-ordinary-retain-permit-v1',approvalRecord:f.uploadApprovalId,...old,validUntil:permit.validUntil})||
@@ -1031,7 +1038,7 @@ const parkingV23=Object.freeze({
 function parkingContinuityMatches(p,operation){
  const w=parkingReleaseCatalog.addition,v=parkingV23;
  const old=require('./app-native-production-receipt-schema-execution.cjs').parking.scopeFor(w.revision,w.runNumber);
- return ['v16_ordinary','v16_ordinary_rollback'].includes(operation)&&pos(p?.runNumber)&&p.runNumber>v.runNumber&&pos(p.activeNumber)&&p.activeNumber>=23&&
+ return ['v16_ordinary','v16_ordinary_rollback','v16_ordinary_resume'].includes(operation)&&pos(p?.runNumber)&&p.runNumber>v.runNumber&&pos(p.activeNumber)&&p.activeNumber>=23&&
   p.parkingSchemaRunId===w.runId&&p.parkingSchemaJobId===w.jobId&&p.targetHash===old.targetHash&&
   p.participationLockSchemaDigest===old.beforeDigest&&p.parkingSchemaDigest===old.afterDigest&&
   (p.activeNumber!==23||p.priorRevision===v.revision&&p.priorVersionHash===v.versionHash&&p.priorDeploymentHash===v.deploymentHash&&p.priorPackageDigest===v.packageDigest&&p.assetDigest===v.assetDigest);
@@ -1089,8 +1096,10 @@ async function proveParkingReleaseSchema({get,fetcher,token,scope,approved,runId
 function miniappLinkPermitScope(p,{publicMode,connected,operation,parkingContinuity,resumeApprovalId}={}){
  if(!Object.hasOwn(p,'miniappLinkTransition'))return undefined;
  const mode=p.miniappLinkTransition;
- if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(operation)||!parkingContinuity||
-  !['enable','retain'].includes(mode)||mode==='enable'&&p.activeNumber!==23||mode==='retain'&&p.activeNumber<24||resumeApprovalId!==undefined)fail('MINIAPP_LINK_PERMIT_SCOPE');
+ if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback','v16_ordinary_resume'].includes(operation)||!parkingContinuity||
+  !['enable','retain'].includes(mode)||!pos(p.activeNumber)||mode==='enable'&&p.activeNumber!==23||mode==='retain'&&p.activeNumber<24||
+  resumeApprovalId!==undefined&&!(operation==='v16_ordinary_rollback'&&pos(resumeApprovalId)))fail('MINIAPP_LINK_PERMIT_SCOPE');
+ if(operation==='v16_ordinary_resume'||resumeApprovalId!==undefined)retainResumeFields(p);
  return mode;
 }
 async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock=Date.now,report=()=>{}}={},publicMode,v14Operation,connected=false){
@@ -1149,9 +1158,9 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    // Rollback of this exact successor restores V22 code, not the old
    // catalog. The existing separately approved rollback proof stays required.
    const lockContinuity=participationLockContinuityMatches(p,v14Operation)||
-    (parkingScope&&v14Operation==='v16_ordinary_rollback'&&participationLockContinuityMatches(p,'v16_ordinary'));
+    (parkingScope&&['v16_ordinary_rollback','v16_ordinary_resume'].includes(v14Operation)&&participationLockContinuityMatches(p,'v16_ordinary'));
    if(lockFields.some(k=>Object.hasOwn(p,k))){
-    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined||(!participationLockScopeMatches(p)&&!lockContinuity)||
+    if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback','v16_ordinary_resume'].includes(v14Operation)||approvalScope.resumeApprovalId!==undefined&&!(parkingContinuity&&p.miniappLinkTransition&&v14Operation==='v16_ordinary_rollback')||(!participationLockScopeMatches(p)&&!lockContinuity)||
       !pos(p.participationLockSchemaRunId)||!pos(p.participationLockSchemaJobId))
      fail('PARTICIPATION_LOCK_SCHEMA_SCOPE');
     for(const k of lockFields)approvalScope[k]=p[k];
@@ -1229,7 +1238,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
       }
      }else if(approvalScope.resumeApprovalId!==undefined){
       const f=retainResumeFields(approvalScope),sa=await get('/issues/comments/'+p.resumeApprovalId,'RETAIN_RESUME_ROLLBACK_APPROVAL'),sp=await get('/issues/comments/'+p.resumePermitId,'RETAIN_RESUME_ROLLBACK_PERMIT');
-      const priorScope={revision:sourceRevision,workflowId:ordinaryWorkflowId,runNumber:source.run_number,targetHash,applicationRevision:p.applicationRevision,activationAt:p.activationAt,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,priorRevision:p.priorRevision,priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,...f};
+      const priorScope={revision:sourceRevision,workflowId:ordinaryWorkflowId,runNumber:source.run_number,targetHash,applicationRevision:p.applicationRevision,activationAt:p.activationAt,priorVersionHash:p.priorVersionHash,priorDeploymentHash:p.priorDeploymentHash,priorRevision:p.priorRevision,priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,activeNumber:p.activeNumber,versionCount:p.versionCount,deploymentCount:p.deploymentCount,priorTagPrefix:p.priorTagPrefix,previousProductionRevision:p.previousProductionRevision,...f,...retainedReleaseSafetyScope(approvalScope)};
       if(!comment(sa,p.resumeApprovalId)||!comment(sp,p.resumePermitId)||!exactKeys(body(sa),{kind:'zs-prod-v16-ordinary-resume-approval-v1',...priorScope}))fail('ENTRY_1121_RETAIN_RESUME_ROLLBACK_APPROVAL');
       const pp=body(sp),expiry=Date.parse(pp.validUntil),saAt=Date.parse(sa.created_at),spAt=Date.parse(sp.created_at);
       if(!exactKeys(pp,{kind:'zs-prod-v16-ordinary-resume-permit-v1',approvalRecord:p.resumeApprovalId,...priorScope,validUntil:pp.validUntil})||![expiry,saAt,spAt].every(Number.isSafeInteger)||new Date(expiry).toISOString()!==pp.validUntil||!(saAt<=spAt&&spAt<=runStartedAt&&startedAt<expiry&&expiry-spAt<=3600000))fail('ENTRY_1121_RETAIN_RESUME_ROLLBACK_PERMIT');
@@ -1282,7 +1291,7 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
   }
   if(is1121ResumeOperation(pin?.v14Operation)){
    const f=pin.retainResumeWitness;
-   if(!started||!f||!pin.connected||phase!=='DEPLOY'||used.has(phase)||!exactKeys(w,{revision:f.revision,sourceVersionHash:f.sourceVersionHash,sourceDeploymentHash:f.sourceDeploymentHash,packageDigest:f.packageDigest,assetDigest:f.assetDigest,activationAt:f.activationAt,createdVersionHash:f.createdVersionHash})||await authorize()!==true)fail('ENTRY_1121_RETAIN_RESUME_AUTH');
+   if(!started||!f||!pin.connected||phase!=='DEPLOY'||used.has(phase)||!exactKeys(w,{revision:f.revision,sourceVersionHash:f.sourceVersionHash,sourceDeploymentHash:f.sourceDeploymentHash,packageDigest:f.packageDigest,assetDigest:f.assetDigest,activationAt:f.activationAt,createdVersionHash:f.createdVersionHash,...(f.miniappLinkTransition?{miniappLinkTransition:f.miniappLinkTransition}:{})})||f.miniappLinkTransition!==pin.approvalScope?.miniappLinkTransition||await authorize()!==true)fail('ENTRY_1121_RETAIN_RESUME_AUTH');
    used.add(phase);return true;
   }
   if(!started||matchRollbackOperation(pin?.v14Operation)||pin?.entryReleaseTransition!=='retain'||!['UPLOAD','DEPLOY'].includes(phase)||used.has(phase)||phase==='DEPLOY'&&!used.has('UPLOAD')||!hex64(w?.packageDigest)||
@@ -1759,7 +1768,7 @@ function createPublicUpdateSequence({input,workerId,pack,pins,activationAt,recov
    phase='HEALTH';await auth();await health();
    phase='FINAL_QUOTA';await strictQuota();await auth();
    const {rollbackPlan,...safe}=observed;
-   return Object.freeze({...safe,...(entryMode===true?{activationEvidence:observed}:{}),state:resuming?'entry-1121-retain-resume-offline-verified':retain1121?'entry-1121-retain-update-offline-verified':entry1121?'entry-1121-update-offline-verified':retain?'entry-ordinary-code-update-offline-verified':entryMode?'entry-code-update-offline-verified':'public-code-update-verified',healthVerified:true,unauthenticatedRefused:true,versionUploads:recovering?0:1,deploymentPosts:1,configurationWrites:0,...(entry1121?{versionBindingAdditions:4,activationAt}:retain1121?{versionBindingAdditions:pins.miniappLinkTransition==='enable'?1:0,activationAt,...(pins.miniappLinkTransition?{miniappLinkTransition:pins.miniappLinkTransition}:{})}:{}),rowsWritten:0,realDeviceVerified:false,remoteAuthorized:false,retryAllowed:false});
+   return Object.freeze({...safe,...(entryMode===true?{activationEvidence:observed}:{}),state:resuming?'entry-1121-retain-resume-offline-verified':retain1121?'entry-1121-retain-update-offline-verified':entry1121?'entry-1121-update-offline-verified':retain?'entry-ordinary-code-update-offline-verified':entryMode?'entry-code-update-offline-verified':'public-code-update-verified',healthVerified:true,unauthenticatedRefused:true,versionUploads:recovering?0:1,deploymentPosts:1,configurationWrites:0,...(entry1121?{versionBindingAdditions:4,activationAt}:retain1121?{versionBindingAdditions:!resuming&&pins.miniappLinkTransition==='enable'?1:0,activationAt,...(pins.miniappLinkTransition?{miniappLinkTransition:pins.miniappLinkTransition,...(resuming?{retainedVersionBindingAdditions:pins.miniappLinkTransition==='enable'?1:0}:{})}:{})}:{}),rowsWritten:0,realDeviceVerified:false,remoteAuthorized:false,retryAllowed:false});
   }catch(e){
    if(sent)report('PUBLIC_STOP_NO_RETRY',{phase,mutationAttempts:sent,retryAllowed:false});
    throw e;
@@ -2907,7 +2916,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
     const {entry1121ModuleName:main,pdfPlan}=require('./app-native-production-normal-package.cjs'),f=pin.retainResumeWitness;
     const code=Buffer.from(created.modules?.find(v=>v.name===main)?.content_base64||'','base64').toString('utf8'),digest=require('node:crypto').createHash('sha256').update(code).digest('hex'),pdf=pdfPlan(loadPdfAssets(env.ZS_RECEIPT_PDF_DIST));
     if(digest!==f.packageDigest||Buffer.byteLength(code)!==f.bytes||pdf.digest!==f.assetDigest)fail('ENTRY_1121_RETAIN_RESUME_PACKAGE');
-    pack={main,modules:{[main]:code},bytes:f.bytes,digest,pdf,releaseAllowed:false,deploymentAllowed:false,activationAt:f.activationAt};
+    pack={main,modules:{[main]:code},bytes:f.bytes,digest,pdf,releaseAllowed:false,deploymentAllowed:false,activationAt:f.activationAt,...(f.miniappLinkTransition?{miniappLinkTransition:f.miniappLinkTransition}:{})};
     report('PUBLIC_PACKAGE_VERIFIED',{revision:input.revision,packageDigest:digest,assetDigest:pdf.digest,bytes:pack.bytes});
    }
    if(pin.resume57){
@@ -2982,7 +2991,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    throw e;
   }
  }
- const resumePack={};if(pin.resume57||resume1121)for(const k of ['main','modules','bytes','digest','pdf','releaseAllowed','deploymentAllowed','activationAt'])Object.defineProperty(resumePack,k,{get:()=>pack?.[k],enumerable:true});
+ const resumePack={};if(pin.resume57||resume1121)for(const k of ['main','modules','bytes','digest','pdf','releaseAllowed','deploymentAllowed','activationAt','miniappLinkTransition'])Object.defineProperty(resumePack,k,{get:()=>pack?.[k],enumerable:true});
  const sequence=(resume1121?createOffline1121RetainResumeSequence:retain1121?createOffline1121RetainUpdateSequence:entry1121?createOffline1121UpdateSequence:retain?createOfflineEntryOrdinaryUpdateSequence:entryMode?createOfflineEntryPublicUpdateSequence:createPublicOrdinaryUpdateSequence)({input,workerId,pack:pin.resume57||resume1121?resumePack:pack,pins,...(entry1121||retain1121?{activationAt:pin.approvalScope.activationAt}:{}),recovery:pin.nrRecovery,...(resume1121?{retainResume:pin.retainResumeWitness}:{}),...(pin.resume57?{entryResume:{witness:pin.resume57,scope:pin}}:{}),readPolicy:pin.readPolicy,authorize,...(entryMode?{authorizeEntryMutation:auth.mutation}:{}),measure,fresh,clock:window,report,
   readBefore:()=>observe(pin.nrRecovery||pin.resume57||resume1121?'UPLOADED':'BEFORE'),readCreated:id=>{candidateId=id;return observe('UPLOADED',id)},readAfter:async id=>{if(id!==candidateId)fail('PUBLIC_CREATED_ID');const x=await observe('DEPLOYED',id);if(entryMode)entryAfter=x;return x},request,publicGet,reserve:(mutations,reads)=>calls+mutations+reads+(entryMode===true?27:0)<=100});
  const result=await sequence();
@@ -3565,5 +3574,5 @@ async function main(){
  console.log('PRODUCTION_NORMAL_EXECUTION_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={miniappLinkPermitScope,parkingContinuityMatches,verifyParkingV23Log,entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,verifyRetainResumeDeployLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
+module.exports={retainedReleaseSafetyScope,miniappLinkPermitScope,parkingContinuityMatches,verifyParkingV23Log,entryResume57Scope,verifyEntryResume57Source,entryMenuRecoveryMode,entryMenuRecoveryScope,entryMenuRecoveryAuthorization,runAuthorizedEntryMenuRecovery,verifyPublicProductionPushEvidence,verifyEntryRecoveryStopLog,readEntryRecoverySource,entryRecoveryMode,entryRecoveryScope,entryRecoveryAuthorization,runAuthorizedEntryRecoveryCandidate,entryPublicMode,entryPublicScope,entryPublicAuthorization,verifyEntryPreparationLog,runAuthorizedEntryPublicCandidate,publicOrdinaryMode,publicOrdinaryAuthorization,runAuthorizedPublicOrdinaryCandidate,createPublicOrdinaryUpdateSequence,createOfflineEntryPublicUpdateSequence,createOfflineEntryOrdinaryUpdateSequence,createOffline1121UpdateSequence,createOffline1121RetainUpdateSequence,createOffline1121RetainResumeSequence,verifyRetainResumeUploadLog,verifyRetainResumeDeployLog,createOfflineEntryRecoverySequence,verifyOrdinaryClosedMetadata,verifyUnknownQuotaEvidence,verifyReleaseUploadQuota,initialReleaseActivationMode,existingReleaseScope,runAuthorizedExistingReleaseActivation,createExistingReleaseActivationSequence,initialReleaseUploadMode,initialReleaseUploadAuthorization,runAuthorizedInitialReleaseVersionUpload,createInitialReleaseVersionUploadSequence,initialFriendshipMode,initialFriendshipAuthorization,runAuthorizedInitialFriendship,selectProductionPushMode,normalReadbackMode,initialReleaseReadbackAuthorization,runAuthorizedInitialReleaseReadback,observeProductionPushEvidence,verifyProductionPushEvidence,inspectProductionPushInitialReleaseEvidence,verifyProductionPushInitialReleaseEvidence,verifyProductionPushWorkerMissingEvidence,verifyProductionPushUnknownEvidence,createInitialReleaseClosedSequence,ordinaryReadbackAuthorization,runAuthorizedOrdinaryReadback,ordinaryMode,ordinaryAuthorization,runAuthorizedOrdinaryCandidate,runOrdinaryClosedCandidate,createOrdinaryObservationReader,verifyOrdinaryClosedSurface,createClosedUpdateSequence,createOrdinaryClosedUpdateSequence,authorization,createAssetTransfer,mutationRate,serviceBudget,confirmBracket,recoveryNotBefore,run};
 Object.assign(module.exports,{parkingReleaseScopeMatches,verifyParkingReleaseLog,v14MatchRuntimePins,participationLockRecoveryWitnessMatches,participationLockScopeMatches,participationLockRepairCompare,participationLockContinuityMatches,verifyParticipationLockV20Log,verifyParticipationLockSchemaReleaseLog,verifyRetained1121SourceLog,retained1121SourceFields,retained1121AuditText,createOffline1121RetainedSequence,readPublicPushStageLog,verify1121SourceLog,v14MatchOperation,connectedV14MatchAuthorization,verifyV14MatchWorkflowGate,verifyV14MatchSourceLog,projectV14MatchRollbackSnapshots,offlineV14MatchAuthorization,runOfflineV14MatchUpdate,runOfflineV14MatchRollback});

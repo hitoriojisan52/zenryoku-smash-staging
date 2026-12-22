@@ -996,7 +996,7 @@ function verifyOffline1121Activation(options){return verifyPublicOrdinaryActivat
 // independently checked by the existing created-version verifier.
 function prepareOffline1121RetainResume({input,workerId,observation:x,pack,pins,activationAt,witness}={}){
  const vs=x?.versions?.result,c=x?.created,createdAt=Date.parse(c?.created_on);
- if(!witness||witness.revision!==input?.revision||witness.activationAt!==activationAt||
+ if(!witness||witness.revision!==input?.revision||witness.activationAt!==activationAt||witness.miniappLinkTransition!==pins?.miniappLinkTransition||
   witness.sourceVersionHash!==pins?.activeVersionHash||witness.sourceDeploymentHash!==pins?.activeDeploymentHash||
   witness.packageDigest!==pack?.digest||witness.assetDigest!==pack?.pdf?.digest||witness.bytes!==pack?.bytes||
   !hex(witness.createdVersionHash)||!uuid(c?.id)||versionPin(c.id)!==witness.createdVersionHash||

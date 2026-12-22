@@ -1,5 +1,9 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## #1170 本番#72の停止と保持済V24の単回復旧準備（12/22）
+- 本人21:25 ヘッダー受入・本番配備承認。#1228 CI3/3・独立評価0（7950275194）、main 212e38a6d3f80dedff2479d344321d8ec5fe0526。元owner承認 7951105614／元permit 7951187413。run 51060086511 #72、job157655429077 は既存オフライン合格、D1/Worker無料枠PASS、V24 upload ACK後 service-only resetSeconds=0 により REST_POLICY_RESERVE、PUBLIC_STOP_NO_RETRY phase UPLOAD mutationAttempts=1。配備intentなし、実V24未照合、V23からの切替未実行。再アップロード・#72再実行禁止。
+- 保持済V24候補コミットメント bb938c54b6fe152a92fe5429899c860ccf802416f6739309f4b297e97a514eec、package f31b36296dacda2e8d57c23e382211bdedcd84ac241e6d7e87740b57545fd678、bytes 9004176。過去 #64/#65 の v16_ordinary_resume を再利用する。ただし今回の元owner承認/permitには駐車場・ロックschema証拠と miniappLinkTransition=enable があるため、それらの固定値を**完全一致**で元と新規両許可に要求し、現行スキーマ、対象、元ログ、直後run、V23/I/O/バインディング/候補SHA/bytes/版一覧、quota/REST/排他/非再送/旧版復元を全て保持。resumeは既存V24の読戻し＋deployment POST1回のみ。復旧実行は新規の本人承認と単回permit・Environment承認の後。旧許可再利用、本番DB書込、LINE設定変更・実送信禁止。
+ 
 ## #1170 公開用限定配備経路（12/22 20:42 JST 承認）
 - 本人19:45 Galaxy機能受入・Flexヘッダー修正指示、#1227 main daeb5c8fda8bd5942f430e5c468e1feb2cfd4659、CI5/5。20:42「本番公開用の限定拡張と品質評価を承認する（おすすめ）」＝実装・テスト・独立評価のみ、本番配備・LINE設定変更は対象版確定後別承認。
 - 未統合の#1220固定HEAD 72cf4a8b36a26dd76c2026b0619dd6b79c5a6ac8 の公開認証・固定Publishedリンク・既存画面・オフライン生成を最新mainへ再適用。既存V16の承認、保護Environment、リリースSHA、対象、無料枠、排他、非再送、前後スキーマ・PDF・稼働版・旧入口を維持。公開用バインディング ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED=true のみ、所有者の同一スコープの承認＋許可に miniappLinkTransition=enable（前版V23）またはretain（V24以降、既存フラグ完全一致）を明示する場合だけ限定許可。既存の未承認・通常ルートで当該フラグが観測された場合は拒否。旧版の配備・復元契約を流用。#85駐車場スキーマ成功と#71 V23成功の固定証拠を別途照合し、現行実スキーマは引続き厳密照合。過去の承認は再利用しない。
