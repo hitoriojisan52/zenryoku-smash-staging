@@ -1,5 +1,8 @@
 # 現在の開発作業（既存標準アプリのD1移行）
 
+## #1229 独立評価 P1 是正（12/22）
+- 固定HEAD 6a4f2c7f の評価で1件（5017682181）。V24復旧後の切戻しに元/復旧/現行のscopeをすべて含めるとownerコメントが2048文字を超え、正規許可が拒否される。既存2048上限は通常操作・既存復旧に維持し、公開専用flagかつresume証跡があるv16_ordinary_rollbackの厳密な承認/permit形式のみ3072文字に限定。owner・更新なし・正確なJSONキー/値・固定版・4歴史証拠・Environment・最新条件と既存実行器は変更しない。実桁数で>2048の復旧後切戻し認可、元permit不一致、owner違い、Environment不足、余計なキー、上限超過を既存connected模擬認可で検証。復旧は保持候補のみ、追加アップロードなし。
+ 
 ## #1170 本番#72の停止と保持済V24の単回復旧準備（12/22）
 - 本人21:25 ヘッダー受入・本番配備承認。#1228 CI3/3・独立評価0（7950275194）、main 212e38a6d3f80dedff2479d344321d8ec5fe0526。元owner承認 7951105614／元permit 7951187413。run 51060086511 #72、job157655429077 は既存オフライン合格、D1/Worker無料枠PASS、V24 upload ACK後 service-only resetSeconds=0 により REST_POLICY_RESERVE、PUBLIC_STOP_NO_RETRY phase UPLOAD mutationAttempts=1。配備intentなし、実V24未照合、V23からの切替未実行。再アップロード・#72再実行禁止。
 - 保持済V24候補コミットメント bb938c54b6fe152a92fe5429899c860ccf802416f6739309f4b297e97a514eec、package f31b36296dacda2e8d57c23e382211bdedcd84ac241e6d7e87740b57545fd678、bytes 9004176。過去 #64/#65 の v16_ordinary_resume を再利用する。ただし今回の元owner承認/permitには駐車場・ロックschema証拠と miniappLinkTransition=enable があるため、それらの固定値を**完全一致**で元と新規両許可に要求し、現行スキーマ、対象、元ログ、直後run、V23/I/O/バインディング/候補SHA/bytes/版一覧、quota/REST/排他/非再送/旧版復元を全て保持。resumeは既存V24の読戻し＋deployment POST1回のみ。復旧実行は新規の本人承認と単回permit・Environment承認の後。旧許可再利用、本番DB書込、LINE設定変更・実送信禁止。
