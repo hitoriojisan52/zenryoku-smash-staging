@@ -70,7 +70,8 @@ export function nextPractice(mine,now){
  const yen=answer==='attending'&&typeof a?.category==='string'&&Object.hasOwn(a.feeByCategory??{},a.category)?a.feeByCategory[a.category]:null;
  return {practiceState:'ready',practice:{practiceId:p.practiceId,
   dateLabel:p.date.replaceAll('-','/')+'('+fmt.format(new Date(p.start))+')',timeLabel:p.startTime+'～'+p.endTime,place:p.place,
-  remark:typeof p.remark==='string'?p.remark:'',answer,fee:Number.isSafeInteger(yen)&&yen>0?yen:null,calendarUrl:url.href}};
+  remark:typeof p.remark==='string'?p.remark:'',answer,fee:Number.isSafeInteger(yen)&&yen>0?yen:null,
+  ...(answer==='attending'&&a?.parking?.wanted===true?{parkingStatus:a.parking.displayStatus==='allowed'?'allowed':'pending'}:{}),calendarUrl:url.href}};
 }
 
 export async function menuTournament(db,now){

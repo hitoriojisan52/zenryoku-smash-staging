@@ -144,6 +144,12 @@ export async function lookupProxyAttendance({db,verifiedLineSubject:sub,body:b,d
  return done(v?{status:'committed',result:v.response}:{status:'unknown'});
 }
 
+// Only saved attending + wanted responses get a parking status. A denied
+// decision remains masked; stale/reopened/unknown confirmation is not green.
+export function ownParkingDisplayStatus(p,a,wanted,decision){
+ if(p?.parking_enabled!==1||!wanted||a?.attending!==1||a.undecided===1)return null;
+ return p.parking_open===0&&p.parking_confirmed===1&&decision==='allowed'?'allowed':'pending';
+}
 export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={}){
  exact(body,[]);const m=await actor(db,sub),today=appNativeNowJst(now);
  const scope="a.participant_id=? AND p.enabled=1 AND p.practice_date>=?",args=[m.member_id,today];
@@ -163,7 +169,8 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  const a=byPractice.get(p.practice_id);
  const parkingDecision=ownParking.get(p.practice_id);
  const wantParking=!!a&&(a.attending===1||a.undecided===1)&&!!parkingDecision;
- const parking=p.parking_enabled===1?{parking:{open:p.parking_open===1,wanted:wantParking,state:wantParking&&parkingDecision!=='denied'?parkingDecision:null}}:{};
+ const parking=p.parking_enabled===1?{parking:{open:p.parking_open===1,wanted:wantParking,state:wantParking&&parkingDecision!=='denied'?parkingDecision:null,
+  displayStatus:ownParkingDisplayStatus(p,a,wantParking,parkingDecision)}}:{};
  const feeCategories=['member','student','shuttle',...(m.can_manage===1||a?.category==='duty'?['duty']:[])];
  const feeByCategory=Object.fromEntries(feeCategories.map(category=>[category,nativeFee(category,p.hours)]));
  return {practiceId:p.practice_id,feeByCategory,...parking,registered:!!a,attending:a?a.attending===1:true,attendanceStatus:a?(a.undecided===1?'undecided':a.attending===1?'attend':'absent'):'unanswered',canChooseUndecided:p.practice_date>today,category:a?.category||'member',categoryLocked:!!(a&&(a.paid===1||a.category==='duty'&&m.can_manage!==1)),memo:a?.remark||'',version:a?.version??null,reportedAt:a?.first_report??null,lastReportedAt:a?.last_report??null,participationLocked:p.participation_locked===1,locked:!!(p.participation_locked||p.match_locked||p.finance_locked||blocked||a?.blocked)};

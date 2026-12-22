@@ -88,10 +88,10 @@ async function scheduleDom(html,script,{role='admin',pending=false,parking=null,
  const ents=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(([,x])=>[x,new E()]));
  ents.schedulePlace.add(new Opt('曽谷公民館','曽谷公民館'));
  const trace=[],errors=[],parkingId='PR-SYNTHETIC01',row={practiceId:parkingId,date:'2027-01-28',place:'架空会場',startTime:'09:00',endTime:'13:00',hours:4,version:3,enabled:true,parkingEnabled:parking};
- let parkingOn=parking;
+ let parkingOn=parking, parkingConfirmed=0, parkingRevision=1;
  const document={getElementById:k=>ents[k]??null,createElement:t=>new E(t),createTextNode:t=>t};
  const w={SMDate:{date:d=>d+' (土)'},SMCashReconcile:{validDate:()=>true},SMD1Errors:{details:e=>({message:e.message})},
-  SMD1Transport:{pending:()=>pending,call:async(p,b)=>{trace.push(p);if(p==='/api/session')return {role,memberId:'TEST-MEMBER'}; if(p==='/api/schedule/list')return {schedules:parkingOn===null?[]:[{...row,parkingEnabled:parkingOn}],availableMonths:[b.month]};if(p==='/api/parking/list'){assert.equal(b.practiceId,parkingId);return {practiceId:parkingId,practices:[{...row,revision:1,confirmed:0,open:true}],requests:confirmParking?[{participantId:'M-101',name:'架空名',decision:'allowed'},{participantId:'M-102',name:'架空名2',decision:'pending'}]:[],eligibleToken:'a'.repeat(64)};}if(p==='/api/parking/change'&&confirmParking){assert.equal(b.practiceId,parkingId);assert.equal(b.action,'confirm');assert.equal(b.expectedRevision,1);assert.equal(b.eligibleToken,'a'.repeat(64));assert.equal(JSON.stringify(b.selectedIds),'["M-101"]');return {operationId:b.operationId,practiceId:b.practiceId,action:b.action};}throw Error('unexpected mutation');}},
+  SMD1Transport:{pending:()=>pending,call:async(p,b)=>{trace.push(p);if(p==='/api/session')return {role,memberId:'TEST-MEMBER'}; if(p==='/api/schedule/list')return {schedules:parkingOn===null?[]:[{...row,parkingEnabled:parkingOn}],availableMonths:[b.month],parkingPending:pending};if(p==='/api/parking/list'){assert.equal(b.practiceId,parkingId);return {practiceId:parkingId,practices:[{...row,revision:parkingRevision,confirmed:parkingConfirmed,open:1-parkingConfirmed}],requests:confirmParking?[{participantId:'M-101',name:'架空名',decision:'allowed'},{participantId:'M-102',name:'架空名2',decision:'pending'}]:[],eligibleToken:'a'.repeat(64),parkingPending:pending};}if(p==='/api/parking/change'&&confirmParking){assert.equal(b.practiceId,parkingId);assert.equal(b.action,'confirm');assert.equal(b.expectedRevision,1);assert.equal(b.eligibleToken,'a'.repeat(64));assert.equal(JSON.stringify(b.selectedIds),'["M-101"]');parkingConfirmed=1;parkingRevision++;return {operationId:b.operationId,practiceId:b.practiceId,action:b.action};}throw Error('unexpected mutation');}},
   SMStageUX:{isBusy:()=>false,showError:async e=>errors.push(e.message)},SMD1LocalUI:{scheduleShareReady(){},schedule(){},bindScheduleShare(){}}};
  class FixedDate extends Date{static now(){return Date.parse('2027-01-07T00:00:00Z');} constructor(...args){super(...(args.length?args:['2027-01-07T00:00:00Z']));}}
  vm.runInNewContext(script,{window:w,document,Option:Opt,Intl,Date:FixedDate,console,crypto:require("node:crypto").webcrypto});
@@ -128,7 +128,7 @@ async function scheduleDom(html,script,{role='admin',pending=false,parking=null,
    assert.equal(toggle.attrs['aria-pressed'],'true');
    assert.equal(page.find(x=>x.textContent==='許可者コピー').disabled,true);
    assert.ok(!page.some(x=>x.textContent==='受付設定'||x.textContent?.includes('希望者：')));
-   if(confirmParking){await page.find(x=>x.textContent==='確定').events.click();await new Promise(setImmediate);assert.equal(errors.length,0);}
+   if(confirmParking){const commit=page.find(x=>x.textContent==='確定');assert.equal(commit.disabled,false);await commit.events.click();await new Promise(setImmediate);assert.equal(errors.length,0);assert.equal(parkingConfirmed,1);}
    parkingOn=false;
    ents.parkingRefresh.events.click();await new Promise(setImmediate);
    assert.match(ents.parkingStatus.textContent,/受け付けていません/);

@@ -10,7 +10,8 @@ function replaceExactly(text,from,to){
 function projectLinkOnlyMenu({script,css}){
  let js=replaceExactly(script,"menuUrl='https://miniapp.line.me/"+ids.development+"'","menuUrl='https://miniapp.line.me/"+ids.published+"'");
  js=replaceExactly(js,"liffId:'"+ids.development+"'","liffId:'"+ids.published+"'");
- js=replaceExactly(js,"画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。","LINEで全力☆スマッシュのメニューを開けます。");
+ js=replaceExactly(js,"officialLineUrl='https://lin.ee/sakOg0H'","officialLineUrl='https://lin.ee/9nA6uR8'");
+ if(!js.includes('全力☆スマッシュの総合メニューを開けます。')||!js.includes("label:'総合メニューを開く'"))throw Error('MINIAPP_LINK_SOURCE_MISMATCH');
  const begin="  const shortcut=button('shortcut',async()=>{";
  const end="  });shortcut.textContent='ホーム画面に追加';\n";
  const a=js.indexOf(begin), b=js.indexOf(end);
@@ -18,7 +19,7 @@ function projectLinkOnlyMenu({script,css}){
   throw new Error('MINIAPP_LINK_ACTION_MISMATCH');
  js=js.slice(0,a)+js.slice(b+end.length);
  js=replaceExactly(js,'actions.append(shortcut,share);','actions.append(share);');
- if(/2013279510|2013279511|createShortcutOnHomeScreen|ホーム画面に追加/.test(js))throw new Error('MINIAPP_LINK_DEVELOPMENT_CONTENT');
+ if(/2013279510|2013279511|sakOg0H|createShortcutOnHomeScreen|ホーム画面に追加/.test(js))throw new Error('MINIAPP_LINK_DEVELOPMENT_CONTENT');
  const style=replaceExactly(css,'#app .v8-menu-actions{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:6px}',
   '#app .v8-menu-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}');
  return Object.freeze({script:js,css:style});

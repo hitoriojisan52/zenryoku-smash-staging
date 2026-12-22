@@ -104,7 +104,6 @@ body[data-sky-theme] .attendance-header .attendance-header-actions{flex-wrap:now
 .attendance-parking[hidden],.attendance-parking [hidden]{display:none!important}
 .attendance-parking legend{font-weight:700}
 .stage-ui .attendance-parking #attendanceParkingWanted{appearance:auto;box-sizing:border-box;flex:none;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;margin:0;padding:0;accent-color:var(--sky-green,#237a43)}
-.attendance-parking #attendanceParkingClosed{display:inline-block;margin:4px 0 0;padding:2px 6px}
 .attendance-parking label:not([hidden]){display:flex;align-items:center;gap:6px}
 .attendance-parking-badge{display:inline-flex;align-self:start;border-radius:4px;padding:2px 5px;font-size:12px;font-weight:700;background:#fff5d6;color:#765200}
 .attendance-parking-badge.allowed{background:#e6f5e9;color:#196d3c}

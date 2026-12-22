@@ -14,14 +14,14 @@ function stageLinkOnlyMenuAssets(root){
   return source.replace(from,()=>to);
  };
  const development='2013279510-9W7sLmMY';
- if(!js.includes("liffId:'"+development+"'")||!js.includes("menuUrl='https://miniapp.line.me/"+development+"'"))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
+ if(!js.includes("liffId:'"+development+"'")||!js.includes("menuUrl='https://miniapp.line.me/"+development+"'")||js.split("officialLineUrl='https://lin.ee/sakOg0H'").length!==2)throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
  const start="  const shortcut=button('shortcut',async()=>{", end="  });shortcut.textContent='ホーム画面に追加';\n";
  const a=js.indexOf(start),b=js.indexOf(end);
  if(a<0||b<=a||a!==js.lastIndexOf(start)||b!==js.lastIndexOf(end)||!js.slice(a,b).includes('createShortcutOnHomeScreen'))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
  let link=js.slice(0,a)+js.slice(b+end.length);
  link=replace(link,'actions.append(shortcut,share);','actions.append(share);');
- link=replace(link,'画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。','LINEで全力☆スマッシュのメニューを開けます。');
- if(/ホーム画面に追加|createShortcutOnHomeScreen|2013279511|2013279512/.test(link))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
+ if(!link.includes('全力☆スマッシュの総合メニューを開けます。')||!link.includes("label:'総合メニューを開く'"))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
+ if(/ホーム画面に追加|createShortcutOnHomeScreen|2013279511|2013279512|9nA6uR8/.test(link))throw Error('STAGE_MINIAPP_LINK_SOURCE_DRIFT');
  return {...assets,'miniapp-menu.js':link,'miniapp-menu.css':replace(assets['miniapp-menu.css'],
   '#app .v8-menu-actions{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:6px}',
   '#app .v8-menu-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}')};

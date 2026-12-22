@@ -2,6 +2,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {readScheduleParking,changeScheduleParking} from '../d1-staging/app-native/schedule-parking.mjs';
+import {ownParkingDisplayStatus} from '../d1-staging/app-native/participation.mjs';
+const attending={attending:1,undecided:0}, confirmed={parking_enabled:1,parking_open:0,parking_confirmed:1};
+for(const [p,a,wanted,decision,expected] of [
+ [confirmed,attending,true,'allowed','allowed'],
+ [confirmed,attending,true,'denied','pending'],
+ [confirmed,attending,true,null,'pending'],
+ [{...confirmed,parking_open:1},attending,true,'allowed','pending'],
+ [{...confirmed,parking_confirmed:0},attending,true,'allowed','pending'],
+ [{...confirmed,parking_confirmed:undefined},attending,true,'allowed','pending'],
+ [confirmed,attending,false,'allowed',null],
+ [confirmed,{attending:1,undecided:1},true,'allowed',null],
+ [confirmed,{attending:0,undecided:0},true,'allowed',null],
+ [{...confirmed,parking_enabled:0},attending,true,'allowed',null]
+])assert.equal(ownParkingDisplayStatus(p,a,wanted,decision),expected);
 const s=new DatabaseSync(':memory:');
 s.exec(`PRAGMA foreign_keys=ON;
 CREATE TABLE members(member_id TEXT PRIMARY KEY,active INTEGER,line_user_id TEXT,is_admin INTEGER,display_name TEXT,name_kana TEXT);

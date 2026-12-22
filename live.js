@@ -1332,6 +1332,22 @@ function openScheduleParking_(row=null){
  if(!scheduleParkingManager_)scheduleParkingManager_=createScheduleParkingManager_();
  scheduleParkingManager_.open(row?.practiceId||'');
 }
+// #1221: refresh the visible card from the parking manager's existing
+// authenticated month/list readback (no extra D1 query). Never retain green
+// while a save/read is uncertain, or project a different date/venue/revision.
+function reconcileScheduleParkingCard_(practiceId,visible,parking,pending){
+ const i=SC.rows.findIndex(row=>row.practiceId===practiceId);
+ if(i<0)return; // Manager opened from another screen or a different month.
+ const old=SC.rows[i];
+ const fresh=visible?.practiceId===practiceId&&visible.date===old.date&&Number.isSafeInteger(visible.version)&&visible.version>=old.version;
+ const row=fresh?{...old,...visible}:{...old};
+ const same=parking?.practiceId===practiceId&&parking.date===row.date&&parking.startTime===row.startTime&&parking.endTime===row.endTime&&parking.place===row.place;
+ const known=pending===false&&!D1_TRANSPORT.pending()&&row.enabled===true&&row.parkingEnabled===true&&same&&[0,1].includes(parking.open)&&[0,1].includes(parking.confirmed);
+ row.parkingOpen=known?parking.open===1:undefined;
+ row.parkingConfirmed=known?parking.confirmed===1:undefined;
+ SC.rows=SC.rows.map((p,index)=>index===i?row:p);
+ renderScheduleMaster_();
+}
 function createScheduleParkingManager_(){
   const select=$('parkingPractice'),refresh=$('parkingRefresh'),closeBtn=$('parkingClose'),status=$('parkingStatus'),body=$('parkingRequests');
   let generation=0,busy=false,unknown=false,currentId='';
@@ -1340,6 +1356,7 @@ function createScheduleParkingManager_(){
   const load=async(practiceId)=>{
    currentId=practiceId;const g=++generation;select.disabled=refresh.disabled=true;body.replaceChildren();status.className='stage-system-message stage-system-message--processing';status.textContent='駐車場希望を読み込んでいます…';
    let selectFixed=false;
+   reconcileScheduleParkingCard_(practiceId,null,null,true);
    try{
     // The card/previous month snapshot is only a month hint, never proof of OFF.
     // Refresh just this month before deciding not to query the parking list.
@@ -1351,11 +1368,12 @@ function createScheduleParkingManager_(){
      if(!Array.isArray(fresh?.schedules))throw Error('invalid_schedule');
      visible=fresh.schedules.find(row=>row.practiceId===practiceId);
      if(!visible?.enabled||visible.date<today()||!scheduleDateValid_(visible.date)||typeof visible.parkingEnabled!=='boolean'||!Number.isSafeInteger(visible.version))throw Error('stale_schedule');
-     if(fresh.parkingPending===true)SC.parkingUncertain=true;
+     SC.parkingUncertain=fresh.parkingPending!==false;
     }
     if(visible?.parkingEnabled===false){
      selectFixed=true;
      unknown=SC.parkingUncertain===true||D1_TRANSPORT.pending();
+     reconcileScheduleParkingCard_(practiceId,visible,null,unknown);
      select.replaceChildren(new Option(scheduleDateLabel_(visible.date)+' '+visible.place,visible.practiceId));select.value=practiceId;
      status.className='stage-system-message stage-system-message--'+(unknown?'warning':'neutral');
      status.textContent=unknown?'保存状態を確認してください。':'この日程では駐車場希望を受け付けていません。';
@@ -1364,11 +1382,12 @@ function createScheduleParkingManager_(){
     const data=await call('/api/parking/list',{practiceId});
     if(g!==generation)return;
     const list=data?.practices;if(!Array.isArray(list)||!Array.isArray(data.requests)||data.practiceId!==practiceId)throw Error('invalid_result');
-    unknown=data.parkingPending===true;
+    unknown=data.parkingPending!==false;SC.parkingUncertain=unknown;
     select.replaceChildren(new Option('対象日程を選択',''),...list.map(p=>new Option(scheduleDateLabel_(p.date)+' '+p.startTime+'～'+p.endTime+' '+p.place,p.practiceId)));select.value=practiceId;
     status.className='stage-system-message stage-system-message--'+(unknown?'warning':'neutral');status.textContent=unknown?'保存結果が不明です。再送せず現在の表示と操作履歴を確認してください。':'';
     const p=list.find(x=>x.practiceId===practiceId);if(!p){if(!unknown)status.textContent=list.length?'対象日程を選択してください。':'駐車場希望を受け付けている日程はありません。';return;}
     if(typeof data.eligibleToken!=='string'||!/^[a-f0-9]{64}$/.test(data.eligibleToken))throw Error('invalid_snapshot');
+    reconcileScheduleParkingCard_(practiceId,visible,p,unknown);
     const reportTime=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
     const rows=data.requests.map(x=>{
      const label=t('label',''),check=document.createElement('input'),name=t('span',x.name);
@@ -1378,6 +1397,7 @@ function createScheduleParkingManager_(){
     });
     async function save(action,fields){
      if(busy||unknown||g!==generation||D1_TRANSPORT.pending()||S.actor?.role!=='admin')return;busy=true;control();
+     reconcileScheduleParkingCard_(practiceId,null,null,true);
      const operationId=uuid();
      try{
       const saved=await call('/api/parking/change',{operationId,practiceId,action,expectedRevision:p.revision,...fields});
@@ -1444,19 +1464,27 @@ function renderScheduleMaster_(){
   details.append(hours);
   if(row.remark){const memo=document.createElement('span');memo.textContent='📝 '+row.remark;details.append(memo);}
   const actions=document.createElement('div');actions.className='schedule-card-actions';
+  const operations=D1_STANDARD_PATH?document.createElement('div'):actions;if(D1_STANDARD_PATH)operations.className='schedule-card-operation-buttons';
   for(const [action,label,css] of [['edit','修正','btn-outline'],['delete','削除','btn-danger'],['confirm',row.enabled?'確定済':'確定','btn-green']]){
    const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.className=css;
    const done=D1_STANDARD_PATH&&Date.now()>=scheduleMoment_(row,'endTime');
    btn.disabled=done||row.enabled&&action!=='delete'&&!(D1_STANDARD_PATH&&action==='edit'&&scheduleBeforeStart_(row));
    if(D1_STANDARD_PATH&&((action==='delete'&&S.actor?.scheduleDeleteAvailable!==true)||D1_TRANSPORT?.pending()))btn.disabled=true;
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
-   actions.append(btn);
+   operations.append(btn);
   }
   card.append(head,details);
   const done=D1_STANDARD_PATH&&Date.now()>=scheduleMoment_(row,'endTime');
   if(D1_STANDARD_PATH&&row.enabled&&row.parkingEnabled===true&&S.actor?.role==='admin'){
    const parking=document.createElement('button');parking.type='button';parking.className='btn-outline schedule-card-parking';parking.textContent='駐車場管理';
-   parking.disabled=done||D1_TRANSPORT.pending();parking.addEventListener('click',()=>openScheduleParking_(row));details.append(parking);
+   parking.disabled=done||D1_TRANSPORT.pending();parking.addEventListener('click',()=>openScheduleParking_(row));
+   const statusRow=document.createElement('div');statusRow.className='schedule-parking-status-row';statusRow.append(parking);
+   for(const [actual,on,off,unknown] of [[row.parkingOpen,'受付中','受付終了','受付状況不明'],[row.parkingConfirmed,'確定済','未確定','確定状況不明']]){
+    const value=SC.parkingUncertain||D1_TRANSPORT.pending()?undefined:actual;
+    const badge=document.createElement('span');const good=on==='確定済'?value===true:value===false;
+    badge.className='schedule-parking-status '+(good?'confirmed':'pending');badge.textContent=value===true?on:value===false?off:unknown;statusRow.append(badge);
+   }
+   details.append(statusRow);
   }
   if(D1_STANDARD_PATH&&!done&&typeof row.participationLocked==='boolean'&&S.actor?.role==='admin'){
    const label=document.createElement('div');label.className='schedule-card-lock native-notice-toggle schedule-inline-toggle';
@@ -1476,8 +1504,9 @@ function renderScheduleMaster_(){
      }finally{input.disabled=D1_TRANSPORT.pending();}
     },'参加者ロックを保存しています…');
    });
-   label.append(name,input);details.append(label);
+   label.append(name,input);actions.append(label);
   }
+  if(D1_STANDARD_PATH)actions.append(operations);
   card.append(actions);list.append(card);
  }
 }

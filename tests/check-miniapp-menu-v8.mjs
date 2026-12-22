@@ -11,6 +11,14 @@ for(const [attendanceStatus,category,fee] of [['attend','member',800],['attend',
  assert.equal(view.fee,fee);assert.equal(view.dateLabel,'2026/12/21(月)');assert.equal(view.remark,p.remark);
  assert.equal(new URL(view.calendarUrl).origin,'https://calendar.google.com');
 }
+for(const [attendanceStatus,wanted,displayStatus,expected] of [
+ ['attend',true,'allowed','allowed'], ['attend',true,'pending','pending'], ['attend',true,null,'pending'],
+ ['attend',false,'allowed',undefined], ['absent',true,'allowed',undefined], ['undecided',true,'allowed',undefined],
+ ['unanswered',true,'allowed',undefined]]){
+ const a={practiceId:p.practiceId,attendanceStatus,parking:{wanted,displayStatus}};
+ const view=nextPractice({practices:[p],answers:[a]},today).practice;
+ assert.equal(view.parkingStatus,expected);assert.ok(!Object.hasOwn(view,'parking'));
+}
 for(const role of ['member','duty','admin'])assert.equal(menuTarget(menuEntries(role,{roleSwitch:true}),'roleSwitch'),'/d1-app/liff/role-switch.html');
 assert.equal(menuTarget(menuEntries('unregistered',{roleSwitch:true}),'roleSwitch'),null);
 assert.equal(menuTarget([], 'roleSwitch'),null);
@@ -43,8 +51,10 @@ for(const cause of ['pointerup','pointercancel','scroll','pagehide','blur','poin
 }
 const shareSource=src.slice(src.indexOf(' async function shareMenu'),src.indexOf(' function practiceCard'));
 let picked;
-await vm.runInNewContext("let shareBusy=false;const menuUrl='https://miniapp.line.me/2013279510-9W7sLmMY';"+shareSource+'shareMenu()',{
+await vm.runInNewContext("let shareBusy=false;const menuUrl='https://miniapp.line.me/2013279510-9W7sLmMY',officialLineUrl='https://lin.ee/sakOg0H';"+shareSource+'shareMenu()',{
  window:{liff:{isApiAvailable:()=>true,shareTargetPicker:m=>{picked=m;}}},notice:()=>{}});
-assert.equal(picked[0].contents.body.contents[0].text,'画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。');
+assert.equal(picked[0].contents.body.contents[0].text,'総合メニュー');
 assert.equal(picked[0].contents.footer.contents[0].action.uri,'https://miniapp.line.me/2013279510-9W7sLmMY');
+assert.equal(picked[0].contents.footer.contents[1].action.label,'公式LINEはこちら');
+assert.equal(picked[0].contents.footer.contents[1].action.uri,'https://lin.ee/sakOg0H');
 console.log('V8 menu day/remarks/fee, share payload, role gates, and 3-second hold cancellations passed');

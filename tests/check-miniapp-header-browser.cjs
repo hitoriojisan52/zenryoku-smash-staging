@@ -14,7 +14,7 @@ const script=String.raw`
    const range=document.createRange();range.selectNodeContents(q('.brand-name'));
    const title=range.getBoundingClientRect(),sub=box('.brand-sub'),button=box('#closeApp'),mark=box('img');
    check(logo.complete&&logo.naturalWidth>0,'logo loads');
-   check(q('.brand-name').textContent==='全力☆スマッシュ'&&q('.brand-sub').textContent==='全力アプリ'&&q('#closeApp').textContent==='✕ 閉じる','original labels');
+   check(q('.brand-name').textContent==='全力☆スマッシュ'&&q('.brand-sub').textContent==='総合メニュー'&&q('#closeApp').textContent==='✕ 閉じる','V4 labels; brand and close preserved');
    check([title,sub,button,mark].every(r=>r.width>0&&r.left>=0&&r.right<=innerWidth+1),'content fits viewport');
    check(mark.right<=title.left+1&&Math.max(title.right,sub.right)<=button.left+1,'title, logo and close do not overlap');
    check(document.documentElement.scrollWidth<=innerWidth+1,'no horizontal scroll');

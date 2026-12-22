@@ -39,6 +39,17 @@ const path = require('node:path');
   assert.match(a.calls[1].sql,/practice_date >= \?/);
   assert.doesNotMatch(a.calls[1].sql,/enabled\s*=\s*1/);
   assert.deepEqual(a.calls[1].params,['2026-11-24',USER]);
+  // V4 status is disclosed only by the existing admin monthly read and
+  // the same query snapshot. Missing/malformed fields never become true.
+  const parkingRows=[{...row('a','2026-11-24'),parking_enabled:1,parking_open:0,parking_confirmed:1},
+    {...row('b','2026-11-25'),parking_enabled:1,parking_open:null,parking_confirmed:2}];
+  const month=mock({rows:parkingRows});month.db.batch=async()=>[{success:true,results:parkingRows},{success:true,results:[{month:'2026-11'}]}];
+  const monthly=(await readAppNativeScheduleList({db:month.db,verifiedLineSubject:USER,now:fixed,body:{month:'2026-11'}})).data;
+  assert.equal(monthly.schedules[0].parkingOpen,false);assert.equal(monthly.schedules[0].parkingConfirmed,true);
+  assert.equal(monthly.schedules[1].parkingOpen,undefined);assert.equal(monthly.schedules[1].parkingConfirmed,undefined);
+  assert.match(month.calls[0].sql,/is_admin = 1/);assert.equal(month.calls.length,3);
+  const ordinary=mock({rows:parkingRows});const publicRows=(await readAppNativeScheduleList({db:ordinary.db,verifiedLineSubject:USER,now:fixed})).data.schedules;
+  assert.ok(publicRows.every(x=>!Object.hasOwn(x,'parkingOpen')&&!Object.hasOwn(x,'parkingConfirmed')));
   const expectCode = async (args, code) =>
     assert.rejects(readAppNativeScheduleList(args),e=>
       e instanceof AppNativeScheduleReadError && e.code===code &&

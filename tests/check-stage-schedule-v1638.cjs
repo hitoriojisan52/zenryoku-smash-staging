@@ -167,18 +167,21 @@ const makeScheduleNode=tag=>({
 });
 const scheduleList=makeScheduleNode('list');
 const renderScheduleCard=new Function('$','SC','document','D1_STANDARD_PATH','S','D1_TRANSPORT','scheduleDateLabel_','scheduleMoment_','scheduleBeforeStart_','paintScheduleToggle_',cardSource+'\nreturn renderScheduleMaster_();');
-const scheduleRow={date:'2026-12-19',startTime:'09:00',endTime:'13:00',hours:4,place:'体育館',enabled:true,parkingEnabled:true,participationLocked:true};
+const scheduleRow={date:'2026-12-19',startTime:'09:00',endTime:'13:00',hours:4,place:'体育館',enabled:true,parkingEnabled:true,parkingOpen:false,parkingConfirmed:true,participationLocked:true};
 const fakeScheduleDocument={createElement:makeScheduleNode};
-const readScheduleCard=(role,ended=false,started=false)=>{
- renderScheduleCard(()=>scheduleList,{rows:[scheduleRow]},fakeScheduleDocument,true,{actor:{role,scheduleDeleteAvailable:true}},{pending:()=>false},date=>date,()=>ended?0:Infinity,()=>!started&&!ended,(b,on)=>b.setAttribute('aria-pressed',String(on)));
+const readScheduleCard=(role,ended=false,started=false,uncertain=false)=>{
+ renderScheduleCard(()=>scheduleList,{rows:[scheduleRow],parkingUncertain:uncertain},fakeScheduleDocument,true,{actor:{role,scheduleDeleteAvailable:true}},{pending:()=>false},date=>date,()=>ended?0:Infinity,()=>!started&&!ended,(b,on)=>b.setAttribute('aria-pressed',String(on)));
  return scheduleList.children[0].children;
 };
 const adminCard=readScheduleCard('admin');
-ok(adminCard[1].children[1].textContent==='駐車場管理'&&adminCard[1].children[2].children[0].textContent==='参加者ロック'&&adminCard[1].children[2].children[1].attributes['aria-pressed']==='true', 'parking then participant lock with adjacent toggle');
-ok(adminCard[2].children.map(x=>x.textContent).join('/')==='修正/削除/確定済'&&!adminCard[2].children[0].disabled,'confirmed edit allowed before start, with actions in one separate row');
-ok(readScheduleCard('admin',false,true)[2].children[0].disabled,'confirmed edit disabled after start');
+ok(adminCard[1].children[1].children.map(x=>x.textContent).join('/')==='駐車場管理/受付終了/確定済','parking followed by two explicit states');
+ok(adminCard[1].children[1].children.slice(1).every(x=>x.className.includes('confirmed')),'closed and confirmed are green');
+ok(readScheduleCard('admin',false,false,true)[1].children[1].children.slice(1).every(x=>x.className.includes('pending')&&x.textContent.includes('不明')),'uncertain result never green');
+ok(adminCard[2].children[0].children[0].textContent==='参加者ロック'&&adminCard[2].children[0].children[1].attributes['aria-pressed']==='true','lock left of operation group');
+ok(adminCard[2].children[1].children.map(x=>x.textContent).join('/')==='修正/削除/確定済'&&!adminCard[2].children[1].children[0].disabled,'confirmed edit before start, actions grouped');
+ok(readScheduleCard('admin',false,true)[2].children[1].children[0].disabled,'confirmed edit disabled after start');
 const endedCard=readScheduleCard('admin',true);
-ok(endedCard[1].children.length===2&&endedCard[1].children[1].disabled&&endedCard[2].children.every(x=>x.disabled),'ended practice hides lock and disables actions');
+ok(endedCard[1].children.length===2&&endedCard[1].children[1].children[0].disabled&&endedCard[2].children.length===1&&endedCard[2].children[0].children.every(x=>x.disabled),'ended practice hides lock and disables actions');
 ok(readScheduleCard('member')[1].children.length===1,'management controls hidden for non-admin');
 ok(ui.includes("S.updateEpoch++"),'schedule change invalidates stale overview reads');
 ok(ui.includes("'前回確認後に帳簿残金が変わりました'"),'cash warning shortened');
@@ -222,3 +225,45 @@ console.log('PASS '+n+'/'+n+' legacy-v7 schedule, cash wording, auth, and financ
  tag('scheduleGuiEndHour').value='08';tag('scheduleGuiEndHour').listeners.change();assert.equal(fields.scheduleEditSubmit.disabled,true);assert.throws(payload,/終了時刻/);
  console.log('#1172 schedule GUI: leap date, preserved stored rate, time-based suggestions and custom venue');
 }
+
+// #1221: exercise the actual parking manager, not just its card renderer.
+// Save/readback, reopen and unknown result use the existing two reads only.
+(async()=>{
+ const nodes={};
+ const element=tag=>({tag,children:[],attributes:{},handlers:{},textContent:'',open:false,disabled:false,
+  append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},
+  addEventListener(k,f){this.handlers[k]=f},setAttribute(k,v){this.attributes[k]=v}
+ });
+ for(const id of ['parkingPractice','parkingRefresh','parkingClose','parkingStatus','parkingRequests','parkingDialog'])nodes[id]=element(id);
+ const id='PR-v4-card-state',base={practiceId:id,date:'2027-01-30',startTime:'09:00',endTime:'12:00',place:'架空会場',version:2,enabled:true,parkingEnabled:true};
+ const SC={rows:[{...base,parkingOpen:true,parkingConfirmed:false},{...base,practiceId:'PR-other',parkingOpen:false,parkingConfirmed:true}],parkingUncertain:false};
+ let open=1,confirmed=0,revision=1,pending=false,lose=false,failList=false,readCount=0,writes=0,renders=0,errors=0;
+ const call=async(path,body)=>{
+  if(path==='/api/schedule/list'){readCount++;return {schedules:[{...base,parkingOpen:!!open,parkingConfirmed:!!confirmed}],parkingPending:pending}}
+  if(path==='/api/parking/list'){readCount++;if(failList)throw Error('read failed');return {practiceId:id,practices:[{...base,open,confirmed,revision}],requests:[],eligibleToken:'a'.repeat(64),parkingPending:pending}}
+  assert.equal(path,'/api/parking/change');assert.equal(body.practiceId,id);assert.equal(body.expectedRevision,revision);writes++;
+  if(lose){pending=true;throw Object.assign(Error('unknown'),{status:503})}
+  revision++;
+  if(body.action==='confirm'){open=0;confirmed=1}
+  else{open=Number(body.open);if(open)confirmed=0}
+  return {operationId:body.operationId,practiceId:id,action:body.action};
+ };
+ const begin=ui.indexOf('function reconcileScheduleParkingCard_('),end=ui.indexOf('function renderScheduleMaster_',begin);
+ assert.ok(begin>=0&&end>begin);
+ const manager=new Function('$','SC','document','S','D1_TRANSPORT','scheduleDateValid_','today','scheduleDateLabel_','call','Option','uuid','window','paintScheduleToggle_','dialog','close','renderScheduleMaster_',ui.slice(begin,end)+'\nreturn createScheduleParkingManager_();')(
+  id=>nodes[id],SC,{createElement:element},{actor:{role:'admin'}},{pending:()=>pending},()=>true,()=> '2026-12-22',x=>x,call,function(text,value){return {text,value}},()=> 'OP-v4-test-'+writes,{SMStageUX:{showError:async()=>{errors++}}},(b,on)=>{b.textContent=on?'ON':'OFF';b.setAttribute('aria-pressed',String(on))},()=>{nodes.parkingDialog.open=true},()=>{nodes.parkingDialog.open=false},()=>{renders++}
+ );
+ const flush=()=>new Promise(r=>setImmediate(r)),flatten=n=>[n,...(n.children||[]).flatMap(flatten)],button=label=>flatten(nodes.parkingRequests).find(x=>x.tag==='button'&&x.textContent===label);
+ const state=()=>[SC.rows[0].parkingOpen,SC.rows[0].parkingConfirmed];
+ manager.open(id);await flush();assert.deepEqual(state(),[true,false]);assert.equal(readCount,2);
+ await button('確定').handlers.click();assert.deepEqual(state(),[false,true]);assert.equal(readCount,4);
+ await button('OFF').handlers.click();assert.deepEqual(state(),[true,false]);assert.equal(readCount,6);
+ await button('確定').handlers.click();assert.deepEqual(state(),[false,true]);assert.equal(readCount,8);
+ lose=true;await button('OFF').handlers.click();assert.deepEqual(state(),[undefined,undefined]);assert.equal(readCount,10);
+ assert.equal(button('OFF').disabled,true);assert.equal(errors,1);
+ await button('OFF').handlers.click();assert.equal(writes,4,'no unknown result resend');
+ pending=false;lose=false;failList=true;await nodes.parkingRefresh.handlers.click();await flush();
+ assert.deepEqual(state(),[undefined,undefined]);assert.match(nodes.parkingStatus.textContent,/読み込めません/);
+ assert.deepEqual([SC.rows[1].parkingOpen,SC.rows[1].parkingConfirmed],[false,true],'other date untouched');
+ assert.ok(renders>=6);console.log('#1221 parking card save/readback/unknown/failed read, no extra requests and other date isolation PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});

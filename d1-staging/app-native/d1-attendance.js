@@ -55,7 +55,7 @@
    const visible=Boolean(a?.parking)&&choice==='attend',open=a?.parking?.open===true;
    parking.hidden=!visible;
    parkingWanted.disabled=blocked||!visible||!open;
-   $('attendanceParkingClosed').hidden=!visible||open;
+   // Closed still disables the editor; the saved status badge is the only parking message.
   }
   const fee=$('attendanceFee');if(fee){fee.textContent=choice==='attend'&&categoryValid(a)?feeText(a,category.value):'';fee.hidden=!fee.textContent;}
   reload.disabled=busy||closed;close.disabled=closed;auth.disabled=busy||closed;$('attendanceParticipants').disabled=busy||closed||uncertain||!actor;
@@ -92,7 +92,10 @@
    details.append(node('strong','attendance-date','📅 '+window.SMDate.date(p.date)),
     node('span','attendance-detail attendance-time','🕒 '+p.startTime.replace(/^0/,'')+'～'+p.endTime.replace(/^0/,'')+'('+p.hours+'h)'),
     node('span','attendance-detail','📍 '+p.place));
-   if(a.parking)details.append(node('span','attendance-parking-badge','駐車場要調整'));
+   if(a.attendanceStatus==='attend'&&a.parking?.wanted===true){
+    const status=a.parking.displayStatus==='allowed'?'allowed':'pending';
+    details.append(node('span','attendance-parking-badge '+status,status==='allowed'?'駐車場利用可':'駐車場調整中'));
+   }
    if(p.remark)details.append(node('span','attendance-detail','📝 '+p.remark));
    if(a.memo&&!open)details.append(node('span','attendance-saved-memo','備考：'+a.memo));
    if(a.locked)details.append(node('span',a.participationLocked?'stage-system-message stage-system-message--warning attendance-lock-badge':'attendance-hint',a.participationLocked?'受付終了':'変更できない日程です'));

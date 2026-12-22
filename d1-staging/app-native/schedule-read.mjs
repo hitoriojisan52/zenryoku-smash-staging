@@ -33,7 +33,7 @@ const dateOk = value => {
 };
 const hhmm = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 const deny = code => { throw new AppNativeScheduleReadError(code); };
-function mapRow(row) {
+function mapRow(row,monthly) {
   if (!row || typeof row !== 'object' || Array.isArray(row)
       || typeof row.practice_id !== 'string' || !row.practice_id
       || !dateOk(row.practice_date)
@@ -57,6 +57,8 @@ function mapRow(row) {
     remark: row.remark,
     version: row.version,
     ...(Object.hasOwn(row,'parking_enabled')?{parkingEnabled:row.parking_enabled===1}:{}),
+    ...(monthly&&[0,1].includes(row.parking_open)?{parkingOpen:row.parking_open===1}:{}),
+    ...(monthly&&[0,1].includes(row.parking_confirmed)?{parkingConfirmed:row.parking_confirmed===1}:{}),
     ...(Object.hasOwn(row,'participation_locked')?{participationLocked:row.participation_locked===1}:{})
   };
 }
@@ -103,7 +105,7 @@ export async function readAppNativeScheduleList({db, verifiedLineSubject, now = 
     if (!result || result.success !== true || !Array.isArray(result.results))
       deny('schedule_read_unavailable');
     const ids = new Set(), dates = new Set();
-    const schedules = result.results.map(mapRow);
+    const schedules = result.results.map(row=>mapRow(row,monthly));
     for (const item of schedules) {
       if (ids.has(item.practiceId) || dates.has(item.date) || item.date < lower || (monthly && item.date>=upper))
         deny('schedule_read_data_invalid');
