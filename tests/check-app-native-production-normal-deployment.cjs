@@ -647,6 +647,44 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.deepEqual(pub.prepareOffline1121RetainPreflight(miniRetain).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
  assert.throws(()=>pub.prepareOffline1121RetainUpload({...miniRetain,pins:{...miniRetain.pins,miniappLinkTransition:undefined},pack:{...miniRetain.pack,miniappLinkTransition:undefined}}),/MINIAPP_LINK/);
  console.log('#1170 miniapp scoped enable/retain, immutable rollback and unauthorized/wrong flag rejection PASS');
+ // A known acknowledged upload must be read back and activated only once,
+ // without another version upload. Preserve the exact publication binding.
+ const miniResumeAt=retainDeployAt+100000,miniResumeDeployedAt=miniResumeAt+1000;
+ const miniWitness={revision:miniArgs.input.revision,activationAt:boundary1121,sourceVersionHash:miniArgs.pins.activeVersionHash,sourceDeploymentHash:miniArgs.pins.activeDeploymentHash,packageDigest:miniPack.digest,assetDigest:miniPack.pdf.digest,bytes:miniPack.bytes,
+  createdVersionHash:miniActivated.versionHash,uploadIntentAt:retainStart,endedAt:retainCreatedAt+1000,miniappLinkTransition:'enable'};
+ const miniResumeBefore={...miniCreated,now:miniResumeAt};
+ const miniResumeArgs={...miniArgs,observation:miniResumeBefore,witness:miniWitness};
+ const miniResumePlan=pub.prepareOffline1121RetainResume(miniResumeArgs);
+ assert.equal(miniResumePlan.path,'workers/scripts/zenryoku-smash-app-prd/deployments');assert.equal(miniResumePlan.form,undefined);
+ const miniResumeHistory=[di(20,miniResumeDeployedAt,902),...history19];
+ const miniResumeAfter={...miniAfter,deployments:deps(miniResumeHistory),now:miniResumeDeployedAt};
+ const miniResumed=pub.verifyOffline1121RetainActivation({plan:miniResumePlan,observation:miniResumeAfter,notBefore:miniResumeAt});
+ assert.equal(miniResumed.activeVersion,20);
+ for(const change of [{miniappLinkTransition:undefined},{miniappLinkTransition:'retain'},{createdVersionHash:'0'.repeat(64)}])
+  assert.throws(()=>pub.prepareOffline1121RetainResume({...miniResumeArgs,witness:{...miniWitness,...change}}));
+ assert.throws(()=>pub.prepareOffline1121RetainResume({...miniResumeArgs,observation:{...miniResumeBefore,createdBindings:retainedBindings}}));
+ assert.throws(()=>pub.prepareOffline1121RetainResume({...miniResumeArgs,observation:{...miniResumeBefore,schema:lockSchema}}));
+ assert.throws(()=>pub.prepareOffline1121RetainResume({...miniResumeArgs,observation:{...miniResumeBefore,deployments:miniResumeAfter.deployments}}));
+ const miniResumeSource={runId:901,jobId:902,revision:miniArgs.input.revision,activationAt:boundary1121,priorVersionHash:miniArgs.pins.activeVersionHash,priorDeploymentHash:miniArgs.pins.activeDeploymentHash,createdVersionHash:miniResumed.versionHash,deploymentHash:miniResumed.deploymentHash,packageDigest:miniPack.digest,assetDigest:miniPack.pdf.digest,startedAt:miniResumeAt,uploadIntentAt:retainStart,deployIntentAt:miniResumeAt,endedAt:miniResumeDeployedAt};
+ const miniResumedRollback=pub.prepareOffline1121RetainRollbackFromObservation({...miniArgs,observation:miniResumeAfter,priorVersion:args19.before.version,priorActiveVersion:args19.before.activeVersion,source:miniResumeSource,resumeWitness:miniWitness});
+ const miniRolled={...lockRolled,schema:parkingSchema,deployments:deps([di(19,miniResumeDeployedAt+1000,903),...miniResumeHistory]),now:miniResumeDeployedAt+1000};
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:miniResumedRollback.plan,observation:miniRolled,notBefore:miniResumeDeployedAt}).activeVersion,19);
+ const {createOffline1121RetainResumeSequence:resumeMini}=require('../scripts/app-native-production-normal-execution.cjs');
+ for(const bad of [false,true]){
+  let tick=miniResumeAt,writes=0;const authorize=async()=>true;authorize.assertLocal=()=>true;
+  const run=resumeMini({...miniArgs,retainResume:miniWitness,authorize,clock:()=>tick,
+   measure:async()=>{const observedAt=new Date(tick).toISOString(),day=observedAt.slice(0,10);return {d1:{observedAt,day,rowsRead:200,rowsWritten:10,withinReserve:true},worker:{observedAt,day,requests:10,withinReserve:true}};},
+   authorizeEntryMutation:async(phase,w)=>{assert.equal(phase,'DEPLOY');assert.equal(w.miniappLinkTransition,'enable');assert.equal(w.createdVersionHash,miniWitness.createdVersionHash);return true;},
+   readBefore:async()=>bad?{...miniResumeBefore,createdBindings:retainedBindings}:miniResumeBefore,
+   readCreated:async()=>assert.fail('upload forbidden'),readAfter:async()=>miniResumeAfter,
+   request:async(url,o,kind)=>{assert.equal(kind,'PUBLIC_DEPLOY');assert.equal(o.body,miniResumePlan.body);writes++;tick=miniResumeDeployedAt;return Response.json({success:true,errors:[],result:{id:miniResumeHistory[0].id}});},
+   publicGet:async(url)=>url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}):Response.json({ok:false,error:'unauthorized'},{status:401}),
+   fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:tick}),reserve:()=>true});
+  if(bad)await assert.rejects(run);else{const v=await run();assert.equal(v.versionUploads,0);assert.equal(v.deploymentPosts,1);assert.equal(v.versionBindingAdditions,0);assert.equal(v.retainedVersionBindingAdditions,1);assert.equal(v.miniappLinkTransition,'enable');}
+  assert.equal(writes,bad?0:1);await assert.rejects(run,/REPEAT_NO_RETRY/);
+ }
+ console.log('#1170 retained Mini App publication: one deploy only, exact permission/binding, no upload, rollback and drift rejection PASS');
+
  // Evidence copied from the actual V23 successful deployment's public commitments only.
  const v23Exec=require('../scripts/app-native-production-normal-execution.cjs');
  const w23=require('../scripts/app-native-production-parking-release-catalog.cjs').addition;
@@ -666,11 +704,35 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  for(const invalid of [lines23.slice(0,-1),[...lines23,lines23.at(-1)],lines23.map(l=>l.replace('"schemaPreserved":true','"schemaPreserved":false')),[...lines23,prefix23+'PUBLIC_STOP_NO_RETRY {}']])
    assert.throws(()=>v23Exec.verifyParkingV23Log(invalid.join('\n'),window23),/PARKING_V23_LOG/);
  console.log('#1170 V23 parking historical evidence is exact and current permit stays separate PASS');
+ const newResumeFields={uploadRunId:51060086511,uploadJobId:157655429077,uploadApprovalId:7951105614,uploadPermitId:7951187413,createdVersionHash:'bb938c54b6fe152a92fe5429899c860ccf802416f6739309f4b297e97a514eec',sourcePackageDigest:'f31b36296dacda2e8d57c23e382211bdedcd84ac241e6d7e87740b57545fd678',sourcePackageBytes:9004176};
+ const resumeContext={publicMode:true,connected:true,parkingContinuity:true,operation:'v16_ordinary_resume'};
+ const resumeScope23={...v23Scope,...newResumeFields,runNumber:73,miniappLinkTransition:'enable'};
+ assert.equal(v23Exec.miniappLinkPermitScope(resumeScope23,resumeContext),'enable');
+ assert.equal(v23Exec.parkingContinuityMatches(resumeScope23,'v16_ordinary_resume'),true);
+ assert.throws(()=>v23Exec.miniappLinkPermitScope({...resumeScope23,uploadPermitId:undefined},resumeContext),/RETAIN_RESUME_SCOPE/);
+ assert.throws(()=>v23Exec.miniappLinkPermitScope({...resumeScope23,uploadPermitId:resumeScope23.uploadApprovalId},resumeContext),/RETAIN_RESUME_SCOPE/);
+ const fixedResumeScope=v23Exec.retainedReleaseSafetyScope(resumeScope23);
+ assert.equal(fixedResumeScope.miniappLinkTransition,'enable');assert.equal(fixedResumeScope.parkingSchemaDigest,o23.afterDigest);
+ assert.ok(!Object.hasOwn(fixedResumeScope,'uploadRunId'));
+ // Exact #72 masked safety-stop structure, only commitments from GitHub logs.
+ const uploadAt=1797943580284,appRevision72='212e38a6d3f80dedff2479d344321d8ec5fe0526';
+ const logScope72={...resumeScope23,applicationRevision:appRevision72,activationAt:v23.activationAt};
+ const prefix72='PRODUCTION_NORMAL_EXECUTION_PHASE ';
+ const phases72=[prefix72+'PUBLIC_PACKAGE_VERIFIED '+JSON.stringify({revision:appRevision72,packageDigest:resumeScope23.sourcePackageDigest,assetDigest:v23.assetDigest,bytes:resumeScope23.sourcePackageBytes}),prefix72+'PUBLIC_UPLOAD_INTENT '+JSON.stringify({sourceVersionHash:v23.versionHash,sourceDeploymentHash:v23.deploymentHash,packageDigest:resumeScope23.sourcePackageDigest,assetDigest:v23.assetDigest,intentAt:uploadAt,activationAt:v23.activationAt}),prefix72+'PUBLIC_UPLOAD_ACK_NOT_FINAL '+JSON.stringify({digest:resumeScope23.createdVersionHash}),prefix72+'MUTATION_RATE_SHAPE '+JSON.stringify({state:'service-only',policies:1,globalPresent:false,withinReserve:false,reason:'policy-validation-failed',checks:[{scope:'service',remaining:179999,resetSeconds:0,quota:180000,windowSeconds:300,requiredReserve:2,reasons:['reset-not-positive']}]}),prefix72+'PUBLIC_STOP_NO_RETRY '+JSON.stringify({phase:'UPLOAD',mutationAttempts:1,retryAllowed:false}),'PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE'];
+ const masked72=phases72.map(l=>l.replace(/[{}]/g,'***'));
+ const readWindow72={start:uploadAt-100000,end:uploadAt+1000};
+ const witness72=v23Exec.verifyRetainResumeUploadLog(masked72.join('\n'),logScope72,readWindow72);
+ assert.equal(witness72.miniappLinkTransition,'enable');assert.equal(witness72.createdVersionHash,resumeScope23.createdVersionHash);
+ for(const invalid of [masked72.slice(0,2).concat(masked72.slice(3)),[...masked72,prefix72+'PUBLIC_DEPLOY_INTENT {}'],masked72.map(l=>l.replace('"resetSeconds":0','"resetSeconds":1')),masked72.map(l=>l.replace(resumeScope23.createdVersionHash,'0'.repeat(64)))])
+  assert.throws(()=>v23Exec.verifyRetainResumeUploadLog(invalid.join('\n'),logScope72,readWindow72),/RETAIN_RESUME_LOG/);
+ console.log('#72 exact masked acknowledged upload, no deployment evidence, invalid source rejection PASS');
+
+
  const miniPermitContext={publicMode:true,connected:true,operation:'v16_ordinary',parkingContinuity:true};
  assert.equal(v23Exec.miniappLinkPermitScope({...v23Scope,miniappLinkTransition:'enable'},miniPermitContext),'enable');
  assert.equal(v23Exec.miniappLinkPermitScope({...v23Scope,activeNumber:24,miniappLinkTransition:'retain'},miniPermitContext),'retain');
  assert.equal(v23Exec.miniappLinkPermitScope(v23Scope,miniPermitContext),undefined);
- for(const change of [{publicMode:false},{connected:false},{parkingContinuity:false},{operation:'v16_ordinary_resume'},{resumeApprovalId:999}])
+ for(const change of [{publicMode:false},{connected:false},{parkingContinuity:false},{operation:'v16_recover'},{resumeApprovalId:999}])
   assert.throws(()=>v23Exec.miniappLinkPermitScope({...v23Scope,miniappLinkTransition:'enable'},{...miniPermitContext,...change}),/MINIAPP_LINK_PERMIT_SCOPE/);
  for(const change of [{activeNumber:22},{activeNumber:24},{miniappLinkTransition:'false'},{miniappLinkTransition:'retain'}])
   assert.throws(()=>v23Exec.miniappLinkPermitScope({...v23Scope,miniappLinkTransition:'enable',...change},miniPermitContext),/MINIAPP_LINK_PERMIT_SCOPE/);
