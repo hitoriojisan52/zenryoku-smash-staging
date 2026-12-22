@@ -51,8 +51,10 @@ for(const cause of ['pointerup','pointercancel','scroll','pagehide','blur','poin
 }
 const shareSource=src.slice(src.indexOf(' async function shareMenu'),src.indexOf(' function practiceCard'));
 let picked;
-await vm.runInNewContext("let shareBusy=false;const menuUrl='https://miniapp.line.me/2013279510-9W7sLmMY';"+shareSource+'shareMenu()',{
+await vm.runInNewContext("let shareBusy=false;const menuUrl='https://miniapp.line.me/2013279510-9W7sLmMY',officialLineUrl='https://lin.ee/sakOg0H';"+shareSource+'shareMenu()',{
  window:{liff:{isApiAvailable:()=>true,shareTargetPicker:m=>{picked=m;}}},notice:()=>{}});
 assert.equal(picked[0].contents.body.contents[0].text,'総合メニュー');
 assert.equal(picked[0].contents.footer.contents[0].action.uri,'https://miniapp.line.me/2013279510-9W7sLmMY');
+assert.equal(picked[0].contents.footer.contents[1].action.label,'公式LINEはこちら');
+assert.equal(picked[0].contents.footer.contents[1].action.uri,'https://lin.ee/sakOg0H');
 console.log('V8 menu day/remarks/fee, share payload, role gates, and 3-second hold cancellations passed');

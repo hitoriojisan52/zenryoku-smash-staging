@@ -29,9 +29,10 @@ assert.match(fs.readFileSync(path.join(root,'scripts/app-native-business-stage.c
 const share=script.slice(script.indexOf(' async function shareMenu'),script.indexOf(' function practiceCard'));
 assert.ok(share.startsWith(' async function shareMenu'));
 let calls=0,notice='';
-const url=script.match(/menuUrl='([^']+)'/)[1];
+const url=script.match(/menuUrl='([^']+)'/)[1], official=script.match(/officialLineUrl='([^']+)'/)[1];
+assert.equal(official,'https://lin.ee/sakOg0H');assert.doesNotMatch(script,/9nA6uR8/);
 function invoke(available){
- return vm.runInNewContext('let shareBusy=false;const menuUrl='+JSON.stringify(url)+';'+share+'shareMenu()',{
+ return vm.runInNewContext('let shareBusy=false;const menuUrl='+JSON.stringify(url)+',officialLineUrl='+JSON.stringify(official)+';'+share+'shareMenu()',{
   window:{liff:{isApiAvailable:()=>available,shareTargetPicker:msg=>{
    calls++;
    assert.equal(msg[0].contents.size,'mega');
@@ -46,6 +47,9 @@ function invoke(available){
    assert.equal(msg[0].contents.body.contents[0].text,'総合メニュー');
    assert.equal(msg[0].contents.body.contents[1].text,'全力☆スマッシュの総合メニューを開けます。');
    assert.equal(msg[0].contents.footer.contents[0].action.label,'総合メニューを開く');
+   assert.equal(msg[0].contents.footer.contents.length,2);
+   assert.equal(msg[0].contents.footer.contents[1].action.label,'公式LINEはこちら');
+   assert.equal(msg[0].contents.footer.contents[1].action.uri,'https://lin.ee/sakOg0H');
   }}},notice:text=>{notice=text;}
  });
 }

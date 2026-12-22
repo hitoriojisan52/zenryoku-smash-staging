@@ -1,6 +1,6 @@
 'use strict';
 (() => {
- const base='/d1-app/miniapp-menu', api='/d1-app/v1/miniapp-menu/', menuUrl='https://miniapp.line.me/2013279510-9W7sLmMY';
+ const base='/d1-app/miniapp-menu', api='/d1-app/v1/miniapp-menu/', menuUrl='https://miniapp.line.me/2013279510-9W7sLmMY', officialLineUrl='https://lin.ee/sakOg0H';
  const roles={member:'メンバー',duty:'当番担当',admin:'管理者'};
  const tiles={
   member:[['attendance','参加連絡',0,4],['visitor','ビジター申請',1,2],['participants','参加者一覧',2,4],['match','対戦表閲覧',3,2]],
@@ -88,7 +88,7 @@
    contents:{type:'bubble',size:'mega',
     header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[{type:'text',text:'ZENRYOKU SMASH',size:'xs',weight:'bold',color:'#BCE7FF'},{type:'text',text:'🏸 全力☆スマッシュ',size:'xl',weight:'bold',color:'#FFFFFF',wrap:true}]},
     body:{type:'box',layout:'vertical',contents:[{type:'text',text:'総合メニュー',wrap:true,size:'lg',weight:'bold'},{type:'text',text:'全力☆スマッシュの総合メニューを開けます。',wrap:true,size:'sm',margin:'sm'}]},
-    footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#1769AA',action:{type:'uri',label:'総合メニューを開く',uri:menuUrl}}]}}}]);}
+    footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#1769AA',action:{type:'uri',label:'総合メニューを開く',uri:menuUrl}},{type:'button',style:'secondary',margin:'sm',action:{type:'uri',label:'公式LINEはこちら',uri:officialLineUrl}}]}}}]);}
   catch{notice('LINE共有を開けませんでした。LINEから開き直してください。');}
   finally{shareBusy=false;}
  }

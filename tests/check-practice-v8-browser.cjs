@@ -23,7 +23,7 @@ module.exports=async assets=>{
     const box=s=>document.querySelector(s).getBoundingClientRect(),info=box('.attendance-card-info'),resp=box('.attendance-card-response');
     const c=box('.participant-card-category'),f=box('.participation-fee'),actions=[...document.querySelectorAll('.schedule-card-operation-buttons button')].map(x=>x.getBoundingClientRect());
     const p=box('.schedule-card-parking'),l=box('.schedule-card-lock');
-    const good=Math.abs(info.top-resp.top)<2&&info.right<=resp.left&&f.top>=c.bottom&&p.bottom<=l.top+1&&Math.abs(l.left-box('.schedule-card-actions').left)<2&&actions.every(x=>x.right<=innerWidth&&x.top>=l.top-2&&(x.top>=l.bottom-1||x.left>=l.right-1))&&document.documentElement.scrollWidth<=innerWidth;
+    const good=Math.abs(info.top-resp.top)<2&&info.right<=resp.left&&f.top>=c.bottom&&p.bottom<=l.top+1&&Math.abs(l.left-box('.schedule-card-actions').left)<2&&actions.length===3&&actions.every(x=>x.right<=innerWidth&&Math.abs(x.top-actions[0].top)<2&&(x.top>=l.bottom-1||x.left>=l.right-1&&Math.abs((x.top+x.bottom-l.top-l.bottom)/2)<2))&&document.documentElement.scrollWidth<=innerWidth;
     document.querySelector('#result').textContent=good?'PASS':JSON.stringify({info,resp,c,f,p,l,actions,width:document.documentElement.scrollWidth});
    });</script>`);
   for(const width of [320,360,390,680])await require('./exact-browser-fixture.cjs')({bin,file,width,height:850,profile:path.join(dir,'profile'+width),resultId:'result',expected:'PASS'});
