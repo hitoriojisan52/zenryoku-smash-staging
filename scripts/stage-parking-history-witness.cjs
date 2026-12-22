@@ -266,8 +266,7 @@ function verifyRehearsalSnapshot(rows,key,stageSeed,archivedCount=0){
 // Deleted rehearsals have no active parking state. Prove the immutable
 // deletion archive and each original parking receipt; never infer a receipt
 // from its presence or allow an unverified active request.
-const archivedParkingSql=`SELECT
- (SELECT COUNT(*) FROM operation_audit o WHERE o.operation LIKE 'parking.%' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=o.target_id)) AS n,
+const archivedParkingSql=`SELECT (SELECT COUNT(*) FROM operation_audit o WHERE o.operation LIKE 'parking.%' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=o.target_id)) AS n,
  COALESCE((SELECT json_group_array(json_object('rowid',rowid,'id',operation_id,'op',operation,'actor',actor_member_id,'target',target_id,'at',timestamp_raw,'receipt',result_json))
  FROM (SELECT o.rowid,o.* FROM operation_audit o WHERE o.operation LIKE 'parking.%' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=o.target_id) ORDER BY o.rowid LIMIT 21)),'[]') AS ops,
  COALESCE((SELECT json_group_array(json_object('operation_id',operation_id,'practice_id',practice_id,'archived_by_member_id',archived_by_member_id,'archived_at_raw',archived_at_raw,'chunk_index',chunk_index,'chunk_count',chunk_count,'snapshot_chunk',snapshot_chunk,'status',status,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'deleted_rowid',deleted_rowid,'deleted_at',deleted_at,'remains',remains))

@@ -182,7 +182,9 @@ console.log('Authenticated reception history replay: closure, reopening and stri
  d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(op,'parking.confirm',actor,id,at,receipt);
  d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(del,'schedule.delete',actor,id,deleted,delAudit);
  d.prepare('INSERT INTO practice_delete_archive_chunks VALUES(?,?,?,?,?,?,?,?)').run(del,id,actor,deleted,1,1,raw,'completed');
- const read=()=>d.prepare(w.archivedParkingSql).all();
+ // Exercise the same lexical read-only boundary as production query(),
+ // before SQLite execution. SQL accepted by SQLite alone is insufficient.
+ const read=()=>{assert.ok(w.archivedParkingSql.startsWith('SELECT ')&&!w.archivedParkingSql.includes(';'),'D1 staging read gate (archived parking)');return d.prepare(w.archivedParkingSql).all();};
  const proof=()=>w.verifyArchivedParking(read(),key,stage.verifyScheduleArchiveRows);
  const p=proof();assert.equal(p.length,1);assert.equal(p[0].id,op);
  const condition=stage.parkingArchiveAuditCondition(p);
