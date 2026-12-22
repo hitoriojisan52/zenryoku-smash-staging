@@ -1476,7 +1476,86 @@ function verifyScheduleArchiveRows(rows){
  }
  return {count,auto};
 }
-function classifyArchivedPublication(p,audit){
+// A manual publication receipt is immutable. A later signed parking setup,
+// lock, or confirmed edit advances the practice version before standard deletion.
+// Prove the entire version chain; the archived practice does not store parking
+// or lock values, so do not attempt to reconstruct those as archived state.
+function archivedManualVersionChain(p,published,receipt,audit,key){
+ const reject=()=>false, id=p.practiceId, final=p.version, initial=receipt.response?.version;
+ const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(x);
+ const actor=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
+ const subject=x=>typeof x==='string'&&/^U[0-9a-f]{32}$/i.test(x);
+ const validTime=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const signed=(parts,h)=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)&&crypto.timingSafeEqual(crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest(),Buffer.from(h,'hex'));
+ if(p.practice.practice_date!=='2026-12-26'||!/^PR-[A-Za-z0-9_-]{8,96}$/.test(id)||!(/^[a-f0-9]{64}$/.test(key||''))||
+    !Number.isSafeInteger(initial)||initial<2||receipt.expectedVersion!==initial-1||!Number.isSafeInteger(final)||final-initial<1||final-initial>20||
+    !Number.isSafeInteger(published.audit_rowid)||published.audit_rowid<1||!validTime(published.timestamp_raw)||!validId(published.operation_id)||
+    !actor(published.actor_member_id)||!subject(published.subject)||!signed(['schedule.confirm',published.subject,id,initial-1],receipt.requestHash))return reject();
+ const history=audit.filter(x=>x.target_id===id).sort((a,b)=>a.audit_rowid-b.audit_rowid);
+ const tail=history.filter(x=>x.audit_rowid>published.audit_rowid);
+ if(tail.length<2||tail.length>23||tail[tail.length-1]?.operation!=='schedule.delete'||history.filter(x=>x.operation==='schedule.delete').length!==1)return reject();
+ const del=tail.pop();let deletion;
+ try{deletion=JSON.parse(del.result_json);}catch{return reject();}
+ if(!validId(del.operation_id)||!actor(del.actor_member_id)||!Number.isSafeInteger(del.audit_rowid)||!validTime(del.timestamp_raw)||
+    deletion.expectedVersion!==final||deletion.response?.practiceId!==id||deletion.response?.action!=='delete'||deletion.response?.version!==final+1||
+    deletion.response?.archived!==true||crypto.createHash('sha256').update(JSON.stringify(p)).digest('hex')!==deletion.archiveSha256)return reject();
+ const attrs=x=>[x.date,x.place,x.startTime,x.endTime,x.hours,x.remark];
+ const current=[p.practice.practice_date,p.practice.place,p.practice.start_time,p.practice.end_time,p.practice.hours,p.practice.remark];
+ let version=initial,previousRow=published.audit_rowid,previousAt=published.timestamp_raw,previousAttrs=null,parkingEnabled=null,lastParkingRevision=-1;
+ const ids=new Set([published.operation_id,del.operation_id]);
+ for(const row of tail){
+  if(!Number.isSafeInteger(row.audit_rowid)||row.audit_rowid<=previousRow||row.audit_rowid>=del.audit_rowid||
+     !validTime(row.timestamp_raw)||row.timestamp_raw<previousAt||row.timestamp_raw>del.timestamp_raw||
+     !validId(row.operation_id)||ids.has(row.operation_id)||!actor(row.actor_member_id))return reject();
+  ids.add(row.operation_id);previousRow=row.audit_rowid;previousAt=row.timestamp_raw;
+  let r;try{r=JSON.parse(row.result_json);}catch{return reject();}
+  const out=r?.response;
+  if(out?.practiceId!==id)return reject();
+  if(row.operation==='parking.configure'){
+   if(out.action!=='configure'||out.operationId!==row.operation_id||typeof out.enabled!=='boolean'||!signed([row.operation,row.actor_member_id,id,version,out.enabled],r.requestHash))return reject();
+   parkingEnabled=out.enabled;version++;continue;
+  }
+  // Independently authenticate non-version parking receipts too; this gate
+  // can be invoked from inspection before the separate parking witness.
+  if(row.operation==='parking.confirm'||row.operation==='parking.set-open'){
+   if(out.operationId!==row.operation_id||out.action!==row.operation.slice(8)||
+      Object.keys(out).length!==3||Object.keys(r).length!==2)return reject();
+   const matches=[];
+   if(row.operation==='parking.set-open'){
+    for(let v=0;v<=64;v++)for(const flag of [true,false])if(signed([row.operation,row.actor_member_id,id,v,flag],r.requestHash))matches.push(v);
+   }else{
+    if(!Array.isArray(p.related?.attendances))return reject();
+    const ids=p.related.attendances.filter(x=>x.attending===1&&x.category!=='visitor').map(x=>x.participant_id);
+    if(ids.length>70||new Set(ids).size!==ids.length||ids.some(x=>!actor(x)))return reject();
+    for(let v=0;v<=64;v++)for(const person of ids){
+     const token=crypto.createHmac('sha256',key).update(JSON.stringify(['parking.eligible-set.v1',row.actor_member_id,id,v,[person]])).digest('hex');
+     if(signed([row.operation,row.actor_member_id,id,v,[],token],r.requestHash))matches.push(v);
+    }
+   }
+   if(matches.length!==1||matches[0]<=lastParkingRevision)return reject();
+   lastParkingRevision=matches[0];
+   continue;
+  }
+  if(!subject(row.subject)||r.expectedVersion!==version||out.version!==version+1)return reject();
+  if(row.operation==='schedule.participation-lock'){
+   if(out.action!=='participation-lock'||typeof out.participationLocked!=='boolean'||!signed([row.operation,row.subject,id,version,out.participationLocked],r.requestHash))return reject();
+  }else if(row.operation==='schedule.edit'){
+   const w=r.editWitness, before=w?.before,after=w?.after;
+   const valid=x=>x&&typeof x.parkingEnabled==='boolean'&&x.date===current[0]&&typeof x.place==='string'&&typeof x.remark==='string'&&/^\d\d:\d\d$/.test(x.startTime)&&/^\d\d:\d\d$/.test(x.endTime)&&x.startTime<x.endTime&&[2,3,4].includes(x.hours);
+   if(out.action!=='edit'||!valid(before)||!valid(after)||w.confirmedOperationId!==published.operation_id||Object.hasOwn(w,'kind')||
+      (previousAttrs&&!same(previousAttrs,attrs(before)))||(parkingEnabled!==null&&before.parkingEnabled!==parkingEnabled))return reject();
+   const evidence=['schedule.edit.confirmed.v1',row.subject,id,version,published.operation_id,...attrs(before),before.parkingEnabled,...attrs(after),after.parkingEnabled];
+   const request=['schedule.edit',row.subject,id,version,...attrs(after)];
+   if(!signed(evidence,w.hash)||(!signed([...request,{parkingEnabled:after.parkingEnabled}],r.requestHash)&&
+      (before.parkingEnabled!==after.parkingEnabled||!signed(request,r.requestHash))))return reject();
+   previousAttrs=attrs(after);parkingEnabled=after.parkingEnabled;
+  }else return reject();
+  version++;
+ }
+ return version===final&&previousAt<=del.timestamp_raw&&(!previousAttrs||(same(previousAttrs,current)&&p.ledgerRemoved.find(l=>l.row_id==='P-'+id)?.label===p.practice.place));
+}
+function classifyArchivedPublication(p,audit,key){
  const ledger=p.ledgerRemoved?.filter(l=>l.row_id==='P-'+p.practiceId);
  if(!Array.isArray(ledger)||!p.practice||p.practice.practice_id!==p.practiceId)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
  if(p.practice.enabled===0){
@@ -1492,8 +1571,10 @@ function classifyArchivedPublication(p,audit){
  if((!auto&&!manual)||a.target_id!==p.practiceId||l.practice_id!==p.practiceId||l.ledger_date!==p.practice.practice_date||
    l.publish_operation_id!==a.operation_id||l.kind!=='practice'||l.status!=='open'||
    (auto?(a.actor_member_id!==null||l.created_by_member_id!==null):(!a.actor_member_id||a.actor_member_id!==l.created_by_member_id))||
-   result.expectedVersion!==p.version-1||result.response?.version!==p.version||result.response?.practiceId!==p.practiceId||
-   result.response?.action!==(auto?'auto_confirm':'confirm')||result.response?.ledgerCreated!==true)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
+   result.response?.practiceId!==p.practiceId||result.response?.action!==(auto?'auto_confirm':'confirm')||result.response?.ledgerCreated!==true)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
+ if(result.expectedVersion!==p.version-1||result.response?.version!==p.version){
+  if(!manual||!archivedManualVersionChain(p,a,result,audit,key))stop('SCHEDULE_ARCHIVE_PUBLICATION_VERSION_UNPROVEN');
+ }
  return auto?'auto':'manual';
 }
 function verifyScheduleArchive(c,conf){
@@ -1544,20 +1625,20 @@ function inspectScheduleAcceptance(c,conf){
  const archiveGroups=new Map();
  for(const x of rows){if(!archiveGroups.has(x.operation_id))archiveGroups.set(x.operation_id,[]);archiveGroups.get(x.operation_id).push(x);}
  const archives=[...archiveGroups.values()].map(g=>JSON.parse(g.map(x=>x.snapshot_chunk).join('')));
- const audit=query(c,conf,"SELECT operation_id,operation,target_id,actor_member_id,result_json FROM operation_audit WHERE operation IN ('schedule.auto','schedule.confirm','schedule.add','schedule.edit') ORDER BY operation_id");
+ const auditKey=crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex');
+ const audit=query(c,conf,"SELECT a.operation_id,a.operation,a.target_id,a.actor_member_id,a.result_json,a.rowid AS audit_rowid,a.timestamp_raw,m.line_user_id AS subject FROM operation_audit a LEFT JOIN members m ON m.member_id=a.actor_member_id WHERE a.operation IN ('schedule.auto','schedule.confirm','schedule.add','schedule.edit') OR ((a.operation LIKE 'schedule.%' OR a.operation LIKE 'parking.%') AND EXISTS(SELECT 1 FROM practice_delete_archive_chunks d WHERE d.practice_id=a.target_id)) ORDER BY a.rowid");
  const diag={archives:v.count,archiveAutoMatched:v.auto,archiveEnabled:0,archiveDisabled:0,archiveManualRef:0,archiveAutoRef:0,archiveOtherOrMissingRef:0,archiveAutoTarget:0,archiveTestRemark:0,archiveTestDate:0,autoAudits:audit.filter(x=>x.operation==='schedule.auto').length,manualAudits:audit.filter(x=>x.operation==='schedule.confirm').length};
  for(const a of archives){
   const p=a.practice;
   if(p.remark==='自動受付・削除検証用')diag.archiveTestRemark++;
   if(['2026-11-29','2026-11-30'].includes(p.practice_date))diag.archiveTestDate++;
-  const publication=classifyArchivedPublication(a,audit);
+  const publication=classifyArchivedPublication(a,audit,auditKey);
   if(publication==='pending')diag.archiveDisabled++;
   else{diag.archiveEnabled++;if(publication==='manual')diag.archiveManualRef++;else if(publication==='auto')diag.archiveAutoRef++;else diag.archiveOtherOrMissingRef++;}
   if(audit.some(x=>x.operation==='schedule.auto'&&x.target_id===p.practice_id))diag.archiveAutoTarget++;
  }
  const current=query(c,conf,"SELECT p.practice_id,p.practice_date,p.version,p.confirm_operation_id,p.enabled,p.participation_locked,l.row_id,l.publish_operation_id,l.created_by_member_id,l.ledger_date,l.income_yen,l.expense_yen,l.kind,l.status,a.operation_id,a.actor_member_id,a.result_json,a.rowid AS audit_rowid,a.timestamp_raw FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id JOIN operation_audit a ON a.operation_id=p.confirm_operation_id AND a.operation='schedule.auto' AND a.target_id=p.practice_id ORDER BY p.practice_id");
  diag.currentAutoMatched=0;diag.currentAutoInvalid=0;
- const auditKey=crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex');
  const readLocks=(practiceId,after)=>query(c,conf,"SELECT a.rowid AS audit_rowid,a.operation_id,a.operation,a.actor_member_id,a.target_id,a.timestamp_raw,a.result_json,m.line_user_id AS subject FROM operation_audit a LEFT JOIN members m ON m.member_id=a.actor_member_id WHERE a.target_id='"+practiceId+"' AND a.rowid>"+after+" AND (a.operation LIKE 'schedule.%' OR a.operation LIKE 'parking.%') ORDER BY a.rowid LIMIT 21");
  for(const x of current){if(verifyCurrentAutoPublication(x,readLocks,auditKey))diag.currentAutoMatched++;else diag.currentAutoInvalid++;}
  const ledger=query(c,conf,"SELECT (SELECT COUNT(*) FROM practices WHERE practice_date='2026-11-28' AND enabled=1) AS retained,(SELECT COUNT(*) FROM ledger_rows WHERE kind='opening' AND balance_yen=1000 AND status='confirmed') AS opening,(SELECT COUNT(*) FROM (SELECT balance_yen, SUM(income_yen-expense_yen+CASE WHEN kind='opening' THEN balance_yen ELSE 0 END) OVER (ORDER BY ledger_date,CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 ELSE 3 END,row_id) AS calculated FROM ledger_rows) WHERE balance_yen<>calculated) AS mismatch");
