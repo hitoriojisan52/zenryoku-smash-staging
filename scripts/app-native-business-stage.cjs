@@ -261,7 +261,7 @@ function config(c,dir,assets,initialOverrides){
  const miniMenuWorker=path.join(ROOT,'d1-staging/app-native/miniapp-menu.mjs');
  const rewardSchedule=path.join(ROOT,'d1-staging/app-native/stage-practice-reward-schedule.mjs');
  const miniMenuStage=require('./app-native-miniapp-menu-stage.cjs');
- const miniMenuAssets=miniMenuStage.stageMenuAssets(ROOT);
+ const miniMenuAssets=miniMenuStage.stageLinkOnlyMenuAssets(ROOT);
  const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
  const revision=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?process.env.GITHUB_SHA:null;
  const buildInfo=revision?{revision,builtAt:new Date().toISOString()}:null;
