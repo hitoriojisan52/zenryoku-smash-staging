@@ -1026,6 +1026,35 @@ require('./check-miniapp-menu-return.cjs');
  assert.equal(d.classifyArchivedPublication(manualFixture,[manualPublication]),'manual');
  assert.throws(()=>d.classifyArchivedPublication(manualFixture,[{...manualPublication,actor_member_id:'M-OTHER'}]),/ARCHIVE_PUBLICATION_INVALID/);
  assert.throws(()=>d.classifyArchivedPublication(archiveFixture,[]),/ARCHIVE_PUBLICATION_INVALID/);
+ // The 12/26 deletion may follow an ordinary published-version advance.
+ // Only a bounded, signed, continuous post-publication chain is acceptable.
+ {
+  const crypto=require('node:crypto'),key='a'.repeat(64),sub='U'+'1'.repeat(32),actor='M-ARCHIVE',id='PR-ARCHIVE1234';
+  const confirm='CONFIRM-ARCHIVE1',configure='CONFIGURE-ARCHIVE1',parking='PARK-CONFIRM-ARCHIVE1',lock='LOCK-ARCHIVE123',edit='EDIT-ARCHIVE123',del='DELETE-ARCHIVE123';
+  const sign=x=>crypto.createHmac('sha256',key).update(JSON.stringify(x)).digest('hex');
+  const before={date:'2026-12-26',place:'Fixture-A',startTime:'13:00',endTime:'16:00',hours:3,remark:'fixture',parkingEnabled:true},after={...before,place:'Fixture-B'};
+  const attrs=x=>[x.date,x.place,x.startTime,x.endTime,x.hours,x.remark,x.parkingEnabled];
+  const p={schema:1,practiceId:id,version:5,practice:{practice_id:id,practice_date:after.date,place:after.place,start_time:after.startTime,end_time:after.endTime,hours:after.hours,remark:after.remark,enabled:1,version:5,confirm_operation_id:confirm},
+    ledgerRemoved:[{row_id:'P-'+id,practice_id:id,ledger_date:after.date,label:after.place,kind:'practice',status:'open',publish_operation_id:confirm,created_by_member_id:actor}],related:{attendances:[{attending:1,category:'member',participant_id:'M-PLAYER'}]}};
+  const row=(n,operation,operation_id,obj)=>({audit_rowid:n,timestamp_raw:'2026-12-22T00:00:0'+n+'.000Z',operation,operation_id,actor_member_id:actor,subject:sub,target_id:id,result_json:JSON.stringify(obj)});
+  const receipt=(action,version,parts,other={})=>({requestHash:sign(parts),expectedVersion:version-1,response:{practiceId:id,action,version,...other}});
+  const token=sign(['parking.eligible-set.v1',actor,id,1,['M-PLAYER']]);
+  const rows=[
+   row(1,'schedule.confirm',confirm,receipt('confirm',2,['schedule.confirm',sub,id,1],{ledgerCreated:true})),
+   row(2,'parking.configure',configure,{requestHash:sign(['parking.configure',actor,id,2,true]),response:{operationId:configure,practiceId:id,action:'configure',enabled:true}}),
+   row(3,'parking.confirm',parking,{requestHash:sign(['parking.confirm',actor,id,1,[],token]),response:{operationId:parking,practiceId:id,action:'confirm'}}),
+   row(4,'schedule.participation-lock',lock,receipt('participation-lock',4,['schedule.participation-lock',sub,id,3,true],{participationLocked:true})),
+   row(5,'schedule.edit',edit,{...receipt('edit',5,['schedule.edit',sub,id,4,...attrs(after).slice(0,-1)]),editWitness:{confirmedOperationId:confirm,before,after,hash:sign(['schedule.edit.confirmed.v1',sub,id,4,confirm,...attrs(before),...attrs(after)])}}),
+   row(6,'schedule.delete',del,{archiveSha256:crypto.createHash('sha256').update(JSON.stringify(p)).digest('hex'),expectedVersion:5,response:{practiceId:id,action:'delete',version:6,archived:true}})];
+  assert.equal(d.classifyArchivedPublication(p,rows,key),'manual');
+  for(const bad of [rows.filter(x=>x.operation_id!==configure),rows.filter(x=>x.operation_id!==lock),rows.map(x=>x.operation_id===parking?{...x,result_json:x.result_json.replace(token,'0'.repeat(64)).replace(/"requestHash":"[a-f0-9]{64}"/,'"requestHash":"'+'0'.repeat(64)+'"')}:x),rows.map(x=>x.operation_id===confirm?{...x,subject:'U'+'2'.repeat(32)}:x),rows.map(x=>x.operation_id===edit?{...x,audit_rowid:7}:x),rows.map(x=>x.operation_id===del?{...x,operation:'schedule.edit'}:x)]){
+   assert.throws(()=>d.classifyArchivedPublication(p,bad,key),/ARCHIVE_PUBLICATION_VERSION_UNPROVEN/);
+  }
+  assert.throws(()=>d.classifyArchivedPublication({...p,version:6},rows,key),/ARCHIVE_PUBLICATION_VERSION_UNPROVEN/);
+  assert.throws(()=>d.classifyArchivedPublication({...p,practice:{...p.practice,practice_date:'2026-12-27'}},rows,key),/ARCHIVE_PUBLICATION_INVALID/);
+  assert.throws(()=>d.classifyArchivedPublication(p,rows,'b'.repeat(64)),/ARCHIVE_PUBLICATION_VERSION_UNPROVEN/);
+ }
+
  assert.throws(()=>d.verifyScheduleArchiveRows([{...archiveRows[0],snapshot_chunk:rawArchive+' '}]),/ARCHIVE_HASH_OR_RECEIPT/);
  assert.throws(()=>d.verifyScheduleArchiveRows([{...archiveRows[0],remains:1}]),/ARCHIVE_INCONSISTENT/);
  // Membership activation is a separate one-time gate, default off.
