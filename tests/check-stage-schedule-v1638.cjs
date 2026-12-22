@@ -225,3 +225,45 @@ console.log('PASS '+n+'/'+n+' legacy-v7 schedule, cash wording, auth, and financ
  tag('scheduleGuiEndHour').value='08';tag('scheduleGuiEndHour').listeners.change();assert.equal(fields.scheduleEditSubmit.disabled,true);assert.throws(payload,/終了時刻/);
  console.log('#1172 schedule GUI: leap date, preserved stored rate, time-based suggestions and custom venue');
 }
+
+// #1221: exercise the actual parking manager, not just its card renderer.
+// Save/readback, reopen and unknown result use the existing two reads only.
+(async()=>{
+ const nodes={};
+ const element=tag=>({tag,children:[],attributes:{},handlers:{},textContent:'',open:false,disabled:false,
+  append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},
+  addEventListener(k,f){this.handlers[k]=f},setAttribute(k,v){this.attributes[k]=v}
+ });
+ for(const id of ['parkingPractice','parkingRefresh','parkingClose','parkingStatus','parkingRequests','parkingDialog'])nodes[id]=element(id);
+ const id='PR-v4-card-state',base={practiceId:id,date:'2027-01-30',startTime:'09:00',endTime:'12:00',place:'架空会場',version:2,enabled:true,parkingEnabled:true};
+ const SC={rows:[{...base,parkingOpen:true,parkingConfirmed:false},{...base,practiceId:'PR-other',parkingOpen:false,parkingConfirmed:true}],parkingUncertain:false};
+ let open=1,confirmed=0,revision=1,pending=false,lose=false,failList=false,readCount=0,writes=0,renders=0,errors=0;
+ const call=async(path,body)=>{
+  if(path==='/api/schedule/list'){readCount++;return {schedules:[{...base,parkingOpen:!!open,parkingConfirmed:!!confirmed}],parkingPending:pending}}
+  if(path==='/api/parking/list'){readCount++;if(failList)throw Error('read failed');return {practiceId:id,practices:[{...base,open,confirmed,revision}],requests:[],eligibleToken:'a'.repeat(64),parkingPending:pending}}
+  assert.equal(path,'/api/parking/change');assert.equal(body.practiceId,id);assert.equal(body.expectedRevision,revision);writes++;
+  if(lose){pending=true;throw Object.assign(Error('unknown'),{status:503})}
+  revision++;
+  if(body.action==='confirm'){open=0;confirmed=1}
+  else{open=Number(body.open);if(open)confirmed=0}
+  return {operationId:body.operationId,practiceId:id,action:body.action};
+ };
+ const begin=ui.indexOf('function reconcileScheduleParkingCard_('),end=ui.indexOf('function renderScheduleMaster_',begin);
+ assert.ok(begin>=0&&end>begin);
+ const manager=new Function('$','SC','document','S','D1_TRANSPORT','scheduleDateValid_','today','scheduleDateLabel_','call','Option','uuid','window','paintScheduleToggle_','dialog','close','renderScheduleMaster_',ui.slice(begin,end)+'\nreturn createScheduleParkingManager_();')(
+  id=>nodes[id],SC,{createElement:element},{actor:{role:'admin'}},{pending:()=>pending},()=>true,()=> '2026-12-22',x=>x,call,function(text,value){return {text,value}},()=> 'OP-v4-test-'+writes,{SMStageUX:{showError:async()=>{errors++}}},(b,on)=>{b.textContent=on?'ON':'OFF';b.setAttribute('aria-pressed',String(on))},()=>{nodes.parkingDialog.open=true},()=>{nodes.parkingDialog.open=false},()=>{renders++}
+ );
+ const flush=()=>new Promise(r=>setImmediate(r)),flatten=n=>[n,...(n.children||[]).flatMap(flatten)],button=label=>flatten(nodes.parkingRequests).find(x=>x.tag==='button'&&x.textContent===label);
+ const state=()=>[SC.rows[0].parkingOpen,SC.rows[0].parkingConfirmed];
+ manager.open(id);await flush();assert.deepEqual(state(),[true,false]);assert.equal(readCount,2);
+ await button('確定').handlers.click();assert.deepEqual(state(),[false,true]);assert.equal(readCount,4);
+ await button('OFF').handlers.click();assert.deepEqual(state(),[true,false]);assert.equal(readCount,6);
+ await button('確定').handlers.click();assert.deepEqual(state(),[false,true]);assert.equal(readCount,8);
+ lose=true;await button('OFF').handlers.click();assert.deepEqual(state(),[undefined,undefined]);assert.equal(readCount,10);
+ assert.equal(button('OFF').disabled,true);assert.equal(errors,1);
+ await button('OFF').handlers.click();assert.equal(writes,4,'no unknown result resend');
+ pending=false;lose=false;failList=true;await nodes.parkingRefresh.handlers.click();await flush();
+ assert.deepEqual(state(),[undefined,undefined]);assert.match(nodes.parkingStatus.textContent,/読み込めません/);
+ assert.deepEqual([SC.rows[1].parkingOpen,SC.rows[1].parkingConfirmed],[false,true],'other date untouched');
+ assert.ok(renders>=6);console.log('#1221 parking card save/readback/unknown/failed read, no extra requests and other date isolation PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});
