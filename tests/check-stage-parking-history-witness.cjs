@@ -161,3 +161,57 @@ for(const [sql,expected] of [
  try{db.exec(sql);assert.throws(staged,expected);}finally{db.exec('ROLLBACK TO reception_proof; RELEASE reception_proof');}
 }
 console.log('Authenticated reception history replay: closure, reopening and strict rejection controls');
+
+// #1222: a standard deletion may leave immutable parking operation receipts.
+// Only the exact scoped deleted rehearsal, with a proved original request
+// signature and valid archive, is accepted; no live requests are legalized.
+{
+ const stage=require('../scripts/app-native-business-stage.cjs');
+ const w=require('../scripts/stage-parking-history-witness.cjs');
+ const d=new DatabaseSync(':memory:');
+ d.exec(`CREATE TABLE practices(practice_id TEXT);CREATE TABLE ledger_rows(practice_id TEXT,row_id TEXT);
+ CREATE TABLE practice_parking_requests(practice_id TEXT);
+ CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,timestamp_raw TEXT,result_json TEXT);
+ CREATE TABLE practice_delete_archive_chunks(operation_id TEXT,practice_id TEXT,archived_by_member_id TEXT,archived_at_raw TEXT,chunk_index INT,chunk_count INT,snapshot_chunk TEXT,status TEXT)`);
+ const id='PR-ARCHIVED-PARK01',actor='TEST-ADMIN',person='TEST-MEMBER',op='TEST-PARK-CONFIRM-1',del='TEST-SCHEDULE-DELETE1';
+ const at='2026-12-22T01:00:00.000Z',deleted='2026-12-22T02:00:00.000Z',v=3;
+ const token=hash(['parking.eligible-set.v1',actor,id,2,[person]]);
+ const receipt=JSON.stringify({requestHash:hash(['parking.confirm',actor,id,2,[],token]),response:{operationId:op,practiceId:id,action:'confirm'}});
+ const archive={schema:1,practiceId:id,version:v,practice:{practice_id:id,practice_date:'2026-12-26',version:v,enabled:1},ledgerRemoved:[{status:'open',income_yen:0,expense_yen:0}],related:{attendances:[{participant_id:person,attending:1,category:'member'}],payments:[]}};
+ const raw=JSON.stringify(archive),delAudit=JSON.stringify({archiveSha256:crypto.createHash('sha256').update(raw).digest('hex'),expectedVersion:v,response:{practiceId:id,action:'delete',version:v+1,archived:true,removed:{'全体収支管理表':1}}});
+ d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(op,'parking.confirm',actor,id,at,receipt);
+ d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(del,'schedule.delete',actor,id,deleted,delAudit);
+ d.prepare('INSERT INTO practice_delete_archive_chunks VALUES(?,?,?,?,?,?,?,?)').run(del,id,actor,deleted,1,1,raw,'completed');
+ // Exercise the same lexical read-only boundary as production query(),
+ // before SQLite execution. SQL accepted by SQLite alone is insufficient.
+ const read=()=>{assert.ok(w.archivedParkingSql.startsWith('SELECT ')&&!w.archivedParkingSql.includes(';'),'D1 staging read gate (archived parking)');return d.prepare(w.archivedParkingSql).all();};
+ const proof=()=>w.verifyArchivedParking(read(),key,stage.verifyScheduleArchiveRows);
+ const p=proof();assert.equal(p.length,1);assert.equal(p[0].id,op);
+ const condition=stage.parkingArchiveAuditCondition(p);
+ assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+condition).get().n,1);
+ const tableNames=stage.expectedSchema(true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
+ assert.throws(()=>stage.setupWitnessSql(tableNames,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,0,p),/PARKING_ARCHIVE_PROOF_SCOPE/);
+ assert.ok(stage.setupWitnessSql(tableNames,true,true,true,true,false,false,false,false,false,false,false,false,false,false,false,0,p).includes(condition));
+ for(const sql of [
+  "UPDATE operation_audit SET result_json=json_set(result_json,'$.requestHash','"+"0".repeat(64)+"') WHERE operation='parking.confirm'",
+  "UPDATE operation_audit SET timestamp_raw='2026-12-22T03:00:00.000Z' WHERE operation='parking.confirm'",
+  "UPDATE operation_audit SET actor_member_id='TEST-OTHER' WHERE operation='parking.confirm'",
+  "UPDATE operation_audit SET target_id='PR-OTHER-ARCHIVE' WHERE operation='parking.confirm'",
+  "DELETE FROM practice_delete_archive_chunks",
+  "UPDATE practice_delete_archive_chunks SET snapshot_chunk=json_set(snapshot_chunk,'$.practice.practice_date','2026-12-27')",
+  "UPDATE practice_delete_archive_chunks SET status='in_progress'",
+  "INSERT INTO ledger_rows VALUES('"+id+"','P-"+id+"')",
+  "INSERT INTO practice_parking_requests VALUES('"+id+"')",
+  "INSERT INTO operation_audit SELECT 'TEST-UNKNOWN-PARK-1','parking.unknown',actor_member_id,target_id,timestamp_raw,result_json FROM operation_audit WHERE operation='parking.confirm'"
+ ]){
+  d.exec('SAVEPOINT invalid');
+  try{d.exec(sql);assert.throws(proof,/ZS_APP_STAGE_NO_GO_/);}
+  finally{d.exec('ROLLBACK TO invalid; RELEASE invalid');}
+ }
+ d.exec("UPDATE operation_audit SET result_json='{}' WHERE operation='parking.confirm'");
+ assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+condition).get().n,0);
+ d.exec("INSERT INTO practices VALUES('"+id+"')");
+ assert.deepEqual(proof(),[]); // live row is never covered by the archive path
+ assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+condition).get().n,0);
+ console.log('Scoped deleted parking rehearsal: signed original confirm, immutable archive, exact row fence, no live-state exception; tampering refused');
+}
