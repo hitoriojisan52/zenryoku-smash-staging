@@ -21,7 +21,9 @@ async function batch(db,statements,write=false){
  if(!Array.isArray(r)||r.length!==statements.length||r.some(x=>!x?.success))fail(write?'result_unknown':'unavailable');
  return r;
 }
-const currentRequest="r.decision IN ('pending','allowed','denied') AND m.active=1 AND a.category<>'visitor' AND a.attending=1";
+// Denied rows are available for revision of the closed decision, but after
+// reopening only current requests are eligible until a member explicitly re-requests.
+const currentRequest="(r.decision IN ('pending','allowed') OR (r.decision='denied' AND p.parking_open=0 AND p.parking_confirmed=1)) AND m.active=1 AND a.category<>'visitor' AND a.attending=1";
 const firstReported="(SELECT MIN(o.timestamp_raw) FROM operation_audit o WHERE o.target_id=(a.practice_id||'|'||a.participant_id) AND (o.operation='attendance.proxy' OR (o.operation='attendance.submit' AND o.actor_member_id=a.participant_id)) AND length(o.timestamp_raw)=24 AND strftime('%Y-%m-%dT%H:%M:%fZ',o.timestamp_raw)=o.timestamp_raw)";
 const eligibleIds=requests=>requests.map(x=>x.participantId).sort();
 const snapshotToken=(key,actor,practiceId,revision,ids)=>appNativeHashRequest(key,['parking.eligible-set.v1',actor,practiceId,revision,ids]);

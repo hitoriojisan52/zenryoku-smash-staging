@@ -5,9 +5,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 module.exports=async function(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
-  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
+  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/phase39/initialization-guards-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/schedule-parking-migration-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
   const {nativeFee}=await import('../d1-staging/app-native/participation-ledger.mjs');
   const {readAttendanceMine,readParticipantView,submitAttendance}=await import('../d1-staging/app-native/participation.mjs');
+  const {readScheduleParking,changeScheduleParking}=await import('../d1-staging/app-native/schedule-parking.mjs');
   const {readCollection,setPayment,lookupCollection}=await import('../d1-staging/app-native/collection.mjs');
   const {readLedger,changeLedger}=await import('../d1-staging/app-native/ledger.mjs');
   const people=Array.from({length:50},(_,i)=>({id:'M-QA-'+String(i).padStart(2,'0'),sub:'U'+(i+1).toString(16).padStart(32,'0'),name:'架空利用者'+i,role:i===1||i===2?'duty':'member'}));
@@ -46,6 +47,32 @@ module.exports=async function(){
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM attendances').get().n,15650);
   const view=(await readParticipantView({...ctx(3),body:{practiceId:target}})).data;assert.equal(view.participants.length,50);assert.equal(view.practices.length,1);
   const mine=(await readAttendanceMine({...ctx(3),body:{}})).data;assert.equal(mine.answers.length,1);assert.equal(mine.answers[0].attendanceStatus,'attend');
+  // #1221 real service integration: confirmation automatically removes the
+  // member's displayed request, without destroying the administrator decision.
+  const parkList=()=>readScheduleParking({...ctx(0),body:{practiceId:target}}).then(r=>r.data);
+  const adminPark=body=>changeScheduleParking({...ctx(0),body:{practiceId:target,...body}}).then(r=>r.data);
+  const ownPark=i=>readAttendanceMine({...ctx(i),body:{}}).then(r=>r.data.answers.find(a=>a.practiceId===target).parking);
+  const viewPark=()=>readParticipantView({...ctx(3),body:{practiceId:target}}).then(r=>new Map(r.data.participants.map(p=>[p.name,p.parkingState])));
+  const requestPark=(i,version,op)=>submitAttendance({...ctx(i),body:{operationId:op,practiceId:target,attending:true,attendanceStatus:'attend',category:'member',memo:'',expectedVersion:version,parkingWanted:true}});
+  await adminPark({action:'configure',operationId:'QA-parking-configure',expectedRevision:1,enabled:true});
+  await requestPark(6,0,'QA-parking-request-6');await requestPark(7,0,'QA-parking-request-7');
+  assert.equal((await ownPark(6)).wanted,true);assert.equal((await ownPark(7)).displayStatus,'pending');
+  assert.equal((await viewPark()).get(people[6].name),'pending');
+  let snap=await parkList();
+  const confirm={action:'confirm',operationId:'QA-parking-confirm',expectedRevision:snap.practices[0].revision,eligibleToken:snap.eligibleToken,selectedIds:[people[6].id]};
+  await adminPark(confirm);await adminPark(confirm);
+  assert.deepEqual(await ownPark(7),{open:false,wanted:false,state:null,displayStatus:null});
+  assert.deepEqual(await ownPark(6),{open:false,wanted:true,state:'allowed',displayStatus:'allowed'});
+  assert.equal((await viewPark()).get(people[7].name),undefined);assert.equal((await viewPark()).get(people[6].name),'allowed');
+  snap=await parkList();assert.deepEqual(snap.requests.map(r=>[r.participantId,r.decision]).sort(),[[people[6].id,'allowed'],[people[7].id,'denied']]);
+  await adminPark({action:'set-open',operationId:'QA-parking-reopen',expectedRevision:snap.practices[0].revision,open:true});
+  assert.equal((await ownPark(7)).wanted,false);assert.equal((await viewPark()).get(people[6].name),'pending');
+  assert.deepEqual((await parkList()).requests.map(r=>r.participantId),[people[6].id]);
+  await requestPark(7,1,'QA-parking-rerequest-7');
+  assert.deepEqual(await ownPark(7),{open:true,wanted:true,state:'pending',displayStatus:'pending'});
+  assert.equal((await viewPark()).get(people[7].name),'pending');
+  assert.equal((await parkList()).requests.length,2);
+  console.log('#1221 parking confirmation, member checkbox, public roster, reopening and explicit re-request PASS');
   const overview=async i=>(await readCollection({...ctx(i),ledgerEnabled:true,body:{practiceId:target}})).data;
   const before=await overview(1);assert.equal(before.participants.length,50);assert.equal(before.ledger.balance,balance);assert.equal(before.collectionAccess.canCollect,true);
   await assert.rejects(()=>overview(3),e=>e.code==='forbidden');

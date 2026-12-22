@@ -6,8 +6,8 @@ import {ownParkingDisplayStatus} from '../d1-staging/app-native/participation.mj
 const attending={attending:1,undecided:0}, confirmed={parking_enabled:1,parking_open:0,parking_confirmed:1};
 for(const [p,a,wanted,decision,expected] of [
  [confirmed,attending,true,'allowed','allowed'],
- [confirmed,attending,true,'denied','pending'],
- [confirmed,attending,true,null,'pending'],
+ [confirmed,attending,true,'denied',null],
+ [confirmed,attending,true,null,null],
  [{...confirmed,parking_open:1},attending,true,'allowed','pending'],
  [{...confirmed,parking_confirmed:0},attending,true,'allowed','pending'],
  [{...confirmed,parking_confirmed:undefined},attending,true,'allowed','pending'],

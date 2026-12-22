@@ -625,7 +625,10 @@ function renderHome(){const v=S.overview;if(!v)return;const {practice,ledger,par
    const name=document.createElement('span');name.className='name';name.textContent=(p.number ? (p.number+'. ') : '')+M.normalizeName(p.name);
    const cat=document.createElement('span');cat.className='type long-press-type';cat.textContent=M.CATEGORY_LABEL[p.category]||p.category;cat.title='長押しで変更';
    const amt=document.createElement('span');amt.className='amount';amt.textContent='('+yen(p.fee)+')';
-   nameRow.append(name,cat,amt);info.append(nameRow);
+   const nameGroup=document.createElement('span');nameGroup.className='collection-name-group';
+   const kana=document.createElement('small');kana.className='participant-card-kana';
+   kana.textContent=p.nameKana||'カナ未登録';nameGroup.append(name,kana);
+   nameRow.append(nameGroup,cat,amt);info.append(nameRow);
    if(p.memo){const memo=document.createElement('div');memo.className='meta participant-memo';memo.textContent='📝 '+p.memo;info.append(memo);}
    const wrapper=document.createElement('div');wrapper.className='checkbox-container';
    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!p.collectionCompleted;

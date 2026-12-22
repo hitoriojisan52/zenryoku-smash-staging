@@ -144,10 +144,12 @@ export async function lookupProxyAttendance({db,verifiedLineSubject:sub,body:b,d
  return done(v?{status:'committed',result:v.response}:{status:'unknown'});
 }
 
-// Only saved attending + wanted responses get a parking status. A denied
-// decision remains masked; stale/reopened/unknown confirmation is not green.
+// A denied decision is retained for administrator correction/audit, but
+// no longer represents a member's current parking request. No denial is exposed.
+const isParkingWanted=decision=>decision==='pending'||decision==='allowed';
+// Only saved attending + active requests get a parking status. Stale/reopened/unknown confirmation is not green.
 export function ownParkingDisplayStatus(p,a,wanted,decision){
- if(p?.parking_enabled!==1||!wanted||a?.attending!==1||a.undecided===1)return null;
+ if(p?.parking_enabled!==1||!wanted||!isParkingWanted(decision)||a?.attending!==1||a.undecided===1)return null;
  return p.parking_open===0&&p.parking_confirmed===1&&decision==='allowed'?'allowed':'pending';
 }
 export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={}){
@@ -168,8 +170,8 @@ export async function readAttendanceMine({db,verifiedLineSubject:sub,body,now}={
  return done({memberName:m.display_name,today,practices:practices.map(dateRow),answers:practices.map(p=>{
  const a=byPractice.get(p.practice_id);
  const parkingDecision=ownParking.get(p.practice_id);
- const wantParking=!!a&&(a.attending===1||a.undecided===1)&&!!parkingDecision;
- const parking=p.parking_enabled===1?{parking:{open:p.parking_open===1,wanted:wantParking,state:wantParking&&parkingDecision!=='denied'?parkingDecision:null,
+ const wantParking=!!a&&(a.attending===1||a.undecided===1)&&isParkingWanted(parkingDecision);
+ const parking=p.parking_enabled===1?{parking:{open:p.parking_open===1,wanted:wantParking,state:wantParking?parkingDecision:null,
   displayStatus:ownParkingDisplayStatus(p,a,wantParking,parkingDecision)}}:{};
  const feeCategories=['member','student','shuttle',...(m.can_manage===1||a?.category==='duty'?['duty']:[])];
  const feeByCategory=Object.fromEntries(feeCategories.map(category=>[category,nativeFee(category,p.hours)]));
@@ -199,8 +201,8 @@ export async function readParticipantList({db,verifiedLineSubject:sub,body,parti
   const [,pks]=await batch(db,[identity(db,sub,m.member_id,!viewOnly),q(db,"SELECT r.participant_id,r.decision FROM practice_parking_requests r JOIN practices p USING(practice_id) WHERE r.practice_id=? AND p.parking_enabled=1 AND p.enabled=1 AND r.decision IN ('pending','allowed')",id)]);
   for(const request of rows(pks))parkingMap.set(request.participant_id,request.decision);
  }
- const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;
- return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,attendanceStatus:a.undecided===1?'undecided':a.attending===1?'attend':'absent',memo:a.remark,...(parkingMap.has(a.participant_id)&&(a.attending===1||a.undecided===1)?{parkingState:parkingMap.get(a.participant_id)}:{}),version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null,...(viewOnly?{}:{registeredAt:a.managed_registered_at||null,registrationId:opOk(a.managed_registration_id)?a.managed_registration_id:null,registeredByName:a.managed_registered_name||null,updatedAt:a.managed_updated_at||null,updatedByName:a.managed_updated_at?a.managed_updated_name||null:null})};});
+ const participants=rows(b[2]).map(a=>{checkAttendance(a);const visitor=a.category==='visitor',latest=[a.last_report,a.last_edit].filter(Boolean).sort().at(-1)||null;const decision=parkingMap.get(a.participant_id),parkingStatus=visitor?null:ownParkingDisplayStatus(p,a,isParkingWanted(decision),decision);
+ return {practiceId:a.practice_id,participantId:a.participant_id,name:a.current_name||a.display_name,nameKana:a.current_kana||a.name_kana,category:a.category,attending:a.attending===1,attendanceStatus:a.undecided===1?'undecided':a.attending===1?'attend':'absent',memo:a.remark,...(parkingStatus?{parkingState:parkingStatus}:{}),version:a.version,registeredBy:a.registered_by_member_id,registeredAt:visitor?a.visitor_registered:a.first_report,lastReportedAt:visitor?null:a.last_report,updatedAt:visitor?a.last_edit:latest,collectionCompleted:a.paid===1,lineUserId:visitor?null:subjectOk(a.line_id)?a.line_id:null,...(viewOnly?{}:{registeredAt:a.managed_registered_at||null,registrationId:opOk(a.managed_registration_id)?a.managed_registration_id:null,registeredByName:a.managed_registered_name||null,updatedAt:a.managed_updated_at||null,updatedByName:a.managed_updated_at?a.managed_updated_name||null:null})};});
  participants.sort(compareNativeParticipant);
  const numbers=new Map(numberNativeParticipants(participants).map(a=>[a.participantId,a.number]));
  for(const p of participants)if(numbers.has(p.participantId))p.number=numbers.get(p.participantId);
@@ -274,6 +276,9 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
   statements.push(guard(db,"EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_enabled=1 AND parking_open=1 AND parking_revision=?)",b.practiceId,p.parking_revision));
   if(b.parkingWanted&&!oldParking){
    add("INSERT INTO practice_parking_requests(practice_id,participant_id,decision) VALUES(?,?,'pending')",b.practiceId,m.member_id);one();
+  }else if(b.parkingWanted&&oldParking?.decision==='denied'){
+   // Explicit re-request after reopening, rather than silently restoring a rejected request.
+   add("UPDATE practice_parking_requests SET decision='pending' WHERE practice_id=? AND participant_id=? AND decision='denied'",b.practiceId,m.member_id);one();
   }else if(!b.parkingWanted&&oldParking){
    add("DELETE FROM practice_parking_requests WHERE practice_id=? AND participant_id=?",b.practiceId,m.member_id);one();
   }
