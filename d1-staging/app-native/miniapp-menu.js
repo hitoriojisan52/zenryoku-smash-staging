@@ -85,8 +85,8 @@
   }
   shareBusy=true;notice('');
   try{await sdk.shareTargetPicker([{type:'flex',altText:'全力☆スマッシュ 全力アプリ',
-   contents:{type:'bubble',header:{type:'box',layout:'vertical',backgroundColor:'#E1F5FC',
-    contents:[{type:'text',text:'全力☆スマッシュ',weight:'bold',color:'#174D7A',size:'lg'},{type:'text',text:'全力アプリ',color:'#2778B0',size:'sm'}]},
+   contents:{type:'bubble',size:'mega',
+    header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[{type:'text',text:'ZENRYOKU SMASH',size:'xs',weight:'bold',color:'#BCE7FF'},{type:'text',text:'🏸 全力☆スマッシュ',size:'xl',weight:'bold',color:'#FFFFFF',wrap:true}]},
     body:{type:'box',layout:'vertical',contents:[{type:'text',text:'画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。',wrap:true,size:'sm'}]},
     footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#1769AA',action:{type:'uri',label:'全力アプリを開く',uri:menuUrl}}]}}}]);}
   catch{notice('LINE共有を開けませんでした。LINEから開き直してください。');}
