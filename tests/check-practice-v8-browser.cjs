@@ -41,7 +41,7 @@ module.exports=async assets=>{
      for(const tile of document.querySelectorAll('.tile')){
       const p=tile.querySelector('.panel'),b=p.getBoundingClientRect();
       for(const el of p.querySelectorAll('.art,.label,.brand-copy,.event-copy,.extra-copy,.go')){
-       const c=el.getBoundingClientRect();if(c.left<b.left-1||c.right>b.right+1||c.top<b.top-1||c.bottom>b.bottom+1||el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1)issues.push(el.className+':'+el.textContent);
+       const c=el.getBoundingClientRect();if(c.left<b.left-1||c.right>b.right+1||c.top<b.top-1||c.bottom>b.bottom+1||el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1)issues.push(tile.className+':'+tile.textContent.trim()+':'+el.className+':'+JSON.stringify({panel:[b.x,b.y,b.width,b.height],element:[c.x,c.y,c.width,c.height],scroll:[el.scrollWidth,el.scrollHeight]}));
       }
      }
      document.querySelector('#result').textContent=issues.length?issues.join('|'):'PASS';
@@ -49,6 +49,7 @@ module.exports=async assets=>{
     await require('./exact-browser-fixture.cjs')({bin,file:rich,width:1200,height:810,profile:path.join(dir,name),resultId:'result',expected:'PASS'});
    }
   }
+  console.log('V4 rich menu: all six role/tournament layouts, exact 1200x810 canvas and non-clipping content PASS');
   console.log('V8 practice card and attendance: common CSS on 320/360/390/680px');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 };

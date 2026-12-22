@@ -23,10 +23,10 @@ function renderV4(tiles){
  for(const label of ['マイ☆スマッシュ','全力ガチャ'])if(tiles.some(t=>t.label===label))replaceLabel(label,'<div class="label">'+label+'</div><span class="go">›</span>');
  const css=`
  .panel{border:2px solid #a4d5ed;border-radius:22px;gap:6px;box-shadow:inset 0 2px 1px white,0 3px 7px #16497525}
- .tile:not(.tab) .label{font-size:34px;font-weight:800;line-height:1.18}
- .tile:not(.tab) .art{width:86px;height:86px}
- .tile.wide:not(.tab) .label{font-size:39px}
- .tile.wide:not(.tab) .art{width:104px;height:104px}
+ .tile:not(.tab):not([class*="v4-"]) .label{font-size:34px;font-weight:800;line-height:1.18}
+ .tile:not(.tab):not([class*="v4-"]) .art{width:86px;height:86px}
+ .tile.wide:not(.tab):not([class*="v4-"]) .label{font-size:39px}
+ .tile.wide:not(.tab):not([class*="v4-"]) .art{width:104px;height:104px}
  .tile.wide[style*="top:545px"] .art,.tile[style*="top:545px"] .art{width:76px;height:76px}
  .tile.wide[style*="top:545px"] .label{font-size:36px}
  .tile.wide[style*="top:490px"] .art,.tile[style*="top:490px"] .art{width:116px;height:116px}
