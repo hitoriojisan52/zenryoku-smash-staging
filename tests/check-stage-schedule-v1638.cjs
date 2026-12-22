@@ -167,18 +167,21 @@ const makeScheduleNode=tag=>({
 });
 const scheduleList=makeScheduleNode('list');
 const renderScheduleCard=new Function('$','SC','document','D1_STANDARD_PATH','S','D1_TRANSPORT','scheduleDateLabel_','scheduleMoment_','scheduleBeforeStart_','paintScheduleToggle_',cardSource+'\nreturn renderScheduleMaster_();');
-const scheduleRow={date:'2026-12-19',startTime:'09:00',endTime:'13:00',hours:4,place:'体育館',enabled:true,parkingEnabled:true,participationLocked:true};
+const scheduleRow={date:'2026-12-19',startTime:'09:00',endTime:'13:00',hours:4,place:'体育館',enabled:true,parkingEnabled:true,parkingOpen:false,parkingConfirmed:true,participationLocked:true};
 const fakeScheduleDocument={createElement:makeScheduleNode};
-const readScheduleCard=(role,ended=false,started=false)=>{
- renderScheduleCard(()=>scheduleList,{rows:[scheduleRow]},fakeScheduleDocument,true,{actor:{role,scheduleDeleteAvailable:true}},{pending:()=>false},date=>date,()=>ended?0:Infinity,()=>!started&&!ended,(b,on)=>b.setAttribute('aria-pressed',String(on)));
+const readScheduleCard=(role,ended=false,started=false,uncertain=false)=>{
+ renderScheduleCard(()=>scheduleList,{rows:[scheduleRow],parkingUncertain:uncertain},fakeScheduleDocument,true,{actor:{role,scheduleDeleteAvailable:true}},{pending:()=>false},date=>date,()=>ended?0:Infinity,()=>!started&&!ended,(b,on)=>b.setAttribute('aria-pressed',String(on)));
  return scheduleList.children[0].children;
 };
 const adminCard=readScheduleCard('admin');
-ok(adminCard[1].children[1].textContent==='駐車場管理'&&adminCard[1].children[2].children[0].textContent==='参加者ロック'&&adminCard[1].children[2].children[1].attributes['aria-pressed']==='true', 'parking then participant lock with adjacent toggle');
-ok(adminCard[2].children.map(x=>x.textContent).join('/')==='修正/削除/確定済'&&!adminCard[2].children[0].disabled,'confirmed edit allowed before start, with actions in one separate row');
-ok(readScheduleCard('admin',false,true)[2].children[0].disabled,'confirmed edit disabled after start');
+ok(adminCard[1].children[1].children.map(x=>x.textContent).join('/')==='駐車場管理/受付終了/確定済','parking followed by two explicit states');
+ok(adminCard[1].children[1].children.slice(1).every(x=>x.className.includes('confirmed')),'closed and confirmed are green');
+ok(readScheduleCard('admin',false,false,true)[1].children[1].children.slice(1).every(x=>x.className.includes('pending')&&x.textContent.includes('不明')),'uncertain result never green');
+ok(adminCard[2].children[0].children[0].textContent==='参加者ロック'&&adminCard[2].children[0].children[1].attributes['aria-pressed']==='true','lock left of operation group');
+ok(adminCard[2].children[1].children.map(x=>x.textContent).join('/')==='修正/削除/確定済'&&!adminCard[2].children[1].children[0].disabled,'confirmed edit before start, actions grouped');
+ok(readScheduleCard('admin',false,true)[2].children[1].children[0].disabled,'confirmed edit disabled after start');
 const endedCard=readScheduleCard('admin',true);
-ok(endedCard[1].children.length===2&&endedCard[1].children[1].disabled&&endedCard[2].children.every(x=>x.disabled),'ended practice hides lock and disables actions');
+ok(endedCard[1].children.length===2&&endedCard[1].children[1].children[0].disabled&&endedCard[2].children.length===1&&endedCard[2].children[0].children.every(x=>x.disabled),'ended practice hides lock and disables actions');
 ok(readScheduleCard('member')[1].children.length===1,'management controls hidden for non-admin');
 ok(ui.includes("S.updateEpoch++"),'schedule change invalidates stale overview reads');
 ok(ui.includes("'前回確認後に帳簿残金が変わりました'"),'cash warning shortened');

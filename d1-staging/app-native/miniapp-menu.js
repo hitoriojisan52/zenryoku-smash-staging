@@ -84,11 +84,11 @@
    notice('この環境ではLINE共有をご利用いただけません。');return;
   }
   shareBusy=true;notice('');
-  try{await sdk.shareTargetPicker([{type:'flex',altText:'全力☆スマッシュ 全力アプリ',
+  try{await sdk.shareTargetPicker([{type:'flex',altText:'全力☆スマッシュ 総合メニュー',
    contents:{type:'bubble',size:'mega',
     header:{type:'box',layout:'vertical',backgroundColor:'#102B49',paddingAll:'16px',contents:[{type:'text',text:'ZENRYOKU SMASH',size:'xs',weight:'bold',color:'#BCE7FF'},{type:'text',text:'🏸 全力☆スマッシュ',size:'xl',weight:'bold',color:'#FFFFFF',wrap:true}]},
-    body:{type:'box',layout:'vertical',contents:[{type:'text',text:'画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。',wrap:true,size:'sm'}]},
-    footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#1769AA',action:{type:'uri',label:'全力アプリを開く',uri:menuUrl}}]}}}]);}
+    body:{type:'box',layout:'vertical',contents:[{type:'text',text:'総合メニュー',wrap:true,size:'lg',weight:'bold'},{type:'text',text:'全力☆スマッシュの総合メニューを開けます。',wrap:true,size:'sm',margin:'sm'}]},
+    footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#1769AA',action:{type:'uri',label:'総合メニューを開く',uri:menuUrl}}]}}}]);}
   catch{notice('LINE共有を開けませんでした。LINEから開き直してください。');}
   finally{shareBusy=false;}
  }
@@ -116,6 +116,7 @@
   const box=node('div');box.id='smashNextPractice';
   const date=node('div','smash-next-date');date.append(node('strong','',p.dateLabel),node('span','','🕒 '+p.timeLabel));
   const end=node('div','attendance-calendar-final-row v8-next-details'),details=node('div','v8-next-meta');
+  if(p.answer==='attending'&&['pending','allowed'].includes(p.parkingStatus))details.append(node('span','participant-parking-badge '+p.parkingStatus,p.parkingStatus==='allowed'?'駐車場利用可':'駐車場調整中'));
   if(p.remark)details.append(node('span','attendance-detail','📝 '+p.remark));
   details.append(node('span','attendance-detail','📍 '+p.place));end.append(details);
   try{
@@ -131,7 +132,7 @@
   if(!menu||!Object.hasOwn(roles,menu.role)){
    const box=node('div','feature-card');
    const pending=menu?.state==='pending',fresh=menu?.state==='new';
-   box.append(node('h2','',pending?'利用申請を受け付けました':fresh?'利用登録をお願いします':'LINE認証または利用権限を確認できません'),node('p','',pending?'承認後に全力アプリをご利用いただけます。':fresh?'登録後、管理者の承認をお待ちください。':'LINEから開き直してください。'));
+   box.append(node('h2','',pending?'利用申請を受け付けました':fresh?'利用登録をお願いします':'LINE認証または利用権限を確認できません'),node('p','',pending?'承認後に総合メニューをご利用いただけます。':fresh?'登録後、管理者の承認をお待ちください。':'LINEから開き直してください。'));
    if((pending||fresh)&&menu.entries?.includes('registration'))box.append(tile(['registration',pending?'利用申請状況':'新規登録',9,0],'secondary-row'));
    home.append(box);return;
   }

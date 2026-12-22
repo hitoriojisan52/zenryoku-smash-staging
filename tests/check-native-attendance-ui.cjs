@@ -257,7 +257,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   assert.equal($('attendanceParking').hidden,false);assert.equal($('attendanceParkingWanted').disabled,false);
  $('attendanceMaybe').handlers.click();assert.equal($('attendanceParking').hidden,true);assert.equal($('attendanceParkingWanted').disabled,true);
  $('attendanceAttend').handlers.click();parkingOpen=false;await $('attendanceReload').handlers.click();open(0);
- assert.equal($('attendanceParking').hidden,false);assert.equal($('attendanceParkingWanted').disabled,true);assert.equal($('attendanceParkingClosed').hidden,false);
+ assert.equal($('attendanceParking').hidden,false);assert.equal($('attendanceParkingWanted').disabled,true);assert.ok(!$('attendanceCards').children[0].children[0].children[0].children.some(x=>x.textContent==='駐車場要調整'));
  $('attendanceParkingWanted').checked=true;await $('attendanceForm').handlers.submit(event);
  assert.ok(!Object.hasOwn(calls.filter(x=>x[0]==='/api/attendance/submit').at(-1)[1],'parkingWanted'));
  const headCard=()=>$('attendanceCards').children[0].children[0];

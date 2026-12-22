@@ -43,12 +43,15 @@ function invoke(available){
     assert.equal(JSON.stringify(msg[0].contents.header),JSON.stringify(vm.runInNewContext('('+header[1]+')')),filename);
    }
    assert.equal(msg[0].contents.footer.contents[0].action.uri,'https://miniapp.line.me/2013279510-9W7sLmMY');
-   assert.equal(msg[0].contents.body.contents[0].text,'LINEで全力☆スマッシュのメニューを開けます。');
+   assert.equal(msg[0].contents.body.contents[0].text,'総合メニュー');
+   assert.equal(msg[0].contents.body.contents[1].text,'全力☆スマッシュの総合メニューを開けます。');
+   assert.equal(msg[0].contents.footer.contents[0].action.label,'総合メニューを開く');
   }}},notice:text=>{notice=text;}
  });
 }
 (async()=>{
  await invoke(true);assert.equal(calls,1);
  await invoke(false);assert.equal(calls,1);assert.match(notice,/ご利用いただけません/);
+ await require('./check-rich-menu-v4.cjs')();
  console.log('#1170 staging link-only menu: Developing ID, one share button, ordinary stage gates retained; no LINE calls');
 })().catch(e=>{console.error(e);process.exitCode=1});

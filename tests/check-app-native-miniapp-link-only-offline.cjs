@@ -19,7 +19,8 @@ for(const input of [{...source,script:source.script+'\n'+source.script},{...sour
 const src=result.script;
 const share=src.slice(src.indexOf(' async function shareMenu'),src.indexOf(' function practiceCard'));
 let messages,calls=0, notice='';
-const menuUrl='https://miniapp.line.me/2013279512-kzr4aCR2';
+const menuUrl=src.match(/menuUrl='([^']+)'/)[1];
+assert.equal(menuUrl,'https://miniapp.line.me/2013279512-kzr4aCR2');
 function exercise(available){
  return vm.runInNewContext("let shareBusy=false; const menuUrl="+JSON.stringify(menuUrl)+";"+share+'shareMenu()',{
   window:{liff:{isApiAvailable:()=>available,shareTargetPicker:m=>{calls++;messages=m;}}},notice:x=>{notice=x;}
@@ -36,7 +37,9 @@ function exercise(available){
  assert.equal(messages[0].contents.header.contents[1].text,'🏸 全力☆スマッシュ');
  assert.notEqual(messages[0].contents.footer.contents[0].action.uri,'https://miniapp.line.me/2013279510-9W7sLmMY');
 
- assert.equal(messages[0].contents.body.contents[0].text,'LINEで全力☆スマッシュのメニューを開けます。');
+ assert.equal(messages[0].contents.body.contents[0].text,'総合メニュー');
+ assert.equal(messages[0].contents.body.contents[1].text,'全力☆スマッシュの総合メニューを開けます。');
+ assert.equal(messages[0].contents.footer.contents[0].action.label,'総合メニューを開く');
  await exercise(false);assert.equal(calls,1);assert.match(notice,/ご利用いただけません/);
  console.log('#1170 offline projection: fixed public URL and ID, no shortcut, unchanged auth/navigation, share mock, fail-closed source drift');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -582,3 +582,13 @@ body[data-sky-theme] .participant-parking-badge.allowed{background:#e6f5e9;color
 body[data-sky-theme] .schedule-inline-toggle{display:inline-flex;align-items:center;justify-content:flex-start;gap:6px}
 body[data-sky-theme] .schedule-inline-toggle button[aria-pressed]{margin:0;min-height:30px!important}
 body[data-sky-theme] .schedule-inline-toggle[hidden]{display:none!important}
+
+/* #1221 V4: lock and operation buttons share a row when space permits. */
+body[data-sky-theme] #scheduleList .schedule-card-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;}
+body[data-sky-theme] #scheduleList .schedule-card-actions .schedule-card-lock{flex:0 0 auto;margin-inline-end:auto;white-space:nowrap;gap:5px;}
+body[data-sky-theme] #scheduleList .schedule-card-operation-buttons{display:flex;gap:4px;align-items:center;justify-content:flex-end;margin-inline-start:auto;max-width:100%;flex-wrap:wrap;}
+body[data-sky-theme] #scheduleList .schedule-card-actions .schedule-card-lock button{flex:none;width:64px;min-width:64px;}
+body[data-sky-theme] #scheduleList .schedule-parking-status-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;}
+body[data-sky-theme] #scheduleList .schedule-parking-status{display:inline-flex;align-items:center;white-space:nowrap;border-radius:4px;padding:2px 5px;font-size:12px;font-weight:700;background:#fff5d6;color:#765200;}
+body[data-sky-theme] #scheduleList .schedule-parking-status.confirmed{background:#e6f5e9;color:#196d3c;}
+body[data-sky-theme] #scheduleList .schedule-parking-status-row .schedule-card-parking{padding-block:3px;min-height:26px;}

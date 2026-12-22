@@ -1444,19 +1444,27 @@ function renderScheduleMaster_(){
   details.append(hours);
   if(row.remark){const memo=document.createElement('span');memo.textContent='📝 '+row.remark;details.append(memo);}
   const actions=document.createElement('div');actions.className='schedule-card-actions';
+  const operations=D1_STANDARD_PATH?document.createElement('div'):actions;if(D1_STANDARD_PATH)operations.className='schedule-card-operation-buttons';
   for(const [action,label,css] of [['edit','修正','btn-outline'],['delete','削除','btn-danger'],['confirm',row.enabled?'確定済':'確定','btn-green']]){
    const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.className=css;
    const done=D1_STANDARD_PATH&&Date.now()>=scheduleMoment_(row,'endTime');
    btn.disabled=done||row.enabled&&action!=='delete'&&!(D1_STANDARD_PATH&&action==='edit'&&scheduleBeforeStart_(row));
    if(D1_STANDARD_PATH&&((action==='delete'&&S.actor?.scheduleDeleteAvailable!==true)||D1_TRANSPORT?.pending()))btn.disabled=true;
    if(!btn.disabled)btn.addEventListener('click',()=>action==='edit'?openScheduleEditor_(row):confirmScheduleAction_(action,row));
-   actions.append(btn);
+   operations.append(btn);
   }
   card.append(head,details);
   const done=D1_STANDARD_PATH&&Date.now()>=scheduleMoment_(row,'endTime');
   if(D1_STANDARD_PATH&&row.enabled&&row.parkingEnabled===true&&S.actor?.role==='admin'){
    const parking=document.createElement('button');parking.type='button';parking.className='btn-outline schedule-card-parking';parking.textContent='駐車場管理';
-   parking.disabled=done||D1_TRANSPORT.pending();parking.addEventListener('click',()=>openScheduleParking_(row));details.append(parking);
+   parking.disabled=done||D1_TRANSPORT.pending();parking.addEventListener('click',()=>openScheduleParking_(row));
+   const statusRow=document.createElement('div');statusRow.className='schedule-parking-status-row';statusRow.append(parking);
+   for(const [actual,on,off,unknown] of [[row.parkingOpen,'受付中','受付終了','受付状況不明'],[row.parkingConfirmed,'確定済','未確定','確定状況不明']]){
+    const value=SC.parkingUncertain||D1_TRANSPORT.pending()?undefined:actual;
+    const badge=document.createElement('span');const good=on==='確定済'?value===true:value===false;
+    badge.className='schedule-parking-status '+(good?'confirmed':'pending');badge.textContent=value===true?on:value===false?off:unknown;statusRow.append(badge);
+   }
+   details.append(statusRow);
   }
   if(D1_STANDARD_PATH&&!done&&typeof row.participationLocked==='boolean'&&S.actor?.role==='admin'){
    const label=document.createElement('div');label.className='schedule-card-lock native-notice-toggle schedule-inline-toggle';
@@ -1476,8 +1484,9 @@ function renderScheduleMaster_(){
      }finally{input.disabled=D1_TRANSPORT.pending();}
     },'参加者ロックを保存しています…');
    });
-   label.append(name,input);details.append(label);
+   label.append(name,input);actions.append(label);
   }
+  if(D1_STANDARD_PATH)actions.append(operations);
   card.append(actions);list.append(card);
  }
 }

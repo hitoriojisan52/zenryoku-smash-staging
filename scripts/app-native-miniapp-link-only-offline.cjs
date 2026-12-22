@@ -10,7 +10,7 @@ function replaceExactly(text,from,to){
 function projectLinkOnlyMenu({script,css}){
  let js=replaceExactly(script,"menuUrl='https://miniapp.line.me/"+ids.development+"'","menuUrl='https://miniapp.line.me/"+ids.published+"'");
  js=replaceExactly(js,"liffId:'"+ids.development+"'","liffId:'"+ids.published+"'");
- js=replaceExactly(js,"画面最下部の「ホーム画面に追加」でアプリアイコンを作成できます。","LINEで全力☆スマッシュのメニューを開けます。");
+ if(!js.includes('全力☆スマッシュの総合メニューを開けます。')||!js.includes("label:'総合メニューを開く'"))throw Error('MINIAPP_LINK_SOURCE_MISMATCH');
  const begin="  const shortcut=button('shortcut',async()=>{";
  const end="  });shortcut.textContent='ホーム画面に追加';\n";
  const a=js.indexOf(begin), b=js.indexOf(end);
