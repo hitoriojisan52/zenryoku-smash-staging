@@ -34,6 +34,14 @@ function invoke(available){
  return vm.runInNewContext('let shareBusy=false;const menuUrl='+JSON.stringify(url)+';'+share+'shareMenu()',{
   window:{liff:{isApiAvailable:()=>available,shareTargetPicker:msg=>{
    calls++;
+   assert.equal(msg[0].contents.size,'mega');
+   // The real attendance/tournament message headers are the canonical design.
+   for(const filename of ['d1-local-ui.js','tournament-entry-candidate.html']){
+    const existing=fs.readFileSync(path.join(root,'d1-staging/app-native',filename),'utf8');
+    const header=existing.match(/header:(\{type:'box',layout:'vertical',backgroundColor:'#102B49'[^\n]+\}),\n\s+body:/);
+    assert.ok(header,filename);
+    assert.equal(JSON.stringify(msg[0].contents.header),JSON.stringify(vm.runInNewContext('('+header[1]+')')),filename);
+   }
    assert.equal(msg[0].contents.footer.contents[0].action.uri,'https://miniapp.line.me/2013279510-9W7sLmMY');
    assert.equal(msg[0].contents.body.contents[0].text,'LINEで全力☆スマッシュのメニューを開けます。');
   }}},notice:text=>{notice=text;}
