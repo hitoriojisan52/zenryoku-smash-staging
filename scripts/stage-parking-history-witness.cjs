@@ -110,7 +110,7 @@ function verifyExactScheduleHistory(p,fixtureCreated,verify,stageSeed,fail){
     p.open!==+open||p.published!==+(published!==null)||p.publishId!==published||p.locked!==+locked)reject();
  return parkingOps;
 }
-function verifyRehearsalSnapshot(rows,key,stageSeed){
+function verifyRehearsalSnapshot(rows,key,stageSeed,archivedCount=0){
  // Only fixed categories; never attach row values, counts, receipts or key material.
  const fail=reason=>{throw Error('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_'+reason);};
  if(!Array.isArray(rows)||rows.length!==1||typeof key!=='string'||!/^[0-9a-f]{64}$/.test(key))fail('SNAPSHOT');
@@ -260,7 +260,75 @@ function verifyRehearsalSnapshot(rows,key,stageSeed){
   if(configs!==configCount||receptions!==receptionCount||edits!==publishedEdits.size||changes!==p.revision||initial!==p.enabled||open!==p.open)fail('STATE_MISMATCH');
   totalVerifiedParkingOps+=fixtureCreated?configs+receptions:verifyExactScheduleHistory(full,false,verify,stageSeed,fail);
  }
- if(totalVerifiedParkingOps!==row.parking_operations)fail('AUDIT_COVERAGE');
+ if(!Number.isSafeInteger(archivedCount)||archivedCount<0||totalVerifiedParkingOps+archivedCount!==row.parking_operations)fail('AUDIT_COVERAGE');
  return {verified:states.length,configureThrough:totalVerifiedParkingOps?row.audit_cursor:0};
 }
-module.exports={rehearsalSql,verifyRehearsalSnapshot};
+// Deleted rehearsals have no active parking state. Prove the immutable
+// deletion archive and each original parking receipt; never infer a receipt
+// from its presence or allow an unverified active request.
+const archivedParkingSql=`SELECT
+ (SELECT COUNT(*) FROM operation_audit o WHERE o.operation LIKE 'parking.%' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=o.target_id)) AS n,
+ COALESCE((SELECT json_group_array(json_object('rowid',rowid,'id',operation_id,'op',operation,'actor',actor_member_id,'target',target_id,'at',timestamp_raw,'receipt',result_json))
+ FROM (SELECT o.rowid,o.* FROM operation_audit o WHERE o.operation LIKE 'parking.%' AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=o.target_id) ORDER BY o.rowid LIMIT 21)),'[]') AS ops,
+ COALESCE((SELECT json_group_array(json_object('operation_id',operation_id,'practice_id',practice_id,'archived_by_member_id',archived_by_member_id,'archived_at_raw',archived_at_raw,'chunk_index',chunk_index,'chunk_count',chunk_count,'snapshot_chunk',snapshot_chunk,'status',status,'actor_member_id',actor_member_id,'target_id',target_id,'result_json',result_json,'deleted_rowid',deleted_rowid,'deleted_at',deleted_at,'remains',remains))
+ FROM (SELECT a.*,d.actor_member_id,d.target_id,d.result_json,d.rowid AS deleted_rowid,d.timestamp_raw AS deleted_at,
+ (SELECT COUNT(*) FROM practices p WHERE p.practice_id=a.practice_id)+(SELECT COUNT(*) FROM ledger_rows l WHERE l.practice_id=a.practice_id OR l.row_id='P-'||a.practice_id)+(SELECT COUNT(*) FROM practice_parking_requests r WHERE r.practice_id=a.practice_id) AS remains
+ FROM practice_delete_archive_chunks a JOIN operation_audit d ON d.operation_id=a.operation_id AND d.operation='schedule.delete'
+ WHERE EXISTS(SELECT 1 FROM operation_audit o WHERE o.operation LIKE 'parking.%' AND o.target_id=a.practice_id AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=o.target_id))
+ ORDER BY a.operation_id,a.chunk_index LIMIT 44)),'[]') AS archives`;
+function verifyArchivedParking(rows,key,verifyArchive){
+ const fail=()=>{throw Error('ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_DELETED_ARCHIVE');};
+ if(!Array.isArray(rows)||rows.length!==1||!Number.isSafeInteger(rows[0]?.n)||rows[0].n<0||rows[0].n>maxOperations)fail();
+ const {n,ops,archives}=rows[0];
+ if(typeof ops!=='string'||ops.length>100000||typeof archives!=='string'||archives.length>650000)fail();
+ let records,chunks;try{records=JSON.parse(ops);chunks=JSON.parse(archives);}catch{fail();}
+ if(!Array.isArray(records)||records.length!==n||!Array.isArray(chunks)||(!n&&chunks.length))fail();
+ if(!n)return [];
+ // Current approved recovery concerns exactly one known deleted rehearsal.
+ if(typeof key!=='string'||!/^[a-f0-9]{64}$/.test(key)||typeof verifyArchive!=='function'||!chunks.length||chunks.length>43)fail();
+ const first=chunks[0],target=first.practice_id;
+ if(!/^PR-[A-Za-z0-9_-]{8,96}$/.test(target)||!opId(first.operation_id)||!actorId(first.actor_member_id)||!validTime(first.deleted_at)||
+    !Number.isSafeInteger(first.deleted_rowid)||first.deleted_rowid<=0||
+    chunks.some((c,i)=>c.operation_id!==first.operation_id||c.practice_id!==target||c.archived_at_raw!==first.deleted_at||c.deleted_at!==first.deleted_at||
+      c.deleted_rowid!==first.deleted_rowid||c.chunk_index!==i+1||c.chunk_count!==chunks.length||c.remains!==0))fail();
+ verifyArchive(chunks);
+ let archive;try{archive=JSON.parse(chunks.map(c=>c.snapshot_chunk).join(''));}catch{fail();}
+ if(archive.practice?.practice_date!=='2026-12-26'||!Number.isSafeInteger(archive.version)||archive.version<1||archive.version>64||
+    !Array.isArray(archive.related?.attendances)||!Array.isArray(archive.related?.payments)||archive.related.payments.some(p=>p.completed!==0)||
+    !Array.isArray(archive.ledgerRemoved)||archive.ledgerRemoved.some(l=>l.status!=='open'||l.income_yen!==0||l.expense_yen!==0))fail();
+ const ids=archive.related.attendances.filter(a=>a.attending===1&&a.category!=='visitor').map(a=>a.participant_id);
+ if(ids.length>70||new Set(ids).size!==ids.length||ids.some(x=>!actorId(x)))fail();
+ const sign=parts=>crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest('hex');
+ const seen=new Set(),proofs=[];let lastRow=0,lastAt='',lastRevision=-1,lastVersion=-1,confirms=0;
+ for(const a of records){
+  if(!Number.isSafeInteger(a.rowid)||a.rowid<=lastRow||a.rowid>=first.deleted_rowid||a.target!==target||!opId(a.id)||seen.has(a.id)||
+     !actorId(a.actor)||!validTime(a.at)||a.at<lastAt||a.at>first.deleted_at||typeof a.receipt!=='string'||a.receipt.length>4096)fail();
+  const r=parseReceipt({receipt:a.receipt}),out=r?.response;
+  if(!exactKeys(r,['requestHash','response'])||typeof r.requestHash!=='string'||!/^[0-9a-f]{64}$/.test(r.requestHash)||
+     out?.operationId!==a.id||out.practiceId!==target)fail();
+  const matches=[];
+  if(a.op==='parking.configure'&&out.action==='configure'&&exactKeys(out,['operationId','practiceId','action','enabled'])&&typeof out.enabled==='boolean'){
+   for(let v=1;v<archive.version;v++)if(sign([a.op,a.actor,target,v,out.enabled])===r.requestHash)matches.push(v);
+   if(matches.length!==1||matches[0]<=lastVersion)fail();lastVersion=matches[0];
+  }else if(a.op==='parking.set-open'&&out.action==='set-open'&&exactKeys(out,['operationId','practiceId','action'])){
+   for(let v=0;v<=64;v++)for(const b of [false,true])if(sign([a.op,a.actor,target,v,b])===r.requestHash)matches.push(v);
+   if(matches.length!==1||matches[0]<=lastRevision)fail();lastRevision=matches[0];
+  }else if(a.op==='parking.confirm'&&out.action==='confirm'&&exactKeys(out,['operationId','practiceId','action'])){
+   // The prior approved aggregate observed one denied request. Only an
+   // original signed singleton/empty selection can prove the receipt; no
+   // guessing an eligible set or writing reconstructed history.
+   if(++confirms!==1)fail();
+   for(let v=0;v<=64;v++)for(const id of ids){
+    const token=sign(['parking.eligible-set.v1',a.actor,target,v,[id]]);
+    if(sign([a.op,a.actor,target,v,[],token])===r.requestHash)matches.push(v);
+   }
+   if(matches.length!==1||matches[0]<=lastRevision)fail();lastRevision=matches[0];
+  }else fail();
+  lastRow=a.rowid;lastAt=a.at;seen.add(a.id);
+  proofs.push({rowid:a.rowid,id:a.id,op:a.op,target:a.target,actor:a.actor,at:a.at,receipt:a.receipt});
+ }
+ if(confirms!==1)fail();
+ return proofs;
+}
+
+module.exports={rehearsalSql,verifyRehearsalSnapshot,archivedParkingSql,verifyArchivedParking};
