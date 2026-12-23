@@ -53,7 +53,7 @@ async function test(){
  await assert.rejects(()=>runner.registerPair(opts));assert.equal(posts,144);
  const workflow=fs.readFileSync('.github/workflows/app-native-business-stage.yml','utf8');
  assert.match(workflow,/manual-new-business-stage-only:\n    if: [^\n]+!\(github.event_name == 'push' && startsWith\(github.event.head_commit.message, 'approved-1221-stage-v4-registration-20261223:'\)\)/);
- const job=workflow.split('  stage-v4-registration-only:')[1];assert.ok(job);assert.match(job,/environment: app-native-business-stage/);assert.doesNotMatch(job,/ZS_APP_STAGE_D1_TOKEN|PRODUCTION|deploy.*wrangler/);
+ const job=workflow.split('  stage-v4-registration-only:')[1]?.split('  v4-png-preflight:')[0];assert.ok(job);assert.match(job,/environment: app-native-business-stage/);assert.doesNotMatch(job,/ZS_APP_STAGE_D1_TOKEN|PRODUCTION|deploy.*wrangler/);
  console.log('stage-only registration pair: first main push/actor/parent/run, exact old catalog/flags, 48 creations 144 POST, zero legacy mutations, no replay/ordinary deployment PASS');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

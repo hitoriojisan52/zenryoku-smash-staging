@@ -26,6 +26,9 @@ on:
       - 'scripts/app-native-messaging-deploy.cjs'
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'scripts/app-native-stage-v4-register.cjs'
+      - 'scripts/app-native-stage-v4-diagnostic.cjs'
+      - 'tests/check-app-native-stage-v4-diagnostic.cjs'
+      - 'tests/check-rich-menu-v4-png.cjs'
       - 'scripts/app-native-rich-menu-v4-publication.cjs'
       - 'tests/check-app-native-stage-v4-register.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
@@ -122,6 +125,9 @@ on:
       - 'scripts/app-native-messaging-deploy.cjs'
       - 'scripts/app-native-rich-menu-deploy.cjs'
       - 'scripts/app-native-stage-v4-register.cjs'
+      - 'scripts/app-native-stage-v4-diagnostic.cjs'
+      - 'tests/check-app-native-stage-v4-diagnostic.cjs'
+      - 'tests/check-rich-menu-v4-png.cjs'
       - 'scripts/app-native-rich-menu-v4-publication.cjs'
       - 'tests/check-app-native-stage-v4-register.cjs'
       - 'scripts/app-native-receipt-witness.cjs'
@@ -277,6 +283,7 @@ jobs:
           node --check scripts/app-native-business-stage.cjs
           node tests/check-app-native-build-assets.cjs
           node tests/check-app-native-stage-v4-register.cjs
+          node tests/check-app-native-stage-v4-diagnostic.cjs
           node --check scripts/d1-quota-preflight.cjs
           node tests/check-d1-quota-diagnostic.cjs
           node tests/check-ordinary-stage-recovery.cjs
@@ -424,7 +431,7 @@ jobs:
           RECEIPT_PUBLIC_KEY: ${{ needs.receipt-discovery-key.outputs.public_key }}
         run: bash scripts/native-receipt-helper-discover.sh
   manual-new-business-stage-only:
-    if: always() && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-1154-stage-participation-lock-schema:')) && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-1221-stage-v4-registration-20261223:')) && (github.event_name != 'workflow_dispatch' || inputs.mode != 'inspect-shared-role') && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || (needs.offline-safety.outputs.quota_queue_only == 'false' && needs.offline-safety.outputs.shared_inspect_only == 'false')) && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
+    if: always() && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-1154-stage-participation-lock-schema:')) && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-1221-stage-v4-registration-20261223:')) && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'approved-1221-stage-v4-diagnostic-20261223:')) && (github.event_name != 'workflow_dispatch' || inputs.mode != 'inspect-shared-role') && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130:') && !startsWith(github.event.head_commit.message, 'approved-d1-quota-preflight-20261130-analytics:') && !startsWith(github.event.head_commit.message, 'approved-cron-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-menu-rename-alias-recovery-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-pool-fix-inspect-20261201:') && !startsWith(github.event.head_commit.message, 'approved-entry-tka-row-headroom-20261201:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-state-exact-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-headroom-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-admin-read-inspect-20261130:') && !startsWith(github.event.head_commit.message, 'approved-smash-runtime-inspect-20261130:') && needs.offline-safety.result == 'success' && (github.event_name != 'push' || (needs.offline-safety.outputs.quota_queue_only == 'false' && needs.offline-safety.outputs.shared_inspect_only == 'false')) && ((startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'success') || (!startsWith(github.event.head_commit.message, 'approved-receipt-activation-20261124:') && needs.receipt-discovery.result == 'skipped'))
     needs: [offline-safety, receipt-discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -708,3 +715,53 @@ jobs:
           ZS_APP_STAGE_MESSAGING_SECRET: ${{ secrets.ZS_APP_STAGE_MESSAGING_SECRET }}
           ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
         run: node scripts/app-native-stage-v4-register.cjs
+
+  v4-png-preflight:
+    # Run the actual delivery renderer in an isolated offline CI job only
+    # for this diagnostic PR. No environment or provider credentials.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'dot/1221-v4-diagnostic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Ensure exact Japanese rendering font
+        run: |
+          if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
+      - name: Verify actual V4 LINE-ready PNGs
+        run: node tests/check-rich-menu-v4-png.cjs
+  stage-v4-diagnostic-only:
+    # Separate fixed one-read authorization. Never execute registration or
+    # ordinary deployment with the diagnostic marker.
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'approved-1221-stage-v4-diagnostic-20261223:') && needs.offline-safety.result == 'success'
+    needs: [offline-safety]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: app-native-business-stage
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read the existing stage V4 catalog exactly once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_LINE_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_LINE_CHANNEL_ID }}
+          ZS_APP_STAGE_MESSAGING_CHANNEL_ID: ${{ vars.ZS_APP_STAGE_MESSAGING_CHANNEL_ID }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_LINE_SECRET: ${{ secrets.ZS_APP_STAGE_LINE_SECRET }}
+          ZS_APP_STAGE_MESSAGING_SECRET: ${{ secrets.ZS_APP_STAGE_MESSAGING_SECRET }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+        run: node scripts/app-native-stage-v4-diagnostic.cjs
