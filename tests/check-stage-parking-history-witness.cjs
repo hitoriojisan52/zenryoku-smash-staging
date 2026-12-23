@@ -204,6 +204,30 @@ console.log('Authenticated reception history replay: closure, reopening and stri
   }finally{d.exec('ROLLBACK TO both_receipts; RELEASE both_receipts');}
  }
 
+ // Two independently proved deleted practice archives, retaining the prior scope.
+ d.exec('SAVEPOINT feedback_test');
+ try{
+  const p2='PR-ARCHIVED-PARK02',o2='TEST-PARK-CONFIRM-2',d2='TEST-SCHEDULE-DELETE2';
+  const ar2={...archive,practiceId:p2,practice:{...archive.practice,practice_id:p2,practice_date:'2027-01-10'}};
+  const raw2=JSON.stringify(ar2),audit2={...JSON.parse(delAudit),archiveSha256:crypto.createHash('sha256').update(raw2).digest('hex'),response:{...JSON.parse(delAudit).response,practiceId:p2}};
+  const token2=hash(['parking.eligible-set.v1',actor,p2,2,[person]]);
+  d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(o2,'parking.confirm',actor,p2,at,JSON.stringify({requestHash:hash(['parking.confirm',actor,p2,2,[],token2]),response:{operationId:o2,practiceId:p2,action:'confirm'}}));
+  d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(d2,'schedule.delete',actor,p2,deleted,JSON.stringify(audit2));
+  d.prepare('INSERT INTO practice_delete_archive_chunks VALUES(?,?,?,?,?,?,?,?)').run(d2,p2,actor,deleted,1,1,raw2,'completed');
+  const pBoth=proof();assert.equal(pBoth.length,2);
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+stage.parkingArchiveAuditCondition(pBoth)).get().n,2);
+  for(const q of [
+   "UPDATE operation_audit SET result_json='{}' WHERE operation_id='"+o2+"'",
+   "DELETE FROM practice_delete_archive_chunks WHERE practice_id='"+p2+"'",
+   "INSERT INTO practice_parking_requests VALUES('"+p2+"')",
+   "INSERT INTO ledger_rows VALUES('"+p2+"','P-"+p2+"')",
+   "UPDATE practice_delete_archive_chunks SET snapshot_chunk=json_set(snapshot_chunk,'$.practice.practice_date','2026-12-26') WHERE practice_id='"+p2+"'",
+   "UPDATE practice_delete_archive_chunks SET snapshot_chunk=json_set(snapshot_chunk,'$.practice.practice_date','2027-01-11') WHERE practice_id='"+p2+"'"
+  ]){
+    d.exec('SAVEPOINT badFeedback');try{d.exec(q);assert.throws(proof,/ZS_APP_STAGE_NO_GO_/);}finally{d.exec('ROLLBACK TO badFeedback; RELEASE badFeedback')}
+  }
+ }finally{d.exec('ROLLBACK TO feedback_test; RELEASE feedback_test')}
+ console.log('Design test: two scoped archives; tampered/unknown/duplicate date and incomplete deletion rejected.');
  const condition=stage.parkingArchiveAuditCondition(p);
  assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+condition).get().n,1);
  const tableNames=stage.expectedSchema(true,true,true).tables.filter(n=>n!=='zs_app_business_stage_guard'&&!n.startsWith('app_auth_')&&!n.startsWith('app_liff_'));
