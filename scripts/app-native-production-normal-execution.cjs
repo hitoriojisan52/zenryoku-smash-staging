@@ -745,6 +745,44 @@ function verifyRetainResumeUploadLog(log,scope,{start,end}){
  const phases=n=>lines.map((l,i)=>({l,i})).filter(x=>x.l.startsWith('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' '));
  const one=n=>{const a=phases(n);if(a.length!==1)bad();try{return {i:a[0].i,v:entryLogJson(a[0].l.slice(('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' ').length))}}catch{bad()}};
  const pkg=one('PUBLIC_PACKAGE_VERIFIED'),intent=one('PUBLIC_UPLOAD_INTENT'),ack=one('PUBLIC_UPLOAD_ACK_NOT_FINAL'),stop=one('PUBLIC_STOP_NO_RETRY');
+ // #74 stopped after a confirmed upload but before any deployment
+ // intent: the later bounded read rejected its REST limit evidence. This
+ // recovery exception is pinned to that one historical workflow/job and
+ // committed package. No allowance is added to the live rate guard.
+ const stop74=scope.uploadRunId===51258385351;
+ if(stop74){
+  if(scope.uploadJobId!==158335666731||scope.uploadApprovalId!==7980900811||scope.uploadPermitId!==7981039229||
+   scope.applicationRevision!=='db4dd9053263263af72848e6697080649afa7bf3'||scope.activeNumber!==24||scope.versionCount!==23||scope.deploymentCount!==22||
+   scope.priorVersionHash!=='bb938c54b6fe152a92fe5429899c860ccf802416f6739309f4b297e97a514eec'||
+   scope.priorDeploymentHash!=='acd95ff84752a546f8659391ddb32a5335e6e229691d6e06da5d039f4a487e81'||
+   scope.createdVersionHash!=='8ba572a7f7632c2e83717ebf640d9582945e5c6c6ef6896c42b2f716e9dc8fb1'||
+   scope.sourcePackageDigest!=='90a99a377844a82f80fc61e3160a0a72eaf15864f781998c338a5470f030cb47'||scope.sourcePackageBytes!==9018201||
+   scope.miniappLinkTransition!=='retain'||intent.v.intentAt!==1798004687259||
+   !exactKeys(stop.v,{phase:'DEPLOY',mutationAttempts:1,retryAllowed:false})||
+   !(pkg.i<intent.i&&intent.i<ack.i&&ack.i<stop.i)||
+   lines.some(l=>/^PRODUCTION_NORMAL_EXECUTION_PHASE (?:PUBLIC_DEPLOY_|V16_ORDINARY_DEPLOY_AUTHORIZED|PUBLIC_EXISTING_VERSION_VERIFIED)|^PRODUCTION_1121_V16_RESULT /.test(l)))bad();
+  const after=n=>phases(n).filter(x=>x.i>ack.i&&x.i<stop.i);
+  const rates=after('MUTATION_RATE_SHAPE'),brackets=after('MUTATION_GLOBAL_BRACKET_VERIFIED'),d1=after('PUBLIC_D1_QUOTA_MEASURED'),worker=after('PUBLIC_WORKER_QUOTA_MEASURED'),reads=after('READ_RATE_UNMEASURED');
+  const errors=lines.map((l,i)=>({l,i})).filter(x=>/^PRODUCTION_[A-Z0-9_]+_NO_GO_/.test(x.l));
+  if(rates.length!==2||brackets.length!==2||d1.length!==1||worker.length!==1||reads.length!==5||
+   errors.length!==1||errors[0].l!=='PRODUCTION_VERSION_RESET_NO_GO_REST_LIMIT_UNKNOWN'||
+   !(rates[0].i<brackets[0].i&&brackets[0].i<rates[1].i&&rates[1].i<brackets[1].i&&brackets[1].i<d1[0].i&&d1[0].i<worker[0].i&&worker[0].i<reads.at(-1).i&&reads.at(-1).i<stop.i&&errors[0].i>reads.at(-1).i))bad();
+  const read=(x,n)=>entryLogJson(x.l.slice(('PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' ').length));
+  let accepted;
+  try{
+   let v=rates[0].l.slice('PRODUCTION_NORMAL_EXECUTION_PHASE MUTATION_RATE_SHAPE '.length);
+   if(v.startsWith('***')&&v.endsWith('***'))v=v.replace('"checks":[***','"checks":[{').replace('***]***','}]***');
+   accepted=entryLogJson(v);
+   const c=accepted?.checks?.[0];
+   if(!exactKeys(accepted,{state:'service-only',policies:1,globalPresent:false,withinReserve:true,checks:accepted?.checks})||!Array.isArray(accepted.checks)||accepted.checks.length!==1||
+    !exactKeys(c,{scope:'service',remaining:179999,resetSeconds:1,quota:180000,windowSeconds:300,requiredReserve:2,reasons:c?.reasons})||!same(c.reasons,[])||
+    !exactKeys(read(rates[1],'MUTATION_RATE_SHAPE'),{state:'absent',policies:0})||
+    brackets.some(x=>!exactKeys(read(x,'MUTATION_GLOBAL_BRACKET_VERIFIED'),{remaining:1199}))||
+    !exactKeys(read(d1[0],'PUBLIC_D1_QUOTA_MEASURED'),{day:'2026-12-23',observedAt:'2026-12-23T05:45:01.336Z',rowsRead:145082,rowsWritten:358,readCeiling:3500000,writeCeiling:70000,readReserve:50000,writeReserve:2000,decision:'PASS'})||
+    !exactKeys(read(worker[0],'PUBLIC_WORKER_QUOTA_MEASURED'),{day:'2026-12-23',observedAt:'2026-12-23T05:45:02.070Z',requests:416,ceiling:70000,reserve:1000,decision:'PASS'})||
+    reads.some((x,i)=>!exactKeys(read(x,'READ_RATE_UNMEASURED'),{calls:[29,45,47,48,49][i],missing:5+i})))bad();
+  }catch{bad()}
+ }else{
  const rate=phases('MUTATION_RATE_SHAPE').filter(x=>x.i>ack.i&&x.i<stop.i),err=lines.map((l,i)=>({l,i})).filter(x=>x.l==='PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE');
  // GitHub can capture stderr (NO_GO) before or after stdout (STOP).
  // Both terminal markers must follow the same post-upload rate observation.
@@ -763,10 +801,11 @@ function verifyRetainResumeUploadLog(log,scope,{start,end}){
  if(!exactKeys(rateData,{state:'service-only',policies:1,globalPresent:false,withinReserve:false,reason:'policy-validation-failed',checks:rateData?.checks})||!Array.isArray(rateData.checks)||rateData.checks.length!==1||
   !exactKeys(check,{scope:'service',remaining:check?.remaining,resetSeconds:0,quota:check?.quota,windowSeconds:check?.windowSeconds,requiredReserve:2,reasons:check?.reasons})||
   ![check.remaining,check.quota,check.windowSeconds].every(Number.isSafeInteger)||check.remaining<2||check.remaining>check.quota||check.windowSeconds<=0||!same(check.reasons,['reset-not-positive']))bad();
+ }
  const at=intent.v.intentAt;
  if(!exactKeys(pkg.v,{revision:scope.applicationRevision,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:scope.sourcePackageBytes})||
   !exactKeys(intent.v,{sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,intentAt:at,activationAt:scope.activationAt})||
-  !exactKeys(ack.v,{digest:scope.createdVersionHash})||!exactKeys(stop.v,{phase:'UPLOAD',mutationAttempts:1,retryAllowed:false})||
+  !exactKeys(ack.v,{digest:scope.createdVersionHash})||!exactKeys(stop.v,{phase:stop74?'DEPLOY':'UPLOAD',mutationAttempts:1,retryAllowed:false})||
   !Number.isSafeInteger(at)||at<start||at>end||end-at>300000)bad();
  return Object.freeze({revision:scope.applicationRevision,activationAt:scope.activationAt,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:scope.sourcePackageDigest,assetDigest:scope.assetDigest,bytes:scope.sourcePackageBytes,createdVersionHash:scope.createdVersionHash,uploadIntentAt:at,endedAt:end,...(scope.miniappLinkTransition?{miniappLinkTransition:scope.miniappLinkTransition}:{})});
 }
