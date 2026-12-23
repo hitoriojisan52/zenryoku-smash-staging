@@ -53,7 +53,9 @@ async function verifyPrior(snapshot,token,tall){
  return true;
 }
 async function registerPair({env,assertMain,proveSurface,preflight,fetcher,render=renderV4Menu,log=console.log}){
+ log('V4_STAGE_PHASE SURFACE');
  const c=stageConfig(env),surface=await proveSurface(c),flags=stageFlags(c,surface);
+ log('V4_STAGE_PHASE IDENTITY');
  await assertMain();
  const proof=await preflight(c,flags.bot);
  if(proof.bot!==flags.bot||!proof.basicId||proof.basicId==='@983lkprz'||proof.prior?.active!==true||proof.prior.endpoint!==c.origin+messaging.PATH)fail();
@@ -63,8 +65,10 @@ async function registerPair({env,assertMain,proveSurface,preflight,fetcher,rende
  const get=p=>m.menuApi(token,p,{fetcher:limitedRead,missing:p==='/user/all/richmenu'});
  const menus=(await get('/richmenu/list'))?.richmenus,aliases=(await get('/richmenu/alias/list'))?.aliases,def=await get('/user/all/richmenu');
  if(!Array.isArray(menus)||!Array.isArray(aliases)||menus.some(x=>!menuId(x.richMenuId)||typeof x.name!=='string')||aliases.some(x=>!menuId(x.richMenuId)||typeof x.richMenuAliasId!=='string')||def!==null)fail();
+ log('V4_STAGE_PHASE LEGACY_CHECK');
  let snapshot={bot,webhook,menus:ordered(menus,'richMenuId'),aliases:ordered(aliases,'richMenuAliasId'),defaultId:null};
  await verifyPrior(snapshot,token,flags.tall);
+ log('V4_STAGE_PHASE LEGACY_VERIFIED');
  // Canonical rendered HTML is a cache key, so identical visible layouts are
  // rendered once, but each exact intended menu still gets independent bytes.
  const cache=new Map(),image=async tiles=>{const key=renderV4(tiles);if(!cache.has(key))cache.set(key,await render(tiles));return cache.get(key);};
@@ -76,7 +80,7 @@ async function registerPair({env,assertMain,proveSurface,preflight,fetcher,rende
  for(const tournament of [false,true]){
   if(tournament&&JSON.stringify(stageFlags(c,await proveSurface(c)))!==JSON.stringify(flags))fail();
   await assertMain();checked=Date.now();
-  const r=await prepareOfflineV4Registration({environment:'stage',full,tournament,profilePublic:flags.profilePublic,gachaPublic:flags.gachaPublic,token,fetcher,approvedSnapshot:snapshot,renderMenu:image,assertScope:guard,acceptVerifiedSnapshot:s=>{snapshot=s;}});
+  const r=await prepareOfflineV4Registration({environment:'stage',full,tournament,profilePublic:flags.profilePublic,gachaPublic:flags.gachaPublic,token,fetcher,approvedSnapshot:snapshot,renderMenu:image,assertScope:guard,reportPhase:p=>log('V4_STAGE_PHASE '+p),acceptVerifiedSnapshot:s=>{snapshot=s;}});
   if(r.created!==24||r.posts!==72||r.reused!==0||r.linked!==0||r.publicationAllowed!==false)fail();
   results.push(r);log('V4_STAGE_BATCH_VERIFIED '+JSON.stringify(r));
  }
@@ -100,4 +104,4 @@ async function main(){
  console.log('V4_STAGE_REGISTRATION_RESULT '+JSON.stringify(result));
 }
 module.exports={authorize,verifyRun,stageConfig,stageFlags,verifyPrior,registerPair,SUBJECT,PARENT,WORKFLOW,WORKFLOW_ID};
-if(require.main===module)main().catch(e=>{console.error('V4_STAGE_REGISTRATION_STOP '+(e?.message==='V4_STAGE_REGISTRATION_NO_GO'?e.message:'PROVIDER_OR_SAFETY_GATE'));process.exitCode=1;});
+if(require.main===module)main().catch(e=>{const allowed=new Set(['V4_STAGE_REGISTRATION_NO_GO','V4_REGISTRATION_NO_GO','V4_RENDER_FONT','V4_RENDER_TIMEOUT','V4_RENDER_BINARY','V4_RENDER_EXIT','V4_RENDER_PNG_CONTRACT','PRODUCTION_MENU_TRANSPORT_NO_GO','RICH_MENU_NO_GO','ZS_APP_STAGE_NO_GO_WORKER_SURFACE_NOT_VERIFIED','ZS_APP_STAGE_NO_GO_MESSAGING_BOT_IDENTITY','ZS_APP_STAGE_NO_GO_MESSAGING_OTHER_ENDPOINT']);console.error('V4_STAGE_REGISTRATION_STOP '+(allowed.has(e?.message)?e.message:'PROVIDER_OR_SAFETY_GATE'));process.exitCode=1;});

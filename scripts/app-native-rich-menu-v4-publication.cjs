@@ -9,16 +9,18 @@ const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Obje
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const ordered=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
 const id=x=>typeof x==='string'&&/^richmenu-[a-f0-9]{32}$/.test(x);
-async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu,acceptVerifiedSnapshot=()=>{}}={}){
+async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu,acceptVerifiedSnapshot=()=>{},reportPhase=()=>{}}={}){
  const {planV4Registration}=await import('../d1-staging/app-native/rich-menu-v4-publication.mjs');
  const {v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
- if(typeof fetcher!=='function'||typeof assertScope!=='function'||typeof renderMenu!=='function'||typeof acceptVerifiedSnapshot!=='function'||!approvedSnapshot)fail();
+ if(typeof fetcher!=='function'||typeof assertScope!=='function'||typeof renderMenu!=='function'||typeof acceptVerifiedSnapshot!=='function'||typeof reportPhase!=='function'||!approvedSnapshot)fail();
  const c=v4Catalog({environment,full,tournament,profilePublic,gachaPublic});
  const entries=Object.entries(c.tiles);
  // Render all immutable target art before opening the bounded transport.
+ reportPhase('RENDER_BEFORE_MUTATION');
  const images=new Map();
  for(const [key,tiles] of entries){const b=Buffer.from(await renderMenu(tiles));checkPng(b);images.set(key,b);}
+ reportPhase('RENDER_VERIFIED');
  const transport=await createOfflineV4MenuTransport({environment,full,tournament,profilePublic,gachaPublic,fetcher,token});
  let calls=0,posts=0;
  const api=async(path,o={})=>{
@@ -31,6 +33,7 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
   if(!/^U[a-f0-9]{32}$/i.test(bot?.userId??'')||typeof bot.basicId!=='string'||webhook?.active!==true||typeof webhook.endpoint!=='string'||!Array.isArray(menus)||!Array.isArray(aliases)||defaultMenu!==null&&!id(defaultMenu?.richMenuId))fail();
   return {bot:{userId:bot.userId,basicId:bot.basicId},webhook,menus:ordered(menus,'richMenuId'),aliases:ordered(aliases,'richMenuAliasId'),defaultId:defaultMenu?.richMenuId??null};
  };
+ reportPhase('SNAPSHOT_BEFORE_MUTATION');
  const prior=await snapshot();
  if(environment==='production'){
   if(prior.bot.basicId!=='@983lkprz'||prior.webhook.endpoint!=='https://zenryoku-smash-app-prd.zensuma.workers.dev/d1-app/v1/line/webhook'||prior.defaultId===null)fail();
@@ -48,6 +51,7 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
   acceptVerifiedSnapshot(structuredClone(prior));
   return {version:plan.version,created:0,reused:24,aliasesCreated:0,calls,posts,linked:0,publicationAllowed:false};
  }
+ reportPhase('CREATE_INTENT');
  const created=new Map();
  for(const e of plan.entries){
   const v=await api('/richmenu',{method:'POST',body:e.definition}),menuId=v?.richMenuId;
@@ -59,11 +63,13 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
  const newMenus=plan.entries.map(e=>({...e.definition,richMenuId:created.get(e.key)}));
  const withMenus={...prior,menus:ordered([...prior.menus,...newMenus],'richMenuId')};
  if(!same(withMenus,await snapshot()))fail();
+ reportPhase('ALIAS_INTENT');
  const newAliases=plan.entries.map(e=>({richMenuAliasId:e.alias,richMenuId:created.get(e.key)}));
  for(const body of newAliases)await api('/richmenu/alias',{method:'POST',body});
  const final=await snapshot();
  if(!same({...withMenus,aliases:ordered([...prior.aliases,...newAliases],'richMenuAliasId')},final))fail();
  acceptVerifiedSnapshot(structuredClone(final));
+ reportPhase('BATCH_VERIFIED');
  if(posts!==72)fail();
  return {version:plan.version,created:24,reused:0,aliasesCreated:24,calls,posts,linked:0,publicationAllowed:false};
 }

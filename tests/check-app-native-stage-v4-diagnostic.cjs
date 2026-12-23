@@ -1,0 +1,41 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {classifyInventory,authorize,verifyFailedRun,readOnlyTransport,SUBJECT,PARENT}=require('../scripts/app-native-stage-v4-diagnostic.cjs');
+const r=require('../scripts/app-native-stage-v4-register.cjs');
+const id=n=>'richmenu-'+n.toString(16).padStart(32,'0');
+(async()=>{
+ const repo='hitoriojisan52/zenryoku-smash-staging',head='a'.repeat(40),env={GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_WORKFLOW_REF:repo+'/'+r.WORKFLOW+'@refs/heads/main',GITHUB_SHA:head,GITHUB_RUN_ID:'101'};
+ const event={before:PARENT,after:head,ref:'refs/heads/main',sender:{id:357278270},repository:{full_name:repo},head_commit:{id:head,message:SUBJECT}},commit='tree '+head+'\nparent '+PARENT+'\n\n'+SUBJECT,now=new Date('2026-12-23T08:00:00Z');
+ assert.equal(authorize(env,event,commit,now),true);assert.throws(()=>authorize({...env,GITHUB_RUN_ATTEMPT:'2'},event,commit,now));assert.throws(()=>authorize(env,{...event,before:head},commit,now));assert.throws(()=>authorize(env,{...event,sender:{id:999}},commit,now));
+ const source={id:51284600096,head_sha:PARENT,run_attempt:1,head_branch:'main',event:'push',path:r.WORKFLOW,workflow_id:r.WORKFLOW_ID,repository:{full_name:repo},status:'completed',conclusion:'failure'};
+ const jobs={total_count:3,jobs:[{name:'stage-v4-registration-only',id:158421769852,conclusion:'failure'},{name:'offline-safety',id:158420317333,conclusion:'success'},{name:'manual-new-business-stage-only',conclusion:'skipped'}]};
+ verifyFailedRun(source,jobs);assert.throws(()=>verifyFailedRun({...source,run_attempt:2},jobs));assert.throws(()=>verifyFailedRun(source,{...jobs,jobs:jobs.jobs.map(x=>x.name==='manual-new-business-stage-only'?{...x,conclusion:'success'}:x)}));
+ const cfg={messaging:{channel:'2012782629',secret:'b'.repeat(32)}},tokenReq={method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',client_id:cfg.messaging.channel,client_secret:cfg.messaging.secret}).toString()},get={method:'GET',redirect:'manual'};let calls=0;
+ const fetcher=async()=>{calls++;return Response.json({});};
+ const t=readOnlyTransport(cfg,fetcher);await t.fetch('https://api.line.me/oauth2/v3/token',tokenReq);
+ for(const path of ['info','channel/webhook/endpoint','richmenu/list','richmenu/alias/list','user/all/richmenu'])await t.fetch('https://api.line.me/v2/bot/'+path,get);
+ assert.deepEqual(t.stats(),{tokenRequests:1,reads:5});await assert.rejects(()=>t.fetch('https://api.line.me/v2/bot/richmenu/list',get));assert.equal(calls,6);
+ for(const [url,o] of [['https://api.line.me/v2/bot/richmenu',{...get,method:'POST'}],['https://api.line.me/v2/bot/user/U123/richmenu',get],['https://api.line.me/oauth2/v3/token',{...tokenReq,body:tokenReq.body.replace(cfg.messaging.channel,'2012596717')}],['https://api-data.line.me/v2/bot/richmenu/list',get]]){
+  const x=readOnlyTransport(cfg,fetcher);await assert.rejects(()=>x.fetch(url,o));await assert.rejects(()=>x.fetch('https://api.line.me/oauth2/v3/token',tokenReq));assert.equal(calls,6);
+ }
+ const m=await import('../d1-staging/app-native/rich-menu.mjs'),{v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
+ const menus=[],aliases=[],full='2012771887-50YzlwL5',tall='2012771887-Abcdefghi',token='t'.repeat(60),flags={profilePublic:true,gachaPublic:true};let n=0;
+ const add=(d,alias,withAlias=true)=>{const richMenuId=id(++n);menus.push({...d,richMenuId});if(withAlias)aliases.push({richMenuAliasId:alias,richMenuId});};
+ add(m.registrationSkyDefinition(),m.registrationSkyAlias);
+ for(const v of [10,11,12,14,15])for(const [k,d] of Object.entries(m.tabbedDefinitions(full,tall,v)))add(d,m.tabAlias(k,v));
+ const check=()=>classifyInventory({menus,aliases,defaultId:null,flags},token,tall);
+ const empty=await check();assert.equal(empty.state,'EMPTY');assert.equal(empty.retryAllowed,false);
+ const c=v4Catalog({environment:'stage',full,tournament:false,...flags});
+ const entries=Object.entries(c.definitions);add(entries[0][1],c.aliases[entries[0][0]],false);
+ const partial=await check();assert.equal(partial.v16Menus,1);assert.equal(partial.state,'PARTIAL_OR_UNVERIFIED');assert.equal(partial.retryAllowed,false);
+ aliases.push({richMenuAliasId:c.aliases[entries[0][0]],richMenuId:menus.at(-1).richMenuId});
+ for(const [k,d] of entries.slice(1))add(d,c.aliases[k]);
+ const half=await check();assert.equal(half.v16Menus,24);assert.equal(half.state,'PARTIAL_OR_UNVERIFIED');
+ const o=v4Catalog({environment:'stage',full,tournament:true,...flags});for(const [k,d] of Object.entries(o.definitions))add(d,o.aliases[k]);
+ const complete=await check();assert.equal(complete.state,'COMPLETE_DEFINITIONS_AND_ALIASES');assert.equal(complete.imageVerification,'NOT_PERFORMED');assert.equal(complete.mutationAllowed,false);
+ aliases.push({richMenuAliasId:'foreign-link',richMenuId:menus.at(-1).richMenuId});assert.equal((await check()).state,'PARTIAL_OR_UNVERIFIED');
+ const workflow=require('fs').readFileSync('.github/workflows/app-native-business-stage.yml','utf8');
+ assert.match(workflow,/manual-new-business-stage-only:\n    if: [^\n]+!\(github.event_name == 'push' && startsWith\(github.event.head_commit.message, 'approved-1221-stage-v4-diagnostic-20261223:'\)\)/);
+ const diag=workflow.split('  stage-v4-diagnostic-only:')[1];assert.match(diag,/environment: app-native-business-stage/);assert.doesNotMatch(diag,/ZS_APP_STAGE_D1_TOKEN|PRODUCTION|app-native-stage-v4-register.cjs/);
+ console.log('V4 read-only diagnostic classification: EMPTY / partial / half / complete definitions / foreign alias; never retry authorized PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});
