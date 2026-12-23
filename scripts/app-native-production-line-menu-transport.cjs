@@ -21,7 +21,18 @@ async function createOfflineV4MenuTransport({environment,full,profilePublic,gach
  const entries=Object.entries(c.definitions).map(([key,definition])=>({definition,alias:c.aliases[key]}));
  return createLineMenuTransportFor({fetcher,token,entries},c.version,true);
 }
-function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,allowDefaultUnobservable=false}={},version,v4=false){
+// Fixed prospective recovery scope: stage V16 only, exact first definition
+// and immutable image digest. No existing-image mutation unless an authenticated
+// list proved the ID, the image GET returned 404, and the caller rechecks inventory.
+async function createStageV4RecoveryTransport({full,profilePublic,gachaPublic,fetcher,token,recovery}={}){
+ const {v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
+ if(full!=='2012771887-50YzlwL5'||profilePublic!==true||gachaPublic!==true||!MENU_ID.test(recovery?.id||'')||! /^[a-f0-9]{64}$/.test(recovery?.digest||''))fail();
+ const c=v4Catalog({environment:'stage',full,profilePublic,gachaPublic,tournament:false});
+ const entries=Object.entries(c.definitions).map(([key,definition])=>({definition,alias:c.aliases[key]}));
+ if(recovery.name!==entries[0].definition.name)fail();
+ return createLineMenuTransportFor({fetcher,token,entries,recovery:Object.freeze({...recovery})},16,true);
+}
+function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,allowDefaultUnobservable=false,recovery=null}={},version,v4=false){
  const rev4=version!==12,maxMenus=rev4?24:MAX_MENUS,maxPosts=rev4?72:MAX_POSTS;
  if(rev4&&(inspectOnly||allowDefaultUnobservable))fail();
  if(typeof inspectOnly!=='boolean'||typeof allowDefaultUnobservable!=='boolean'||inspectOnly&&allowDefaultUnobservable||typeof fetcher!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!Array.isArray(entries)||entries.length!==maxMenus)fail();
@@ -34,7 +45,7 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
   const v=Object.freeze({name:e.definition.name,alias:e.alias,body:json(e.definition)});
   byName.set(v.name,v);byAlias.set(v.alias,v);
  }
- let calls=0,posts=0,terminal=false,busy=false,inventory=false;
+ let calls=0,posts=0,terminal=false,busy=false,inventory=false,recoveryMissing=false,recoveryVerified=false;
  return async (url,o={})=>{
   if(terminal||busy){terminal=true;fail()}
   busy=true;
@@ -49,7 +60,8 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
    }else{
     if(inspectOnly||!inventory||++posts>maxPosts)fail();
     if(isData){
-     if(!image||!created.has(image[1])||o.headers['content-type']!=='image/png'||!(o.body instanceof Uint8Array)||o.body.byteLength<100||o.body.byteLength>1000000)fail();
+     if(!image||!(created.has(image[1])||recovery&&image[1]===recovery.id&&recoveryMissing&&!recoveryVerified)||o.headers['content-type']!=='image/png'||!(o.body instanceof Uint8Array)||o.body.byteLength<100||o.body.byteLength>1000000)fail();
+     if(recovery&&image[1]===recovery.id&&require('node:crypto').createHash('sha256').update(o.body).digest('hex')!==recovery.digest)fail();
      intent='image:'+image[1];
     }else{
      if(o.headers['content-type']!=='application/json'||typeof o.body!=='string')fail();
@@ -59,7 +71,7 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
       intent='create:'+create.name;
      }else if(p==='/richmenu/alias'){
       const e=byAlias.get(b?.richMenuAliasId);
-      if(!e||Object.keys(b).length!==2||created.get(b.richMenuId)!==e.name||!sent.has('image:'+b.richMenuId))fail();
+      if(!e||Object.keys(b).length!==2||!(created.get(b.richMenuId)===e.name&&sent.has('image:'+b.richMenuId)||recovery&&b.richMenuId===recovery.id&&e.name===recovery.name&&recoveryVerified))fail();
       intent='alias:'+e.alias;
      }else fail();
     }
@@ -69,7 +81,7 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
     sent.add(intent);
    }
    const r=await fetcher(url,o);
-   if(terminal||!r||r.redirected!==false||typeof r.headers?.get!=='function'||r.headers.get('retry-after')!==null||r.status===429||!(r.ok===true&&r.status===200||isGet&&!isData&&MISSING.has(p)&&r.status===404||(inspectOnly||allowDefaultUnobservable)&&isGet&&!isData&&p==='/user/all/richmenu'&&r.status===403))fail();
+   if(terminal||!r||r.redirected!==false||typeof r.headers?.get!=='function'||r.headers.get('retry-after')!==null||r.status===429||!(r.ok===true&&r.status===200||isGet&&!isData&&MISSING.has(p)&&r.status===404||recovery&&isGet&&isData&&image?.[1]===recovery.id&&!recoveryVerified&&!recoveryMissing&&!sent.has('image:'+recovery.id)&&r.status===404||(inspectOnly||allowDefaultUnobservable)&&isGet&&!isData&&p==='/user/all/richmenu'&&r.status===403))fail();
    if(isGet&&!isData&&p==='/richmenu/list'&&!inventory){
     const v=await r.clone().json(),rows=v?.richmenus;
     if(!Array.isArray(rows)||rows.length>1000)fail();
@@ -78,7 +90,16 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
      prior.set(row.richMenuId,row.name);
      if(byName.has(row.name))readable.add(row.richMenuId);
     }
+    if(recovery&&prior.get(recovery.id)!==recovery.name)fail();
     inventory=true;
+   }
+   if(recovery&&isGet&&isData&&image?.[1]===recovery.id){
+    if(r.status===404)recoveryMissing=true;
+    else {
+     const b=Buffer.from(await r.clone().arrayBuffer());
+     if(b.length>1000000||require('node:crypto').createHash('sha256').update(b).digest('hex')!==recovery.digest)fail();
+     recoveryVerified=true;
+    }
    }
    if(create){
     const v=await r.clone().json(),id=v?.richMenuId;
@@ -96,4 +117,4 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
   }catch{terminal=true;fail()}finally{busy=false}
  };
 }
-module.exports={createLineMenuTransport,createOfflineEntryMenuTransport,createOfflineV4MenuTransport,MAX_CALLS,MAX_POSTS};
+module.exports={createLineMenuTransport,createOfflineEntryMenuTransport,createOfflineV4MenuTransport,createStageV4RecoveryTransport,MAX_CALLS,MAX_POSTS};
