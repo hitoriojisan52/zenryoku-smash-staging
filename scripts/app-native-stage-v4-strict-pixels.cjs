@@ -10,7 +10,7 @@ ImageFile.LOAD_TRUNCATED_IMAGES=False
 def pixels(s):
  b=base64.b64decode(s,validate=True)
  if len(b)>1000000 or b[:8]!=bytes.fromhex("89504e470d0a1a0a"): raise ValueError("png")
- i=8; seen=set(); idat=False; ended=False
+ i=8; seen=set(); idat=False; ended=False; palette=0; parts=[]
  while i<len(b):
   if i+12>len(b): raise ValueError("chunk")
   n=struct.unpack_from(">I",b,i)[0]; t=b[i+4:i+8]; j=i+8+n
@@ -24,30 +24,53 @@ def pixels(s):
    if (w,h)!=(1200,810) or depth!=8 or colour not in (0,2,3,4,6) or comp or fil or inter not in (0,1): raise ValueError("shape")
   elif t==b"IDAT":
    if ended: raise ValueError("idat")
-   idat=True
+   if colour==3 and palette==0: raise ValueError("missing palette")
+   idat=True;parts.append(d)
   elif t==b"IEND":
    if n or not idat or i!=len(b): raise ValueError("end")
    seen.add(t);break
   elif t==b"sRGB":
-   if idat or len(d)!=1 or d[0]!=0: raise ValueError("colour")
+   if idat or palette or len(d)!=1 or d[0]!=0: raise ValueError("colour")
   elif t==b"gAMA":
-   if idat or d!=struct.pack(">I",45455): raise ValueError("gamma")
+   if idat or palette or d!=struct.pack(">I",45455): raise ValueError("gamma")
   elif t==b"cHRM":
-   if idat or d!=struct.pack(">8I",31270,32900,64000,33000,30000,60000,15000,6000): raise ValueError("chromaticity")
+   if idat or palette or d!=struct.pack(">8I",31270,32900,64000,33000,30000,60000,15000,6000): raise ValueError("chromaticity")
   elif t==b"pHYs":
    if idat or len(d)!=9 or d[:4]!=d[4:8] or d[8]>1: raise ValueError("aspect")
-  elif t in (b"PLTE",b"tRNS"):
-   if idat: raise ValueError("palette")
+  elif t==b"PLTE":
+   if idat or b"tRNS" in seen or colour not in (2,3,6) or not (3<=n<=768) or n%3: raise ValueError("palette")
+   palette=n//3
+  elif t==b"tRNS":
+   if idat or colour not in (0,2,3): raise ValueError("transparency")
+   if colour==0 and (n!=2 or struct.unpack(">H",d)[0]>255): raise ValueError("gray transparency")
+   if colour==2 and (n!=6 or max(struct.unpack(">3H",d))>255): raise ValueError("rgb transparency")
+   if colour==3 and not (1<=n<=palette): raise ValueError("palette transparency")
   elif t==b"tEXt":
-   if n>65536: raise ValueError("text")
+   key,sep,val=d.partition(bytes([0]))
+   if n>65536 or not sep or not (1<=len(key)<=79) or key[:1]==b" " or key[-1:]==b" " or b"  " in key or any(not (32<=v<=126 or 161<=v<=255) for v in key) or any(not (v==10 or 32<=v<=126 or 161<=v<=255) for v in val): raise ValueError("text")
   else: raise ValueError("unsupported chunk")
   if idat and t!=b"IDAT": ended=True
   seen.add(t)
  if b"IEND" not in seen: raise ValueError("end missing")
+ # Validate bounded zlib data and every scanline filter before Pillow decode.
+ channels={0:1,2:3,3:1,4:2,6:4}[colour]
+ passes=[(0,0,1,1)] if inter==0 else [(0,0,8,8),(4,0,8,8),(0,4,4,8),(2,0,4,4),(0,2,2,4),(1,0,2,2),(0,1,1,2)]
+ rows=[]
+ for x,y,dx,dy in passes:
+  pw=(w-x+dx-1)//dx; ph=(h-y+dy-1)//dy
+  if pw>0 and ph>0: rows.extend([1+pw*channels]*ph)
+ expected=sum(rows); z=zlib.decompressobj(); raw=z.decompress(b"".join(parts),expected+1)
+ if len(raw)!=expected or not z.eof or z.unused_data or z.unconsumed_tail: raise ValueError("zlib")
+ pos=0
+ for stride in rows:
+  if raw[pos]>4: raise ValueError("filter")
+  pos+=stride
  with Image.open(io.BytesIO(b),formats=("PNG",)) as im: im.verify()
  with Image.open(io.BytesIO(b),formats=("PNG",)) as im:
   if im.size!=(1200,810) or getattr(im,"n_frames",1)!=1 or im.mode not in ("L","LA","P","RGB","RGBA"): raise ValueError("shape")
-  im.load(); return im.convert("RGBA").tobytes()
+  im.load()
+  if colour==3 and (im.mode!="P" or im.getextrema()[1]>=palette): raise ValueError("palette index")
+  return im.convert("RGBA").tobytes()
 a,b=json.load(sys.stdin)
 print("MATCH" if pixels(a)==pixels(b) else "DIFFERENT")
 `;

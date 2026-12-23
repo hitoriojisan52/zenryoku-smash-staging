@@ -44,7 +44,28 @@ assert.equal(fixture.status,0);
 const [rgba,alpha,badGamma,unknown]=JSON.parse(fixture.stdout).map(x=>Buffer.from(x,'base64'));
 assert.equal(exactPixels(red,rgba),'MATCH');assert.equal(exactPixels(red,alpha),'DIFFERENT');
 assert.notEqual(exactPixels(red,badGamma),'MATCH');assert.notEqual(exactPixels(red,unknown),'MATCH');
-console.log('STRICT_PIXEL_PREFLIGHT MATCH DIFFERENT INVALID UNAVAILABLE ALPHA COLOR');
+const {spawnSync}=require('node:child_process');
+const invalid=spawnSync(saved,['-I','-c',`
+import io,struct,zlib,json,base64
+from PIL import Image
+b=io.BytesIO();Image.new("RGB",(1200,810),(12,0,0)).save(b,format="PNG");a=b.getvalue()
+def chunk(t,d):return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d))
+def insert(t,d):return a[:33]+chunk(t,d)+a[33:]
+def bad_idat():
+ return a[:33]+chunk(b"IDAT",zlib.compress(bytes([0])+bytes([12,0,0])*1200)*810)+chunk(b"IEND",b"")
+def extra_row():
+ rows=(bytes([0])+bytes([12,0,0])*1200)*811
+ return a[:33]+chunk(b"IDAT",zlib.compress(rows))+chunk(b"IEND",b"")
+def trailing_zlib():
+ rows=(bytes([0])+bytes([12,0,0])*1200)*810
+ return a[:33]+chunk(b"IDAT",zlib.compress(rows)+b"x")+chunk(b"IEND",b"")
+print(json.dumps([base64.b64encode(x).decode() for x in [insert(b"PLTE",b"x"),insert(b"tEXt",b""),insert(b"tRNS",b"x"),insert(b"tRNS",bytes([1,0,0,0,0,0])),insert(b"tEXt",b"abc"),insert(b"tEXt",b"hello"+bytes([0])+b"world"),bad_idat(),trailing_zlib(),extra_row()]]))
+`],{encoding:'utf8',timeout:6000,maxBuffer:1000000});
+assert.equal(invalid.status,0);
+const [badPalette,badText,badTransparency,badTransparencyValue,badTextSeparator,goodText,badStream,trailingStream,extraRow]=JSON.parse(invalid.stdout).map(x=>Buffer.from(x,'base64'));
+for(const data of [badPalette,badText,badTransparency,badTransparencyValue,badTextSeparator,badStream,trailingStream,extraRow])assert.notEqual(exactPixels(red,data),'MATCH');
+assert.equal(exactPixels(red,goodText),'MATCH');
+console.log('STRICT_PIXEL_PREFLIGHT MATCH DIFFERENT INVALID UNAVAILABLE ALPHA COLOR METADATA ZLIB');
 async function test(mode){
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
  const menus=[],aliases=[],images=new Map();let num=0,posts=0,reads=0;const diagnostics=[];
