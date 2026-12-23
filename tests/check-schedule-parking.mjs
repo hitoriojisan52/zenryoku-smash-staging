@@ -86,3 +86,6 @@ await write({action:'configure',operationId:'test-configure-02',expectedRevision
 assert.equal(s.prepare('SELECT count(*) n FROM practice_parking_requests').get().n,0);
 assert.equal(s.prepare('SELECT count(*) n FROM attendances').get().n,2);
 console.log('Parking synthetic SQLite API: membership fence, stale selections, close independent of decision, delete on OFF, replay PASS');
+
+// Exercise real signed double-confirm receipts against the archive witness.
+await import('./check-stage-parking-double-confirm.mjs');
