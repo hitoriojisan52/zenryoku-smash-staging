@@ -9,11 +9,11 @@ const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Obje
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const ordered=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
 const id=x=>typeof x==='string'&&/^richmenu-[a-f0-9]{32}$/.test(x);
-async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu}={}){
+async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu,acceptVerifiedSnapshot=()=>{}}={}){
  const {planV4Registration}=await import('../d1-staging/app-native/rich-menu-v4-publication.mjs');
  const {v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
- if(typeof fetcher!=='function'||typeof assertScope!=='function'||typeof renderMenu!=='function'||!approvedSnapshot)fail();
+ if(typeof fetcher!=='function'||typeof assertScope!=='function'||typeof renderMenu!=='function'||typeof acceptVerifiedSnapshot!=='function'||!approvedSnapshot)fail();
  const c=v4Catalog({environment,full,tournament,profilePublic,gachaPublic});
  const entries=Object.entries(c.tiles);
  // Render all immutable target art before opening the bounded transport.
@@ -45,6 +45,7 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
  if(plan.mode==='verify_existing'){
   for(const e of plan.entries)if(!await imageMatches(e.key,e.existingId))fail();
   if(!same(prior,await snapshot()))fail();
+  acceptVerifiedSnapshot(structuredClone(prior));
   return {version:plan.version,created:0,reused:24,aliasesCreated:0,calls,posts,linked:0,publicationAllowed:false};
  }
  const created=new Map();
@@ -60,7 +61,9 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
  if(!same(withMenus,await snapshot()))fail();
  const newAliases=plan.entries.map(e=>({richMenuAliasId:e.alias,richMenuId:created.get(e.key)}));
  for(const body of newAliases)await api('/richmenu/alias',{method:'POST',body});
- if(!same({...withMenus,aliases:ordered([...prior.aliases,...newAliases],'richMenuAliasId')},await snapshot()))fail();
+ const final=await snapshot();
+ if(!same({...withMenus,aliases:ordered([...prior.aliases,...newAliases],'richMenuAliasId')},final))fail();
+ acceptVerifiedSnapshot(structuredClone(final));
  if(posts!==72)fail();
  return {version:plan.version,created:24,reused:0,aliasesCreated:24,calls,posts,linked:0,publicationAllowed:false};
 }
