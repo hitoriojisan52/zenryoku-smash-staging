@@ -52,7 +52,7 @@ async function verifyPrior(snapshot,token,tall){
  if(snapshot.aliases.some(a=>/^zs-v(?:16|17)-/.test(a.richMenuAliasId)))fail();
  return true;
 }
-async function registerPair({env,assertMain,proveSurface,preflight,fetcher,render=renderV4Menu,log=console.log}){
+async function registerPair({env,assertMain,proveSurface,preflight,fetcher,render=renderV4Menu,log=console.log,recoverOne=false}){
  log('V4_STAGE_PHASE SURFACE');
  const c=stageConfig(env),surface=await proveSurface(c),flags=stageFlags(c,surface);
  log('V4_STAGE_PHASE IDENTITY');
@@ -67,7 +67,14 @@ async function registerPair({env,assertMain,proveSurface,preflight,fetcher,rende
  if(!Array.isArray(menus)||!Array.isArray(aliases)||menus.some(x=>!menuId(x.richMenuId)||typeof x.name!=='string')||aliases.some(x=>!menuId(x.richMenuId)||typeof x.richMenuAliasId!=='string')||def!==null)fail();
  log('V4_STAGE_PHASE LEGACY_CHECK');
  let snapshot={bot,webhook,menus:ordered(menus,'richMenuId'),aliases:ordered(aliases,'richMenuAliasId'),defaultId:null};
- await verifyPrior(snapshot,token,flags.tall);
+ if(recoverOne){
+  // Match the single partial state proven by run51292639789, and exact
+  // feature variant as observed then. Do not permit any other partial state.
+  if(!flags.profilePublic||!flags.gachaPublic||!flags.memberPublic)fail();
+  const {classifyInventory}=require('./app-native-stage-v4-diagnostic.cjs');
+  const observed=await classifyInventory({...snapshot,flags},token,flags.tall);
+  if(observed.v16Menus!==1||observed.v17Menus!==0||observed.v16Aliases!==0||observed.v17Aliases!==0||!observed.legacyVerified||!observed.newDefinitionsVerified||observed.foreignAliasCount!==0||!observed.defaultUnchanged||observed.state!=='PARTIAL_OR_UNVERIFIED')fail();
+ }else await verifyPrior(snapshot,token,flags.tall);
  log('V4_STAGE_PHASE LEGACY_VERIFIED');
  // Canonical rendered HTML is a cache key, so identical visible layouts are
  // rendered once, but each exact intended menu still gets independent bytes.
@@ -76,17 +83,26 @@ async function registerPair({env,assertMain,proveSurface,preflight,fetcher,rende
  // provider call. Never poll GitHub once per LINE request.
  let checked=0;
  const guard=async()=>{if(Date.now()-checked>=30000){await assertMain();checked=Date.now();}return true;};
+ // Render both versions completely before the first provider write.
+ if(recoverOne){
+  const {v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
+  const {checkPng}=require('./app-native-rich-menu-deploy.cjs');
+  log('V4_STAGE_PHASE PAIR_RENDER_START');
+  for(const tournament of [false,true])for(const tiles of Object.values(v4Catalog({environment:'stage',full,tournament,profilePublic:flags.profilePublic,gachaPublic:flags.gachaPublic}).tiles))checkPng(await image(tiles));
+  log('V4_STAGE_PHASE PAIR_RENDER_VERIFIED');
+  if(JSON.stringify(stageFlags(c,await proveSurface(c)))!==JSON.stringify(flags))fail();
+ }
  const results=[];
  for(const tournament of [false,true]){
   if(tournament&&JSON.stringify(stageFlags(c,await proveSurface(c)))!==JSON.stringify(flags))fail();
   await assertMain();checked=Date.now();
-  const r=await prepareOfflineV4Registration({environment:'stage',full,tournament,profilePublic:flags.profilePublic,gachaPublic:flags.gachaPublic,token,fetcher,approvedSnapshot:snapshot,renderMenu:image,assertScope:guard,reportPhase:p=>log('V4_STAGE_PHASE '+p),acceptVerifiedSnapshot:s=>{snapshot=s;}});
-  if(r.created!==24||r.posts!==72||r.reused!==0||r.linked!==0||r.publicationAllowed!==false)fail();
+  const r=await prepareOfflineV4Registration({environment:'stage',full,tournament,profilePublic:flags.profilePublic,gachaPublic:flags.gachaPublic,token,fetcher,approvedSnapshot:snapshot,renderMenu:image,assertScope:guard,recoverOne:recoverOne&&!tournament,reportPhase:p=>log('V4_STAGE_PHASE '+p),acceptVerifiedSnapshot:s=>{snapshot=s;}});
+  if(r.created!==(recoverOne&&!tournament?23:24)||r.posts!==(recoverOne&&!tournament?70+r.recoveredImageUploaded:72)||r.reused!==(recoverOne&&!tournament?1:0)||r.linked!==0||r.publicationAllowed!==false)fail();
   results.push(r);log('V4_STAGE_BATCH_VERIFIED '+JSON.stringify(r));
  }
  await assertMain();
  if(JSON.stringify(stageFlags(c,await proveSurface(c)))!==JSON.stringify(flags))fail();
- return {catalogs:results.map(r=>r.version),created:48,posts:144,linked:0,defaultChanged:false,webhookChanged:false,publicationAllowed:false};
+ return {catalogs:results.map(r=>r.version),created:results.reduce((n,r)=>n+r.created,0),reused:results.reduce((n,r)=>n+r.reused,0),posts:results.reduce((n,r)=>n+r.posts,0),linked:0,defaultChanged:false,webhookChanged:false,publicationAllowed:false};
 }
 async function main(){
  const env=process.env,event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
