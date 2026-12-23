@@ -726,6 +726,37 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  for(const invalid of [masked72.slice(0,2).concat(masked72.slice(3)),[...masked72,prefix72+'PUBLIC_DEPLOY_INTENT {}'],masked72.map(l=>l.replace('"resetSeconds":0','"resetSeconds":1')),masked72.map(l=>l.replace(resumeScope23.createdVersionHash,'0'.repeat(64)))])
   assert.throws(()=>v23Exec.verifyRetainResumeUploadLog(invalid.join('\n'),logScope72,readWindow72),/RETAIN_RESUME_LOG/);
  console.log('#72 exact masked acknowledged upload, no deployment evidence, invalid source rejection PASS');
+ // #74: the upload passed its REST check, but a later bounded read failed
+ // before any deployment intent. The special case is restricted to this
+ // specific run/job/package and cannot authorize an upload or relax a guard.
+ const at74=1798004687259,scope74={...logScope72,uploadRunId:51258385351,uploadJobId:158335666731,uploadApprovalId:7980900811,uploadPermitId:7981039229,applicationRevision:'db4dd9053263263af72848e6697080649afa7bf3',activeNumber:24,versionCount:23,deploymentCount:22,priorVersionHash:'bb938c54b6fe152a92fe5429899c860ccf802416f6739309f4b297e97a514eec',priorDeploymentHash:'acd95ff84752a546f8659391ddb32a5335e6e229691d6e06da5d039f4a487e81',createdVersionHash:'8ba572a7f7632c2e83717ebf640d9582945e5c6c6ef6896c42b2f716e9dc8fb1',sourcePackageDigest:'90a99a377844a82f80fc61e3160a0a72eaf15864f781998c338a5470f030cb47',sourcePackageBytes:9018201,miniappLinkTransition:'retain'};
+ const line74=(name,v)=>prefix72+name+' '+JSON.stringify(v);
+ const log74=[
+   line74('PUBLIC_PACKAGE_VERIFIED',{revision:scope74.applicationRevision,packageDigest:scope74.sourcePackageDigest,assetDigest:scope74.assetDigest,bytes:scope74.sourcePackageBytes}),
+   line74('PUBLIC_UPLOAD_INTENT',{sourceVersionHash:scope74.priorVersionHash,sourceDeploymentHash:scope74.priorDeploymentHash,packageDigest:scope74.sourcePackageDigest,assetDigest:scope74.assetDigest,intentAt:at74,activationAt:scope74.activationAt}),
+   line74('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:scope74.createdVersionHash}),
+   line74('MUTATION_RATE_SHAPE',{state:'service-only',policies:1,globalPresent:false,withinReserve:true,checks:[{scope:'service',remaining:179999,resetSeconds:1,quota:180000,windowSeconds:300,requiredReserve:2,reasons:[]}]}),
+   line74('MUTATION_GLOBAL_BRACKET_VERIFIED',{remaining:1199}),line74('READ_RATE_UNMEASURED',{calls:29,missing:5}),
+   line74('MUTATION_RATE_SHAPE',{state:'absent',policies:0}),line74('READ_RATE_UNMEASURED',{calls:45,missing:6}),
+   line74('MUTATION_GLOBAL_BRACKET_VERIFIED',{remaining:1199}),line74('READ_RATE_UNMEASURED',{calls:47,missing:7}),
+   line74('PUBLIC_D1_QUOTA_MEASURED',{day:'2026-12-23',observedAt:'2026-12-23T05:45:01.336Z',rowsRead:145082,rowsWritten:358,readCeiling:3500000,writeCeiling:70000,readReserve:50000,writeReserve:2000,decision:'PASS'}),
+   line74('READ_RATE_UNMEASURED',{calls:48,missing:8}),
+   line74('PUBLIC_WORKER_QUOTA_MEASURED',{day:'2026-12-23',observedAt:'2026-12-23T05:45:02.070Z',requests:416,ceiling:70000,reserve:1000,decision:'PASS'}),
+   line74('READ_RATE_UNMEASURED',{calls:49,missing:9}),line74('PUBLIC_STOP_NO_RETRY',{phase:'DEPLOY',mutationAttempts:1,retryAllowed:false}),
+   'PRODUCTION_VERSION_RESET_NO_GO_REST_LIMIT_UNKNOWN'
+ ].map(l=>l.replace(/[{}]/g,'***'));
+ const win74={start:at74-100000,end:at74+30000},w74=v23Exec.verifyRetainResumeUploadLog(log74.join('\n'),scope74,win74);
+ assert.equal(w74.createdVersionHash,scope74.createdVersionHash);assert.equal(w74.miniappLinkTransition,'retain');
+ for(const changed of [
+   {uploadRunId:51258385352},{uploadJobId:158335666732},{uploadApprovalId:1},{uploadPermitId:2},{applicationRevision:'f'.repeat(40)},{createdVersionHash:'f'.repeat(64)},{sourcePackageBytes:1},{miniappLinkTransition:'enable'},{activeNumber:25}
+ ])assert.throws(()=>v23Exec.verifyRetainResumeUploadLog(log74.join('\n'),{...scope74,...changed},win74),/RETAIN_RESUME_LOG/);
+ for(const invalid of [
+   log74.filter((l,i)=>i!==2),log74.filter((l,i)=>i!==15),[...log74,line74('PUBLIC_DEPLOY_INTENT',{})],[...log74,line74('V16_ORDINARY_DEPLOY_AUTHORIZED',{})],[...log74,line74('PUBLIC_DEPLOY_ACK_NOT_FINAL',{})],[...log74,'PRODUCTION_1121_V16_RESULT {}'],
+   log74.map(l=>l.replace('"mutationAttempts":1','"mutationAttempts":2')),log74.map(l=>l.replace('"decision":"PASS"','"decision":"FAIL"')),log74.map(l=>l.replace('"resetSeconds":1','"resetSeconds":0')),log74.map(l=>l.replace('REST_LIMIT_UNKNOWN','REST_LIMIT')),log74.map(l=>l.replace('"calls":49','"calls":50')),
+   log74.map(l=>l.replace('"remaining":1199','"remaining":69')), [...log74,'PRODUCTION_VERSION_RESET_NO_GO_REST_LIMIT_UNKNOWN']
+ ])assert.throws(()=>v23Exec.verifyRetainResumeUploadLog(invalid.join('\n'),scope74,win74),/RETAIN_RESUME_LOG/);
+ console.log('#74 exact acknowledged upload / bounded read stop, deployment forbidden on unknown or drift PASS');
+
 
 
  const miniPermitContext={publicMode:true,connected:true,operation:'v16_ordinary',parkingContinuity:true};
