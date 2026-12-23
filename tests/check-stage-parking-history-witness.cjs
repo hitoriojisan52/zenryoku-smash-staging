@@ -212,10 +212,12 @@ console.log('Authenticated reception history replay: closure, reopening and stri
   const raw2=JSON.stringify(ar2),audit2={...JSON.parse(delAudit),archiveSha256:crypto.createHash('sha256').update(raw2).digest('hex'),response:{...JSON.parse(delAudit).response,practiceId:p2}};
   const token2=hash(['parking.eligible-set.v1',actor,p2,2,[person]]);
   d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(o2,'parking.confirm',actor,p2,at,JSON.stringify({requestHash:hash(['parking.confirm',actor,p2,2,[],token2]),response:{operationId:o2,practiceId:p2,action:'confirm'}}));
+  const second='TEST-PARK-CONFIRM-3',token3=hash(['parking.eligible-set.v1',actor,p2,4,[person]]);
+  d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(second,'parking.confirm',actor,p2,at,JSON.stringify({requestHash:hash(['parking.confirm',actor,p2,4,[],token3]),response:{operationId:second,practiceId:p2,action:'confirm'}}));
   d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run(d2,'schedule.delete',actor,p2,deleted,JSON.stringify(audit2));
   d.prepare('INSERT INTO practice_delete_archive_chunks VALUES(?,?,?,?,?,?,?,?)').run(d2,p2,actor,deleted,1,1,raw2,'completed');
-  const pBoth=proof();assert.equal(pBoth.length,2);
-  assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+stage.parkingArchiveAuditCondition(pBoth)).get().n,2);
+  const pBoth=proof();assert.equal(pBoth.length,3);
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+stage.parkingArchiveAuditCondition(pBoth)).get().n,3);
   for(const q of [
    "UPDATE operation_audit SET result_json='{}' WHERE operation_id='"+o2+"'",
    "DELETE FROM practice_delete_archive_chunks WHERE practice_id='"+p2+"'",
@@ -255,4 +257,51 @@ console.log('Authenticated reception history replay: closure, reopening and stri
  assert.deepEqual(proof(),[]); // live row is never covered by the archive path
  assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+condition).get().n,0);
  console.log('Scoped deleted parking rehearsal: signed original confirm, immutable archive, exact row fence, no live-state exception; tampering refused');
+}
+
+// #1235 exact aggregate and strict two-confirm chain proof.
+{
+const assert=require('node:assert/strict'),crypto=require('node:crypto'),{DatabaseSync}=require('node:sqlite');
+const w=require('../scripts/stage-parking-history-witness.cjs'),stage=require('../scripts/app-native-business-stage.cjs');
+const key='a'.repeat(64),actor='TEST-ADMIN',person='TEST-PERSON',other='TEST-OTHER';
+const sign=x=>crypto.createHmac('sha256',key).update(JSON.stringify(x)).digest('hex');
+const d=new DatabaseSync(':memory:');
+d.exec('CREATE TABLE practices(practice_id);CREATE TABLE ledger_rows(practice_id,row_id);CREATE TABLE practice_parking_requests(practice_id);CREATE TABLE operation_audit(operation_id,operation,actor_member_id,target_id,timestamp_raw,result_json);CREATE TABLE practice_delete_archive_chunks(operation_id,practice_id,archived_by_member_id,archived_at_raw,chunk_index,chunk_count,snapshot_chunk,status)');
+const a='PR-ARCHIVED-PARK01',b='PR-ARCHIVED-PARK02',at='2026-12-22T01:00:00.000Z',deleted='2026-12-22T02:00:00.000Z';
+const ins=d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)');
+function confirm(id,op,rev,eligible,selected,t=at){const token=sign(['parking.eligible-set.v1',actor,id,rev,eligible]);return JSON.stringify({requestHash:sign(['parking.confirm',actor,id,rev,selected,token]),response:{operationId:op,practiceId:id,action:'confirm'}})}
+function archive(id,date,op){
+ const raw=JSON.stringify({schema:1,practiceId:id,version:3,practice:{practice_id:id,practice_date:date,version:3,enabled:1},ledgerRemoved:[{status:'open',income_yen:0,expense_yen:0}],related:{attendances:[{participant_id:person,attending:1,category:'member'},{participant_id:other,attending:1,category:'member'}],payments:[]}});
+ const audit=JSON.stringify({archiveSha256:crypto.createHash('sha256').update(raw).digest('hex'),expectedVersion:3,response:{practiceId:id,action:'delete',version:4,archived:true,removed:{'全体収支管理表':1}}});
+ ins.run(op,'schedule.delete',actor,id,deleted,audit);d.prepare('INSERT INTO practice_delete_archive_chunks VALUES(?,?,?,?,?,?,?,?)').run(op,id,actor,deleted,1,1,raw,'completed');
+}
+const prev='TEST-PREV-CONFIRM1',reopen='TEST-PREV-SETOPEN1';
+ins.run(prev,'parking.confirm',actor,a,at,confirm(a,prev,2,[person],[]));
+ins.run(reopen,'parking.set-open',actor,a,at,JSON.stringify({requestHash:sign(['parking.set-open',actor,a,3,true]),response:{operationId:reopen,practiceId:a,action:'set-open'}}));archive(a,'2026-12-26','TEST-PREV-DELETE01');
+const first='TEST-NEXT-CONFIRM1',last='TEST-NEXT-CONFIRM2';
+ins.run(first,'parking.confirm',actor,b,at,confirm(b,first,2,[person],[person]));
+ins.run(last,'parking.confirm',actor,b,at,confirm(b,last,4,[person],[]));archive(b,'2027-01-10','TEST-NEXT-DELETE01');
+const read=()=>d.prepare(w.archivedParkingSql).all(),proof=()=>w.verifyArchivedParking(read(),key,stage.verifyScheduleArchiveRows);
+assert.equal(proof().length,4);
+assert.equal(d.prepare('SELECT COUNT(*) n FROM operation_audit WHERE '+stage.parkingArchiveAuditCondition(proof())).get().n,4);
+const update=(op,r)=>d.prepare('UPDATE operation_audit SET result_json=? WHERE operation_id=?').run(r,op);
+for(const [eligible,selection] of [[[],[]],[[person],[]],[[person],[person]]]){
+ d.exec('SAVEPOINT valid');try{update(first,confirm(b,first,2,eligible,selection));assert.equal(proof().length,4);}finally{d.exec('ROLLBACK TO valid; RELEASE valid')}
+}
+for(const f of [
+ ()=>update(first,confirm(b,first,4,[person],[])), // non-increasing revision
+ ()=>update(last,confirm(b,last,4,[person],[person])), // contradicts final denial
+ ()=>update(last,confirm(b,last,4,[other],[])), // different earlier singleton
+ ()=>update(last,confirm(b,last,4,[person,other],[])), // broader set unproved
+ ()=>update(last,confirm(b,last,65,[person],[])), // bound
+ ()=>update(first,'{}'),
+ ()=>d.prepare('DELETE FROM operation_audit WHERE operation_id=?').run(first),
+ ()=>d.prepare('UPDATE operation_audit SET operation=? WHERE operation_id=?').run('parking.set-open',first),
+ ()=>d.prepare('UPDATE operation_audit SET timestamp_raw=? WHERE operation_id=?').run('2026-12-22T03:00:00.000Z',last),
+ ()=>d.prepare('UPDATE practice_delete_archive_chunks SET status=? WHERE practice_id=?').run('in_progress',b),
+ ()=>d.prepare('INSERT INTO practice_parking_requests VALUES(?)').run(b),
+ ()=>d.prepare('INSERT INTO ledger_rows VALUES(?,?)').run(b,'P-'+b),
+ ()=>d.prepare('INSERT INTO operation_audit VALUES(?,?,?,?,?,?)').run('TEST-EXTRA-CONFIRM','parking.confirm',actor,b,at,confirm(b,'TEST-EXTRA-CONFIRM',5,[person],[])),
+]){d.exec('SAVEPOINT invalid');try{f();assert.throws(proof,/ZS_APP_STAGE_NO_GO_/);}finally{d.exec('ROLLBACK TO invalid; RELEASE invalid')}}
+console.log('PASS exact Dec26 confirm+reopen and Jan10 double-confirm; 3 valid alternatives and 13 strict refusals; 4-row deployment fence');
 }

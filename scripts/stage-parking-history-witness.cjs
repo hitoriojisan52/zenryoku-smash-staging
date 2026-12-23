@@ -298,7 +298,8 @@ function verifyArchivedParkingOne(rows,key,verifyArchive,approvedDate){
  const ids=archive.related.attendances.filter(a=>a.attending===1&&a.category!=='visitor').map(a=>a.participant_id);
  if(ids.length>70||new Set(ids).size!==ids.length||ids.some(x=>!actorId(x)))fail();
  const sign=parts=>crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest('hex');
- const seen=new Set(),proofs=[];let lastRow=0,lastAt='',lastRevision=-1,lastVersion=-1,confirms=0;
+ const seen=new Set(),proofs=[];let lastRow=0,lastAt='',lastRevision=-1,lastVersion=-1,confirms=0,firstConfirmedId=null;
+ const expectedConfirms=approvedDate==='2027-01-10'?2:1;
  for(const a of records){
   if(!Number.isSafeInteger(a.rowid)||a.rowid<=lastRow||a.rowid>=first.deleted_rowid||a.target!==target||!opId(a.id)||seen.has(a.id)||
      !actorId(a.actor)||!validTime(a.at)||a.at<lastAt||a.at>first.deleted_at||typeof a.receipt!=='string'||a.receipt.length>4096)fail();
@@ -313,20 +314,41 @@ function verifyArchivedParkingOne(rows,key,verifyArchive,approvedDate){
    for(let v=0;v<=64;v++)for(const b of [false,true])if(sign([a.op,a.actor,target,v,b])===r.requestHash)matches.push(v);
    if(matches.length!==1||matches[0]<=lastRevision)fail();lastRevision=matches[0];
   }else if(a.op==='parking.confirm'&&out.action==='confirm'&&exactKeys(out,['operationId','practiceId','action'])){
-   // The prior approved aggregate observed one denied request. Only an
-   // original signed singleton/empty selection can prove the receipt; no
-   // guessing an eligible set or writing reconstructed history.
-   if(++confirms!==1)fail();
-   for(let v=0;v<=64;v++)for(const id of ids){
-    const token=sign(['parking.eligible-set.v1',a.actor,target,v,[id]]);
-    if(sign([a.op,a.actor,target,v,[],token])===r.requestHash)matches.push(v);
+   if(++confirms>expectedConfirms)fail();
+   // Jan10 was independently diagnosed as two original confirm receipts,
+   // no configure/open history, one final denied request before deletion.
+   // Prove every original signature uniquely; first may be empty or one
+   // authenticated archived attendee (selected or denied), final must be
+   // the same singleton (if first had one) denied. No inferred writes.
+   if(approvedDate==='2027-01-10'){
+    const first=confirms===1;
+    for(let v=0;v<=64;v++){
+     if(first){
+      const empty=sign(['parking.eligible-set.v1',a.actor,target,v,[]]);
+      if(sign([a.op,a.actor,target,v,[],empty])===r.requestHash)matches.push({v,id:null});
+     }
+     for(const id of ids){
+      if(!first&&firstConfirmedId!==null&&id!==firstConfirmedId)continue;
+      const token=sign(['parking.eligible-set.v1',a.actor,target,v,[id]]);
+      if(sign([a.op,a.actor,target,v,[],token])===r.requestHash)matches.push({v,id});
+      if(first&&sign([a.op,a.actor,target,v,[id],token])===r.requestHash)matches.push({v,id});
+     }
+    }
+    if(matches.length!==1||matches[0].v<=lastRevision)fail();
+    lastRevision=matches[0].v;
+    if(first)firstConfirmedId=matches[0].id;
+   }else{
+    for(let v=0;v<=64;v++)for(const id of ids){
+     const token=sign(['parking.eligible-set.v1',a.actor,target,v,[id]]);
+     if(sign([a.op,a.actor,target,v,[],token])===r.requestHash)matches.push(v);
+    }
+    if(matches.length!==1||matches[0]<=lastRevision)fail();lastRevision=matches[0];
    }
-   if(matches.length!==1||matches[0]<=lastRevision)fail();lastRevision=matches[0];
   }else fail();
   lastRow=a.rowid;lastAt=a.at;seen.add(a.id);
   proofs.push({rowid:a.rowid,id:a.id,op:a.op,target:a.target,actor:a.actor,at:a.at,receipt:a.receipt});
  }
- if(confirms!==1)fail();
+ if(confirms!==expectedConfirms)fail();
  return proofs;
 }
 
@@ -349,8 +371,8 @@ function verifyArchivedParking(rows,key,verifyArchive){
   const local=records.filter(r=>r.target===target);
   let date;try{date=JSON.parse(group.map(c=>c.snapshot_chunk).join('')).practice.practice_date;}catch{fail();}
   if(!['2026-12-26','2027-01-10'].includes(date)||usedDates.has(date))fail();
-  // Jan10 new limited diagnostic reported exactly one confirm and no configure/open history.
-  if(date==='2027-01-10'&&(local.length!==1||local[0]?.op!=='parking.confirm'))fail();
+  // #1235 verified exactly two confirm receipts and no configure/open history.
+  if(date==='2027-01-10'&&(local.length!==2||local.some(a=>a?.op!=='parking.confirm')))fail();
   const verified=verifyArchivedParkingOne([{n:local.length,ops:JSON.stringify(local),archives:JSON.stringify(group)}],key,verifyArchive,date);
   usedDates.add(date);proofs.push(...verified);
  }
