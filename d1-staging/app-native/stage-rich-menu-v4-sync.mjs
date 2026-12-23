@@ -2,7 +2,7 @@
 // #1242. This adapter is for the existing, separately approved validation bot
 // only; it cannot enable production or change membership/authentication.
 import {PRODUCTION_NORMAL_RUNTIME,runtimeIdentityMatches} from './runtime-identity.mjs';
-import {menuReady,STAGE_LIFF,menuApi,discoverCatalog,linkedMenu,desiredMenu,tabbedAliasMatches,registrationSkyAlias} from './rich-menu.mjs';
+import {menuReady,STAGE_LIFF,menuApi,discoverCatalog,syncMenu,linkedMenu,desiredMenu,tabbedAliasMatches,registrationSkyAlias} from './rich-menu.mjs';
 import {inspectV4} from './rich-menu-v4-publication.mjs';
 import {v4Selection} from './rich-menu-v4.mjs';
 import {tabbedAllowed,tabKey} from './rich-menu-tabs.mjs';
@@ -33,7 +33,15 @@ export async function syncStageV4Menu(token,db,sub,fetcher,pinAuthorityEnabled,t
  const menus=(await menuApi(token,'/richmenu/list',{fetcher}))?.richmenus,aliases=(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases;
  if(!Array.isArray(menus)||!Array.isArray(aliases))fail();
  const pair=inspectV4({environment:'stage',full:STAGE_LIFF,profilePublic:true,gachaPublic:true,menus,aliases});
- if(!pair.pairReady||pair.known.size!==48||aliases.filter(a=>/^zs-v(?:16|17)-/.test(a.richMenuAliasId)).length!==48)fail();
+ const newAliases=aliases.filter(a=>/^zs-v(?:16|17)-/.test(a.richMenuAliasId));
+ // Only a completely absent V4 catalog uses the original verified REV4 path.
+ // A partial/corrupt catalog must never be interpreted as absence. Reuse the
+ // inventory already retrieved; do not spend two additional provider reads.
+ if(pair.known.size===0&&newAliases.length===0){
+  const cached=async(u,o)=>o?.method==='GET'&&u==='https://api.line.me/v2/bot/richmenu/list'?Response.json({richmenus:menus}):o?.method==='GET'&&u==='https://api.line.me/v2/bot/richmenu/alias/list'?Response.json({aliases}):fetcher(u,o);
+  return syncMenu(token,db,sub,cached,null,pinAuthorityEnabled,tallId,{smashEnabled,smashMemberPublic,preserveTab,entryMenuState,linkedOnly,requireEntryReady:linkedOnly,requireRev4Ready:true});
+ }
+ if(!pair.pairReady||pair.known.size!==48||newAliases.length!==48)fail();
  const legacy=await discoverCatalog(token,async()=>Response.json({richmenus:menus.filter(x=>!pair.known.has(x.richMenuId))}),{exclusive:true,tallId});
  if(legacy.ids.length+pair.known.size!==menus.length||!legacy.registrationSky||!aliases.some(a=>a.richMenuAliasId===registrationSkyAlias&&a.richMenuId===legacy.registrationSky)||![10,11,12,14,15].every(v=>Object.keys(legacy['tabbedV'+v]).length===24&&tabbedAliasMatches(legacy['tabbedV'+v],aliases,v)))fail();
  const current=await linkedMenu(token,sub,fetcher);

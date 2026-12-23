@@ -24,4 +24,12 @@ const missing=aliases.pop();await assert.rejects(run());assert.equal(writes,befo
 let times=0;assert.equal(await run({...opts,entryMenuState:async()=>++times!==1}),'changed_during_sync');assert.equal(writes,before);
 linkReads=0;const race=async(u,o)=>{if(u.endsWith('/user/'+user+'/richmenu')&&linkReads===1)linked=ids[14]['admin-n-member-0'];return fake(u,o);};assert.equal(await run(opts,race),'changed_during_sync');assert.equal(writes,before);
 linked=ids[14]['admin-n-admin'];failAck=true;await assert.rejects(run());assert.equal(writes,before+1);failAck=false;assert.equal(await run(),'unchanged');assert.equal(writes,before+1);
+// A completely empty V4 inventory preserves the former V14/V15 logic, and
+// absent catalogs use only the already retrieved immutable list/aliases.
+const v4menus=menus.splice(menus.findIndex(x=>/^ZS-D1-STAGE-v(?:16|17)-/.test(x.name))),v4aliases=aliases.splice(aliases.findIndex(x=>/^zs-v(?:16|17)-/.test(x.richMenuAliasId)));
+linked=ids[12]['admin-n-admin'];before=writes;let listReads=0,aliasReads=0;
+const counted=async(u,o)=>{if(u.endsWith('/richmenu/list'))listReads++;if(u.endsWith('/richmenu/alias/list'))aliasReads++;return fake(u,o);};
+assert.equal(await run(opts,counted),'linked');assert.equal(linked,ids[14]['admin-n-admin']);assert.equal(writes,before+1);assert.equal(listReads,1);assert.equal(aliasReads,1);
+menus.push(v4menus[0]);before=writes;await assert.rejects(run());assert.equal(writes,before);
+menus.pop();aliases.push(v4aliases[0]);await assert.rejects(run());assert.equal(writes,before);aliases.pop();menus.push(...v4menus);aliases.push(...v4aliases);
 console.log('PASS stage-only V4 sync: identity, paired definitions, all roles, tournament states, feature fallback, existing/unknown/null, stale role/link, image/alias refusal, one POST and readback');
