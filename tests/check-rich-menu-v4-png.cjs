@@ -14,7 +14,7 @@ const {renderV4Menu,checkPng}=require('../scripts/app-native-rich-menu-deploy.cj
    const digest=crypto.createHash('sha256').update(renderV4(tiles)).digest('hex');
    if(cache.has(digest))continue;
    console.log('V4_PNG_RENDER_START '+JSON.stringify({version:c.version,profilePublic,gachaPublic,key}));
-   const start=Date.now(),png=renderV4Menu(tiles);checkPng(png);cache.set(digest,true);sizes.push(png.length);
+   const start=Date.now(),png=renderV4Menu(tiles);checkPng(png);if(process.env.ZS_V4_STRICT_PIXEL_PREFLIGHT==='true')assert.equal(require('../scripts/app-native-stage-v4-strict-pixels.cjs').exactPixels(png,png),'MATCH');cache.set(digest,true);sizes.push(png.length);
    console.log('V4_PNG_RENDER_OK '+JSON.stringify({bytes:png.length,ms:Date.now()-start}));
   }
  }

@@ -30,6 +30,7 @@ async function createStageV4RecoveryTransport({full,profilePublic,gachaPublic,fe
  const c=v4Catalog({environment:'stage',full,profilePublic,gachaPublic,tournament:false});
  const entries=Object.entries(c.definitions).map(([key,definition])=>({definition,alias:c.aliases[key]}));
  if(recovery.name!==entries[0].definition.name)fail();
+ if(recovery.strictPixels===true&&(!Buffer.isBuffer(recovery.reference)||recovery.reference.length>1000000))fail();
  if(recovery.diagnostic!==undefined&&(typeof recovery.diagnostic!=='function'||!Buffer.isBuffer(recovery.reference)||recovery.reference.length>1000000||require('node:crypto').createHash('sha256').update(recovery.reference).digest('hex')!==recovery.digest))fail();
  return createLineMenuTransportFor({fetcher,token,entries,recovery:Object.freeze({...recovery})},16,true);
 }
@@ -104,7 +105,8 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
     else {
      let b;
      try{
-      if(diagnostic){
+      if(recovery.strictPixels===true){b=await require('./app-native-stage-v4-strict-pixels.cjs').boundedPng(r.clone());}
+      else if(diagnostic){
        // Bound diagnostic bytes before decoding; do not persist or emit them.
        const reader=r.clone().body?.getReader();if(!reader)throw Error('NO_BODY');
        let size=0;const chunks=[];
@@ -112,9 +114,15 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
        b=Buffer.concat(chunks,size);
       }else b=Buffer.from(await r.clone().arrayBuffer());
      }catch(e){if(diagnostic)diagnostic({phase:'BODY_READ_REJECTED'});throw e;}
-     if(diagnostic)diagnostic({phase:'BODY_FACTS',...require('./app-native-stage-v4-image-diagnostics.cjs').imageFacts(recovery.reference,b)});
-     // Never relax the exact-byte gate on the basis of diagnostics.
-     if(b.length>1000000||require('node:crypto').createHash('sha256').update(b).digest('hex')!==recovery.digest)fail();
+     const byteMatch=b.length<=1000000&&require('node:crypto').createHash('sha256').update(b).digest('hex')===recovery.digest;
+     if(recovery.strictPixels===true){
+      const pixelMatch=byteMatch?'EXACT_BYTES':require('./app-native-stage-v4-strict-pixels.cjs').exactPixels(recovery.reference,b);
+      if(diagnostic)diagnostic({phase:'STRICT_BODY_FACTS',byteMatch,pixelMatch,referenceBytes:recovery.reference.length,observedBytes:b.length});
+      if(!byteMatch&&pixelMatch!=='MATCH')fail();
+     }else{
+      if(diagnostic)diagnostic({phase:'BODY_FACTS',...require('./app-native-stage-v4-image-diagnostics.cjs').imageFacts(recovery.reference,b)});
+      if(!byteMatch)fail();
+     }
      recoveryVerified=true;
     }
    }

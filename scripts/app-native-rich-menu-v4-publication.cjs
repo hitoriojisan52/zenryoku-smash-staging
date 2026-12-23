@@ -9,10 +9,12 @@ const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Obje
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const ordered=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
 const id=x=>typeof x==='string'&&/^richmenu-[a-f0-9]{32}$/.test(x);
-async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu,acceptVerifiedSnapshot=()=>{},reportPhase=()=>{},recoverOne=false,imageDiagnostic=undefined}={}){
+async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu,acceptVerifiedSnapshot=()=>{},reportPhase=()=>{},recoverOne=false,imageDiagnostic=undefined,strictPixels=false}={}){
  const {planV4Registration,inspectV4}=await import('../d1-staging/app-native/rich-menu-v4-publication.mjs');
  const {v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(strictPixels===true&&(environment!=='stage'||full!=='2012771887-50YzlwL5'||profilePublic!==true||gachaPublic!==true))fail();
+ const pixel=require('./app-native-stage-v4-strict-pixels.cjs');
  if(imageDiagnostic!==undefined&&(!recoverOne||typeof imageDiagnostic!=='function'))fail();
  if(typeof fetcher!=='function'||typeof assertScope!=='function'||typeof renderMenu!=='function'||typeof acceptVerifiedSnapshot!=='function'||typeof reportPhase!=='function'||!approvedSnapshot)fail();
  const c=v4Catalog({environment,full,tournament,profilePublic,gachaPublic});
@@ -28,13 +30,21 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
   const r=inspectV4({environment,full,profilePublic,gachaPublic,...approvedSnapshot});
   const c0=r.selected.find(x=>!x.tournament),key=Object.keys(c.definitions)[0];
   if(r.known.size!==1||Object.keys(c0.ids).length!==1||!id(c0.ids[key])||approvedSnapshot.aliases.some(a=>/^zs-v(?:16|17)-/.test(a.richMenuAliasId)||a.richMenuId===c0.ids[key])||approvedSnapshot.defaultId!==null||approvedSnapshot.menus.length+47>1000||approvedSnapshot.aliases.length+48>1000)fail();
-  recovery={id:c0.ids[key],name:c.definitions[key].name,key,digest:sha(images.get(key)),...(imageDiagnostic?{diagnostic:imageDiagnostic,reference:images.get(key)}:{})};
+  recovery={id:c0.ids[key],name:c.definitions[key].name,key,digest:sha(images.get(key)),...(imageDiagnostic?{diagnostic:imageDiagnostic,reference:images.get(key)}:{}),...(strictPixels?{strictPixels:true,reference:images.get(key)}:{})};
  }
  const transport=recovery?await createStageV4RecoveryTransport({full,profilePublic,gachaPublic,fetcher,token,recovery}):await createOfflineV4MenuTransport({environment,full,tournament,profilePublic,gachaPublic,fetcher,token});
  let calls=0,posts=0;
+ const scopedTransport=async(url,o)=>{
+  const r=await transport(url,o);
+  if(strictPixels&&o.method==='GET'&&url.endsWith('/content')&&r.status===200){
+   const b=await pixel.boundedPng(r);
+   return new Response(b,{status:200,headers:{'content-type':'image/png'}});
+  }
+  return r;
+ };
  const api=async(path,o={})=>{
   if(await assertScope()!==true||++calls>120||(o.method==='POST'&&++posts>72))fail();
-  return m.menuApi(token,path,{...o,fetcher:transport});
+  return m.menuApi(token,path,{...o,fetcher:strictPixels?scopedTransport:transport});
  };
  const snapshot=async()=>{
   const bot=await api('/info'),webhook=await api('/channel/webhook/endpoint');
@@ -53,7 +63,14 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
  // entrypoint; no silent fallback, unknown default, or account drift.
  if(!same(prior,approvedSnapshot))fail();
  const plan=recovery?{version:c.version,mode:"recover_one",entries:Object.entries(c.definitions).map(([key,definition])=>({key,definition,alias:c.aliases[key],existingId:key===recovery.key?recovery.id:null}))}:planV4Registration({environment,full,tournament,profilePublic,gachaPublic,...prior});
- const imageMatches=async(key,menuId)=>sha(await api('/richmenu/'+menuId+'/content'))===sha(images.get(key));
+ const matches=(key,b)=>{
+  if(!strictPixels)return sha(b)===sha(images.get(key));
+  const ref=images.get(key),byteMatch=sha(b)===sha(ref);
+  const pixelMatch=byteMatch?'EXACT_BYTES':pixel.exactPixels(ref,b);
+  if(!byteMatch)reportPhase('STRICT_PIXEL_READBACK_'+pixelMatch);
+  return byteMatch||pixelMatch==='MATCH';
+ };
+ const imageMatches=async(key,menuId)=>{const b=await api('/richmenu/'+menuId+'/content');return matches(key,b);};
  if(plan.mode==='verify_existing'){
   for(const e of plan.entries)if(!await imageMatches(e.key,e.existingId))fail();
   if(!same(prior,await snapshot()))fail();
@@ -74,7 +91,7 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
    await api(p,{method:'POST',bytes:images.get(recovery.key)});
    if(!await imageMatches(recovery.key,recovery.id))fail();
    recoveredImageUploaded=1;
-  }else if(sha(b)!==recovery.digest)fail();
+  }else if(!matches(recovery.key,b))fail();
   created.set(recovery.key,recovery.id);
   reportPhase('RECOVERY_IMAGE_VERIFIED');
  }
