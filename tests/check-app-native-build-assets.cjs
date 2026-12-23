@@ -57,5 +57,7 @@ function invoke(available){
  await invoke(true);assert.equal(calls,1);
  await invoke(false);assert.equal(calls,1);assert.match(notice,/ご利用いただけません/);
  await require('./check-rich-menu-v4.cjs')();
+ await import('./check-rich-menu-v4-publication.mjs');
+ await require('./check-rich-menu-v4-registration.cjs')();
  console.log('#1170 staging link-only menu: Developing ID, one share button, ordinary stage gates retained; no LINE calls');
 })().catch(e=>{console.error(e);process.exitCode=1});
