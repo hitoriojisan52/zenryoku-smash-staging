@@ -9,10 +9,11 @@ const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Obje
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const ordered=(a,k)=>a.slice().sort((x,y)=>x[k].localeCompare(y[k]));
 const id=x=>typeof x==='string'&&/^richmenu-[a-f0-9]{32}$/.test(x);
-async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu,acceptVerifiedSnapshot=()=>{},reportPhase=()=>{},recoverOne=false}={}){
+async function prepareOfflineV4Registration({environment,full,tournament,profilePublic,gachaPublic,token,fetcher,assertScope,approvedSnapshot,renderMenu=renderV4Menu,acceptVerifiedSnapshot=()=>{},reportPhase=()=>{},recoverOne=false,imageDiagnostic=undefined}={}){
  const {planV4Registration,inspectV4}=await import('../d1-staging/app-native/rich-menu-v4-publication.mjs');
  const {v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
+ if(imageDiagnostic!==undefined&&(!recoverOne||typeof imageDiagnostic!=='function'))fail();
  if(typeof fetcher!=='function'||typeof assertScope!=='function'||typeof renderMenu!=='function'||typeof acceptVerifiedSnapshot!=='function'||typeof reportPhase!=='function'||!approvedSnapshot)fail();
  const c=v4Catalog({environment,full,tournament,profilePublic,gachaPublic});
  const entries=Object.entries(c.tiles);
@@ -27,7 +28,7 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
   const r=inspectV4({environment,full,profilePublic,gachaPublic,...approvedSnapshot});
   const c0=r.selected.find(x=>!x.tournament),key=Object.keys(c.definitions)[0];
   if(r.known.size!==1||Object.keys(c0.ids).length!==1||!id(c0.ids[key])||approvedSnapshot.aliases.some(a=>/^zs-v(?:16|17)-/.test(a.richMenuAliasId)||a.richMenuId===c0.ids[key])||approvedSnapshot.defaultId!==null||approvedSnapshot.menus.length+47>1000||approvedSnapshot.aliases.length+48>1000)fail();
-  recovery={id:c0.ids[key],name:c.definitions[key].name,key,digest:sha(images.get(key))};
+  recovery={id:c0.ids[key],name:c.definitions[key].name,key,digest:sha(images.get(key)),...(imageDiagnostic?{diagnostic:imageDiagnostic,reference:images.get(key)}:{})};
  }
  const transport=recovery?await createStageV4RecoveryTransport({full,profilePublic,gachaPublic,fetcher,token,recovery}):await createOfflineV4MenuTransport({environment,full,tournament,profilePublic,gachaPublic,fetcher,token});
  let calls=0,posts=0;

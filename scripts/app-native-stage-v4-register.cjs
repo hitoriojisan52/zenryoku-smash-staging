@@ -52,7 +52,7 @@ async function verifyPrior(snapshot,token,tall){
  if(snapshot.aliases.some(a=>/^zs-v(?:16|17)-/.test(a.richMenuAliasId)))fail();
  return true;
 }
-async function registerPair({env,assertMain,proveSurface,preflight,fetcher,render=renderV4Menu,log=console.log,recoverOne=false}){
+async function registerPair({env,assertMain,proveSurface,preflight,fetcher,render=renderV4Menu,log=console.log,recoverOne=false,diagnoseImage=false}){
  log('V4_STAGE_PHASE SURFACE');
  const c=stageConfig(env),surface=await proveSurface(c),flags=stageFlags(c,surface);
  log('V4_STAGE_PHASE IDENTITY');
@@ -96,7 +96,7 @@ async function registerPair({env,assertMain,proveSurface,preflight,fetcher,rende
  for(const tournament of [false,true]){
   if(tournament&&JSON.stringify(stageFlags(c,await proveSurface(c)))!==JSON.stringify(flags))fail();
   await assertMain();checked=Date.now();
-  const r=await prepareOfflineV4Registration({environment:'stage',full,tournament,profilePublic:flags.profilePublic,gachaPublic:flags.gachaPublic,token,fetcher,approvedSnapshot:snapshot,renderMenu:image,assertScope:guard,recoverOne:recoverOne&&!tournament,reportPhase:p=>log('V4_STAGE_PHASE '+p),acceptVerifiedSnapshot:s=>{snapshot=s;}});
+  const r=await prepareOfflineV4Registration({environment:'stage',full,tournament,profilePublic:flags.profilePublic,gachaPublic:flags.gachaPublic,token,fetcher,approvedSnapshot:snapshot,renderMenu:image,assertScope:guard,recoverOne:recoverOne&&!tournament,imageDiagnostic:recoverOne&&!tournament&&diagnoseImage?(f=>log('V4_RECOVERY_IMAGE_DIAGNOSTIC '+JSON.stringify(f))):undefined,reportPhase:p=>log('V4_STAGE_PHASE '+p),acceptVerifiedSnapshot:s=>{snapshot=s;}});
   if(r.created!==(recoverOne&&!tournament?23:24)||r.posts!==(recoverOne&&!tournament?70+r.recoveredImageUploaded:72)||r.reused!==(recoverOne&&!tournament?1:0)||r.linked!==0||r.publicationAllowed!==false)fail();
   results.push(r);log('V4_STAGE_BATCH_VERIFIED '+JSON.stringify(r));
  }

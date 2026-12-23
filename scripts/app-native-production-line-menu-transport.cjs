@@ -30,6 +30,7 @@ async function createStageV4RecoveryTransport({full,profilePublic,gachaPublic,fe
  const c=v4Catalog({environment:'stage',full,profilePublic,gachaPublic,tournament:false});
  const entries=Object.entries(c.definitions).map(([key,definition])=>({definition,alias:c.aliases[key]}));
  if(recovery.name!==entries[0].definition.name)fail();
+ if(recovery.diagnostic!==undefined&&(typeof recovery.diagnostic!=='function'||!Buffer.isBuffer(recovery.reference)||recovery.reference.length>1000000||require('node:crypto').createHash('sha256').update(recovery.reference).digest('hex')!==recovery.digest))fail();
  return createLineMenuTransportFor({fetcher,token,entries,recovery:Object.freeze({...recovery})},16,true);
 }
 function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,allowDefaultUnobservable=false,recovery=null}={},version,v4=false){
@@ -80,7 +81,12 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
     // never release a claim or permit retry.
     sent.add(intent);
    }
-   const r=await fetcher(url,o);
+   const initialImageRead=recovery&&isGet&&isData&&image?.[1]===recovery.id&&!recoveryVerified&&!recoveryMissing&&!sent.has('image:'+recovery.id);
+   const diagnostic=initialImageRead&&recovery.diagnostic;
+   if(diagnostic)diagnostic({phase:'ALLOWED_REQUEST'});
+   let r;
+   try{r=await fetcher(url,o);}catch(e){if(diagnostic)diagnostic({phase:'FETCH_REJECTED',kind:e?.name==='TimeoutError'?'TIMEOUT':'OTHER'});throw e;}
+   if(diagnostic)diagnostic({phase:'HTTP_RESPONSE',...require('./app-native-stage-v4-image-diagnostics.cjs').responseFacts(r)});
    if(terminal||!r||r.redirected!==false||typeof r.headers?.get!=='function'||r.headers.get('retry-after')!==null||r.status===429||!(r.ok===true&&r.status===200||isGet&&!isData&&MISSING.has(p)&&r.status===404||recovery&&isGet&&isData&&image?.[1]===recovery.id&&!recoveryVerified&&!recoveryMissing&&!sent.has('image:'+recovery.id)&&r.status===404||(inspectOnly||allowDefaultUnobservable)&&isGet&&!isData&&p==='/user/all/richmenu'&&r.status===403))fail();
    if(isGet&&!isData&&p==='/richmenu/list'&&!inventory){
     const v=await r.clone().json(),rows=v?.richmenus;
@@ -94,9 +100,20 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
     inventory=true;
    }
    if(recovery&&isGet&&isData&&image?.[1]===recovery.id){
-    if(r.status===404)recoveryMissing=true;
+    if(r.status===404){recoveryMissing=true;if(diagnostic)diagnostic({phase:'IMAGE_NOT_FOUND'});}
     else {
-     const b=Buffer.from(await r.clone().arrayBuffer());
+     let b;
+     try{
+      if(diagnostic){
+       // Bound diagnostic bytes before decoding; do not persist or emit them.
+       const reader=r.clone().body?.getReader();if(!reader)throw Error('NO_BODY');
+       let size=0;const chunks=[];
+       try{while(true){const v=await reader.read();if(v.done)break;size+=v.value.length;if(size>1000000){diagnostic({phase:'BODY_LIMIT',bytesExceedLimit:true});void reader.cancel();throw Error('BODY_LIMIT');}chunks.push(Buffer.from(v.value));}}finally{reader.releaseLock();}
+       b=Buffer.concat(chunks,size);
+      }else b=Buffer.from(await r.clone().arrayBuffer());
+     }catch(e){if(diagnostic)diagnostic({phase:'BODY_READ_REJECTED'});throw e;}
+     if(diagnostic)diagnostic({phase:'BODY_FACTS',...require('./app-native-stage-v4-image-diagnostics.cjs').imageFacts(recovery.reference,b)});
+     // Never relax the exact-byte gate on the basis of diagnostics.
      if(b.length>1000000||require('node:crypto').createHash('sha256').update(b).digest('hex')!==recovery.digest)fail();
      recoveryVerified=true;
     }
