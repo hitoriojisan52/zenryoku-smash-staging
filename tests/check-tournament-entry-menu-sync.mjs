@@ -64,3 +64,12 @@ raw.exec("INSERT INTO app_entry_member_profiles VALUES('m0','female','1995-04-10
 for(const t of ['app_entry_member_profiles','app_entry_association_years','app_entry_menu_progress'])assert.equal(raw.prepare(`SELECT COUNT(*) n FROM ${t} WHERE member_id='m0'`).get().n,0);
 assert.equal(JSON.stringify(raw.prepare('SELECT * FROM app_entry_profile_operations').get()).includes('1995-04-10'),false);
 console.log('PASS menu generation, closed intake still visible, exclusive JST date, bounded roster, lease, stale state, unknown retry, rate limit and withdrawal');
+// Stage-only catalog epoch triggers a bounded pass even when the tournament
+// mode is unchanged. Reverting to the old catalog makes another monotonic pass.
+raw.exec("UPDATE app_entry_menu_sync SET blocked_until_ms=0");
+for(let i=0;i<3;i++)await reconcileEntryMenus(args);
+const priorGeneration=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;
+calls=[];const v4args={...args,stageCatalogEpoch:1};assert.equal((await reconcileEntryMenus(v4args)).processed,3);assert.equal((await reconcileEntryMenus(v4args)).processed,1);assert.equal((await reconcileEntryMenus(v4args)).processed,0);assert.equal(calls.length,4);
+const newGeneration=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(newGeneration>priorGeneration);assert.equal(Math.floor(newGeneration/1000000)%2,1);
+calls=[];const revertArgs={...args,stageCatalogEpoch:0};assert.equal((await reconcileEntryMenus(revertArgs)).processed,3);assert.equal((await reconcileEntryMenus(revertArgs)).processed,1);assert.equal((await reconcileEntryMenus(revertArgs)).processed,0);assert.equal(calls.length,4);assert(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation>newGeneration);assert.equal(Math.floor(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation/1000000)%2,0);
+await assert.rejects(reconcileEntryMenus({...args,stageCatalogEpoch:3}));console.log('PASS stage epoch migration and reversion are monotonic, bounded, and idle is read-only');

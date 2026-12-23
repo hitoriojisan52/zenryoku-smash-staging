@@ -334,6 +334,7 @@ jobs:
           node tests/check-tournament-entry-menu-sync.mjs
           node tests/check-entry-rich-menu-band.mjs
           node tests/check-entry-rich-menu-sync.mjs
+          node tests/check-stage-rich-menu-v4-sync.mjs
           node tests/check-entry-notification-navigation.mjs
           node tests/check-tournament-entry-rewards.mjs
           node tests/check-tournament-entry-documents.mjs

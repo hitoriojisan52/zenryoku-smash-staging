@@ -8,6 +8,7 @@ import {queueLastAccess} from './member-last-access.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
+import {stageV4Enabled,stageV4CatalogActive,stageV4Postback,syncStageV4Menu} from './stage-rich-menu-v4-sync.mjs';
 import {entryMenuVisible} from './tournament-entry-notice.mjs';
 import {reconcileEntryMenus,entryMenuSyncEnabled,entryMenuProviderStopUntil,entryMenuProviderAllowed,recordEntryMenuProviderStop} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
@@ -94,14 +95,18 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
   if(rev4&&!await entryMenuProviderAllowed(db,clock().getTime()))return;
   let halted=false;const provider=rev4?async(u,o)=>{if(halted)throw Error('ENTRY_MENU_SYNC_STOP');const r=await fetchImpl(u,o),until=entryMenuProviderStopUntil(r,clock().getTime());if(until){halted=true;await recordEntryMenuProviderStop(db,until);throw Error('ENTRY_MENU_SYNC_STOP');}return r;}:fetchImpl;
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,provider);
-  await syncMenu(token,db,sub,provider,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:rev4||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryMenuVisible(env.APP_NATIVE_BFF_DB,clock()):null,requireRev4Ready:rev4});
+  const v4=stageV4Enabled(env,entryMenuValidation);
+  const menuOptions={v4Active:stageV4CatalogActive(env,entryMenuValidation),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:rev4||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryMenuVisible(env.APP_NATIVE_BFF_DB,clock()):null,requireRev4Ready:rev4};
+  if(v4)await syncStageV4Menu(token,db,sub,provider,developerPinEnabled(env),participantTallId(env),menuOptions);
+  else await syncMenu(token,db,sub,provider,null,developerPinEnabled(env),participantTallId(env),menuOptions);
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
  try{waitUntil(task);}catch{}
 }
 
 // Bounded reconciliation uses the same validated bot, role and menu definitions.
 export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
- return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,syncUser:(token,db,sub,fetcher,state)=>syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),{smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true})});
+ const v4=stageV4Enabled(env);
+ return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,stageCatalogEpoch:v4?Number(stageV4CatalogActive(env)):null,syncUser:(token,db,sub,fetcher,state)=>{const menuOptions={v4Active:stageV4CatalogActive(env),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true};return v4?syncStageV4Menu(token,db,sub,fetcher,developerPinEnabled(env),participantTallId(env),menuOptions):syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),menuOptions);}});
 }
 export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
  if(!entryMenuSyncEnabled(env)||typeof waitUntil!=='function')return;
@@ -185,7 +190,7 @@ export async function handleLineWebhook(req,env,{fetchImpl=fetch,clock=()=>new D
    try{await registerApprovedGroupEvent(env,e,now,{getToken:async()=>token||(token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,fetchImpl)),fetchImpl});}catch{}
    continue;
   }
-  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&/^zs-v(?:[789]|10|11|12|13|14|15):(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||''))tabUsers.add(e.source.userId);
+  if(menuReady(env)&&tabUsers.size<5&&e?.type==='postback'&&e.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&e.deliveryContext?.isRedelivery!==true&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(/^zs-v(?:[789]|10|11|12|13|14|15):(?:idle|(?:member|manager|admin)-[hn]-(?:member-[0-4]|manager|admin))$/.test(e.postback?.data||'')||stageV4Enabled(env,entryMenuValidation)&&stageV4Postback(e.postback?.data)))tabUsers.add(e.source.userId);
   if(menuReady(env)&&menuUsers.size<5&&e?.mode==='active'&&e.source?.type==='user'&&SUBJECT.test(e.source.userId||'')&&Number.isSafeInteger(e.timestamp)&&Math.abs(now.getTime()-e.timestamp)<=120000&&(e.type==='follow'||e.type==='message'&&e.message?.type==='text'))menuUsers.add(e.source.userId);
   if(e?.type!=='message'||e.mode!=='active'||e.source?.type!=='user'||!SUBJECT.test(e.source.userId||'')||e.message?.type!=='text'||e.deliveryContext?.isRedelivery===true||!Number.isSafeInteger(e.timestamp)||Math.abs(now.getTime()-e.timestamp)>120000||!(/^[A-Za-z0-9_-]{20,128}$/.test(e.replyToken||''))||used.has(e.replyToken))continue;
   const entry=entryReplyText(env,e.message.text);

@@ -34,18 +34,27 @@ export async function recordEntryMenuProviderStop(db,until){
 }
 // Scheduler and post-commit callback share this lease. Always read actual link
 // through syncMenu before a write, including after an uncertain earlier call.
-export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fetch,menuReady,issueToken,syncUser}={}){
+export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fetch,menuReady,issueToken,syncUser,stageCatalogEpoch=null}={}){
  if(!entryMenuSyncEnabled(env)||!menuReady?.(env))return {ok:true,skipped:true};
  const db=env.APP_NATIVE_BFF_DB,now=clock().getTime(),lease=crypto.randomUUID();
  if(!Number.isSafeInteger(now)||now<0)throw Error('ENTRY_MENU_SYNC_TIME');
  const mode=Number(await entryMenuVisible(db,new Date(now)));
+ // The existing progress generation also names the stage-only catalog epoch.
+ // A monotonic reserved range triggers one bounded pass even when tournament
+ // visibility is unchanged. Production callers always use the old null path.
+ const floor=1000000;
+ if(stageCatalogEpoch!==null&&stageCatalogEpoch!==0&&stageCatalogEpoch!==1)throw Error('ENTRY_MENU_SYNC_EPOCH');
+ const epochChanged=g=>stageCatalogEpoch!==null&&(!Number.isSafeInteger(g)||Math.floor(g/floor)%2!==stageCatalogEpoch);
+
  // Idle runs are read-only. Newly registered users are picked up on a later
  // tick even if the global recruitment mode did not change.
  const [idle]=await batch(db,[q(db,`SELECT s.generation,s.desired,s.lease_until_ms,s.blocked_until_ms,EXISTS(SELECT 1 FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation WHERE m.active=1 AND ${subjectSql} AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2)) AS pending FROM app_entry_menu_sync s WHERE singleton_key='entry'`)]);
- if(idle[0]?.desired===mode&&!idle[0].pending)return {ok:true,processed:0,failed:0,unlinked:0,changed:0};
+ if(idle[0]?.desired===mode&&!idle[0].pending&&!epochChanged(idle[0].generation))return {ok:true,processed:0,failed:0,unlinked:0,changed:0};
  // The lease is longer than the bounded external requests; a crashed invocation
  // cannot leave an indefinite lock. Generation changes only on desired-state transitions.
- const [,rows]=await batch(db,[q(db,`UPDATE app_entry_menu_sync SET generation=generation+CASE WHEN desired<>? THEN 1 ELSE 0 END,desired=?,lease_id=?,lease_until_ms=? WHERE singleton_key='entry' AND lease_until_ms<=? AND blocked_until_ms<=? AND ${ready}`,mode,mode,lease,now+60000,now,now),q(db,leaseSql)]);
+ const generation=stageCatalogEpoch===null?'generation+CASE WHEN desired<>? THEN 1 ELSE 0 END':`CASE WHEN CAST(generation/${floor} AS INTEGER)%2<>? THEN (CAST(generation/${floor} AS INTEGER)+1)*${floor} ELSE generation+CASE WHEN desired<>? THEN 1 ELSE 0 END END`;
+ const updateParams=stageCatalogEpoch===null?[mode]:[stageCatalogEpoch,mode];
+ const [,rows]=await batch(db,[q(db,`UPDATE app_entry_menu_sync SET generation=${generation},desired=?,lease_id=?,lease_until_ms=? WHERE singleton_key='entry' AND lease_until_ms<=? AND blocked_until_ms<=? AND ${ready}`,...updateParams,mode,lease,now+60000,now,now),q(db,leaseSql)]);
  const job=rows[0];if(job?.lease_id!==lease)return {ok:true,skipped:true};
  let processed=0,failed=0,unlinked=0,changed=0,blockedUntil=0,halt=false;
  const stillCurrent=async()=>{const x=await q(db,leaseSql).first();return x?.lease_id===lease&&x.generation===job.generation&&x.lease_until_ms>clock().getTime()&&Number(await entryMenuVisible(db,clock()))===mode;};
