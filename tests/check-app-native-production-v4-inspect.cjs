@@ -28,7 +28,7 @@ const run={id:2,run_number:1,head_sha:revision,head_branch:'main',event:'workflo
   assert.equal((await classify({...initial,defaultId:id(2)},generated)).state,'PARTIAL_OR_UNVERIFIED');
   assert.equal((await classify({...initial,aliases:initial.aliases.slice(1)},generated)).state,'PARTIAL_OR_UNVERIFIED');
   assert.equal((await classify({...initial,menus:initial.menus.map((m,i)=>i===1?{...m,chatBarText:'changed'}:m)},generated)).state,'PARTIAL_OR_UNVERIFIED');
-  const token='t'.repeat(60),images=new Map(),flags={profilePublic:true,gachaPublic:true,memberPublic:true};let calls=0,posts=0,n=100,tokenIssues=0,wrongBot=false,unknown=false;
+  const token='t'.repeat(60),images=new Map(),flags={profilePublic:true,gachaPublic:true,memberPublic:true};let calls=0,posts=0,n=100,tokenIssues=0,wrongBot=false,unknown=false,oneReadback=null;
   const fetcher=async(u,o)=>{calls++;const p=new URL(u).pathname.replace('/v2/bot','');
    if(p==='/oauth2/v3/token'){tokenIssues++;assert.equal(o.method,'POST');return Response.json({access_token:token,token_type:'Bearer',expires_in:900})}
    if(p==='/info')return Response.json(wrongBot?{...bot,basicId:'@wrong'}:bot);
@@ -41,21 +41,28 @@ const run={id:2,run_number:1,head_sha:revision,head_branch:'main',event:'workflo
    if(p==='/richmenu'&&o.method==='POST'){const richMenuId=id(++n);menus.push({...JSON.parse(o.body),richMenuId});if(unknown)throw Error('unknown');return Response.json({richMenuId});}
    if(p==='/richmenu/alias'&&o.method==='POST'){aliases.push(JSON.parse(o.body));return Response.json({});}
    const m=/^\/richmenu\/(.+)\/content$/.exec(p);if(o.method==='POST'){images.set(m[1],Buffer.from(o.body));return Response.json({});}
-   return new Response(images.get(m[1]),{headers:{'content-type':'image/png'}});
+   const b=oneReadback??images.get(m[1]);oneReadback=null;return new Response(b,{headers:{'content-type':'image/png'}});
   };
   const diag=await inspect({secret:'f'.repeat(32),assertScope:()=>true,fetcher,generated});
   assert.equal(diag.state,'EMPTY_VERIFIED');assert.equal(diag.lineReads,5);assert.equal(diag.lineWrites,0);assert.equal(calls,6);assert.equal(posts,0);assert.equal(tokenIssues,1);assert.equal(diag.snapshotDigest,proof.snapshotDigest);
   wrongBot=true;const before=calls;await assert.rejects(()=>inspect({secret:'f'.repeat(32),assertScope:()=>true,fetcher,generated}));assert.equal(calls,before+2);wrongBot=false;
   // Actual valid PNG and strict RGBA validator; no browser or provider needed here.
   const png=cp.execFileSync(process.env.ZS_NR_ART_PYTHON||'python3',['-c','from PIL import Image; import sys; Image.new("RGB",(1200,810),(7,12,23)).save(sys.stdout.buffer,format="PNG")']);
-  const args={approvedSnapshot:initial,approvedDigest:proof.snapshotDigest,generated,readFlags:()=>flags,assertScope:()=>true,token,fetcher,render:()=>png};
+  const py=process.env.ZS_NR_ART_PYTHON||'python3';
+  const reencoded=cp.execFileSync(py,['-c','from PIL import Image; import sys; Image.new("RGB",(1200,810),(7,12,23)).save(sys.stdout.buffer,format="PNG",compress_level=1)']);
+  const different=cp.execFileSync(py,['-c','from PIL import Image; import sys; im=Image.new("RGB",(1200,810),(7,12,23));im.putpixel((0,0),(1,2,3));im.save(sys.stdout.buffer,format="PNG")']);
+  assert.notDeepEqual(reencoded,png);
+  const phases=[];
+  const args={approvedSnapshot:initial,approvedDigest:proof.snapshotDigest,generated,readFlags:()=>flags,assertScope:()=>true,token,fetcher,render:()=>png,report:p=>phases.push(p)};
   await assert.rejects(()=>prepareProductionV4Pair({...args,approvedDigest:'0'.repeat(64)}));assert.equal(posts,0);
   await assert.rejects(()=>prepareProductionV4Pair({...args,readFlags:()=>({...flags,profilePublic:false})}));assert.equal(posts,0);
-  const ready=await prepareProductionV4Pair(args);assert.deepEqual(ready.versions,[16,17]);assert.equal(posts,144);assert.equal(ready.linked,0);assert.equal(ready.defaultChanged,false);assert.equal(ready.publicationAllowed,false);assert.deepEqual(menus.slice(0,73),initial.menus);assert.deepEqual(aliases.slice(0,73).sort((a,b)=>a.richMenuAliasId.localeCompare(b.richMenuAliasId)),initial.aliases);
+  oneReadback=reencoded;const ready=await prepareProductionV4Pair(args);assert.ok(phases.includes('PRODUCTION_STRICT_PIXEL_READBACK_MATCH'));assert.deepEqual(ready.versions,[16,17]);assert.equal(posts,144);assert.equal(ready.linked,0);assert.equal(ready.defaultChanged,false);assert.equal(ready.publicationAllowed,false);assert.deepEqual(menus.slice(0,73),initial.menus);assert.deepEqual(aliases.slice(0,73).sort((a,b)=>a.richMenuAliasId.localeCompare(b.richMenuAliasId)),initial.aliases);
   await assert.rejects(()=>prepareProductionV4Pair(args));assert.equal(posts,144);
+  menus.splice(73);aliases.splice(73);images.clear();oneReadback=different;
+  await assert.rejects(()=>prepareProductionV4Pair(args));assert.equal(posts,146);assert.equal(aliases.length,73);
   menus.splice(73);aliases.splice(73);images.clear();unknown=true;
-  await assert.rejects(()=>prepareProductionV4Pair(args));assert.equal(posts,145);
-  await assert.rejects(()=>prepareProductionV4Pair(args));assert.equal(posts,145);
+  await assert.rejects(()=>prepareProductionV4Pair(args));assert.equal(posts,147);
+  await assert.rejects(()=>prepareProductionV4Pair(args));assert.equal(posts,147);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
  console.log('PASS production V4: permit, 5 read-only GET, old catalogs/default, strict production pair, prior unchanged, scope and unknown no retry (mock only)');
 })().catch(e=>{console.error(e);process.exitCode=1})

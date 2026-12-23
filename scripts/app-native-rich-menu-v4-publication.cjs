@@ -13,11 +13,7 @@ async function prepareOfflineV4Registration({environment,full,tournament,profile
  const {planV4Registration,inspectV4}=await import('../d1-staging/app-native/rich-menu-v4-publication.mjs');
  const {v4Catalog}=await import('../d1-staging/app-native/rich-menu-v4.mjs');
  const m=await import('../d1-staging/app-native/rich-menu.mjs');
- if(strictPixels===true){
-  const stage=environment==='stage'&&full==='2012771887-50YzlwL5'&&profilePublic===true&&gachaPublic===true;
-  const production=environment==='production'&&full==='2012934945-MPGHJQwN'&&recoverOne===false&&imageDiagnostic===undefined;
-  if(!stage&&!production)fail();
- }
+ if(strictPixels===true&&(environment!=='stage'||full!=='2012771887-50YzlwL5'||profilePublic!==true||gachaPublic!==true))fail();
  const pixel=require('./app-native-stage-v4-strict-pixels.cjs');
  if(imageDiagnostic!==undefined&&(!recoverOne||typeof imageDiagnostic!=='function'))fail();
  if(typeof fetcher!=='function'||typeof assertScope!=='function'||typeof renderMenu!=='function'||typeof acceptVerifiedSnapshot!=='function'||typeof reportPhase!=='function'||!approvedSnapshot)fail();
