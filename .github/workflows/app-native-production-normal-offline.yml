@@ -30,6 +30,8 @@ on:
       - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-normal-package.cjs'
       - 'scripts/app-native-production-menu-v4-sync-candidate.cjs'
+      - 'scripts/app-native-production-menu-a48-sync-candidate.cjs'
+      - 'tests/check-production-a48-sync-candidate.cjs'
       - 'scripts/app-native-production-menu-v4-release-policy.cjs'
       - 'tests/check-production-menu-v4-release-policy.cjs'
       - 'tests/check-production-v4-sync-candidate.cjs'
@@ -131,6 +133,7 @@ jobs:
         run: |
           node tests/check-app-native-production-normal-workerd.cjs
           node tests/check-production-v4-sync-candidate.cjs --bundle
+          node tests/check-production-a48-sync-candidate.cjs --bundle
           node tests/check-tournament-entry-menu-sync.mjs
           node tests/check-stage-rich-menu-v4-sync.mjs
           node tests/check-app-native-production-developer-package.cjs
