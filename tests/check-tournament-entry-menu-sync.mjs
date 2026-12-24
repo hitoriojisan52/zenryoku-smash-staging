@@ -80,3 +80,17 @@ for(const epoch of epochs){
  const g=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(g>prev);assert.equal(Math.floor((g-1000000000000)/1000000)%3,epoch);assert.equal(calls.length,4);prev=g;
 }
 console.log('PASS A48 stage epoch family monotonic transitions, V4/legacy fallback, 3-user limit and idle');
+// The production build must keep its ORIGINAL two-parity epoch even when a
+// fictional generation is large enough to fall in the stage A48 range.
+const prodSource=readFileSync(new URL('../d1-staging/app-native/tournament-entry-menu-sync.mjs',import.meta.url),'utf8')
+ .replace("'./tournament-entry-notice.mjs'",JSON.stringify(new URL('../d1-staging/app-native/tournament-entry-notice.mjs',import.meta.url).href))
+ .replace("'./runtime-identity.mjs'","'data:text/javascript,export const PRODUCTION_NORMAL_RUNTIME=true;'");
+const {reconcileEntryMenus:prod}=await import('data:text/javascript;base64,'+Buffer.from(prodSource).toString('base64'));
+await assert.rejects(prod({...args,stageCatalogEpoch:2}));
+for(const epoch of [0,1,0]){
+ const before=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;
+ const expected=Math.floor(before/1000000)%2!==epoch?(Math.floor(before/1000000)+1)*1000000:before;
+ const a={...args,stageCatalogEpoch:epoch};await prod(a);await prod(a);assert.equal((await prod(a)).processed,0);
+ assert.equal(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation,expected);
+}
+console.log('PASS production V26 epoch keeps legacy parity even for fictional high generation; A48 epoch rejected');

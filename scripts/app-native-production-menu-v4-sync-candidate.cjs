@@ -64,12 +64,16 @@ function prepareProductionV4Sources(input,read,activationAt,active){
  "}"
  ].join('\n')+'\n';
  let messaging=g.messaging;
- messaging=once(messaging,"import {stageV4Enabled,stageV4CatalogActive,stageV4Postback,syncStageV4Menu} from './stage-rich-menu-v4-sync.mjs';","import {productionV4Enabled,productionV4CatalogActive,productionV4Postback} from './production-rich-menu.generated.mjs';");
+ messaging=once(messaging,"import {stageV4Enabled,stageV4CatalogActive,stageA48CatalogActive,stageCatalogEpoch,stageV4Postback,syncStageV4Menu} from './stage-rich-menu-v4-sync.mjs';","import {productionV4Enabled,productionV4CatalogActive,productionV4Postback} from './production-rich-menu.generated.mjs';");
  messaging=once(messaging,"  const v4=stageV4Enabled(env,entryMenuValidation);\n","");
  messaging=once(messaging,"  if(v4)await syncStageV4Menu(token,db,sub,provider,developerPinEnabled(env),participantTallId(env),menuOptions);\n  else await syncMenu","  await syncMenu");
  messaging=once(messaging,"return v4?syncStageV4Menu(token,db,sub,fetcher,developerPinEnabled(env),participantTallId(env),menuOptions):syncMenu","return syncMenu");
+ // Drop stage-only A48 options from production; keep V16/V17 epoch exactly.
+ messaging=once(messaging,',a48Active:stageA48CatalogActive(env,entryMenuValidation)','');
+ messaging=once(messaging,',a48Active:stageA48CatalogActive(env)','');
+ messaging=once(messaging,'stageCatalogEpoch:v4?stageCatalogEpoch(env):null','stageCatalogEpoch:v4?Number(stageV4CatalogActive(env)):null');
  messaging=messaging.replaceAll('stageV4Enabled','productionV4Enabled').replaceAll('stageV4CatalogActive','productionV4CatalogActive').replaceAll('stageV4Postback','productionV4Postback');
- if(messaging.includes('syncStageV4Menu')||messaging.includes('stage-rich-menu-v4-sync.mjs')||!messaging.includes('stageCatalogEpoch:v4?Number(productionV4CatalogActive(env)):null'))fail();
+ if(messaging.includes('syncStageV4Menu')||messaging.includes('stage-rich-menu-v4-sync.mjs')||messaging.includes('stageA48CatalogActive')||messaging.includes('a48Active:')||!messaging.includes('stageCatalogEpoch:v4?Number(productionV4CatalogActive(env)):null'))fail();
  return Object.freeze({...g,menus,messaging,v4Active:active,releaseAllowed:false,deploymentAllowed:false,publicationAllowed:false});
 }
 module.exports={prepareProductionV4Sources};
