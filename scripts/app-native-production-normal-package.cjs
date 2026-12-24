@@ -94,7 +94,8 @@ function materializeMiniappRetainBundle(options,activationAt,miniappLinkTransiti
  const v4=require('./app-native-production-menu-v4-release-policy.cjs').isV4Mode(miniappLinkTransition);
  if(!v4&&!['enable','retain'].includes(miniappLinkTransition))fail('MINIAPP_LINK_TRANSITION');
  require('./app-native-production-1121.cjs').proposedBindings(activationAt);
- const pack=buildBundle(options,true,true,activationAt,true,true,v4?miniappLinkTransition==='retain-v4':null,v4);
+ const a48=require('./app-native-production-menu-v4-release-policy.cjs').isA48Mode(miniappLinkTransition);
+ const pack=buildBundle(options,true,true,activationAt,true,true,a48?(miniappLinkTransition==='retain-a48'?'a48-active':'a48-v4'):v4?miniappLinkTransition==='retain-v4':null,v4);
  return Object.freeze({...pack,activationAt,miniappLinkTransition});
 }
 // Explicit OFFLINE V4 candidate only. No ordinary production execution caller.
@@ -156,7 +157,7 @@ function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,
  const bytes=Buffer.byteLength(source);
  if(!bytes||bytes>64*1024*1024)fail('BUNDLE_SIZE');
  if(!source.includes(closedFlag)||!source.includes('production_not_approved')||!source.includes('PRODUCTION_NOT_APPROVED'))fail('BUNDLE_FENCE');
- const main=typeof v4Candidate==='string'?'d1-staging/app-native/production-menu-a48.offline-candidate.mjs':v4Candidate!==null&&!v4Ordinary?'d1-staging/app-native/production-menu-v4.offline-candidate.mjs':miniappConnection&&!miniappRetain?miniappConnectionModuleName:activationAt!==null?entry1121ModuleName:entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
+ const main=typeof v4Candidate==='string'&&!v4Ordinary?'d1-staging/app-native/production-menu-a48.offline-candidate.mjs':v4Candidate!==null&&!v4Ordinary?'d1-staging/app-native/production-menu-v4.offline-candidate.mjs':miniappConnection&&!miniappRetain?miniappConnectionModuleName:activationAt!==null?entry1121ModuleName:entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
  return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
 module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,materializeOffline1121Bundle,materializeOfflineMiniappConnectionBundle,materializeMiniappRetainBundle,materializeProductionV4CandidateBundle,materializeProductionA48CandidateBundle,renderWorkerEntry,miniappConnectionModuleName,entry1121ModuleName,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};

@@ -69,6 +69,11 @@ const input={revision:rev,accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaa
     const dir=path.join(temp,active?'bundle':'rollbackBundle');fs.mkdirSync(dir);
     const pack=require('../scripts/app-native-production-normal-package.cjs').materializeProductionA48CandidateBundle({input,root,dir,runtimeDir:process.env.ZS_OFFLINE_RUNTIME_DIR,builtAt:'2026-12-24T01:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST},at,active);
     assert.equal(pack.main,'d1-staging/app-native/production-menu-a48.offline-candidate.mjs');assert.equal(pack.deploymentAllowed,false);assert.equal(pack.publicationAllowed,false);assert.equal(pack.a48Active,active);assert(pack.modules[pack.main].includes(active?activeMarker:rollbackMarker));assert(pack.modules[pack.main].includes('2013279512-kzr4aCR2'));assert(pack.bytes>0);
+    const pk=require('../scripts/app-native-production-normal-package.cjs'),policy=require('../scripts/app-native-production-menu-v4-release-policy.cjs'),mode=active?'retain-a48':'retain-a48-v4';
+    const connectedDir=path.join(temp,active?'connected':'connectedRollback');fs.mkdirSync(connectedDir);
+    const connected=pk.materializeMiniappRetainBundle({input,root,dir:connectedDir,runtimeDir:process.env.ZS_OFFLINE_RUNTIME_DIR,builtAt:'2026-12-24T01:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST},at,mode);
+    assert.equal(connected.main,pk.entry1121ModuleName);assert.equal(connected.miniappLinkTransition,mode);assert.equal(policy.modeFromCode(connected.modules[connected.main]),mode);assert.equal(connected.digest,pack.digest);assert.equal(connected.pdf.digest,pack.pdf.digest);assert.equal(connected.deploymentAllowed,false);
+
    }
   }
   console.log('PASS A48 production offline connection and V4 rollback, exact 145 inventory, roles, hidden, tournament, stale changes, unlinked, unknown, no remote calls');

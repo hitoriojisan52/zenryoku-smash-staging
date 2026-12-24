@@ -1252,6 +1252,11 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
     const log=await readPublicPushStageLog({fetcher,token:env.GITHUB_TOKEN,jobId:x.job});
     if(log.requestedJobId!==x.job||v4.verifyRegistration({run:rr,job:jj,record:cc,log:log.content,approved})!==true)fail('V4_REGISTRATION_EVIDENCE');
    }
+   if(!pin&&v4.isA48Mode(approvalScope.miniappLinkTransition)){
+    const x=v4.a48Registration,rr=await get('/actions/runs/'+x.run,'A48_REGISTRATION_RUN'),jj=await get('/actions/jobs/'+x.job,'A48_REGISTRATION_JOB'),cc=await get('/issues/comments/'+x.record,'A48_REGISTRATION_RECORD');
+    const log=await readPublicPushStageLog({fetcher,token:env.GITHUB_TOKEN,jobId:x.job});
+    if(log.requestedJobId!==x.job||v4.verifyA48Registration({run:rr,job:jj,record:cc,log:log.content,approved})!==true)fail('A48_REGISTRATION_EVIDENCE');
+   }
    if(v14Operation==='v16_recover'&&!pin)await verifyRetained1121Source({get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,runNumber});
    let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null,lateWitness,lateSourceRunEndedAt,retainResumeWitness;
    if(is1121ResumeOperation(v14Operation)&&!pin){

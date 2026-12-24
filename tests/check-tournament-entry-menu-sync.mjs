@@ -94,3 +94,16 @@ for(const epoch of [0,1,0]){
  assert.equal(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation,expected);
 }
 console.log('PASS production V26 epoch keeps legacy parity even for fictional high generation; A48 epoch rejected');
+
+const {default:a48Generator}=await import('../scripts/app-native-production-menu-a48-sync-candidate.cjs');
+const a48Source=a48Generator.prepareA48EpochSource(readFileSync(new URL('../d1-staging/app-native/tournament-entry-menu-sync.mjs',import.meta.url),'utf8'))
+ .replace("'./tournament-entry-notice.mjs'",JSON.stringify(new URL('../d1-staging/app-native/tournament-entry-notice.mjs',import.meta.url).href));
+const {reconcileEntryMenus:a48Prod}=await import('data:text/javascript;base64,'+Buffer.from(a48Source).toString('base64'));
+raw.exec("UPDATE app_entry_menu_sync SET generation=3000000");
+let priorA48=3000000;
+for(const epoch of [2,1,2,0,2]){
+ calls=[];const a={...args,stageCatalogEpoch:epoch};
+ assert.equal((await a48Prod(a)).processed,3);assert.equal((await a48Prod(a)).processed,1);assert.equal((await a48Prod(a)).processed,0);
+ const g=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(g>priorA48);assert.equal(Math.floor((g-1000000000000)/1000000)%3,epoch);assert.equal(calls.length,4);priorA48=g;
+}
+console.log('PASS generated production A48 epoch from real V26 parity to V4 rollback and reactivation on fictional SQLite; three users per tick; idle read-only');

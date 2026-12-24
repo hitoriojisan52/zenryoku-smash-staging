@@ -37,8 +37,10 @@ function prepareProductionA48Sources(input,read,activationAt,active){
  // Explicit opt-in to the already tested three-epoch generation family in
  // this candidate only. The original production two-parity source remains
  // untouched. A V4 rollback in this family schedules a fresh bounded pass.
- let epoch=read('d1-staging/app-native/tournament-entry-menu-sync.mjs');
- epoch=once(epoch,"import {PRODUCTION_NORMAL_RUNTIME} from './runtime-identity.mjs';","const LEGACY_TWO_EPOCH_GENERATION=false; // A48 candidate generation family only").replaceAll("PRODUCTION_NORMAL_RUNTIME","LEGACY_TWO_EPOCH_GENERATION");
+ const epoch=prepareA48EpochSource(read('d1-staging/app-native/tournament-entry-menu-sync.mjs'));
  return Object.freeze({...g,menus,messaging,a48EpochSource:epoch,a48Active:active,releaseAllowed:false,deploymentAllowed:false,publicationAllowed:false});
 }
-module.exports={prepareProductionA48Sources,activeMarker,rollbackMarker};
+function prepareA48EpochSource(source){
+ return once(source,"import {PRODUCTION_NORMAL_RUNTIME} from './runtime-identity.mjs';","const LEGACY_TWO_EPOCH_GENERATION=false; // A48 candidate generation family only").replaceAll("PRODUCTION_NORMAL_RUNTIME","LEGACY_TWO_EPOCH_GENERATION");
+}
+module.exports={prepareProductionA48Sources,prepareA48EpochSource,activeMarker,rollbackMarker};
