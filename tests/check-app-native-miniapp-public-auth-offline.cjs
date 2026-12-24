@@ -133,6 +133,17 @@ const root=path.resolve(__dirname,'..'), base=path.join(root,'d1-staging/app-nat
   assert.equal(context.status,200);assert.equal((await context.json()).data.role,'member');
   assert.equal((await api(m+'launch',{entry:'access'},creds)).status,403);
   assert.equal((await api(m+'launch',{entry:'attendance'},creds)).status,200);
+  const child='/d1-app/liff/attendance.html',focus='PR-SYN-FOCUS0001',focusQuery='practiceId='+focus;
+  const childCfg={...cfg,legacyAssets:{'attendance.html':'<body data-liff-id="">fixture attendance</body>'}};
+  const childReq=(suffix,e=liveEnv,o=childCfg,c='')=>worker(new Request(origin+child+suffix,{headers:{cookie:c}}),e,o);
+  for(const suffix of ['?'+focusQuery+'&liff.hback=2','?liff.hback=2&'+focusQuery]){
+   const anonymous=await childReq(suffix);assert.equal(anonymous.status,303);assert.equal(anonymous.headers.get('location'),'/d1-app/liff/?entry=attendance&'+focusQuery);
+   const logged=await childReq(suffix,liveEnv,childCfg,creds);assert.equal(logged.status,200);assert.match(await logged.text(),/fixture attendance/);
+   assert.equal((await childReq(suffix,{...liveEnv,ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:undefined})).status,404);
+  }
+  for(const suffix of ['?'+focusQuery+'&liff.hback=2&extra=1','?'+focusQuery+'&'+focusQuery+'&liff.hback=2','?practiceId=bad&liff.hback=2','?'+focusQuery+'&liff.hback=2&liff.hback=3'])assert.equal((await childReq(suffix,liveEnv,childCfg,creds)).status,404);
+  console.log('PASS production generated route: first LINE history marker plus practice focus, active/anonymous auth and strict malformed-query refusal');
+
   sql.exec('UPDATE members SET active=0');
   assert.equal((await api(m+'context',undefined,creds)).status,403);
   sql.exec('UPDATE members SET active=1');
