@@ -33,3 +33,23 @@ assert.equal(await run(opts,counted),'linked');assert.equal(linked,ids[14]['admi
 menus.push(v4menus[0]);before=writes;await assert.rejects(run());assert.equal(writes,before);
 menus.pop();aliases.push(v4aliases[0]);await assert.rejects(run());assert.equal(writes,before);aliases.pop();menus.push(...v4menus);aliases.push(...v4aliases);
 console.log('PASS stage-only V4 sync: identity, paired definitions, all roles, tournament states, feature fallback, existing/unknown/null, stale role/link, image/alias refusal, one POST and readback');
+// #1249: partial recognized new entries do not interrupt old V4; activation
+// is separately guarded and only a complete exact pair can receive a link.
+const {a48Catalog}=await import('../d1-staging/app-native/rich-menu-a48.mjs');
+const {stageA48CatalogActive,stageA48BridgeReady,stageCatalogEpoch}=await import('../d1-staging/app-native/stage-rich-menu-v4-sync.mjs');
+assert.equal(stageA48CatalogActive(env),false);assert.equal(stageA48BridgeReady(env),true);assert.equal(stageA48BridgeReady({...env,ZS_APP_STAGE_CRON_ENABLED:"false"}),false);assert.equal(stageA48BridgeReady({...env,APP_NATIVE_BFF_ORIGIN:"https://zenryoku-smash-app-prd.zensuma.workers.dev"}),false);assert.equal(stageCatalogEpoch(env),1);
+const cand={...opts,a48Active:true};const partial=a48Catalog({environment:'stage',full:STAGE_LIFF,tournament:false,profilePublic:true,gachaPublic:true});
+const [key,def]=Object.entries(partial.definitions)[0];const id=add(def);
+linked=ids[16]['admin-n-admin'];before=writes;assert.equal(await run(),'unchanged');assert.equal(writes,before);await assert.rejects(run(cand));assert.equal(writes,before);
+menus.pop();images.delete(id);
+for(const tournament of [false,true]){const c=a48Catalog({environment:'stage',full:STAGE_LIFF,tournament,profilePublic:true,gachaPublic:true});ids[c.version]={};for(const [k,d] of Object.entries(c.definitions))ids[c.version][k]=add(d,c.aliases[k]);}
+assert.equal(await run(cand),'linked');assert.equal(linked,ids[18]['admin-n-admin']);assert.equal(await run(cand),'unchanged');
+opened=true;assert.equal(await run(cand),'linked');assert.equal(linked,ids[19]['admin-n-admin']);
+role='member';hidden=true;assert.equal(await run(cand),'linked');assert.equal(linked,ids[19]['member-h-member-0']);
+linked=ids[17]['member-h-member-4'];assert.equal(await run(cand),'linked');assert.equal(linked,ids[19]['member-h-member-0']);
+assert.equal(await run(opts),'linked');assert.equal(linked,ids[17]['member-h-member-0']);
+linked=null;before=writes;assert.equal(await run(cand),'unlinked');assert.equal(writes,before);
+linked='richmenu-'+'f'.repeat(32);assert.equal(await run(cand),'preserved_unknown');assert.equal(writes,before);
+linked=ids[17]['member-h-member-0'];const missingA48=aliases.pop();await assert.rejects(run(cand));assert.equal(writes,before);aliases.push(missingA48);
+assert(stageV4Postback('zs-v19:admin-h-member-0'));assert(!stageV4Postback('zs-v19:admin-h-member-4'));
+console.log('PASS A48 inactive compatibility, exact paired activation, V4 rollback, no old hidden-step reachability and safe unknown/unlinked');

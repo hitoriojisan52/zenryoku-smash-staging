@@ -8,7 +8,7 @@ import {queueLastAccess} from './member-last-access.mjs';
 import {readAppNativeScheduleInquiry} from './schedule-inquiry.mjs';
 import {appNativeNowJst} from './schedule-add.mjs';
 import {menuReady,syncMenu,participantTallId} from './rich-menu.mjs';
-import {stageV4Enabled,stageV4CatalogActive,stageV4Postback,syncStageV4Menu} from './stage-rich-menu-v4-sync.mjs';
+import {stageV4Enabled,stageV4CatalogActive,stageA48CatalogActive,stageCatalogEpoch,stageV4Postback,syncStageV4Menu} from './stage-rich-menu-v4-sync.mjs';
 import {entryMenuVisible} from './tournament-entry-notice.mjs';
 import {reconcileEntryMenus,entryMenuSyncEnabled,entryMenuProviderStopUntil,entryMenuProviderAllowed,recordEntryMenuProviderStop} from './tournament-entry-menu-sync.mjs';
 import {numberNativeParticipants} from './participation-ledger.mjs';
@@ -96,7 +96,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
   let halted=false;const provider=rev4?async(u,o)=>{if(halted)throw Error('ENTRY_MENU_SYNC_STOP');const r=await fetchImpl(u,o),until=entryMenuProviderStopUntil(r,clock().getTime());if(until){halted=true;await recordEntryMenuProviderStop(db,until);throw Error('ENTRY_MENU_SYNC_STOP');}return r;}:fetchImpl;
   const token=await issueMessagingToken(env.APP_NATIVE_MESSAGING_CHANNEL_ID,env.APP_NATIVE_MESSAGING_SECRET,provider);
   const v4=stageV4Enabled(env,entryMenuValidation);
-  const menuOptions={v4Active:stageV4CatalogActive(env,entryMenuValidation),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:rev4||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryMenuVisible(env.APP_NATIVE_BFF_DB,clock()):null,requireRev4Ready:rev4};
+  const menuOptions={v4Active:stageV4CatalogActive(env,entryMenuValidation),a48Active:stageA48CatalogActive(env,entryMenuValidation),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab,entryMenuState:rev4||env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'?()=>entryMenuVisible(env.APP_NATIVE_BFF_DB,clock()):null,requireRev4Ready:rev4};
   if(v4)await syncStageV4Menu(token,db,sub,provider,developerPinEnabled(env),participantTallId(env),menuOptions);
   else await syncMenu(token,db,sub,provider,null,developerPinEnabled(env),participantTallId(env),menuOptions);
  }catch{console.warn('ZS_APP_STAGE_RICH_MENU_SYNC_NOT_CONFIRMED');}})();
@@ -106,7 +106,7 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
 // Bounded reconciliation uses the same validated bot, role and menu definitions.
 export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
  const v4=stageV4Enabled(env);
- return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,stageCatalogEpoch:v4?Number(stageV4CatalogActive(env)):null,syncUser:(token,db,sub,fetcher,state)=>{const menuOptions={v4Active:stageV4CatalogActive(env),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true};return v4?syncStageV4Menu(token,db,sub,fetcher,developerPinEnabled(env),participantTallId(env),menuOptions):syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),menuOptions);}});
+ return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,stageCatalogEpoch:v4?stageCatalogEpoch(env):null,syncUser:(token,db,sub,fetcher,state)=>{const menuOptions={v4Active:stageV4CatalogActive(env),a48Active:stageA48CatalogActive(env),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true};return v4?syncStageV4Menu(token,db,sub,fetcher,developerPinEnabled(env),participantTallId(env),menuOptions):syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),menuOptions);}});
 }
 export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
  if(!entryMenuSyncEnabled(env)||typeof waitUntil!=='function')return;

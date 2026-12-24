@@ -14,7 +14,7 @@ const input={revision:rev,accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaa
    for(const key of ['worker','auth','runtimeIdentity','tabs','messagingAlias','navigation','entryNative'])assert.equal(built[key],original[key],key);
    for(const key of ['releaseAllowed','deploymentAllowed','publicationAllowed'])assert.equal(built[key],false);
    assert.match(built.messaging,/stageCatalogEpoch:v4\?Number\(productionV4CatalogActive\(env\)\):null/);
-   assert.doesNotMatch(built.messaging,/syncStageV4Menu|stage-rich-menu-v4-sync/);
+   assert.doesNotMatch(built.messaging,/syncStageV4Menu|stage-rich-menu-v4-sync|stageA48CatalogActive|a48Active:/);
   }
   assert.throws(()=>prepareProductionV4Sources({...input,fullLiffId:'2012771887-50YzlwL5'},read,at,true));
   assert.throws(()=>prepareProductionV4Sources(input,read,at));

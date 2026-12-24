@@ -73,3 +73,24 @@ calls=[];const v4args={...args,stageCatalogEpoch:1};assert.equal((await reconcil
 const newGeneration=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(newGeneration>priorGeneration);assert.equal(Math.floor(newGeneration/1000000)%2,1);
 calls=[];const revertArgs={...args,stageCatalogEpoch:0};assert.equal((await reconcileEntryMenus(revertArgs)).processed,3);assert.equal((await reconcileEntryMenus(revertArgs)).processed,1);assert.equal((await reconcileEntryMenus(revertArgs)).processed,0);assert.equal(calls.length,4);assert(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation>newGeneration);assert.equal(Math.floor(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation/1000000)%2,0);
 await assert.rejects(reconcileEntryMenus({...args,stageCatalogEpoch:3}));console.log('PASS stage epoch migration and reversion are monotonic, bounded, and idle is read-only');
+const epochs=[2,1,0,2,1];let prev=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;
+for(const epoch of epochs){
+ const a={...args,stageCatalogEpoch:epoch};calls=[];
+ assert.equal((await reconcileEntryMenus(a)).processed,3);assert.equal((await reconcileEntryMenus(a)).processed,1);assert.equal((await reconcileEntryMenus(a)).processed,0);
+ const g=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(g>prev);assert.equal(Math.floor((g-1000000000000)/1000000)%3,epoch);assert.equal(calls.length,4);prev=g;
+}
+console.log('PASS A48 stage epoch family monotonic transitions, V4/legacy fallback, 3-user limit and idle');
+// The production build must keep its ORIGINAL two-parity epoch even when a
+// fictional generation is large enough to fall in the stage A48 range.
+const prodSource=readFileSync(new URL('../d1-staging/app-native/tournament-entry-menu-sync.mjs',import.meta.url),'utf8')
+ .replace("'./tournament-entry-notice.mjs'",JSON.stringify(new URL('../d1-staging/app-native/tournament-entry-notice.mjs',import.meta.url).href))
+ .replace("'./runtime-identity.mjs'","'data:text/javascript,export const PRODUCTION_NORMAL_RUNTIME=true;'");
+const {reconcileEntryMenus:prod}=await import('data:text/javascript;base64,'+Buffer.from(prodSource).toString('base64'));
+await assert.rejects(prod({...args,stageCatalogEpoch:2}));
+for(const epoch of [0,1,0]){
+ const before=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;
+ const expected=Math.floor(before/1000000)%2!==epoch?(Math.floor(before/1000000)+1)*1000000:before;
+ const a={...args,stageCatalogEpoch:epoch};await prod(a);await prod(a);assert.equal((await prod(a)).processed,0);
+ assert.equal(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation,expected);
+}
+console.log('PASS production V26 epoch keeps legacy parity even for fictional high generation; A48 epoch rejected');

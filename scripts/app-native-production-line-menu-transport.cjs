@@ -34,8 +34,15 @@ async function createStageV4RecoveryTransport({full,profilePublic,gachaPublic,fe
  if(recovery.diagnostic!==undefined&&(typeof recovery.diagnostic!=='function'||!Buffer.isBuffer(recovery.reference)||recovery.reference.length>1000000||require('node:crypto').createHash('sha256').update(recovery.reference).digest('hex')!==recovery.digest))fail();
  return createLineMenuTransportFor({fetcher,token,entries,recovery:Object.freeze({...recovery})},16,true);
 }
+// #1249 stage-only offline transport. Catalog definitions are not caller input.
+async function createOfflineStageA48Transport({full,tournament,fetcher,token}={}){
+ if(full!=='2012771887-50YzlwL5'||typeof tournament!=='boolean')fail();
+ const {a48Catalog}=await import('../d1-staging/app-native/rich-menu-a48.mjs');
+ const c=a48Catalog({environment:'stage',full,tournament,profilePublic:true,gachaPublic:true});
+ return createLineMenuTransportFor({fetcher,token,entries:Object.entries(c.definitions).map(([key,definition])=>({definition,alias:c.aliases[key]}))},c.version,true);
+}
 function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,allowDefaultUnobservable=false,recovery=null}={},version,v4=false){
- const rev4=version!==12,maxMenus=rev4?24:MAX_MENUS,maxPosts=rev4?72:MAX_POSTS;
+ const rev4=version!==12,a48=v4&&[18,19].includes(version),maxMenus=a48?12:rev4?24:MAX_MENUS,maxPosts=a48?36:rev4?72:MAX_POSTS,maxCalls=a48?72:MAX_CALLS;
  if(rev4&&(inspectOnly||allowDefaultUnobservable))fail();
  if(typeof inspectOnly!=='boolean'||typeof allowDefaultUnobservable!=='boolean'||inspectOnly&&allowDefaultUnobservable||typeof fetcher!=='function'||typeof token!=='string'||!/^\S{30,500}$/.test(token)||!Array.isArray(entries)||entries.length!==maxMenus)fail();
  const byName=new Map(),byAlias=new Map(),created=new Map(),prior=new Map(),readable=new Set(),sent=new Set();
@@ -43,7 +50,7 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
  if(rev4&&!v4)for(const [role,available] of [['member',['member']],['manager',['member','manager']],['admin',['member','manager','admin']]])for(const h of ['h','n'])for(const tab of available)for(let step=0;step<(h==='h'&&tab==='member'?5:1);step++)keys.add(role+'-'+h+'-'+tab+(tab==='member'?'-'+step:''));
  if(rev4&&!v4&&keys.size!==maxMenus)fail();
  for(const e of entries){
-  if(!e||typeof e.alias!=='string'||!(v4?/^zs-(?:prd-)?v(?:16|17)-(?:00|10|11)-[a-z0-9_-]+$/.test(e.alias)&&e.alias.length<=32:/^zs-prd-[a-z0-9_-]{1,25}$/.test(e.alias))||typeof e.definition?.name!=='string'||(!v4&&(rev4?!keys.has(e.definition.name.slice(('ZS-D1-PRD-v'+version+'-').length))||!e.definition.name.startsWith('ZS-D1-PRD-v'+version+'-')||e.alias!=='zs-prd-v'+version+'-'+e.definition.name.slice(('ZS-D1-PRD-v'+version+'-').length):!/^ZS-D1-PRD-(?:v12-.+|sky-registration)$/.test(e.definition.name)))||byName.has(e.definition.name)||byAlias.has(e.alias))fail();
+  if(!e||typeof e.alias!=='string'||!(v4?(a48?/^zs-v(?:18|19)-11-[a-z0-9_-]+$/.test(e.alias):/^zs-(?:prd-)?v(?:16|17)-(?:00|10|11)-[a-z0-9_-]+$/.test(e.alias))&&e.alias.length<=32:/^zs-prd-[a-z0-9_-]{1,25}$/.test(e.alias))||typeof e.definition?.name!=='string'||(!v4&&(rev4?!keys.has(e.definition.name.slice(('ZS-D1-PRD-v'+version+'-').length))||!e.definition.name.startsWith('ZS-D1-PRD-v'+version+'-')||e.alias!=='zs-prd-v'+version+'-'+e.definition.name.slice(('ZS-D1-PRD-v'+version+'-').length):!/^ZS-D1-PRD-(?:v12-.+|sky-registration)$/.test(e.definition.name)))||byName.has(e.definition.name)||byAlias.has(e.alias))fail();
   const v=Object.freeze({name:e.definition.name,alias:e.alias,body:json(e.definition)});
   byName.set(v.name,v);byAlias.set(v.alias,v);
  }
@@ -52,7 +59,7 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
   if(terminal||busy){terminal=true;fail()}
   busy=true;
   try{
-   if(++calls>MAX_CALLS||typeof url!=='string'||o.redirect!=='manual'||o.headers?.authorization!=='Bearer '+token||!['GET','POST'].includes(o.method))fail();
+   if(++calls>maxCalls||typeof url!=='string'||o.redirect!=='manual'||o.headers?.authorization!=='Bearer '+token||!['GET','POST'].includes(o.method))fail();
    const isGet=o.method==='GET',isData=url.startsWith(DATA+'/'),prefix=isData?DATA:API;
    if(!url.startsWith(prefix+'/'))fail();
    const p=url.slice(prefix.length),image=/^\/richmenu\/(richmenu-[a-f0-9]{32})\/content$/.exec(p);
@@ -142,4 +149,4 @@ function createLineMenuTransportFor({fetcher,token,entries,inspectOnly=false,all
   }catch{terminal=true;fail()}finally{busy=false}
  };
 }
-module.exports={createLineMenuTransport,createOfflineEntryMenuTransport,createOfflineV4MenuTransport,createStageV4RecoveryTransport,MAX_CALLS,MAX_POSTS};
+module.exports={createLineMenuTransport,createOfflineEntryMenuTransport,createOfflineV4MenuTransport,createStageV4RecoveryTransport,createOfflineStageA48Transport,MAX_CALLS,MAX_POSTS};
