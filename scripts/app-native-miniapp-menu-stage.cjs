@@ -33,8 +33,10 @@ const installReturn=String.raw`;(function(w){'use strict';
  const attendance='/d1-app/liff/attendance.html',profile='/d1-app/liff/my-smash.html',gacha='/d1-app/liff/my-smash-gacha.html';
  function route(u=w.location){
   const params=u.search.slice(1).split('&'),h=params.filter(p=>/^liff\.hback=[0-9]{1,3}$/.test(p));
-  if(h.length!==1||params.includes(''))return u.pathname+u.search;
-  const rest=params.filter(p=>p!==h[0]).join('&');return u.pathname+(rest?'?'+rest:'');
+  if(params.includes('')||h.length>1)return u.pathname+u.search;
+  let rest=params.filter(p=>p!==h[0]);
+  if(u.pathname===attendance&&rest.length===1&&/^practiceId=PR-[A-Za-z0-9_-]{8,96}$/.test(rest[0]))rest=[];
+  return u.pathname+(rest.length?'?'+rest.join('&'):'');
  }
  function marker(){try{return JSON.parse(w.sessionStorage.getItem(key)||'null');}catch{return null;}}
  function referrer(){
@@ -56,7 +58,13 @@ const installReturn=String.raw`;(function(w){'use strict';
   // A fresh, same-tab launch record authorizes only these exact two child routes.
   const recent=(target===attendance||target===profile)&&m?.source===home&&
    Number.isFinite(m.openedAt)&&m.openedAt<=now&&now-m.openedAt<=30000;
-  return !!(m?.target===target&&m.until>now&&(w.history.state?.zsMiniAppTarget===target||referrer()===home||recent));
+  const focus=typeof m?.practiceId==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(m.practiceId)?m.practiceId:'';
+  const authReturn=target===attendance&&m?.source===home&&focus&&w.location.search.slice(1).split('&').includes('practiceId='+focus);
+  // Both stage and production documents may suppress referrers. Only the
+  // identical presentation-only practice focus plus the same-tab launch marker
+  // can restore this return path beyond the short first-launch window.
+  const matchingAuth=authReturn&&(!referrer()||referrer()==='/d1-app/liff/?entry=attendance&practiceId='+focus);
+  return !!(m?.target===target&&m.until>now&&(w.history.state?.zsMiniAppTarget===target||referrer()===home||recent||matchingAuth));
  }
  try{
   const back=returnedToProfile(),target=route(),m=marker(),within=nested();
@@ -65,12 +73,6 @@ const installReturn=String.raw`;(function(w){'use strict';
   }
  }catch{}
  w.SMMiniMenuActive=active;
- w.SMMiniTakePractice=()=>{
-  if(route()!==attendance||!active())return '';
-  const m=marker(),id=m?.practiceId;
-  if(typeof id!=='string'||!id||id.length>200)return '';
-  try{delete m.practiceId;w.sessionStorage.setItem(key,JSON.stringify(m));return id;}catch{return '';}
- };
  w.SMMiniMenuReturn=()=>{
   if(nested()){
    try{w.sessionStorage.setItem(backKey,JSON.stringify({target:profile,until:Date.now()+8000}));}catch{}
@@ -107,15 +109,6 @@ function stageMenuLegacy(assets){
   const source=assets[name];
   if(typeof source!=='string'||source.split(anchor).length!==2)throw Error('Mini App close hook mismatch: '+name);
   result[name]=source.replace(anchor,name==='d1-my-smash-gacha.js'?'window.SMMiniMenuClose();':h+anchor)+'\n'+installReturn;
-  if(name==='d1-attendance.js'){
-   const reset="auth.hidden=true;selected='';drafts.clear();render();";
-   if(result[name].split(reset).length!==2)throw Error('Mini App attendance focus hook mismatch');
-   result[name]=result[name].replace(reset,reset+
-    "\n  const wanted=window.SMMiniTakePractice?.();if(wanted&&ids.has(wanted)){select(wanted,true);openCard?.scrollIntoView?.({block:'nearest'});}");
-   const select="function select(id){\n  if(busy||closed||uncertain||calendarMode)return;";
-   if(result[name].split(select).length!==2)throw Error('Mini App attendance select hook mismatch');
-   result[name]=result[name].replace(select,"function select(id,initial=false){\n  if((busy&&!initial)||closed||uncertain||calendarMode)return;");
-  }
   changed.set(name,createHash('sha256').update(result[name]).digest('hex'));
  }
  // Reuse the exact two menu drawings at the existing heading dimensions.

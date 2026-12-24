@@ -14,7 +14,7 @@ const script=String.raw`
    const range=document.createRange();range.selectNodeContents(q('.brand-name'));
    const title=range.getBoundingClientRect(),sub=box('.brand-sub'),button=box('#closeApp'),mark=box('img');
    check(logo.complete&&logo.naturalWidth>0,'logo loads');
-   check(q('.brand-name').textContent==='全力☆スマッシュ'&&q('.brand-sub').textContent==='総合メニュー'&&q('#closeApp').textContent==='✕ 閉じる','V4 labels; brand and close preserved');
+   check(q('.brand-name').textContent==='全力☆スマッシュ アプリ'&&q('.brand-sub').textContent==='総合メニュー'&&q('#closeApp').textContent==='✕ 閉じる','V4 labels; brand and close preserved');
    check([title,sub,button,mark].every(r=>r.width>0&&r.left>=0&&r.right<=innerWidth+1),'content fits viewport');
    check(mark.right<=title.left+1&&Math.max(title.right,sub.right)<=button.left+1,'title, logo and close do not overlap');
    check(document.documentElement.scrollWidth<=innerWidth+1,'no horizontal scroll');
@@ -58,5 +58,6 @@ const html=menu['miniapp-menu.html'].replace(/<link\b[^>]*>|<script\b[^>]*><\/sc
   const file=path.join(dir,'header.html');fs.writeFileSync(file,html);
   for(const width of [320,360,390,680])await fixture({bin,file,width,height:760,profile:path.join(dir,'chrome-'+width),resultId:'result',expected:'D_HEADER_PASS'});
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+ await require('./check-rich-menu-a48-browser.cjs')();
  console.log('Mini App D header: exact deployed markup and stylesheet, widths 320/360/390/680 PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

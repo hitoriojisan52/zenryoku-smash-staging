@@ -60,20 +60,19 @@ assert.match(stage['my-smash-gacha.html'],/d1-my-smash\.css\?v=[a-f0-9]{64}/);
 assert.doesNotMatch(stage['d1-my-smash-gacha.js'],/window\.location\.replace\('\/d1-app\/liff\/my-smash\.html'\)/);
 console.log('Stage close: direct menu, nested profile, back chain, reload, invalid/external entry, native close and exact header assets PASS');
 
-const attendance='/d1-app/liff/attendance.html';
-for(const target of [attendance,profile]){
- const page=pathBrowser({path:target,search:'?liff.hback=2',rootTarget:target,launch:{source:home,openedAt:Date.now(),practiceId:'synthetic-practice'}});
- assert.equal(page.w.SMMiniTakePractice(),target===attendance?'synthetic-practice':'');
- assert.equal(page.w.SMMiniTakePractice(),'');
- assert.equal(page.w.SMMiniMenuReturn(),true);
- assert.deepEqual(page.replaced,[home]);
+const attendance='/d1-app/liff/attendance.html',focus='PR-SYNTHETIC01';
+for(const search of ['?practiceId='+focus,'?liff.hback=2&practiceId='+focus]){
+ const page=pathBrowser({path:attendance,search,rootTarget:attendance,launch:{source:home,openedAt:Date.now(),practiceId:focus}});
+ assert.equal(page.w.SMMiniMenuReturn(),true);assert.deepEqual(page.replaced,[home]);
 }
-for(const launch of [{source:home,openedAt:Date.now()-31000},{source:'https://external.example',openedAt:Date.now()}]){
- const direct=pathBrowser({path:attendance,rootTarget:attendance,launch});
- assert.equal(direct.w.SMMiniTakePractice(),'');assert.equal(direct.w.SMMiniMenuReturn(),false);
+const reauth=pathBrowser({path:attendance,search:'?practiceId='+focus,ref:'/d1-app/liff/?entry=attendance&practiceId='+focus,rootTarget:attendance,launch:{source:home,openedAt:Date.now()-31000,practiceId:focus}});
+assert.equal(reauth.w.SMMiniMenuReturn(),true);
+for(const search of ['','?practiceId='+focus+'x','?practiceId='+focus+'&other=1']){
+ const ordinary=pathBrowser({path:attendance,search,ref:'/d1-app/liff/?entry=attendance&practiceId='+focus,rootTarget:attendance,launch:{source:home,openedAt:Date.now()-31000,practiceId:focus}});
+ assert.equal(ordinary.w.SMMiniMenuReturn(),false);
 }
-assert.match(stage['d1-attendance.js'],/const wanted=window\.SMMiniTakePractice\?\.\(\);if\(wanted&&ids\.has\(wanted\)\)/);
-assert.doesNotMatch(built['d1-attendance.js'],/SMMiniTakePractice/);
+assert.match(stage['d1-attendance.js'],/initialRead&&ids\.has\(focus\)/);
+assert.doesNotMatch(stage['d1-attendance.js'],/SMMiniTakePractice/);
 async function scheduleDom(html,script,{role='admin',pending=false,parking=null,confirmParking=false}={}){
  class E{
   constructor(tag=''){this.tag=tag;this.attrs={};this.children=[];this.dataset={};this.value='';this.events={};this.open=false;this.style={};this.classList={add(){}};}

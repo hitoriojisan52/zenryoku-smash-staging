@@ -556,6 +556,12 @@ const os=require('node:os');
  assert.equal(await runEntry(me,'?entry=registration'),'/d1-app/liff/registration.html');
  assert.equal(await runEntry(me,'?entry=match'),'/d1-app/liff/match-view.html');assert.equal(await runEntry(me,'?entry=matchManage'),'/d1-app/liff/match.html?from=line');assert.equal(await runEntry(me,'?liff.state='+encodeURIComponent('?entry=matchManage')),'/d1-app/liff/match.html?from=line');assert.equal(await runEntry(me,'?entry=matchManageMenu'),'/d1-app/liff/match.html');
  assert.equal(await runEntry(me,'?entry=attendance'),'/d1-app/liff/attendance.html');
+ const focus='PR-LIFF-0000001',focused='/d1-app/liff/attendance.html?practiceId='+focus;
+ assert.equal(await runEntry(me,'?entry=attendance&practiceId='+focus),focused);
+ assert.equal(await runEntry(me,'?liff.state='+encodeURIComponent('?entry=attendance&practiceId='+focus)),focused);
+ for(const q of ['?entry=attendance&practiceId=bad','?entry=attendance&practiceId='+focus+'&practiceId='+focus])assert.equal(await runEntry(me,q),'/d1-app/liff/attendance.html');
+ assert.equal(await runEntry(le,'?entry=attendance&practiceId='+focus),'/d1-app/liff/live.html');
+
  for(const key of ['cash','ledger','participantManage','reimbursement','tournament','adminManagement','dutyManagement'])assert.equal(await runEntry(me,'?entry='+key),'/d1-app/liff/live.html?screen='+key);
  assert.equal(await runEntry(me,'?entry=visitor'),'/d1-app/liff/visitor.html');
  assert.equal(await runEntry(me,'?entry=visitorAdmin'),'/d1-app/liff/visitor-admin.html');
@@ -624,8 +630,13 @@ const os=require('node:os');
  const applicantInfo=await session(applicant,me);assert.equal(applicantInfo.active,false);
  const ph=headers(applicant,applicantInfo.csrfToken);
  const attendancePage='/d1-app/liff/attendance.html',attendanceAssets={'attendance.html':'<body data-liff-id="">standalone attendance</body>'};
- const attendancePageReq=(head={})=>worker(new Request(origin+attendancePage,{headers:head}),me,{clock:()=>now,legacyAssets:attendanceAssets});
+ const attendancePageReq=(head={},query='')=>worker(new Request(origin+attendancePage+query,{headers:head}),me,{clock:()=>now,legacyAssets:attendanceAssets});
  assert.equal((await attendancePageReq()).headers.get('location'),'/d1-app/liff/?entry=attendance');
+ assert.equal((await attendancePageReq({},'?practiceId='+focus)).headers.get('location'),'/d1-app/liff/?entry=attendance&practiceId='+focus);
+ assert.equal((await attendancePageReq(ph,'?practiceId='+focus)).headers.get('location'),'/d1-app/liff/registration.html');
+ assert.equal((await attendancePageReq({},'?practiceId=bad')).status,404);
+ assert.equal((await attendancePageReq({},'?practiceId='+focus+'&extra=1')).status,404);
+
  assert.equal((await attendancePageReq(ph)).headers.get('location'),'/d1-app/liff/registration.html');
  const visitorPageReq=(head={})=>worker(new Request(origin+'/d1-app/liff/visitor.html',{headers:head}),me,{clock:()=>now,legacyAssets:{'visitor.html':'<body data-liff-id="">standalone visitor</body>'}});
  assert.equal((await visitorPageReq()).headers.get('location'),'/d1-app/liff/?entry=visitor');

@@ -203,3 +203,7 @@ body[data-sky-theme] #app .menu-header{min-height:66px;padding-block:6px 7px}
  #app #smashContent .smash-next-date strong{font-size:15px}#app #smashContent .smash-next-date>span{font-size:12px}
  #app #smashContent .v8-next-details .attendance-calendar-link{font-size:10px;padding-inline:3px}
 }
+
+/* #1249: Web brand may wrap only at the application suffix; preserve the approved theme. */
+body[data-sky-theme] .menu-header .brand-name{white-space:normal;overflow-wrap:normal}
+body[data-sky-theme] .menu-header .brand-name .brand-app,.menu-header .brand-name .brand-core{white-space:nowrap;display:inline-block}

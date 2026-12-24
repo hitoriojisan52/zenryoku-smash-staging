@@ -33,12 +33,6 @@ function candidateChildAssets(assets){
  const out={...assets},changed=new Map();
  for(const [name,anchor] of Object.entries(terminal)){
   let js=replace(assets[name],anchor,'if(window.SMMiniMenuReturn?.())return;'+anchor);
-  if(name==='d1-attendance.js'){
-   const reset="auth.hidden=true;selected='';drafts.clear();render();";
-   js=replace(js,reset,reset+"\n  const wanted=window.SMMiniTakePractice?.();if(wanted&&ids.has(wanted)){select(wanted,true);openCard?.scrollIntoView?.({block:'nearest'});}");
-   const select="function select(id){\n  if(busy||closed||uncertain||calendarMode)return;";
-   js=replace(js,select,"function select(id,initial=false){\n  if((busy&&!initial)||closed||uncertain||calendarMode)return;");
-  }
   out[name]=js+'\n'+installReturn;
   changed.set(name,hash(out[name]));
  }
