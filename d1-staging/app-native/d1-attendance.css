@@ -51,7 +51,7 @@
 /* Keep the intentionally larger attendance choices/form controls and special
  * gacha interactions. Shared headers and ordinary My Smash controls inherit
  * the common compact stage-ui minimum, not the attendance form override. */
-.stage-ui .attendance-shell:where(:not(.smash-shell)) button:where(:not(.attendance-header button,.attendance-name-row button,.attendance-summary-heading button,.attendance-calendar-months button,.attendance-calendar-final-row button,.attendance-calendar-dialog button)),
+.stage-ui .attendance-shell:where(:not(.smash-shell)) button:where(:not(.attendance-header button,.attendance-name-row button,.attendance-summary-heading button,.attendance-calendar-months button,.attendance-calendar-final-row button)),
 .stage-ui .smash-shell :is(#smashDraw,#smashOwnerOn,.smash-reveal button,.smash-exchange-row button){min-height:44px!important}
 .stage-ui .attendance-shell button.attendance-choice{min-height:76px!important}
 .stage-ui .attendance-shell #attendanceMemo{height:46px!important;min-height:46px!important}
@@ -84,21 +84,13 @@ body[data-sky-theme] .attendance-header .attendance-header-actions{flex-wrap:now
 /* Calendar navigation is a compact button on the existing last row. */
 .attendance-calendar-final-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 8px;min-width:0}
 .attendance-calendar-final-row .attendance-detail{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.stage-ui .attendance-shell button.attendance-calendar-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:30px;padding:3px 7px;border:1px solid #aac8dc;border-radius:8px;background:#eaf8ff;color:var(--sky-blue,#1565a8);font-size:12px;font-weight:700;line-height:1.35;text-decoration:none;white-space:nowrap}
-.stage-ui .attendance-shell button.attendance-calendar-link:focus-visible{outline:3px solid var(--ui-blue,#1976d2);outline-offset:2px}
-.stage-ui .attendance-shell button.attendance-calendar-link:active{background:#d6edfc}
-@media(max-width:340px){.attendance-calendar-final-row{column-gap:5px}.stage-ui .attendance-shell button.attendance-calendar-link{font-size:11px;padding-inline:5px}}
+.stage-ui .attendance-shell a.attendance-calendar-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:30px;padding:3px 7px;border:1px solid #aac8dc;border-radius:8px;background:#eaf8ff;color:var(--sky-blue,#1565a8);font-size:12px;font-weight:700;line-height:1.35;text-decoration:none;white-space:nowrap}
+.stage-ui .attendance-shell a.attendance-calendar-link:focus-visible{outline:3px solid var(--ui-blue,#1976d2);outline-offset:2px}
+.stage-ui .attendance-shell a.attendance-calendar-link:active{background:#d6edfc}
+.stage-ui .attendance-shell a.attendance-calendar-link[aria-disabled="true"]{opacity:.5;cursor:default}
+@media(max-width:340px){.attendance-calendar-final-row{column-gap:5px}.stage-ui .attendance-shell a.attendance-calendar-link{font-size:11px;padding-inline:5px}}
 
-.attendance-calendar-dialog [hidden]{display:none!important}
-.stage-ui .attendance-shell button.attendance-calendar-link{width:auto;margin:0;min-height:30px!important;max-width:100%}
-.stage-ui .attendance-calendar-dialog{box-sizing:border-box;width:calc(100% - 24px);max-width:390px;max-height:calc(100dvh - 32px);overflow:auto;padding:12px}
-.attendance-calendar-dialog::backdrop{background:#172c4670}
-.attendance-calendar-dialog h2{font-size:16px;margin:0;min-width:0;overflow-wrap:anywhere}
-.attendance-calendar-dialog .stage-dialog-toolbar{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:9px}
-.attendance-calendar-dialog .stage-dialog-toolbar-actions{flex:none}
-.attendance-calendar-dialog .stage-dialog-toolbar-actions button{white-space:nowrap;width:auto;margin:0}
-.attendance-calendar-event{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px;background:#eaf8ff;border-radius:8px;font-size:14px;margin:8px 0}
-.stage-ui .attendance-calendar-dialog #attendanceCalendarFallback{display:block;box-sizing:border-box;text-align:center;white-space:normal;overflow-wrap:anywhere;margin:5px 0 0}
+.stage-ui .attendance-shell a.attendance-calendar-link{width:auto;margin:0;min-height:30px!important;max-width:100%}
 
 .attendance-parking{min-width:0;margin:0;padding:6px;border:1px solid var(--sky-border,#b9ddeb);border-radius:8px}
 .attendance-parking[hidden],.attendance-parking [hidden]{display:none!important}
