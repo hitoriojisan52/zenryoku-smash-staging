@@ -30,6 +30,8 @@ on:
       - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-normal-package.cjs'
       - 'scripts/app-native-production-menu-v4-sync-candidate.cjs'
+      - 'scripts/app-native-production-menu-v4-release-policy.cjs'
+      - 'tests/check-production-menu-v4-release-policy.cjs'
       - 'tests/check-production-v4-sync-candidate.cjs'
       - 'scripts/app-native-production-receipt.cjs'
       - 'scripts/app-native-production-receipt-connect.cjs'
@@ -99,6 +101,7 @@ jobs:
           node tests/check-app-native-production-parking-release-catalog.cjs
           node tests/check-app-native-production-normal-deployment.cjs
           node tests/check-app-native-production-normal-execution.cjs
+          node tests/check-production-menu-v4-release-policy.cjs
           node tests/check-app-native-production-initialization-preflight.cjs
           node tests/check-app-native-production-last-access-schema.cjs
           node scripts/shared-quota-continuity.cjs --self-test

@@ -647,6 +647,23 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  assert.deepEqual(pub.prepareOffline1121RetainPreflight(miniRetain).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
  assert.throws(()=>pub.prepareOffline1121RetainUpload({...miniRetain,pins:{...miniRetain.pins,miniappLinkTransition:undefined},pack:{...miniRetain.pack,miniappLinkTransition:undefined}}),/MINIAPP_LINK/);
  console.log('#1170 miniapp scoped enable/retain, immutable rollback and unauthorized/wrong flag rejection PASS');
+ // #1221: an already V4-enabled synthetic predecessor must not silently
+ // return to a legacy-only package. The normal upload proof changes only rev.
+ const v4Policy=require('../scripts/app-native-production-menu-v4-release-policy.cjs');
+ const v4PriorCode=retainCode+'\n// '+v4Policy.activeMarker, v4PriorDigest=hash(v4PriorCode);
+ const v4Old={...miniCreatedVersion,id:vId(26),number:26,annotations:{'workers/tag':'zs-entry-offline-'+hash(v4PriorDigest+'\n'+miniRetain.pack.pdf.digest+'\n'+hash(JSON.stringify(canonical(miniBindings)))).slice(0,40)},modules:miniCreatedVersion.modules.map(m=>({...m,content_base64:Buffer.from(v4PriorCode).toString('base64')}))};
+ const v4History=[di(26,retainDeployAt,926),...Array.from({length:23},(_,i)=>di(25-i,retainStart-10000-i*1000))],v4Versions=vi(Array.from({length:25},(_,i)=>26-i));
+ const v4Before={...miniAfter,version:v4Old,activeVersion:v4Old,versions:v4Versions,deployments:deps(v4History)};
+ const v4Next=nextCode+'\n// '+v4Policy.activeMarker;
+ const v4Pack={...miniRetain.pack,modules:{[module1121]:v4Next},bytes:Buffer.byteLength(v4Next),digest:hash(v4Next),miniappLinkTransition:'retain-v4'};
+ const v4Args={...miniRetain,before:v4Before,pack:v4Pack,pins:{...miniRetain.pins,activeNumber:26,versionCount:25,deploymentCount:24,packageDigest:v4PriorDigest,activeVersionHash:hash('zs-prod-version-v1\n'+v4Old.id),activeDeploymentHash:hash('zs-prod-deployment-v1\n'+v4History[0].id),miniappLinkTransition:'retain-v4'}};
+ assert.deepEqual(pub.prepareOffline1121RetainPreflight(v4Args).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
+ assert(pub.prepareOffline1121RetainUpload(v4Args).form instanceof FormData);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...v4Args,pack:miniRetain.pack,pins:{...v4Args.pins,miniappLinkTransition:'retain'}}),/PRODUCTION_V4_RELEASE_SCOPE/);
+ const v4Off=v4Next.replace(v4Policy.activeMarker,v4Policy.legacyMarker);
+ assert.deepEqual(pub.prepareOffline1121RetainPreflight({...v4Args,pack:{...v4Pack,miniappLinkTransition:'retain-v4-legacy',modules:{[module1121]:v4Off},bytes:Buffer.byteLength(v4Off),digest:hash(v4Off)},pins:{...v4Args.pins,miniappLinkTransition:'retain-v4-legacy'}}).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
+ console.log('#1221 V4 retained deployment preflight/upload and explicit rollback package, silent downgrade rejected PASS');
+
  // A known acknowledged upload must be read back and activated only once,
  // without another version upload. Preserve the exact publication binding.
  const miniResumeAt=retainDeployAt+100000,miniResumeDeployedAt=miniResumeAt+1000;

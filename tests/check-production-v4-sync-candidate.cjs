@@ -61,7 +61,13 @@ const input={revision:rev,accountId:'b'.repeat(32),databaseId:'aaaaaaaa-aaaa-aaa
    assert.equal(pack.main,'d1-staging/app-native/production-menu-v4.offline-candidate.mjs');
    assert.equal(pack.deploymentAllowed,false);assert.equal(pack.publicationAllowed,false);assert.equal(pack.v4Active,true);
    assert(pack.modules[pack.main].includes('2013279512-kzr4aCR2'));assert(pack.bytes>0);
-   console.log('PASS V4 actual Wrangler dry-run package with isolated offline module name');
+   const policy=require('../scripts/app-native-production-menu-v4-release-policy.cjs'),pk=require('../scripts/app-native-production-normal-package.cjs');
+   assert.equal(policy.modeFromCode(pack.modules[pack.main]),'retain-v4');
+   const dir2=path.join(temp,'connected');fs.mkdirSync(dir2);
+   const connected=pk.materializeMiniappRetainBundle({input,root,dir:dir2,runtimeDir:process.env.ZS_OFFLINE_RUNTIME_DIR,builtAt:'2026-12-24T01:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST},at,'retain-v4');
+   assert.equal(connected.main,pk.entry1121ModuleName);assert.equal(connected.miniappLinkTransition,'retain-v4');assert.equal(policy.modeFromCode(connected.modules[connected.main]),'retain-v4');
+   assert.equal(connected.digest,pack.digest);assert.equal(connected.pdf.digest,pack.pdf.digest);assert.equal(connected.deploymentAllowed,false);
+   console.log('PASS explicit V4 actual Wrangler dry-run package and existing module identity byte-equivalent');
   }
   console.log('PASS production candidate: actual generated menu, role/tournament transitions, exact catalog/production link, disabled flags, rollback, unknown/unlinked users, stale link/state, missing alias/image, unknown ACK readback, no real external calls');
  }finally{fs.rmSync(temp,{recursive:true,force:true})}
