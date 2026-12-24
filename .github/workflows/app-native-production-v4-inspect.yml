@@ -1,0 +1,73 @@
+name: Production V4 LINE inventory inspection (read only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/app-native-production-v4-inspect.yml'
+      - 'scripts/app-native-production-v4-*.cjs'
+      - 'scripts/app-native-rich-menu-v4-publication.cjs'
+      - 'tests/check-app-native-production-v4-*.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      permit_record:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/v4-pixels"
+          "$RUNNER_TEMP/v4-pixels/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          export ZS_NR_ART_PYTHON="$RUNNER_TEMP/v4-pixels/bin/python"
+          node tests/check-app-native-production-v4-inspect.cjs
+          node tests/check-rich-menu-v4-registration.cjs
+          node tests/check-rich-menu-v4-publication.mjs
+  inspect:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    environment: app-native-business-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only current LINE inventory, no menu mutation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_MESSAGING_SECRET: ${{ secrets.ZS_APP_PROD_MESSAGING_SECRET }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+        run: node scripts/app-native-production-v4-inspect.cjs
