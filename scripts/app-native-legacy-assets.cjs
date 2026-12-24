@@ -491,6 +491,21 @@ const dutyTodoUiEdits=[["function syncPaymentControls(){","function syncPaymentC
   "let result;try{result=await uploadReceipt_(file,target);}catch(e){if(!S.actor?.receiptOptionalAvailable){if(['D1_OPERATION_UNKNOWN','OPERATION_UNKNOWN','OPERATION_UNCONFIRMED','result_unknown','REQUEST_TIMEOUT'].includes(e?.code)||e?.name==='TimeoutError'){S.todoReceiptUncertain=S.practiceId;syncPaymentControls();}throw e;}"
  ]
 ]];
+// #1249 native-only collection layout. Keep the ordered edits reversible.
+const collection1249UiEdits=[
+ ["$('list').replaceChildren(notice);","$('collectionRows').replaceChildren(notice);"],
+ ["$('list').replaceChildren();","$('collectionRows').replaceChildren();"],
+ [" const list=$('list');if(!list)return;\n // All red"," const list=$('list'),rows=$('collectionRows');if(!list||!rows)return;\n // All red"],
+ [" list.replaceChildren();\n for(const id of ['reimbursementBtn'"," rows.replaceChildren();\n for(const id of ['reimbursementBtn'"],
+ ["const list=$('list'),pos=list.scrollTop;list.replaceChildren();","const list=$('list'),rows=$('collectionRows'),pos=list.scrollTop;rows.replaceChildren();\n const digits=participants.reduce((n,p)=>Math.max(n,p.number?String(p.number).length:0),0);list.style.setProperty('--roster-number-width',digits?'calc('+digits+'ch + 0.7ch)':'0px');list.style.setProperty('--roster-number-gap',digits?'4px':'0px');"],
+ ["card.append(info,wrapper);list.append(card);setupLongPress(cat,p);","card.append(info,wrapper);rows.append(card);setupLongPress(cat,p);"],
+ ["nameRow.className='name-row';\n   const name=document.createElement('span');name.className='name';name.textContent=(p.number ? (p.number+'. ') : '')+M.normalizeName(p.name);","nameRow.className='name-row participant-card-person';\n   const number=document.createElement('span');number.className='participant-card-number';number.textContent=p.number?p.number+'.':'';const name=document.createElement('span');name.className='name participant-card-name';name.textContent=M.normalizeName(p.name);"],
+ ["cat.className='type long-press-type';","cat.className='type long-press-type participant-card-category';"],
+ ["amt.className='amount';","amt.className='amount participation-fee';"],
+ ["nameGroup.className='collection-name-group';","nameGroup.className='participant-card-name-group';"],
+ ["nameGroup.append(name,kana);\n   nameRow.append(nameGroup,cat,amt);info.append(nameRow);","const categoryItem=document.createElement('span');categoryItem.className='participation-category-stack';categoryItem.append(cat,amt);nameGroup.append(name,categoryItem,kana);\n   nameRow.append(number,nameGroup);info.append(nameRow);"],
+ ["memo.textContent='📝 '+p.memo;info.append(memo);","memo.textContent='📝 '+p.memo;nameGroup.append(memo);"]
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
@@ -1234,18 +1249,7 @@ body[data-match-mode="management"] .native-match-weighted-row #deleteMatch{margi
  const collectionVisible=assets['live.html'].match(/(<div class="list" id="list"[^>]*>)<\/div>\s*(<div class="adjustment-box">[\s\S]*?<\/div>)\s*(?=<div class="expense-box">)/);
  if(!collectionVisible)throw Error('native collection adjustment layout drift');
  replaceAsset('live.html',collectionVisible[0],collectionVisible[1]+'<div id="collectionRows"></div>'+collectionVisible[2]+'</div>\n  ');
- replaceAsset('live.js',"$('list').replaceChildren(notice);","$('collectionRows').replaceChildren(notice);");
- replaceAsset('live.js',"$('list').replaceChildren();","$('collectionRows').replaceChildren();");
- replaceAsset('live.js'," const list=$('list');if(!list)return;\n // All red"," const list=$('list'),rows=$('collectionRows');if(!list||!rows)return;\n // All red");
- replaceAsset('live.js'," list.replaceChildren();\n for(const id of ['reimbursementBtn'"," rows.replaceChildren();\n for(const id of ['reimbursementBtn'");
- replaceAsset('live.js',"const list=$('list'),pos=list.scrollTop;list.replaceChildren();","const list=$('list'),rows=$('collectionRows'),pos=list.scrollTop;rows.replaceChildren();\n const digits=participants.reduce((n,p)=>Math.max(n,p.number?String(p.number).length:0),0);list.style.setProperty('--roster-number-width',digits?'calc('+digits+'ch + 0.7ch)':'0px');list.style.setProperty('--roster-number-gap',digits?'4px':'0px');");
- replaceAsset('live.js',"card.append(info,wrapper);list.append(card);setupLongPress(cat,p);","card.append(info,wrapper);rows.append(card);setupLongPress(cat,p);");
- replaceAsset('live.js',"nameRow.className='name-row';\n   const name=document.createElement('span');name.className='name';name.textContent=(p.number ? (p.number+'. ') : '')+M.normalizeName(p.name);","nameRow.className='name-row participant-card-person';\n   const number=document.createElement('span');number.className='participant-card-number';number.textContent=p.number?p.number+'.':'';const name=document.createElement('span');name.className='name participant-card-name';name.textContent=M.normalizeName(p.name);");
- replaceAsset('live.js',"cat.className='type long-press-type';","cat.className='type long-press-type participant-card-category';");
- replaceAsset('live.js',"amt.className='amount';","amt.className='amount participation-fee';");
- replaceAsset('live.js',"nameGroup.className='collection-name-group';","nameGroup.className='participant-card-name-group';");
- replaceAsset('live.js',"nameGroup.append(name,kana);\n   nameRow.append(nameGroup,cat,amt);info.append(nameRow);","const categoryItem=document.createElement('span');categoryItem.className='participation-category-stack';categoryItem.append(cat,amt);nameGroup.append(name,categoryItem,kana);\n   nameRow.append(number,nameGroup);info.append(nameRow);");
- replaceAsset('live.js',"memo.textContent='📝 '+p.memo;info.append(memo);","memo.textContent='📝 '+p.memo;nameGroup.append(memo);");
+ for(const [from,to] of collection1249UiEdits)replaceAsset('live.js',from,to);
  // Stamp only the existing content-versioned references, using final asset bytes.
  // No change to script order, unversioned references, or immutable movie URLs.
  const versionedPages={
@@ -1281,4 +1285,4 @@ body[data-match-mode="management"] .native-match-weighted-row #deleteMatch{margi
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits,collection1249UiEdits};
