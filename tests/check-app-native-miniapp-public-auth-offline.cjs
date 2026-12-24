@@ -33,7 +33,7 @@ const root=path.resolve(__dirname,'..'), base=path.join(root,'d1-staging/app-nat
   const imp=f=>import(pathToFileURL(path.join(a,f)).href);
   const [{handleAppNativeBff:handle,handleAppNativeWorker:worker},menu]=await Promise.all([imp('production-auth.generated.mjs'),imp('miniapp-menu.mjs'),imp('production-normal.generated.mjs')]);
   sql=new DatabaseSync(':memory:');sql.exec("PRAGMA foreign_keys=ON;CREATE TABLE members(member_id TEXT PRIMARY KEY,display_name TEXT,line_user_id TEXT UNIQUE,active INTEGER,is_admin INTEGER); CREATE TABLE app_auth_browsers(browser_hash TEXT PRIMARY KEY, expires_at INTEGER, revoked_at INTEGER);CREATE TABLE app_auth_sessions(session_hash TEXT PRIMARY KEY,browser_hash TEXT,subject_ciphertext TEXT,csrf_hash TEXT,expires_at INTEGER,revoked_at INTEGER,member_binding TEXT);CREATE TABLE duty_teams(team_id TEXT PRIMARY KEY,active INTEGER);CREATE TABLE team_memberships(team_id TEXT,member_id TEXT,active INTEGER);CREATE TABLE app_developer_pin_state(member_id TEXT PRIMARY KEY,duty_override INTEGER);");
-  sql.exec(read('liff-auth-schema-candidate.sql'));sql.exec("ALTER TABLE app_liff_sessions ADD COLUMN member_binding TEXT;");
+  sql.exec(read('liff-auth-schema-candidate.sql'));sql.exec("ALTER TABLE app_liff_sessions ADD COLUMN member_binding TEXT;");sql.exec(read('long-session-candidate.sql'));
   sql.exec("CREATE TABLE zs_app_business_production_guard(marker TEXT,auth_only INTEGER);CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INTEGER);INSERT INTO app_setup_state VALUES('app','ready',2);");
   sql.prepare('INSERT INTO zs_app_business_production_guard VALUES(?,1)').run(spec.marker);
   const known='U'+'a'.repeat(32),unknown='U'+'b'.repeat(32);
@@ -133,15 +133,23 @@ const root=path.resolve(__dirname,'..'), base=path.join(root,'d1-staging/app-nat
   assert.equal(context.status,200);assert.equal((await context.json()).data.role,'member');
   assert.equal((await api(m+'launch',{entry:'access'},creds)).status,403);
   assert.equal((await api(m+'launch',{entry:'attendance'},creds)).status,200);
+  // The ordinary fixture above uses short sessions, whereas the actual
+  // production binding plan enables a long session. Issue a separate valid
+  // long session through the same real generated auth path and fake LINE.
+  assert.equal(liveEnv.APP_NATIVE_LONG_SESSION_ENABLED,'true');
+  const startLong=await api(m+'challenge',{},'',liveEnv);assert.equal(startLong.status,200);
+  const longBrowser=cookie(startLong,'__Host-zs_app_browser'),longChallenge=(await startLong.json()).data.challenge;
+  const longLogin=await api(m+'exchange',{challenge:longChallenge,idToken:'synthetic.payload.signature',accessToken:'only-synthetic-access-'+(++serial)},longBrowser,liveEnv);assert.equal(longLogin.status,200);
+  const longCreds=longBrowser+'; '+cookie(longLogin,'__Host-zs_app_session');assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_session_windows').get().n,1);
   const child='/d1-app/liff/attendance.html',focus='PR-SYN-FOCUS0001',focusQuery='practiceId='+focus;
   const childCfg={...cfg,legacyAssets:{'attendance.html':'<body data-liff-id="">fixture attendance</body>'}};
   const childReq=(suffix,e=liveEnv,o=childCfg,c='')=>worker(new Request(origin+child+suffix,{headers:{cookie:c}}),e,o);
   for(const suffix of ['?'+focusQuery+'&liff.hback=2','?liff.hback=2&'+focusQuery]){
    const anonymous=await childReq(suffix);assert.equal(anonymous.status,303);assert.equal(anonymous.headers.get('location'),'/d1-app/liff/?entry=attendance&'+focusQuery);
-   const logged=await childReq(suffix,liveEnv,childCfg,creds);assert.equal(logged.status,200);assert.match(await logged.text(),/fixture attendance/);
+   for(const [bindings,sessionCookie] of [[env,creds],[liveEnv,longCreds]]){const logged=await childReq(suffix,bindings,childCfg,sessionCookie);assert.equal(logged.status,200);assert.match(await logged.text(),/fixture attendance/);}
    assert.equal((await childReq(suffix,{...liveEnv,ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:undefined})).status,404);
   }
-  for(const suffix of ['?'+focusQuery+'&liff.hback=2&extra=1','?'+focusQuery+'&'+focusQuery+'&liff.hback=2','?practiceId=bad&liff.hback=2','?'+focusQuery+'&liff.hback=2&liff.hback=3'])assert.equal((await childReq(suffix,liveEnv,childCfg,creds)).status,404);
+  for(const suffix of ['?'+focusQuery+'&liff.hback=2&extra=1','?'+focusQuery+'&'+focusQuery+'&liff.hback=2','?practiceId=bad&liff.hback=2','?'+focusQuery+'&liff.hback=2&liff.hback=3'])assert.equal((await childReq(suffix,liveEnv,childCfg,longCreds)).status,404);
   console.log('PASS production generated route: first LINE history marker plus practice focus, active/anonymous auth and strict malformed-query refusal');
 
   sql.exec('UPDATE members SET active=0');
