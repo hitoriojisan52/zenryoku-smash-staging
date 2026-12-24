@@ -20,8 +20,10 @@ export function stageV4Enabled(env,stageMenuValidation=false){
 // adapter still recognizes V4 links and the existing epoch pass restores V14/15.
 const STAGE_V4_CATALOG_ENABLED=true;
 export const stageV4CatalogActive=(env,stageMenuValidation=false)=>STAGE_V4_CATALOG_ENABLED&&stageV4Enabled(env,stageMenuValidation)&&env.APP_NATIVE_MY_SMASH_ENABLED==='true'&&mySmashMemberPublicEnabled(env);
-// #1249: inactive compatibility. Activation requires separate approved stage release.
-const STAGE_A48_CATALOG_ENABLED=false;
+// #1249 activation candidate, following verified stage-only registration run
+// 51548903159/job159315794398 (all 24 images and aliases exact).
+// Set false in a separately reviewed rollback; never activate production.
+const STAGE_A48_CATALOG_ENABLED=true;
 export const stageA48CatalogActive=(env,validation=false)=>STAGE_A48_CATALOG_ENABLED&&stageV4CatalogActive(env,validation);
 // Public health witness contains no member, token, database identifier or revision.
 export const stageA48BridgeReady=env=>!STAGE_A48_CATALOG_ENABLED&&stageV4CatalogActive(env);

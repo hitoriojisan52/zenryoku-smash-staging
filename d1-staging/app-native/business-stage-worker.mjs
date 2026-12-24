@@ -12,7 +12,7 @@ import {runAttendanceAutoAbsent} from './attendance-auto-absent.mjs';
 import {handleLineWebhook,messagingReady,LINE_WEBHOOK_PATH,runEntryMenuSync} from './line-messaging.mjs';
 import {ENTRY_MENU_CRON,entryMenuSyncEnabled} from './tournament-entry-menu-sync.mjs';
 import {menuReady,participantTallId} from './rich-menu.mjs';
-import {stageA48BridgeReady} from './stage-rich-menu-v4-sync.mjs';
+import {stageA48BridgeReady,stageA48CatalogActive} from './stage-rich-menu-v4-sync.mjs';
 import {notificationEnabled,runNotifications,NOTIFICATION_CRON} from './notifications.mjs';
 const NAME='zenryoku-smash-app-native-business-stage';
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
@@ -73,7 +73,7 @@ export async function handleBusinessStage(req,env,options={}){
    if(pinEnabled){const t=await env.APP_NATIVE_BFF_DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('app_developer_pin_state','app_developer_pin_events')").first();if(t?.n!==2)return reply(503,{ok:false,error:'unavailable'});}
    if(masterEnabled){const k=await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_developer_master_credentials'").first();if(k?.name!=='app_developer_master_credentials')return reply(503,{ok:false,error:'unavailable'});}
    const lastAccess=!!(scheduleOnly&&(PRODUCTION_NORMAL_RUNTIME?devEnabled&&env.APP_NATIVE_LAST_ACCESS_ENABLED==='true':lineLastAccessEnabled(env))&&(await env.APP_NATIVE_BFF_DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_member_last_access'").first())?.name==='app_member_last_access');
-   return reply(200,{ok:true,...(!PRODUCTION_NORMAL_RUNTIME&&scheduleOnly&&stageA48BridgeReady(env)?{stageA48Bridge:'inactive'}:{}),...(lastAccess?{lastAccessEnabled:true}:{}),service:PRODUCTION_NORMAL_RUNTIME?'production-normal-candidate':scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:PRODUCTION_NORMAL_RUNTIME,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{}),...(masterEnabled?{developerMasterEnabled:true}:{})});
+   return reply(200,{ok:true,...(!PRODUCTION_NORMAL_RUNTIME&&scheduleOnly?(stageA48CatalogActive(env)?{stageA48Bridge:'active'}:stageA48BridgeReady(env)?{stageA48Bridge:'inactive'}:{}):{}),...(lastAccess?{lastAccessEnabled:true}:{}),service:PRODUCTION_NORMAL_RUNTIME?'production-normal-candidate':scheduleOnly?'business-stage-schedule':setupOnly?'business-stage-setup-only':'business-stage-auth-only',d1:true,businessEnabled:PRODUCTION_NORMAL_RUNTIME,setupEnabled:false,scheduleEnabled:scheduleOnly,...(longEnabled?{longSessionEnabled:true}:{}),...(devEnabled?{developerEnabled:true}:{}),...(pinEnabled?{developerPinEnabled:true}:{}),...(masterEnabled?{developerMasterEnabled:true}:{})});
   }
   // Initial provisioning is retired. No HTTP path to it is mounted.
   // Strip exactly the known ChatGPT attribution, only on the public GET entry.
