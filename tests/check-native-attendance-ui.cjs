@@ -216,8 +216,10 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  };
  let done;gate=new Promise(r=>{done=r;});let sdkClose=0,seq=0,calendarOpened=[],calendarOpenFails=false,inClient=true,initCalls=[],resolveSdk;const sdkGate=new Promise(r=>{resolveSdk=r;});
  const window={localStorage:storage,navigator:{share:()=>{throw Error('obsolete file share');}},SMD1Transport:{call},SMDate:{date:x=>x,dateTimeJst:x=>x},liff:{isInClient:()=>inClient,init:config=>{initCalls.push(config);return sdkGate;},closeWindow:()=>sdkClose++,openWindow:x=>{if(calendarOpenFails)throw Error('open failed');calendarOpened.push(x);}},close:()=>nav.push('window.close')};
- vm.runInNewContext(assets['d1-attendance.js'],{window,document:{getElementById:id=>nodes[id],createElement:element,body:Object.assign(element(),{dataset:{liffId:'1234567890-Abcdefgh'}})},location:{origin:'https://example.test',hostname:'example.test',replace:p=>nav.push(p)},crypto:{randomUUID:()=> 'OP-fictional-'+(++seq)},setTimeout:f=>timers.push(f),clearTimeout});
+ let sdkLoad;
+ vm.runInNewContext(assets['d1-attendance.js'],{window,document:{getElementById:id=>nodes[id],createElement:element,body:Object.assign(element(),{dataset:{liffId:'1234567890-Abcdefgh'}}),querySelector:()=>({addEventListener:(name,fn)=>{assert.equal(name,'load');sdkLoad=fn;}})},location:{origin:'https://example.test',hostname:'example.test',replace:p=>nav.push(p)},crypto:{randomUUID:()=> 'OP-fictional-'+(++seq)},setTimeout:f=>timers.push(f),clearTimeout});
  const flush=()=>new Promise(r=>setImmediate(r)),event={preventDefault(){}},open=i=>$('attendanceCards').children[i].children[0].handlers.click();
+ assert.equal(initCalls.length,0,'ordinary attendance must not initialize the optional calendar LIFF SDK');sdkLoad();assert.equal(initCalls.length,0,'async SDK load must not cause navigation in attendance view');
  assert.equal($('attendanceClose').disabled,false);done();gate=null;await flush();
  // Presentation-only focus survives a fresh authenticated document; no extra data requests.
  for(const [search,wanted] of [['?practiceId='+pr,true],['?practiceId=PR-missing-date',false],['?practiceId='+pr+'&practiceId='+pr2,false],['',false]]){
@@ -227,11 +229,13 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
   await flush();assert.equal(ns.attendanceEditor.hidden,!wanted);assert.equal(calls.length-start,2);
  }
  assert.equal($('attendanceName').textContent,'架空本人 さん');assert.equal($('attendanceEditor').hidden,true);assert.equal($('attendanceSummary').textContent,'📊 回答状況　1/2件回答済み');assert.equal($('attendanceProgress').value,1);assert.equal($('attendanceCards').children.length,2);
+ assert.equal(initCalls.length,0);assert.deepEqual(nav,[]);
  assert.equal($('attendanceUrgent').hidden,false);assert.equal($('attendanceUrgent').textContent,'開催日まで3日以内の未回答が1件あります。');assert.match($('attendanceCards').children[0].children[0].children[0].children[1].textContent,/9:00～12:00\(3h\)/);
  today='2026-12-27';await $('attendanceReload').handlers.click();assert.equal($('attendanceUrgent').hidden,true);today='2026-12-31';await $('attendanceReload').handlers.click();assert.equal($('attendanceUrgent').hidden,false);today='2026-12-28';await $('attendanceReload').handlers.click();
  assert.match(assets['attendance.html'],/id="attendanceNameRow"[^>]*>[\s\S]*?id="attendanceParticipants"/);
  assert.match(assets['attendance.html'],/id="attendanceClose" class="btn-outline"/);
  assert.equal((assets['attendance.html'].match(/日程を選択をして、参加予定を連絡してください。/g)||[]).length,1);
+ assert.equal(initCalls.length,0,'attendance refresh and initial render must not start LIFF init');
  const beforeCalendar=calls.length;await $('attendanceCalendarToggle').handlers.click();
  assert.equal($('attendanceSummary').textContent,'📅 日程確認');assert.equal($('attendanceProgress').hidden,true);assert.equal($('attendanceUrgent').hidden,true);assert.equal($('attendanceUndecided').hidden,true);
  assert.equal($('attendanceCalendarMonth').value,'2026-12');assert.equal($('attendanceCalendarPrev').disabled,true);assert.equal($('attendanceCalendarNext').disabled,false);

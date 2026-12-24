@@ -24,7 +24,11 @@ export function menuHistorySearch(url){
  const marker=params.filter(p=>/^liff\.hback=[0-9]{1,3}$/.test(p));
  if(marker.length!==1||params.includes(''))return null;
  const rest=params.filter(p=>p!==marker[0]).join('&'),search=rest?'?'+rest:'';
- return targets.has(url.pathname+search)?search:null;
+ // Attendance's presentation-only focus is a registered destination too.
+ // Preserve the exact single practiceId; strip only LINE's bounded history
+ // marker, and keep every other path/query combination fail-closed.
+ const focusedAttendance=url.pathname===screens.attendance&&/^\?practiceId=PR-[A-Za-z0-9_-]{8,96}$/.test(search);
+ return targets.has(url.pathname+search)||focusedAttendance?search:null;
 }
 export function menuTarget(entries,entry){return entries.includes(entry)&&Object.hasOwn(screens,entry)?screens[entry]:null}
 export function menuEntries(role,features){

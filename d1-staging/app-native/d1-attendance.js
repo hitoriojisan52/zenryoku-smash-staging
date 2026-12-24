@@ -13,14 +13,17 @@
  const calendarToggle=$('attendanceCalendarToggle'),calendarSelect=$('attendanceCalendarMonth'),calendarPrev=$('attendanceCalendarPrev'),calendarNext=$('attendanceCalendarNext');
  const calendarDialog=$('attendanceCalendarDialog'),calendarDialogStatus=$('attendanceCalendarDialogStatus'),calendarLinks=[];
  let calendarRevision=0,dialogIntent=null;
- // The authenticated BFF session is independent of this optional SDK preparation.
- // Do not await initialization in a user click or request LINE login.
+ // The authenticated BFF session is sufficient for the attendance screen.
+ // Calendar-only SDK setup can perform LIFF redirects; never start it while
+ // opening or updating attendance. Prepare only after the user selects the
+ // calendar view, before the separate Google Calendar link click.
  let preparedSdk=null,readySdk=null;
  function inCalendarClient(){
   try{if(window.liff?.isInClient?.())return true;}catch{}
   return /\bLine\//i.test(window.navigator?.userAgent||'');
  }
  function prepareCalendarSdk(){
+  if(!calendarMode||closed)return;
   const sdk=window.liff,id=document.body?.dataset?.liffId;
   if(!sdk||preparedSdk===sdk||!inCalendarClient()||typeof sdk.init!=='function'||!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(id||''))return;
   preparedSdk=sdk;
@@ -208,7 +211,7 @@
  function toggleCalendar(){
   if(busy||closed||!actor||(!calendarMode&&uncertain))return;
   if(calendarMode){calendarMode=false;render();if(!uncertain)readyStatus();else setStatus('warning','参加連絡の状態を確認するため「更新」を押してください。');return;}
-  remember();calendarMode=true;calendarMonth='';if(calendar){renderCalendar();setStatus('neutral','');}else return loadCalendar();
+  remember();calendarMode=true;calendarMonth='';prepareCalendarSdk();if(calendar){renderCalendar();setStatus('neutral','');}else return loadCalendar();
  }
  function moveCalendar(step){
   if(calendarSelect.disabled)return;const next=calendarMonths[calendarMonths.indexOf(calendarMonth)+step];if(next){calendarMonth=next;renderCalendar();}
@@ -272,9 +275,9 @@
  $('attendanceCalendarFallback').addEventListener('click',e=>{
   if(!calendarDialog.open||$('attendanceCalendarFallback').hidden||!calendarReady(dialogIntent))e.preventDefault();
  });
- // The SDK is async: initialize immediately if loaded, otherwise on its load event.
+ // SDK may arrive before or after the calendar-view click. The guard above
+ // keeps its load event inert on attendance itself; no extra login is needed.
  document.querySelector?.('script[src="https://static.line-scdn.net/liff/edge/2/sdk.js"]')?.addEventListener('load',prepareCalendarSdk,{once:true});
- prepareCalendarSdk();
  calendarToggle.addEventListener('click',toggleCalendar);calendarSelect.addEventListener('change',()=>{if(!calendarSelect.disabled&&calendarMonths.includes(calendarSelect.value)){calendarMonth=calendarSelect.value;renderCalendar();}});calendarPrev.addEventListener('click',()=>moveCalendar(-1));calendarNext.addEventListener('click',()=>moveCalendar(1));
  form.addEventListener('submit',submit);reload.addEventListener('click',()=>calendarMode?loadCalendar():load());close.addEventListener('click',closeScreen);
  auth.addEventListener('click',()=>{if(!busy&&!closed)location.replace('/d1-app/liff/?entry=attendance'+(focus?'&practiceId='+encodeURIComponent(focus):''));});

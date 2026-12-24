@@ -48,6 +48,20 @@ for(const [path,entry] of [[attendance,'attendance'],[smash,'mySmash']]){
  assert.equal((await get(path+'?liff.hback=2',{...routeEnv,ZS_APP_STAGE_SCHEDULE_UI:'false'})).status,404);
  assert.equal((await get(path+'?liff.hback=2',routeEnv,opts,{method:'POST'})).status,404);
 }
+// #1249: LINE's first-navigation marker and next-practice focus coexist.
+const focus='PR-SYN-FOCUS0001',focusQuery='practiceId='+focus,focused=attendance+'?'+focusQuery;
+for(const suffix of ['?'+focusQuery+'&liff.hback=2','?liff.hback=2&'+focusQuery]){
+ assert.equal(menuHistorySearch(at(attendance+suffix)),'?'+focusQuery);
+ const first=await get(attendance+suffix);
+ assert.equal(first.status,303);assert.equal(first.headers.get('location'),'/d1-app/liff/?entry=attendance&'+focusQuery);
+ assert.equal((await get(attendance+suffix,routeEnv,{...opts,miniMenu:null})).status,404);
+ assert.equal((await get(attendance+suffix,routeEnv,opts,{method:'POST'})).status,404);
+}
+const regularFocus=await get(focused);assert.equal(regularFocus.status,303);assert.equal(regularFocus.headers.get('location'),'/d1-app/liff/?entry=attendance&'+focusQuery);
+for(const [path,q] of [[attendance,'?'+focusQuery+'&liff.hback=2&extra=1'],[attendance,'?'+focusQuery+'&'+focusQuery+'&liff.hback=2'],[attendance,'?'+focusQuery+'&liff.hback=2&liff.hback=3'],[attendance,'?practiceId=bad&liff.hback=2'],[attendance,'?'+focusQuery+'&liff.hback=x'],[smash,'?'+focusQuery+'&liff.hback=2']]){
+ assert.equal(menuHistorySearch(at(path+q)),null);assert.equal((await get(path+q)).status,404);
+}
+assert.equal(menuHistorySearch(at('/d1-app/v1/attendance/mine?'+focusQuery+'&liff.hback=2')),null);
 console.log('Mini App first link: normal authentication still required; other queries stay rejected');
 
 const assetFiles=(await import('../scripts/app-native-miniapp-menu-stage.cjs')).default.stageMenuAssets(new URL('..',import.meta.url).pathname);
