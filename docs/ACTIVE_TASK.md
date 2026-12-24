@@ -2,6 +2,9 @@
 
 ## #1221 V4 総合メニュー・LINEリッチメニュー・駐車場表示（12/22 JST）
 
+- 12/24 10:08 JST #1246 main dab250c06f49ee1e99c0c6e927f00119e18d7ea7、CI3/3・独立評価0。本番追加登録 run51478477345/job159085476165 成功、48定義/48alias/48画像厳密RGBA、POST144、旧既定/個別リンク変更0、CF GET12/D1 0/Worker配備0/設定0。単回permit8015364912消費済、再実行禁止。証跡8015740466、Drive保存読戻し済。
+- 12/24 10:17 JST PO「本番切替経路の実装・CI・独立レビュー1回」を承認。既存本番生成/検証V4方式を再利用し、 production固有URL・旧73+新48の完全定義/alias、会員権限/hidden/大会状態・既知リンク/画像・直前直後照合、未知/未リンク保護、既存の3名/5分の排他・進捗epoch・旧復帰を保つオフライン切替候補（独立モジュール名・既存配備caller未接続）。現行本体/既存stage生成/権限/DB定義/旧メニューを変更しない。ローカル新規・本番既存生成およびstage同期回帰は合格、CIで明示候補の実Wrangler dry-runを確認し承認済独立評価1回へ。実配備/メニュー割当/LINE設定/送信/実DB禁止。別テスターの総合メニュー起動エラーは切替前確認。別途本番実行経路・承認が必要。
+
 - 12/24 09:28 JST #1245 final CI2/2・独立0、main fc4332331d0430d0ae689a1e29f80ff563d9c22d、read-only #3 run51473048203/job159066983816成功。旧73定義/73alias/既定一致、V16/17各0、EMPTY_VERIFIED・snapshotDigest 31c58e1ee341d15f1d330d61ddef71512c6142926c12df1832afe43e876fd70d、token1/GET5/書込0・CF0/DB0、記録8014564919とDrive読み戻し。旧読取permitは消費済み。09:30 PO「本番追加登録経路の整備・CI・独立レビュー1回・条件付き登録を承認する」。
 - 本番V25の確認済version hash 8ba572a7f7632c2e83717ebf640d9582945e5c6c6ef6896c42b2f716e9dc8fb1、deploy ACK 4ff015727189935f436d9da6589144c1b0bf089bc0f35bb145a0e9abb55c51b4、app rev db4dd9053263263af72848e6697080649afa7bf3（#75）を固定。既存本番Environment/共有排他/本人manual main/初回、独立owner承認+単回時限permit、既存無料/権限確認、固定最新main/履歴・事前結果再照合。CF管理GETのみ（上限16、既存REST予約保護）、production対照account/Worker/version/100% deployment/現行設定とimmutable versionのLINE・公開機能・認証とDB bindingを見て、旧73件同一snapshotとbot照合。登録両版事前描画/実PNG厳密RGBA、各24定義/画像/alias、最大144 POST・240 registration calls・token1+5GET、既存default/旧alias/個別リンク/環境維持。不明/異常は停止・再送禁止。ローカル模擬のpermit、範囲、フラグ/在庫不一致、全48/144、unknown partial no retry合格。CI実PNGレンダリング・独立評価後のみ固定run承認記録と実行。LINE登録のみ、切替/公表設定/送信/D1/Worker配備禁止。別テスターの総合メニュー起動エラーは本番切替前の解消確認、登録準備は別工程。
 - 12/24 09:35 JST 直前#1245のACTIVE_TASK相当部にツール出力の省略表示が混入していたため、#1245の直前main全文と同PRの先頭追記を照合して復元。既存履歴と新規チェックポイントを保持。規定変更なし。
