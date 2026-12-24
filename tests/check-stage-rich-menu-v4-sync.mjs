@@ -37,8 +37,8 @@ console.log('PASS stage-only V4 sync: identity, paired definitions, all roles, t
 // is separately guarded and only a complete exact pair can receive a link.
 const {a48Catalog}=await import('../d1-staging/app-native/rich-menu-a48.mjs');
 const {stageA48CatalogActive,stageA48BridgeReady,stageCatalogEpoch}=await import('../d1-staging/app-native/stage-rich-menu-v4-sync.mjs');
-assert.equal(stageA48CatalogActive(env),false);assert.equal(stageA48BridgeReady(env),true);assert.equal(stageA48BridgeReady({...env,ZS_APP_STAGE_CRON_ENABLED:"false"}),false);assert.equal(stageA48BridgeReady({...env,APP_NATIVE_BFF_ORIGIN:"https://zenryoku-smash-app-prd.zensuma.workers.dev"}),false);assert.equal(stageCatalogEpoch(env),1);
-const cand={...opts,a48Active:true};const partial=a48Catalog({environment:'stage',full:STAGE_LIFF,tournament:false,profilePublic:true,gachaPublic:true});
+assert.equal(stageA48CatalogActive(env),true);assert.equal(stageA48BridgeReady(env),false);assert.equal(stageA48CatalogActive({...env,ZS_APP_STAGE_CRON_ENABLED:"false"}),false);assert.equal(stageA48CatalogActive({...env,APP_NATIVE_BFF_ORIGIN:"https://zenryoku-smash-app-prd.zensuma.workers.dev"}),false);assert.equal(stageA48CatalogActive({...env,ZS_APP_PRODUCTION_RELEASE_ENABLED:"true"}),false);assert.equal(stageA48CatalogActive({...env,APP_NATIVE_MY_SMASH_MEMBER_PUBLIC_ENABLED:"false"}),false);assert.equal(stageCatalogEpoch(env),2);
+const cand={...opts,a48Active:stageA48CatalogActive(env)};const partial=a48Catalog({environment:'stage',full:STAGE_LIFF,tournament:false,profilePublic:true,gachaPublic:true});
 const [key,def]=Object.entries(partial.definitions)[0];const id=add(def);
 linked=ids[16]['admin-n-admin'];before=writes;assert.equal(await run(),'unchanged');assert.equal(writes,before);await assert.rejects(run(cand));assert.equal(writes,before);
 menus.pop();images.delete(id);
