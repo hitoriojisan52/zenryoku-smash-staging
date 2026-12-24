@@ -1,9 +1,10 @@
-Warning: truncated output (original token count: 14051)
-Total output lines: 209
-
 # 現在の開発作業（既存標準アプリのD1移行）
 
 ## #1221 V4 総合メニュー・LINEリッチメニュー・駐車場表示（12/22 JST）
+
+- 12/24 09:28 JST #1245 final CI2/2・独立0、main fc4332331d0430d0ae689a1e29f80ff563d9c22d、read-only #3 run51473048203/job159066983816成功。旧73定義/73alias/既定一致、V16/17各0、EMPTY_VERIFIED・snapshotDigest 31c58e1ee341d15f1d330d61ddef71512c6142926c12df1832afe43e876fd70d、token1/GET5/書込0・CF0/DB0、記録8014564919とDrive読み戻し。旧読取permitは消費済み。09:30 PO「本番追加登録経路の整備・CI・独立レビュー1回・条件付き登録を承認する」。
+- 本番V25の確認済version hash 8ba572a7f7632c2e83717ebf640d9582945e5c6c6ef6896c42b2f716e9dc8fb1、deploy ACK 4ff015727189935f436d9da6589144c1b0bf089bc0f35bb145a0e9abb55c51b4、app rev db4dd9053263263af72848e6697080649afa7bf3（#75）を固定。既存本番Environment/共有排他/本人manual main/初回、独立owner承認+単回時限permit、既存無料/権限確認、固定最新main/履歴・事前結果再照合。CF管理GETのみ（上限16、既存REST予約保護）、production対照account/Worker/version/100% deployment/現行設定とimmutable versionのLINE・公開機能・認証とDB bindingを見て、旧73件同一snapshotとbot照合。登録両版事前描画/実PNG厳密RGBA、各24定義/画像/alias、最大144 POST・240 registration calls・token1+5GET、既存default/旧alias/個別リンク/環境維持。不明/異常は停止・再送禁止。ローカル模擬のpermit、範囲、フラグ/在庫不一致、全48/144、unknown partial no retry合格。CI実PNGレンダリング・独立評価後のみ固定run承認記録と実行。LINE登録のみ、切替/公表設定/送信/D1/Worker配備禁止。別テスターの総合メニュー起動エラーは本番切替前の解消確認、登録準備は別工程。
+- 12/24 09:35 JST 直前#1245のACTIVE_TASK相当部にツール出力の省略表示が混入していたため、#1245の直前main全文と同PRの先頭追記を照合して復元。既存履歴と新規チェックポイントを保持。規定変更なし。
 - 12/24 08:54 JST #1245 初回CI3/3・独立評価0・POドラフト解除/自動評価可能性/条件付き統合承認。統合前の実workflow照合で、共有画像照合スクリプトの差分が検証自動配備のpush対象となることを発見。共有差分を完全に取り消し、本番専用候補の送信済新規画像に限るHTTP200+有界PNG+元画像厳密RGBA照合で正規バイト化するアダプタへ分離。既存共有検証器のbyte比較・配備workflow・stage/production実稼働変更なし。実PNG再圧縮一致を受理、1画素差はalias作成前停止する局所回帰を追加。修正版CIと必要評価合格後のみ読み取り経路統合。別テスターの総合メニュー起動エラーは切替前の確認対象。
 
 - 12/24 08:41 JST PO #1244検証LINE V4実機OK。main fe1516dc10ac182d0a7ebf28e43bd897dffb3d77・CI4/4・独立評価0、検証配備 run51383702742、#1242 登録48件/alias48/完全RGBA実証済。08:43 PO「限定読み取り・本番登録準備・CI・独立レビュー1回を承認」。本番の既存登録＋V12/14/15各24定義/alias/既定登録を正本生成と比較、V16/17不在・部分状態・容量を匿名集計し、固定SHA/owner/単回workflow・時限承認とpermit・既存本番Environment/排他を要求。LINE token1回＋GET5のみ、個別ID/認証情報/実データ非出力、LINE書込・DB・配備・実送信なし。既存本番公開URL使用、旧カタログと既定維持。両版事前描画・完全RGBA比較・各24定義/72 POST/120 calls候補をオフラインで試験、実登録経路には未接続。公開機能フラグは限定LINE読取からは判定不能で、後の登録前に実稼働版と別途照合必須。実登録・段階切替は別途明示承認。CI・今回1回の独立評価合格後に読み取り用Workflowのみ統合・本人GitHub操作の準備。既存検証成果を再利用し追加課金・再登録・既存本番配備なし。
@@ -46,7 +47,8 @@ Total output lines: 209
 - 保持済V24候補コミットメント bb938c54b6fe152a92fe5429899c860ccf802416f6739309f4b297e97a514eec、package f31b36296dacda2e8d57c23e382211bdedcd84ac241e6d7e87740b57545fd678、bytes 9004176。過去 #64/#65 の v16_ordinary_resume を再利用する。ただし今回の元owner承認/permitには駐車場・ロックschema証拠と miniappLinkTransition=enable があるため、それらの固定値を**完全一致**で元と新規両許可に要求し、現行スキーマ、対象、元ログ、直後run、V23/I/O/バインディング/候補SHA/bytes/版一覧、quota/REST/排他/非再送/旧版復元を全て保持。resumeは既存V24の読戻し＋deployment POST1回のみ。復旧実行は新規の本人承認と単回permit・Environment承認の後。旧許可再利用、本番DB書込、LINE設定変更・実送信禁止。
  
 ## #1170 公開用限定配備経路（12/22 20:42 JST 承認）
-- 本人19:45 Galaxy機能受入・Flexヘッダー修正指示、#1227 main daeb5c8fda8bd5942f430e5c468e1feb2cfd4659、CI5/5。20:42「本番公開用の限定拡張と品質評価を承認する（おす…51 tokens truncated…証・固定Publishedリンク・既存画面・オフライン生成を最新mainへ再適用。既存V16の承認、保護Environment、リリースSHA、対象、無料枠、排他、非再送、前後スキーマ・PDF・稼働版・旧入口を維持。公開用バインディング ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED=true のみ、所有者の同一スコープの承認＋許可に miniappLinkTransition=enable（前版V23）またはretain（V24以降、既存フラグ完全一致）を明示する場合だけ限定許可。既存の未承認・通常ルートで当該フラグが観測された場合は拒否。旧版の配備・復元契約を流用。#85駐車場スキーマ成功と#71 V23成功の固定証拠を別途照合し、現行実スキーマは引続き厳密照合。過去の承認は再利用しない。
+- 本人19:45 Galaxy機能受入・Flexヘッダー修正指示、#1227 main daeb5c8fda8bd5942f430e5c468e1feb2cfd4659、CI5/5。20:42「本番公開用の限定拡張と品質評価を承認する（おすすめ）」＝実装・テスト・独立評価のみ、本番配備・LINE設定変更は対象版確定後別承認。
+- 未統合の#1220固定HEAD 72cf4a8b36a26dd76c2026b0619dd6b79c5a6ac8 の公開認証・固定Publishedリンク・既存画面・オフライン生成を最新mainへ再適用。既存V16の承認、保護Environment、リリースSHA、対象、無料枠、排他、非再送、前後スキーマ・PDF・稼働版・旧入口を維持。公開用バインディング ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED=true のみ、所有者の同一スコープの承認＋許可に miniappLinkTransition=enable（前版V23）またはretain（V24以降、既存フラグ完全一致）を明示する場合だけ限定許可。既存の未承認・通常ルートで当該フラグが観測された場合は拒否。旧版の配備・復元契約を流用。#85駐車場スキーマ成功と#71 V23成功の固定証拠を別途照合し、現行実スキーマは引続き厳密照合。過去の承認は再利用しない。
 - ローカル試験：公開リンク・権限分離・模擬LINE/SQLite・限定バインディング差分・認証済み許可範囲・模擬アップロード/稼働照合/旧版への復元・過去証拠拒否。実WranglerパッケージはCIで確認予定。承認済み固定HEAD独立品質評価後、指摘是正・本番公開条件と実行手順確定。実DB・LINE・本番操作は未実施。正式公開後 #1221別PR。
  
 ## #1170 LINE共有ヘッダー統一・実機合格後の局所修正（12/22 19:45 JST）
@@ -207,5 +209,4 @@ GitHubを正本とし、最新main・関連Issue/PR・CI/配備・独立保全�
 PR #958 通常稼働版の非公開配備機構・総合検証。PR #959の本番追加は完了、再実行不要。ユーザーの既存承認・個別承認条件を保持する。その他は上記名称索引から最新状態を照合。
 
 [active-before]: https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/2337e235dde3ced56a69436fd19f598013e12489/docs/ACTIVE_TASK.md
-
 

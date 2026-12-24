@@ -1,0 +1,84 @@
+name: Production V4 LINE catalog additive registration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/app-native-production-v4-registration.yml'
+      - 'scripts/app-native-production-v4-*.cjs'
+      - 'tests/check-app-native-production-v4-*.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      permit_record:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing renderer and pinned strict RGBA preflight
+        run: |
+          if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
+          command -v google-chrome
+          python3 -m venv "$RUNNER_TEMP/v4-pixels"
+          "$RUNNER_TEMP/v4-pixels/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          export ZS_NR_ART_PYTHON="$RUNNER_TEMP/v4-pixels/bin/python"
+          node tests/check-app-native-production-v4-registration-execution.cjs --real-render
+          node tests/check-app-native-production-v4-inspect.cjs
+          node tests/check-rich-menu-v4-publication.mjs
+  register:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    environment: app-native-business-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned renderer, no production credentials
+        run: |
+          if ! fc-list :lang=ja family | grep -F 'Noto Sans CJK'; then sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk; fi
+          command -v google-chrome
+          python3 -m venv "$RUNNER_TEMP/v4-pixels"
+          "$RUNNER_TEMP/v4-pixels/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          echo "ZS_NR_ART_PYTHON=$RUNNER_TEMP/v4-pixels/bin/python" >> "$GITHUB_ENV"
+      - name: One owner-approved additive registration, no activation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_MESSAGING_SECRET: ${{ secrets.ZS_APP_PROD_MESSAGING_SECRET }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+        run: node scripts/app-native-production-v4-registration-execution.cjs
