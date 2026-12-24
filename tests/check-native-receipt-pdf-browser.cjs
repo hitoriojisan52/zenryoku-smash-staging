@@ -674,14 +674,20 @@ throw Error('unexpected path '+path);}};`;
     return add.getAttribute('aria-pressed')==='false'&&by('participantTabs').children[1].getAttribute('aria-pressed')==='true'&&by('participantCards').textContent.includes('佐藤登録済み');
    })()`),true,'add mode, kana, real refresh, then attendance selection');
    console.log('Unified roster actual Chromium: embedded/standalone/Tall/management, default/filter/no fetch/refresh/date/zero/locked edit/visitor delete/reopen PASS');
-  await evalInPage('location.href="/match-view-test";true');
-  await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
+  // Do not accept the just-departed fixture while Chromium is navigating.
+  // The old view may already satisfy the ready predicate before the new
+  // management document exists. A fresh document and completed initial read
+  // are required; the assertions below still independently check visibility.
+  const navigateMatchFixture=async(pathname,mode)=>{
+   await evalInPage('window.__matchFixtureDeparting=true;location.href='+JSON.stringify(pathname)+';true');
+   await until(async()=>{try{return await evalInPage('location.pathname==='+JSON.stringify(pathname)+'&&document.body.dataset.matchMode==='+JSON.stringify(mode)+'&&!window.__matchFixtureDeparting&&!!window.matchTest&&matchTest.calls.some(c=>c[0]==="/api/match/get")&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert&&!document.getElementById("refreshMatch").disabled');}catch{return false;}});
+  };
+  await navigateMatchFixture('/match-view-test','view');
   assert.equal(await evalInPage('document.body.dataset.matchMode'),'view');assert.equal(await evalInPage('document.getElementById("matchAvailabilityMessage").classList.contains("stage-system-message--neutral")'),true);
   assert.equal(await evalInPage('getComputedStyle(document.getElementById("matchControls")).display'),'none');
   assert.equal(await evalInPage('document.getElementById("accessQrHeader").hidden'),false);
   await evalInPage('document.getElementById("matchClose").click()');assert.equal(await evalInPage('matchTest.closed'),true);
-  await evalInPage('location.href="/match-manage-test";true');
-  await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});
+  await navigateMatchFixture('/match-manage-test','management');
   assert.equal(await evalInPage('document.body.dataset.matchMode'),'management');
   assert.equal(await evalInPage('document.getElementById("matchControls").hidden'),false);
   assert.equal(await evalInPage('document.getElementById("mainMatchAction").disabled'),false);
@@ -746,7 +752,7 @@ throw Error('unexpected path '+path);}};`;
   console.log('Actual Chromium match view hides all management controls for admin, QR retained, LINE close and management return PASS');
   // Newly approved UI locks all settings until creation. Default 3 courts
   // are adjusted only if necessary; after creation the operator may choose 2.
-  const openMatchFixture=async()=>{await evalInPage('location.href="/match-manage-test";true');await until(async()=>{try{return await evalInPage('!!window.matchTest&&document.getElementById("matchHeader").textContent==="対戦表未作成"&&!document.querySelector("main").inert');}catch{return false;}});};
+  const openMatchFixture=()=>navigateMatchFixture('/match-manage-test','management');
   const refreshMatchFixture=async count=>{await evalInPage('matchTest.setCount('+count+');document.getElementById("refreshMatch").click()');await until(()=>evalInPage('!document.querySelector("main").inert&&!document.getElementById("refreshMatch").disabled'));};
   const createMatchFixture=async()=>{await evalInPage('document.getElementById("mainMatchAction").click()');await until(()=>evalInPage('!!matchTest.created&&!document.querySelector("main").inert'));};
   // #1078 layout: use rendered rows, including disabled precreation selects.
