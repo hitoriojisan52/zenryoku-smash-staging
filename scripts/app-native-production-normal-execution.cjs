@@ -1135,6 +1135,8 @@ async function proveParkingReleaseSchema({get,fetcher,token,scope,approved,runId
 function miniappLinkPermitScope(p,{publicMode,connected,operation,parkingContinuity,resumeApprovalId}={}){
  if(!Object.hasOwn(p,'miniappLinkTransition'))return undefined;
  const mode=p.miniappLinkTransition;
+ const v4=require('./app-native-production-menu-v4-release-policy.cjs');
+ if(v4.isV4Mode(mode))return v4.v4PermitScope(p,{publicMode,connected,operation,parkingContinuity,resumeApprovalId});
  if(!publicMode||!connected||!['v16_ordinary','v16_ordinary_rollback','v16_ordinary_resume'].includes(operation)||!parkingContinuity||
   !['enable','retain'].includes(mode)||!pos(p.activeNumber)||mode==='enable'&&p.activeNumber!==23||mode==='retain'&&p.activeNumber<24||
   resumeApprovalId!==undefined&&!(operation==='v16_ordinary_rollback'&&pos(resumeApprovalId)))fail('MINIAPP_LINK_PERMIT_SCOPE');
@@ -1244,6 +1246,12 @@ async function ordinaryAuthorizationFor({env,event,proveMain,fetcher=fetch,clock
    if(connected&&!pin)await verifyV14MatchWorkflowGate(get,runId,rev);
    if(!pin&&approvalScope.participationLockSchemaDigest)await (lockContinuity?proveParticipationLockContinuity:proveParticipationLockSchemaRelease)({get,fetcher,token:env.GITHUB_TOKEN,scope:approvalScope,approved,runId});
    if(!pin&&approvalScope.parkingSchemaDigest)await (parkingContinuity?proveParkingContinuity:proveParkingReleaseSchema)({get,fetcher,token:env.GITHUB_TOKEN,scope:approvalScope,approved,runId});
+   const v4=require('./app-native-production-menu-v4-release-policy.cjs');
+   if(!pin&&v4.isV4Mode(approvalScope.miniappLinkTransition)){
+    const x=v4.registration,rr=await get('/actions/runs/'+x.run,'V4_REGISTRATION_RUN'),jj=await get('/actions/jobs/'+x.job,'V4_REGISTRATION_JOB'),cc=await get('/issues/comments/'+x.record,'V4_REGISTRATION_RECORD');
+    const log=await readPublicPushStageLog({fetcher,token:env.GITHUB_TOKEN,jobId:x.job});
+    if(log.requestedJobId!==x.job||v4.verifyRegistration({run:rr,job:jj,record:cc,log:log.content,approved})!==true)fail('V4_REGISTRATION_EVIDENCE');
+   }
    if(v14Operation==='v16_recover'&&!pin)await verifyRetained1121Source({get,comment,body,fetcher,token:env.GITHUB_TOKEN,approved,runNumber});
    let sourceStartedAt=null,sourceIntentAt=null,sourceEndedAt=null,sourceUploadIntentAt=null,lateWitness,lateSourceRunEndedAt,retainResumeWitness;
    if(is1121ResumeOperation(v14Operation)&&!pin){

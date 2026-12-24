@@ -2,6 +2,9 @@
 
 ## #1221 V4 総合メニュー・LINEリッチメニュー・駐車場表示（12/22 JST）
 
+- 12/24 10:28 JST #1247 CI2/2（51481846995/51481847090）独立品質評価0（記録8016060373）、POドラフト解除・自動レビュー可能性・条件付き統合と本番接続準備承認、main a31d010fa2ad6cee6ef0061f8f9eb884d5ac22da。検証・本番配備なし。
+- 本番接続候補: 既存v16_ordinary owner単回permitの明示 miniappLinkTransition=retain-v4（本番初回は固定V25 version/deployment/revision/packageDigest、既存schema/parking/REST/無料枠・排他・本番env維持）、将来の旧復帰はretain-v4-legacy継承。新規登録run51478477345/job159085476165・記録8015740466と実結果（48画像厳密一致/48定義/48alias/144POST/割当0等）を新規操作の承認とは別証拠として照合。旧enable/retainは従来どおりだがV4実行済markerの通常更新による消失、初回rollback、別run mode、混合markerを拒否。Mini App既存bindingを維持しrevision以外の設定・schema変更なし。既存version upload/deploy・前後厳密照合、実行器のunknown停止/非再送維持。候補にV4固定build証跡を付け、明示permitのみ既存module種別に接続。初回不明/停止は過去承認再利用・自動再送不可、必要なら別診断/復旧承認。既存の実機済み本番アプリへの影響なし（未配備）。ローカルV4 scope/evidence/実効role/epoch/独立候補と既存通常配備preflight・upload/旧復帰fixture合格。CIで既存回帰・実Wrangler同一bytesを確認し、別途独立レビュー承認。本番Published URLの通常会員実機確認を切替前条件とする。旧登録・検証再配備・本番LINE設定/送信/実DB操作なし。
+
 - 12/24 10:08 JST #1246 main dab250c06f49ee1e99c0c6e927f00119e18d7ea7、CI3/3・独立評価0。本番追加登録 run51478477345/job159085476165 成功、48定義/48alias/48画像厳密RGBA、POST144、旧既定/個別リンク変更0、CF GET12/D1 0/Worker配備0/設定0。単回permit8015364912消費済、再実行禁止。証跡8015740466、Drive保存読戻し済。
 - 12/24 10:17 JST PO「本番切替経路の実装・CI・独立レビュー1回」を承認。既存本番生成/検証V4方式を再利用し、 production固有URL・旧73+新48の完全定義/alias、会員権限/hidden/大会状態・既知リンク/画像・直前直後照合、未知/未リンク保護、既存の3名/5分の排他・進捗epoch・旧復帰を保つオフライン切替候補（独立モジュール名・既存配備caller未接続）。現行本体/既存stage生成/権限/DB定義/旧メニューを変更しない。ローカル新規・本番既存生成およびstage同期回帰は合格、CIで明示候補の実Wrangler dry-runを確認し承認済独立評価1回へ。実配備/メニュー割当/LINE設定/送信/実DB禁止。別テスターの総合メニュー起動エラーは切替前確認。別途本番実行経路・承認が必要。
 

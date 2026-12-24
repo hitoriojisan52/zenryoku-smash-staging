@@ -898,12 +898,13 @@ function prepareOfflineEntryOrdinaryPreflight(options){return prepareOfflineEntr
 function prepareOffline1121Preflight(options){return prepareOfflineEntryOrdinaryPreflightFor(options,true)}
 // Subsequent V16+ code-only update: retain the already approved benefit flags.
 function prepareOffline1121RetainPreflight(options){return prepareOfflineEntryOrdinaryPreflightFor(options,false,true)}
+const {isV4Mode,verifyV4PackageTransition}=require('./app-native-production-menu-v4-release-policy.cjs');
 const miniappLinkBinding=Object.freeze({name:'ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED',type:'plain_text',text:'true'});
 function miniappBindingScope(old,expected,mode,retain1121){
  // Prior values and target are exact; no permission widening via arbitrary input.
  const present=old.filter(b=>b.name===miniappLinkBinding.name);
  if(mode===undefined){if(present.length)fail('MINIAPP_LINK_SCOPE');return expected;}
- if(!retain1121||!['enable','retain'].includes(mode)||
+ if(!retain1121||!['enable','retain'].includes(mode)&&!isV4Mode(mode)||
     (mode==='enable'?present.length!==0:present.length!==1||!eq(present[0],miniappLinkBinding)))fail('MINIAPP_LINK_SCOPE');
  return sorted([...expected.filter(b=>b.name!==miniappLinkBinding.name),miniappLinkBinding]);
 }
@@ -911,7 +912,7 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  const {entryReleaseModuleName,entry1121ModuleName,offlineEntryReleaseConnectionPlan}=require('./app-native-production-normal-package.cjs');
  verifyPack(pack,entry1121||retain1121?entry1121ModuleName:entryReleaseModuleName);
  const miniappTransition=pins?.miniappLinkTransition;
- if(pack?.miniappLinkTransition!==miniappTransition||miniappTransition!==undefined&&(!retain1121||!['enable','retain'].includes(miniappTransition)||!pins?.parkingSchemaDigest))fail('MINIAPP_LINK_PACKAGE');
+ if(pack?.miniappLinkTransition!==miniappTransition||miniappTransition!==undefined&&(!retain1121||!['enable','retain'].includes(miniappTransition)&&!isV4Mode(miniappTransition)||!pins?.parkingSchemaDigest))fail('MINIAPP_LINK_PACKAGE');
  const benefits=retain1121?require('./app-native-production-1121.cjs').proposedBindings(activationAt):null;
  if(retain1121&&(pack.activationAt!==activationAt||pins?.activeNumber<16||pins?.nrRefreshTransition!=='retain'))fail('ENTRY_1121_RETAIN_SCOPE');
  if(entry1121){
@@ -934,7 +935,7 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  const baseline=sorted([...old.filter(b=>!Object.hasOwn(flags,b.name)&&(!benefits||!Object.hasOwn(benefits,b.name))&&b.name!==miniappLinkBinding.name),{name:pause,type:'plain_text',text:'true'}]);
  const standard=publicBindingTransition(input,target,{...x,bindings:baseline},pins);
  const retain=bindings=>sorted([...bindings.filter(b=>!Object.hasOwn(flags,b.name)),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text})),...Object.entries(benefits||{}).map(([name,text])=>({name,type:'plain_text',text}))]);
- const expectedOld=miniappBindingScope(old,retain(standard.old),miniappTransition==='retain'?'retain':undefined,retain1121);
+ const expectedOld=miniappBindingScope(old,retain(standard.old),miniappTransition==='retain'||isV4Mode(miniappTransition)?'retain':undefined,retain1121);
  const baseNext=miniappBindingScope(old,retain(standard.expected),miniappTransition,retain1121);
  const expectedChanged=miniappTransition==='enable'?[miniappLinkBinding.name,'ZS_APP_PRODUCTION_REVISION']:['ZS_APP_PRODUCTION_REVISION'];
  if(!eq(old,expectedOld)||baseNext.length!==old.length+(miniappTransition==='enable'?1:0)||baseNext.length>64||
@@ -957,6 +958,7 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  const code=Buffer.from(v.modules?.find(m=>m.name===priorMain)?.content_base64||'','base64');
  const tag=pins.priorTagPrefix+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
  if(hash(code)!==pins.packageDigest)fail('ENTRY_ORDINARY_CODE');
+ verifyV4PackageTransition({mode:miniappTransition,priorCode:code,nextCode:pack.modules[pack.main],pins});
  publicVersion(v,old,code,tag,priorMain);
  return Object.freeze({revision:target.revision,sourceRevision:pins.sourceRevision,activeNumber:prior.priorNumber,activeVersionHash:pins.activeVersionHash,activeDeploymentHash:pins.activeDeploymentHash,priorPackageDigest:pins.packageDigest,packageDigest:pack.digest,assetDigest:pack.pdf.digest,schemaDigest,oldBindingDigest:bindingHash(old),nextBindingDigest:bindingHash(next),changedBindingNames:Object.freeze(changed),...(entry1121||retain1121?{activationAt}:{}),cron:conn.cron,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
 }

@@ -3,6 +3,7 @@
 // Keep the established production generator and closed default. A later,
 // separately approved deployment must explicitly select activate or rollback.
 const {preparePublicSources}=require('./app-native-miniapp-public-auth-offline.cjs');
+const {activeMarker,legacyMarker}=require('./app-native-production-menu-v4-release-policy.cjs');
 const fail=()=>{throw Error('PRODUCTION_V4_SYNC_NO_GO_SOURCE')};
 const once=(s,a,b)=>{if(typeof s!=='string'||s.split(a).length!==2)fail();return s.replace(a,b)};
 function prepareProductionV4Sources(input,read,activationAt,active){
@@ -30,7 +31,7 @@ function prepareProductionV4Sources(input,read,activationAt,active){
  " const menus=(await menuApi(token,'/richmenu/list',{fetcher}))?.richmenus,aliases=(await menuApi(token,'/richmenu/alias/list',{fetcher}))?.aliases;",
  " if(!Array.isArray(menus)||!Array.isArray(aliases))fail();",
  " const pair=inspectV4({environment:'production',full:TARGET.full,profilePublic:true,gachaPublic:true,menus,aliases});",
- " if(!pair.pairReady||pair.known.size!==48||aliases.filter(a=>/^zs-prd-v(?:16|17)-/.test(a.richMenuAliasId)).length!==48)fail();",
+ " if(!pair.pairReady||pair.known.size!==48||aliases.filter(a=>/^zs-prd-v(?:16|17)-/.test(a.richMenuAliasId)).length!==48)throw Error("+JSON.stringify(active?activeMarker:legacyMarker)+");",
  " const oldMenus=menus.filter(x=>!pair.known.has(x.richMenuId)),oldAliases=aliases.filter(x=>!pair.known.has(x.richMenuId));",
  " const cached=async(u,o)=>{if(o?.method!=='GET')fail();if(u==='https://api.line.me/v2/bot/richmenu/list')return Response.json({richmenus:oldMenus});if(u==='https://api.line.me/v2/bot/richmenu/alias/list')return Response.json({aliases:oldAliases});fail();};",
  " const legacy=await discoverProductionCatalog(token,cached,{rev4:true});",
