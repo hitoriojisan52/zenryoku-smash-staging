@@ -7,7 +7,8 @@
  const labels={attend:'参加',undecided:'未定',absent:'欠席',unanswered:'未回答'};
  const call=(path,body)=>window.SMD1Transport.call('/api/'+path,body);
  let actor=null,practices=[],answers=[],today='',selected='',choice='',busy=false,uncertain=true,closed=false;
- const drafts=new Map(),headers=[];let openCard=null;
+ const drafts=new Map(),headers=[];let openCard=null,initialRead=true;
+ const focus=(()=>{try{const q=new URLSearchParams(window.location?.search||'');const id=q.get('practiceId');return q.getAll('practiceId').length===1&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(id||'')?id:'';}catch{return '';}})();
  let calendarMode=false,calendar=null,calendarMonth='',calendarMonths=[],calendarReceivedAt=0;
  const calendarToggle=$('attendanceCalendarToggle'),calendarSelect=$('attendanceCalendarMonth'),calendarPrev=$('attendanceCalendarPrev'),calendarNext=$('attendanceCalendarNext');
  const calendarDialog=$('attendanceCalendarDialog'),calendarDialogStatus=$('attendanceCalendarDialogStatus'),calendarLinks=[];
@@ -226,7 +227,9 @@
   for(const p of result.practices){if(typeof p.practiceId!=='string'||!p.practiceId||ids.has(p.practiceId)||!dateOk(p.date)||![2,3,4].includes(p.hours)||typeof p.startTime!=='string'||typeof p.endTime!=='string'||typeof p.place!=='string')throw Error('日程を確認できません');ids.add(p.practiceId);}
   for(const a of result.answers){if(!ids.has(a.practiceId)||seen.has(a.practiceId)||typeof a.attending!=='boolean'||typeof a.registered!=='boolean'||typeof a.locked!=='boolean'||typeof a.memo!=='string'||!Object.hasOwn(categoryLabels,a.category)||typeof a.categoryLocked!=='boolean'||typeof a.canChooseUndecided!=='boolean'||!Object.hasOwn(labels,a.attendanceStatus)||a.registered!==(a.attendanceStatus!=='unanswered')||a.registered!==(a.version!==null)||!(a.version===null||Number.isSafeInteger(a.version)&&a.version>=0)||a.registered&&a.attending!==(a.attendanceStatus==='attend'))throw Error('参加連絡の版番号または日程を確認できません');seen.add(a.practiceId);}
   if(ids.size!==seen.size)throw Error('参加連絡の取得結果を確認できません');
-  actor={...user,name:result.memberName};practices=result.practices.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime)||a.practiceId.localeCompare(b.practiceId));answers=result.answers;if(today&&today!==result.today)calendar=null;today=result.today;uncertain=false;auth.hidden=true;selected='';drafts.clear();render();
+  actor={...user,name:result.memberName};practices=result.practices.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime)||a.practiceId.localeCompare(b.practiceId));answers=result.answers;if(today&&today!==result.today)calendar=null;today=result.today;uncertain=false;auth.hidden=true;selected='';drafts.clear();
+  if(initialRead&&ids.has(focus)){selected=focus;const a=answer();choice=a?.registered?a.attendanceStatus:'';if(!Object.hasOwn(choices,choice))choice='';memo.value=a?.memo??'';if($('attendanceParkingWanted'))$('attendanceParkingWanted').checked=a?.parking?.wanted??false;setCategory(choice==='attend'?(a?.category??'member'):'');memo.setCustomValidity('');}
+  initialRead=false;render();if(selected)openCard?.scrollIntoView?.({block:'nearest'});
  }
  function failed(e,saving,committed=false){
   if(closed)return;uncertain=true;auth.hidden=e?.status!==401;
@@ -274,6 +277,6 @@
  prepareCalendarSdk();
  calendarToggle.addEventListener('click',toggleCalendar);calendarSelect.addEventListener('change',()=>{if(!calendarSelect.disabled&&calendarMonths.includes(calendarSelect.value)){calendarMonth=calendarSelect.value;renderCalendar();}});calendarPrev.addEventListener('click',()=>moveCalendar(-1));calendarNext.addEventListener('click',()=>moveCalendar(1));
  form.addEventListener('submit',submit);reload.addEventListener('click',()=>calendarMode?loadCalendar():load());close.addEventListener('click',closeScreen);
- auth.addEventListener('click',()=>{if(!busy&&!closed)location.replace('/d1-app/liff/?entry=attendance');});
+ auth.addEventListener('click',()=>{if(!busy&&!closed)location.replace('/d1-app/liff/?entry=attendance'+(focus?'&practiceId='+encodeURIComponent(focus):''));});
  load();
 })();

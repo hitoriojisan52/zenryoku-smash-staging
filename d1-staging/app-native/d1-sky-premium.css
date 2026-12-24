@@ -596,3 +596,24 @@ body[data-sky-theme] #scheduleList .schedule-parking-status-row .schedule-card-p
 /* #1221 collection: same kana style as roster, stacked under the name. */
 body.stage-ui[data-sky-theme] #list .collection-name-group{display:flex;flex-direction:column;min-width:0;gap:2px;overflow-wrap:anywhere;}
 body.stage-ui[data-sky-theme] #list .collection-name-group .name{min-width:0;overflow-wrap:anywhere;}
+
+/* #1249 native collection: same roster identity and payment amount, one scroll surface. */
+body.stage-ui[data-sky-theme] .app-header #reimbursementBtn{display:none!important}
+body.stage-ui[data-sky-theme] #list #collectionRows{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
+body.stage-ui[data-sky-theme] #list .participant-card{padding:8px 10px;margin:0;border-radius:10px;gap:6px;font-size:13px;font-weight:700;min-width:0}
+body.stage-ui[data-sky-theme] #list .participant-card-person{display:grid;grid-template-columns:var(--roster-number-width,2.7ch) minmax(0,1fr);column-gap:var(--roster-number-gap,4px);row-gap:2px;align-items:baseline;min-width:0}
+body.stage-ui[data-sky-theme] #list .participant-card-number{text-align:right;min-width:0;font-variant-numeric:tabular-nums;grid-column:1;grid-row:1}
+body.stage-ui[data-sky-theme] #list .participant-card-name-group{grid-column:2;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-width:0}
+body.stage-ui[data-sky-theme] #list .participant-card-name{min-width:0;overflow-wrap:anywhere;font-size:13px}
+body.stage-ui[data-sky-theme] #list .participation-category-stack{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+body.stage-ui[data-sky-theme] #list .participation-fee{font-size:12px;font-weight:700;color:#1565c0;line-height:1.25;white-space:nowrap;margin:0}
+body.stage-ui[data-sky-theme] #list .participant-memo{flex:0 0 100%;min-width:0;overflow-wrap:anywhere}
+body.stage-ui[data-sky-theme] #list .checkbox-container{flex:none}
+body.stage-ui[data-sky-theme] #list .adjustment-box{margin-top:6px;min-width:0;flex-wrap:wrap}
+body.stage-ui[data-sky-theme] .home-footer-row{flex-wrap:wrap}
+body.stage-ui[data-sky-theme] #expenseDisplay{flex:0 0 auto;white-space:nowrap}
+body[data-sky-theme] .native-duty-todo summary{cursor:pointer;list-style:none}
+body[data-sky-theme] .native-duty-todo summary::-webkit-details-marker{display:none}
+body[data-sky-theme] .native-duty-todo summary::before{content:"▸";flex:none}
+body[data-sky-theme] .native-duty-todo details[open] summary::before{content:"▾"}
+body[data-sky-theme] .native-duty-todo details:not([open]) .native-duty-todo-grid{display:none}

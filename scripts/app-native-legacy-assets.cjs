@@ -1229,6 +1229,23 @@ body[data-match-mode="management"] .native-match-weighted-row #deleteMatch{margi
  replaceAsset('stage-ui.js','isBusy:()=>processing,receiptProgress});','isBusy:()=>processing,receiptProgress,messageRegion});');
  assets['d1-sky-premium.css']+="\n/* Native screen headings: override older per-dialog colors without touching popups/gacha. */\nbody[data-sky-theme]:not(:has(#smashGacha)) :is(h1[data-sky-icon],dialog[data-popup-kind=\"screen\"] h2[data-sky-icon]){color:#125484!important}\n.stage-ui[data-sky-theme] dialog[data-popup-kind=\"screen\"]>.stage-message-region:not(:has(>.stage-system-message:not([hidden]):not(:empty))){display:none}\n";
 
+
+ // #1249: preserve the native scroll region and all amount controls across list refreshes.
+ const collectionVisible=assets['live.html'].match(/(<div class="list" id="list"[^>]*>)<\/div>\s*(<div class="adjustment-box">[\s\S]*?<\/div>)\s*(?=<div class="expense-box">)/);
+ if(!collectionVisible)throw Error('native collection adjustment layout drift');
+ replaceAsset('live.html',collectionVisible[0],collectionVisible[1]+'<div id="collectionRows"></div>'+collectionVisible[2]+'</div>\n  ');
+ replaceAsset('live.js',"$('list').replaceChildren(notice);","$('collectionRows').replaceChildren(notice);");
+ replaceAsset('live.js',"$('list').replaceChildren();","$('collectionRows').replaceChildren();");
+ replaceAsset('live.js'," const list=$('list');if(!list)return;\n // All red"," const list=$('list'),rows=$('collectionRows');if(!list||!rows)return;\n // All red");
+ replaceAsset('live.js'," list.replaceChildren();\n for(const id of ['reimbursementBtn'"," rows.replaceChildren();\n for(const id of ['reimbursementBtn'");
+ replaceAsset('live.js',"const list=$('list'),pos=list.scrollTop;list.replaceChildren();","const list=$('list'),rows=$('collectionRows'),pos=list.scrollTop;rows.replaceChildren();\n const digits=participants.reduce((n,p)=>Math.max(n,p.number?String(p.number).length:0),0);list.style.setProperty('--roster-number-width',digits?'calc('+digits+'ch + 0.7ch)':'0px');list.style.setProperty('--roster-number-gap',digits?'4px':'0px');");
+ replaceAsset('live.js',"card.append(info,wrapper);list.append(card);setupLongPress(cat,p);","card.append(info,wrapper);rows.append(card);setupLongPress(cat,p);");
+ replaceAsset('live.js',"nameRow.className='name-row';\n   const name=document.createElement('span');name.className='name';name.textContent=(p.number ? (p.number+'. ') : '')+M.normalizeName(p.name);","nameRow.className='name-row participant-card-person';\n   const number=document.createElement('span');number.className='participant-card-number';number.textContent=p.number?p.number+'.':'';const name=document.createElement('span');name.className='name participant-card-name';name.textContent=M.normalizeName(p.name);");
+ replaceAsset('live.js',"cat.className='type long-press-type';","cat.className='type long-press-type participant-card-category';");
+ replaceAsset('live.js',"amt.className='amount';","amt.className='amount participation-fee';");
+ replaceAsset('live.js',"nameGroup.className='collection-name-group';","nameGroup.className='participant-card-name-group';");
+ replaceAsset('live.js',"nameGroup.append(name,kana);\n   nameRow.append(nameGroup,cat,amt);info.append(nameRow);","const categoryItem=document.createElement('span');categoryItem.className='participation-category-stack';categoryItem.append(cat,amt);nameGroup.append(name,categoryItem,kana);\n   nameRow.append(number,nameGroup);info.append(nameRow);");
+ replaceAsset('live.js',"memo.textContent='📝 '+p.memo;info.append(memo);","memo.textContent='📝 '+p.memo;nameGroup.append(memo);");
  // Stamp only the existing content-versioned references, using final asset bytes.
  // No change to script order, unversioned references, or immutable movie URLs.
  const versionedPages={

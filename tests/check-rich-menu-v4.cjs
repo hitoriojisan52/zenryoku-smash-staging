@@ -43,6 +43,7 @@ module.exports=async()=>{
  assert.throws(()=>v4Catalog({environment:'production',full:envs[0][1],tournament:false,profilePublic:true,gachaPublic:true}));
  assert.throws(()=>v4Catalog({environment:'stage',full:envs[0][1],tournament:false,profilePublic:false,gachaPublic:true}));
  assert.throws(()=>v4Catalog({environment:'toString',tournament:false,profilePublic:false,gachaPublic:false}));
+ await require('./check-rich-menu-a48.cjs')();
  console.log('#1221 V4 immutable catalogs: 288 definitions, complete geometry, env-specific URI, role and reward gates, five-tap, alias and rollback selection PASS');
 };
 if(require.main===module)module.exports().catch(e=>{console.error(e);process.exitCode=1});

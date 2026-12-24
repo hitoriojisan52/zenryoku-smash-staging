@@ -294,14 +294,16 @@ body[data-sky-theme] #smashManagedUr details{background:transparent;border-color
 #smashTitlesRows summary{font-size:14px;color:var(--sky-blue,#1565a8)}
 #smashTitlesRows summary span{float:right;color:#526475;font-size:12px}
 #smashTitlesRows .smash-title-row{grid-template-columns:minmax(0,1fr) auto;gap:2px 5px;padding:5px 0;line-height:1.35;font-size:13px;min-width:0}
-#smashTitlesRows .smash-title-row strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#smashTitlesRows .smash-title-name{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;font:inherit;font-weight:700;color:inherit;background:none;border:0;padding:0;margin:0;min-height:0;box-shadow:none}
+#smashTitlesRows .smash-title-name::after{content:" ▾";font-size:.8em;color:#526475}
+#smashTitlesRows .smash-title-name[aria-expanded="true"]::after{content:" ▴"}
 #smashTitlesRows .smash-title-row small{grid-column:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#526475;opacity:1}
-#smashTitlesRows .smash-title-row small.smash-title-condition{grid-column:1/-1;font-size:11px;white-space:normal;overflow-wrap:anywhere}
+#smashTitlesRows .smash-title-row small.smash-title-condition{grid-column:1/-1;font-size:14px;white-space:normal;overflow-wrap:anywhere}
 #smashTitlesRows .smash-title-owners{font-size:11px;white-space:nowrap;color:#526475}
 #smashTitlesRows .smash-title-progress{display:flex;align-items:center;justify-content:flex-end;gap:4px;white-space:nowrap;font-size:11px;color:#526475}
 #smashTitlesRows .smash-title-progress>span.smash-title-pct{flex:0 0 5ch;text-align:right;font-size:inherit;font-variant-numeric:tabular-nums}
 #smashTitlesRows progress{width:clamp(34px,13vw,60px);height:6px;accent-color:var(--meter,#1976d2);border:0}
-#smashTitlesRows .smash-title-earned{--meter:#278b53}#smashTitlesRows .smash-title-earned strong{color:#278b53}
+#smashTitlesRows .smash-title-earned{--meter:#278b53}#smashTitlesRows .smash-title-earned .smash-title-name{color:#278b53}
 #smashTitlesRows .smash-title-next{--meter:#1976d2}#smashTitlesRows .smash-title-other{--meter:#d49628}
 #smashTitlesRows .smash-title-row progress::-webkit-progress-bar{background:#e1e9ef;border-radius:8px}
 #smashTitlesRows .smash-title-row progress::-webkit-progress-value{background:var(--meter);border-radius:8px}
@@ -322,3 +324,5 @@ body[data-sky-theme] #smashManagedUr details{background:transparent;border-color
 #smashTitlesRows details{margin:5px 0;padding:3px 7px;border:1px solid var(--sky-border,#b9ddeb);border-radius:8px;background:#f8fcff}
 #smashTitlesEarned>summary{color:#196d3c}#smashTitlesDetails>summary{color:#125484}#smashTitlesOther>summary{color:#805b00}
 #smashTitlesRows .smash-title-row:last-child{border-bottom:0}
+
+#smashTitlesRows .smash-title-condition[hidden]{display:none!important}

@@ -36,8 +36,9 @@
    const {target}=await request('launch',{entry:id}),u=new URL(target,location.origin);
    if(u.origin!==location.origin||!u.pathname.startsWith('/d1-app/liff/')||u.hash)throw Error();
    const now=Date.now(),targetPath=u.pathname+u.search;
+   if(id==='attendance'&&u.pathname==='/d1-app/liff/attendance.html'&&!u.search&&typeof practiceId==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(practiceId))u.searchParams.set('practiceId',practiceId);
    try{window.sessionStorage.setItem('zs-miniapp-nav-v1',JSON.stringify({target:targetPath,source:base,openedAt:now,until:now+900000,
-    ...(id==='attendance'&&typeof practiceId==='string'&&practiceId.length>0&&practiceId.length<=200?{practiceId}:{})}));}catch{}
+    ...(id==='attendance'&&u.searchParams.has('practiceId')?{practiceId:u.searchParams.get('practiceId')}:{})}));}catch{}
    const saved={menuTab:tab,menuScroll:window.scrollY};
    try{window.sessionStorage.setItem('zs-miniapp-home-v1',JSON.stringify(saved));}catch{}
    try{window.history.replaceState({...history.state,...saved},'');}catch{}

@@ -23,16 +23,17 @@ function exercise({ref='',marker=null,search='',state=null,page=child,file='d1-a
  const w={location:{origin,pathname:page,search,replace:p=>nav.push(p)},document:{referrer:ref,querySelector:()=>null},history:{state,replaceState(s){this.state=s}},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}};
  const start=result[file].indexOf(';(function(w)');
  vm.runInNewContext(result[file].slice(start),{window:w,URL,Date});
- const id=w.SMMiniTakePractice(),returned=w.SMMiniMenuReturn();return {id,returned,nav};
+ const returned=w.SMMiniMenuReturn();return {returned,nav};
 }
-assert.deepEqual(exercise(),{id:'',returned:false,nav:[]});
-const marker={source:home,target:child,openedAt:now,until:now+60_000,practiceId:'TEST'};
-assert.deepEqual(exercise({marker,search:'?liff.hback=1'}),{id:'TEST',returned:true,nav:[home]});
-assert.deepEqual(exercise({marker:{...marker,openedAt:now-40_000},ref:'https://other.invalid'+home}),{id:'',returned:false,nav:[]});
-assert.deepEqual(exercise({marker:{...marker,until:now-1},ref:origin+home}),{id:'',returned:false,nav:[]});
+assert.deepEqual(exercise(),{returned:false,nav:[]});
+const marker={source:home,target:child,openedAt:now,until:now+60_000,practiceId:'PR-SYNTHETIC01'};
+assert.deepEqual(exercise({marker,search:'?liff.hback=1&practiceId=PR-SYNTHETIC01'}),{returned:true,nav:[home]});
+assert.deepEqual(exercise({marker:{...marker,openedAt:now-40_000},search:'?practiceId=PR-SYNTHETIC01'}),{returned:true,nav:[home]});
+assert.deepEqual(exercise({marker:{...marker,openedAt:now-40_000},ref:'https://other.invalid'+home}),{returned:false,nav:[]});
+assert.deepEqual(exercise({marker:{...marker,until:now-1},ref:origin+home}),{returned:false,nav:[]});
 for(const [page,search,file] of [['/d1-app/liff/live.html','?screen=ledger','live.js'],['/d1-app/liff/match.html','','match.js'],['/d1-app/liff/match-view.html','','match.js']]){
- assert.deepEqual(exercise({page,search,file,ref:origin+home,marker:{...marker,target:page+search}}),{id:'',returned:true,nav:[home]});
- assert.deepEqual(exercise({page,search,file}),{id:'',returned:false,nav:[]});
+ assert.deepEqual(exercise({page,search,file,ref:origin+home,marker:{...marker,target:page+search}}),{returned:true,nav:[home]});
+ assert.deepEqual(exercise({page,search,file}),{returned:false,nav:[]});
 }
 const profile='/d1-app/liff/my-smash.html', gacha='/d1-app/liff/my-smash-gacha.html';
 const gachaLink=result['my-smash.html'].match(/<a\b[^>]*href="\/d1-app\/liff\/my-smash-gacha\.html"[^>]*>/);
