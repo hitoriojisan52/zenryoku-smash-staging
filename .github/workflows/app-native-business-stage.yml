@@ -34,6 +34,11 @@ on:
       - 'tests/check-app-native-stage-v4-owner-trial.cjs'
       - 'scripts/app-native-stage-v4-strict-pixels.cjs'
       - 'tests/check-app-native-stage-v4-pixel-recovery.cjs'
+      - 'scripts/app-native-stage-a48-registration.cjs'
+      - 'tests/check-stage-a48-registration.cjs'
+      - 'scripts/app-native-stage-a48-execution.cjs'
+      - 'tests/check-stage-a48-execution.cjs'
+      - '.github/workflows/app-native-stage-a48-registration.yml'
       - 'scripts/app-native-stage-v4-image-diagnostics.cjs'
       - 'tests/check-app-native-stage-v4-image-recovery.cjs'
       - 'tests/check-app-native-stage-v4-recovery.cjs'
@@ -143,6 +148,11 @@ on:
       - 'tests/check-app-native-stage-v4-owner-trial.cjs'
       - 'scripts/app-native-stage-v4-strict-pixels.cjs'
       - 'tests/check-app-native-stage-v4-pixel-recovery.cjs'
+      - 'scripts/app-native-stage-a48-registration.cjs'
+      - 'tests/check-stage-a48-registration.cjs'
+      - 'scripts/app-native-stage-a48-execution.cjs'
+      - 'tests/check-stage-a48-execution.cjs'
+      - '.github/workflows/app-native-stage-a48-registration.yml'
       - 'scripts/app-native-stage-v4-image-diagnostics.cjs'
       - 'tests/check-app-native-stage-v4-image-recovery.cjs'
       - 'tests/check-app-native-stage-v4-recovery.cjs'
@@ -307,6 +317,8 @@ jobs:
           node tests/check-app-native-stage-v4-recovery.cjs
           node tests/check-app-native-stage-v4-image-recovery.cjs
           node tests/check-app-native-stage-v4-pixel-recovery.cjs
+          node tests/check-stage-a48-registration.cjs
+          node tests/check-stage-a48-execution.cjs
           node tests/check-app-native-stage-v4-owner-trial.cjs
           node --check scripts/d1-quota-preflight.cjs
           node tests/check-d1-quota-diagnostic.cjs

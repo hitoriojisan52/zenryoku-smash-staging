@@ -42,9 +42,11 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
  // The existing progress generation also names the stage-only catalog epoch.
  // A monotonic reserved range triggers one bounded pass even when tournament
  // visibility is unchanged. Production callers always use the old null path.
- const floor=1000000;
- if(stageCatalogEpoch!==null&&stageCatalogEpoch!==0&&stageCatalogEpoch!==1)throw Error('ENTRY_MENU_SYNC_EPOCH');
- const epochChanged=g=>stageCatalogEpoch!==null&&(!Number.isSafeInteger(g)||Math.floor(g/floor)%2!==stageCatalogEpoch);
+ const floor=1000000,reserve=1000000000000;
+ // Stage A48 introduces a separate epoch family. Ordinary production keeps
+ // the untouched null path, and pre-A48 stage 0/1 retain legacy parity.
+ if(stageCatalogEpoch!==null&&![0,1,2].includes(stageCatalogEpoch))throw Error('ENTRY_MENU_SYNC_EPOCH');
+ const epochChanged=g=>stageCatalogEpoch!==null&&(!Number.isSafeInteger(g)||g<0||(g>=reserve?Math.floor((g-reserve)/floor)%3!==stageCatalogEpoch:stageCatalogEpoch===2||Math.floor(g/floor)%2!==stageCatalogEpoch));
 
  // Idle runs are read-only. Newly registered users are picked up on a later
  // tick even if the global recruitment mode did not change.
@@ -52,8 +54,11 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
  if(idle[0]?.desired===mode&&!idle[0].pending&&!epochChanged(idle[0].generation))return {ok:true,processed:0,failed:0,unlinked:0,changed:0};
  // The lease is longer than the bounded external requests; a crashed invocation
  // cannot leave an indefinite lock. Generation changes only on desired-state transitions.
- const generation=stageCatalogEpoch===null?'generation+CASE WHEN desired<>? THEN 1 ELSE 0 END':`CASE WHEN CAST(generation/${floor} AS INTEGER)%2<>? THEN (CAST(generation/${floor} AS INTEGER)+1)*${floor} ELSE generation+CASE WHEN desired<>? THEN 1 ELSE 0 END END`;
- const updateParams=stageCatalogEpoch===null?[mode]:[stageCatalogEpoch,mode];
+ const epoch=stageCatalogEpoch;
+ const ordinary='generation+CASE WHEN desired<>? THEN 1 ELSE 0 END';
+ const family=epoch===null?'':`CASE WHEN CAST((generation-${reserve})/${floor} AS INTEGER)%3<>${epoch} THEN ${reserve}+(CAST((generation-${reserve})/${floor} AS INTEGER)+(${epoch}-CAST((generation-${reserve})/${floor} AS INTEGER)%3+3)%3)*${floor} ELSE ${ordinary} END`;
+ const generation=epoch===null?ordinary:epoch===2?`CASE WHEN generation<${reserve} THEN ${reserve+2*floor} ELSE ${family} END`:`CASE WHEN generation>=${reserve} THEN ${family} WHEN CAST(generation/${floor} AS INTEGER)%2<>${epoch} THEN (CAST(generation/${floor} AS INTEGER)+1)*${floor} ELSE ${ordinary} END`;
+ const updateParams=epoch===null||epoch===2?[mode]:[mode,mode];
  const [,rows]=await batch(db,[q(db,`UPDATE app_entry_menu_sync SET generation=${generation},desired=?,lease_id=?,lease_until_ms=? WHERE singleton_key='entry' AND lease_until_ms<=? AND blocked_until_ms<=? AND ${ready}`,...updateParams,mode,lease,now+60000,now,now),q(db,leaseSql)]);
  const job=rows[0];if(job?.lease_id!==lease)return {ok:true,skipped:true};
  let processed=0,failed=0,unlinked=0,changed=0,blockedUntil=0,halt=false;

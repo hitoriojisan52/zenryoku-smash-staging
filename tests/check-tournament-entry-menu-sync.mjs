@@ -73,3 +73,10 @@ calls=[];const v4args={...args,stageCatalogEpoch:1};assert.equal((await reconcil
 const newGeneration=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(newGeneration>priorGeneration);assert.equal(Math.floor(newGeneration/1000000)%2,1);
 calls=[];const revertArgs={...args,stageCatalogEpoch:0};assert.equal((await reconcileEntryMenus(revertArgs)).processed,3);assert.equal((await reconcileEntryMenus(revertArgs)).processed,1);assert.equal((await reconcileEntryMenus(revertArgs)).processed,0);assert.equal(calls.length,4);assert(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation>newGeneration);assert.equal(Math.floor(raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation/1000000)%2,0);
 await assert.rejects(reconcileEntryMenus({...args,stageCatalogEpoch:3}));console.log('PASS stage epoch migration and reversion are monotonic, bounded, and idle is read-only');
+const epochs=[2,1,0,2,1];let prev=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;
+for(const epoch of epochs){
+ const a={...args,stageCatalogEpoch:epoch};calls=[];
+ assert.equal((await reconcileEntryMenus(a)).processed,3);assert.equal((await reconcileEntryMenus(a)).processed,1);assert.equal((await reconcileEntryMenus(a)).processed,0);
+ const g=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(g>prev);assert.equal(Math.floor((g-1000000000000)/1000000)%3,epoch);assert.equal(calls.length,4);prev=g;
+}
+console.log('PASS A48 stage epoch family monotonic transitions, V4/legacy fallback, 3-user limit and idle');
