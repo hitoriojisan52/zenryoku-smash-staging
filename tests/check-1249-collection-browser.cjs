@@ -4,7 +4,8 @@ module.exports=async function(assets){
  const src=assets['live.js'],a=src.indexOf('function collectionFilter_('),b=src.indexOf('function updateFooter()',a);
  assert.ok(a>=0&&b>a);
  const main=assets['live.html'].match(/<main\b[^>]*>[\s\S]*?<\/main>/)?.[0];assert.ok(main);
- const css=['style.css','stage-ui.css','d1-sky-premium.css'].map(k=>assets[k]).join('\n');
+ const css=['style.css','live-access.css','live-access-v2.css','stage-ui.css','d1-sky-premium.css'].map(k=>assets[k]).join('\n');
+ const cashMenu=assets['live.html'].match(/<button\b[^>]*id="cashCounter"[^>]*>[\s\S]*?<\/button>/)?.[0];assert.ok(cashMenu);
  const inline=[...assets['live.html'].matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(m=>m[1]).join('\n');
  const script=String.raw`
  const $=id=>document.getElementById(id),check=(v,m)=>{if(!v)throw Error(m)};
@@ -34,7 +35,7 @@ module.exports=async function(assets){
  const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);assert.ok(bin,'Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'1249-collection-'));
  try{for(const [width,height,zoom] of [[360,800,1],[680,1600,2]]){
-  const file=path.join(dir,'collection-'+zoom+'.html'),html='<!doctype html><meta charset="utf-8"><style>'+css+'\n'+inline+'\nbody{zoom:'+zoom+'}</style><body class="stage-ui" data-sky-theme="premium-sport">'+main.replace(/<script\b[\s\S]*?<\/script>/g,'')+'<pre id="result" hidden>PENDING</pre><script>'+src.slice(a,b)+'\n'+script+'</script></body>';fs.writeFileSync(file,html);
+  const file=path.join(dir,'collection-'+zoom+'.html'),html='<!doctype html><meta charset="utf-8"><style>'+css+'\n'+inline+'\nbody{zoom:'+zoom+'}</style><body class="stage-ui" data-sky-theme="premium-sport">'+main.replace(/<script\b[\s\S]*?<\/script>/g,'')+'<div hidden>'+cashMenu+'</div><pre id="result" hidden>PENDING</pre><script>'+src.slice(a,b)+'\n'+script+'</script></body>';fs.writeFileSync(file,html);
   await require('./exact-browser-fixture.cjs')({bin,file,width,height,profile:path.join(dir,'chrome-'+zoom),resultId:'result',expected:'COLLECTION_PASS'});
  }}finally{fs.rmSync(dir,{recursive:true,force:true});}
  console.log('#1249 collection actual markup/style/render: fixed footer, TODO collapse, filter, high zoom, adjustment reachability, lock PASS');

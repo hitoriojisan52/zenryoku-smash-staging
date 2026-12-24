@@ -376,7 +376,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
  const S={practiceId:'PR-todo-fixture',actor:{role:'duty',collectionAvailable:true,ledgerAvailable:true,receiptAvailable:true},pending:new Set(),overview:{practice:{practiceId:'PR-todo-fixture',date:'2026-12-13'},participants:Array.from({length:11},(_,i)=>({attending:true,collectionCompleted:i<10})),ledger:{status:'open',expense:3570,expenseRecorded:true,receiptFileId:'',receiptCheckPending:false,canConfirm:true},collectionAccess:{canCollect:true}}};
  $('date').append(new Option('2026/12/13(日)13:30～16:00@練習会場','PR-todo-fixture'));
  $('place').textContent='場所：練習会場';$('hours').textContent='時間区分：3h';$('expense').value='3570';
- for(let i=0;i<11;i++){const p=document.createElement('div');p.className='participant-card'+(i<10?' checked':'');p.dataset.id=String(i);p.innerHTML='<div class="info"><div class="name-row"><span class="name">'+(i+1)+'. 架空利用者</span><span class="type">メンバー</span><span class="amount">(700円)</span></div></div><div class="checkbox-container"><input type="checkbox" '+(i<10?'checked':'')+'></div>'; $('list').append(p);}
+ for(let i=0;i<11;i++){const p=document.createElement('div');p.className='participant-card'+(i<10?' checked':'');p.dataset.id=String(i);p.innerHTML='<div class="info"><div class="name-row"><span class="name">'+(i+1)+'. 架空利用者</span><span class="type">メンバー</span><span class="amount">(700円)</span></div></div><div class="checkbox-container"><input type="checkbox" '+(i<10?'checked':'')+'></div>'; $('collectionRows').append(p);}
  $('confirm').textContent='収支を確定';$('income').textContent='集金額：7,000円 / 7,700円';$('expenseDisplay').textContent='支出：3,570円';
  window.todoCheck=()=>{
   const d=$('d1DutyTodo'),l=S.overview.ledger,tiles=[...d.querySelectorAll('.native-duty-todo-tile')],summary=d.querySelector('output'),states=()=>tiles.map(t=>t.dataset.state).join(','),check=(v,m)=>{if(!v)throw Error(m)};
@@ -388,7 +388,7 @@ const html='<!doctype html><meta charset="utf-8"><style>'+assets['stage-ui.css']
   check(!d.hidden&&r.left>=0&&r.right<=innerWidth+1&&r.height<=130&&filter.top>=r.bottom-1&&list.top>=filter.bottom-1&&list.height>0&&footer.bottom<=innerHeight+1,'compact home layout');
   check(tiles.every(t=>{const b=t.getBoundingClientRect(),a=t.querySelector('.native-duty-todo-label'),v=t.querySelector('.native-duty-todo-value');return b.left>=r.left-1&&b.right<=r.right+1&&t.scrollWidth<=t.clientWidth+1&&getComputedStyle(a).fontSize==='14px'&&getComputedStyle(v).fontSize==='14px'}),'14px tile fit');
   check(d.querySelectorAll('button,input,select,a').length===0,'read only');
-  collectionFilter_('uncollected',true);check([...$('list').children].filter(p=>!p.hidden).length===1,'filter preserved');collectionFilter_('all',true);
+  collectionFilter_('uncollected',true);check([...$('collectionRows').querySelectorAll('.participant-card')].filter(p=>!p.hidden).length===1,'filter preserved');collectionFilter_('all',true);
   l.status='confirmed';syncPaymentControls();check(!cash.disabled&&confirm.disabled,'confirmed cash read still allowed');check(states()==='na,done,na,done'&&summary.textContent==='2/2 完了'&&tiles[0].textContent.includes('11名中10名・対象外'),'closed exclusion');
   check(getComputedStyle(tiles[0]).backgroundColor==='rgb(232, 237, 242)','Sky neutral grey');
   l.status='open';syncPaymentControls();check(states()==='pending,done,pending,pending','reopen');
