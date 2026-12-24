@@ -94,7 +94,8 @@ function materializeMiniappRetainBundle(options,activationAt,miniappLinkTransiti
  const v4=require('./app-native-production-menu-v4-release-policy.cjs').isV4Mode(miniappLinkTransition);
  if(!v4&&!['enable','retain'].includes(miniappLinkTransition))fail('MINIAPP_LINK_TRANSITION');
  require('./app-native-production-1121.cjs').proposedBindings(activationAt);
- const pack=buildBundle(options,true,true,activationAt,true,true,v4?miniappLinkTransition==='retain-v4':null,v4);
+ const a48=require('./app-native-production-menu-v4-release-policy.cjs').isA48Mode(miniappLinkTransition);
+ const pack=buildBundle(options,true,true,activationAt,true,true,a48?(miniappLinkTransition==='retain-a48'?'a48-active':'a48-v4'):v4?miniappLinkTransition==='retain-v4':null,v4);
  return Object.freeze({...pack,activationAt,miniappLinkTransition});
 }
 // Explicit OFFLINE V4 candidate only. No ordinary production execution caller.
@@ -103,6 +104,13 @@ function materializeProductionV4CandidateBundle(options,activationAt,active){
  require('./app-native-production-1121.cjs').proposedBindings(activationAt);
  const pack=buildBundle(options,true,true,activationAt,true,true,active);
  return Object.freeze({...pack,activationAt,v4Active:active,publicationAllowed:false});
+}
+// Offline-only A48 candidate; separate module identity is not uploadable.
+function materializeProductionA48CandidateBundle(options,activationAt,active){
+ if(typeof active!=='boolean')fail('A48_CANDIDATE_SCOPE');
+ require('./app-native-production-1121.cjs').proposedBindings(activationAt);
+ const pack=buildBundle(options,true,true,activationAt,true,true,active?'a48-active':'a48-v4');
+ return Object.freeze({...pack,activationAt,a48Active:active,publicationAllowed:false});
 }
 function renderWorkerEntry({initialRelease,miniappConnection=false,menuAssets,childOverrides,assets,initialOverrides,tags,t,builtAt,pdf}){
  // In nonpublic form even a direct request is closed before DB/LINE access.
@@ -122,10 +130,11 @@ function renderWorkerEntry({initialRelease,miniappConnection=false,menuAssets,ch
 }
 function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false,activationAt=null,miniappConnection=false,miniappRetain=false,v4Candidate=null,v4Ordinary=false){
  if(!path.isAbsolute(root)||!path.isAbsolute(dir)||!path.isAbsolute(runtimeDir)||!Number.isFinite(Date.parse(builtAt))||new Date(builtAt).toISOString()!==builtAt)fail('BUILD_CONFIG');
- const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=v4Candidate!==null?require('./app-native-production-menu-v4-sync-candidate.cjs').prepareProductionV4Sources(input,read,activationAt,v4Candidate):miniappConnection?require('./app-native-miniapp-public-auth-offline.cjs').preparePublicSources(input,read,activationAt):activationAt!==null?require('./app-native-production-1121.cjs').prepareOffline1121Sources(input,read,activationAt):(entryRelease?require('./app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources:initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
+ const read=p=>fs.readFileSync(path.join(root,p),'utf8'),g=typeof v4Candidate==='string'?require('./app-native-production-menu-a48-sync-candidate.cjs').prepareProductionA48Sources(input,read,activationAt,v4Candidate==='a48-active'):v4Candidate!==null?require('./app-native-production-menu-v4-sync-candidate.cjs').prepareProductionV4Sources(input,read,activationAt,v4Candidate):miniappConnection?require('./app-native-miniapp-public-auth-offline.cjs').preparePublicSources(input,read,activationAt):activationAt!==null?require('./app-native-production-1121.cjs').prepareOffline1121Sources(input,read,activationAt):(entryRelease?require('./app-native-production-entry-menu.cjs').prepareOfflineEntryMenuSources:initialRelease?prepareInitialReleaseSources:prepareNormalSources)(input,read),t=g.target;
  const sourceRoot=path.join(dir,'src'),out=path.join(dir,'out');
  fs.mkdirSync(sourceRoot,{recursive:false});fs.cpSync(path.join(root,'d1-staging'),path.join(sourceRoot,'d1-staging'),{recursive:true});
  const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'line-messaging.mjs':g.messagingAlias,'runtime-identity.mjs':g.runtimeIdentity};
+ if(g.a48EpochSource)gen['tournament-entry-menu-sync.mjs']=g.a48EpochSource;
  if(entryRelease)Object.assign(gen,{'line-friendship.mjs':g.friendship,'tournament-entry-navigation.mjs':g.navigation,'tournament-entry-native.mjs':g.entryNative});
  if(miniappConnection)gen['miniapp-public-surface.generated.mjs']=read('scripts/app-native-miniapp-public-surface.mjs');
  for(const [p,s] of Object.entries(gen))fs.writeFileSync(path.join(sourceRoot,base,p),s);
@@ -148,7 +157,7 @@ function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,
  const bytes=Buffer.byteLength(source);
  if(!bytes||bytes>64*1024*1024)fail('BUNDLE_SIZE');
  if(!source.includes(closedFlag)||!source.includes('production_not_approved')||!source.includes('PRODUCTION_NOT_APPROVED'))fail('BUNDLE_FENCE');
- const main=v4Candidate!==null&&!v4Ordinary?'d1-staging/app-native/production-menu-v4.offline-candidate.mjs':miniappConnection&&!miniappRetain?miniappConnectionModuleName:activationAt!==null?entry1121ModuleName:entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
+ const main=typeof v4Candidate==='string'&&!v4Ordinary?'d1-staging/app-native/production-menu-a48.offline-candidate.mjs':v4Candidate!==null&&!v4Ordinary?'d1-staging/app-native/production-menu-v4.offline-candidate.mjs':miniappConnection&&!miniappRetain?miniappConnectionModuleName:activationAt!==null?entry1121ModuleName:entryRelease?entryReleaseModuleName:initialRelease?initialReleaseModuleName:moduleName;
  return {main,modules:{[main]:source},digest:hash(source),bytes,gzipBytes:gzipSync(source).length,pdf,assets:Object.keys(assets).length,nrOptimized:nr.optimized,releaseAllowed:false,deploymentAllowed:false};
 }
-module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,materializeOffline1121Bundle,materializeOfflineMiniappConnectionBundle,materializeMiniappRetainBundle,materializeProductionV4CandidateBundle,renderWorkerEntry,miniappConnectionModuleName,entry1121ModuleName,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};
+module.exports={publicBindingPlan,initialReleaseConnectionPlan,offlineEntryReleaseConnectionPlan,bindingPlan,materializeBundle,materializeInitialReleaseBundle,materializeOfflineEntryReleaseBundle,materializeOffline1121Bundle,materializeOfflineMiniappConnectionBundle,materializeMiniappRetainBundle,materializeProductionV4CandidateBundle,materializeProductionA48CandidateBundle,renderWorkerEntry,miniappConnectionModuleName,entry1121ModuleName,pdfPlan,expectedRetained,closedFlag,moduleName,initialReleaseModuleName,entryReleaseModuleName,assetBinding,pdfConfig};

@@ -22,6 +22,9 @@
 - 21:56 JST：#1254 固定HEAD 3888a74d99cce7b89a3b8807fbd14ca69c61d690、CI4/4・独立レビュー指摘0（8032816423/8032849040）、main fc531e2287eea53258703f31582479ecf981cb31。限定読み取り#2 run51588435568/job159447712099成功、owner/初回確認済み。approval8033316814/permit8033397133消費済、再実行不可。旧73+V16/V17 48（121定義/alias）、既定一致、新V18/V19各0、A48_EMPTY_VERIFIED digest dda581d986ff15d66ef2d81d7af4e5d2028cc2aa1c13a902e5e94e6129172ae6、token1/GET5/LINE書込0/CF0/D1 0、証跡8033630815。既存画像と公開flagは未観測。
 - 本番限定追加登録候補：稼働V26 revision ba2efdad89330883d370081e993d896e9b80d29e、version hash b295fa2532bb4f60b199817ad41d8ea6acbcadcfabc2513a0bb582913e2640e1、deployment hash 90c7ccc358886b5d59ca1b051e86a073436cb5a2214d8d27234194b4ab8bd5e3（run51493400495/job159135859104）固定。既存production Environment/排他/本番account・worker・DB binding/公開flag/稼働version/REST確認を再利用し、旧121件snapshot digest・既定・bot・webhook相違で書込前停止。V18/19 各12定義/alias/厳密画素一致、全24/POST72、token1/GET59、CF管理GETのみ、DB・Worker配備・個別/既定割当・送信なし。登録コード・offline試験・ドラフトのみ、独立レビュー/ドラフト解除・登録別承認まで未実行。切替は別工程。既存V26とV16/V17保持。CIで旧V4/検証A48回帰・新本番A48の実PNG、異常・不明結果非再送を確認。利用枠取得不可。
 
+- 23:07 JST：#1255 main fd6959f300fc322db1010c35f3a42f724c2f1ab7。CI3/3・独立評価0（8033845983/8033888672）、本番追加登録 run51595431153/job159471416829、owner初回、permit8034539320消費済。V18/V19各12・alias24・厳密RGBA24、POST72・LINE GET59・CF GET10・未計測0、D1/Worker/設定/既定/個別割当/送信なし。本番V26継続、再登録禁止。証跡8035588466・Drive 1XGbZsTWG69n--fFkZsfyjEGiuBMyUZMSA0mjWTMThIE。
+- 23:14 JST：#1256 本番A48接続候補、親 fd6959f3、ドラフト。既存V26生成、旧121＋新24の完全照合、実効権限・hidden・大会状態・未知/未リンク・画像・排他を維持。明示 retain-a48/retain-a48-v4 のみ新3世代進捗を使用し、V26 2世代への無断降格を拒否。初回V26実稼働pin、単回登録のowner/run/job/固定revision/記録/24画像厳密照合・全変異集計を本番通常承認経路に結合。ドラフトCI・独立評価および別途本番配備承認前は実行禁止。初回CIの継続記録不足は同PRで是正、コード・実データ未配備。次工程：最終HEAD CI/指摘是正、独立評価、条件付き統合、配備対象・無料枠・実環境を既存手順で確認、ユーザー本番承認・単回実行、稼働版と9項目実機結果保存。利用量実測取得不可。
+
 ## #1221 V4 総合メニュー・LINEリッチメニュー・駐車場表示（12/22 JST）
 
 - 12/24 10:28 JST #1247 CI2/2（51481846995/51481847090）独立品質評価0（記録8016060373）、POドラフト解除・自動レビュー可能性・条件付き統合と本番接続準備承認、main a31d010fa2ad6cee6ef0061f8f9eb884d5ac22da。検証・本番配備なし。

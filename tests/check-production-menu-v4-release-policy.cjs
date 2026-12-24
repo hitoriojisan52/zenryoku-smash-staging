@@ -25,3 +25,22 @@ const result={versions:[16,17],created:48,aliasesCreated:48,posts:144,calls:222,
 const phase='PRODUCTION_V4_REGISTRATION_PHASE PRODUCTION_STRICT_PIXEL_READBACK_MATCH\n',prefix='PRODUCTION_V4_REGISTRATION_RESULT ',log=phase.repeat(48)+prefix+JSON.stringify(result),e={run,job,record,log,approved:t+12000};
 assert(M.verifyRegistration(e));for(const change of [{run:{...run,head_sha:'f'.repeat(40)}},{run:{...run,run_attempt:2}},{job:{...job,conclusion:'failure'}},{record:{...record,updated_at:iso(11500)}},{approved:t},{log:phase.repeat(47)+prefix+JSON.stringify(result)},{log:log+'\nSTOP_NO_RETRY'},{log:phase.repeat(48)+prefix+JSON.stringify({...result,linked:1})}])assert.throws(()=>M.verifyRegistration({...e,...change}));
 console.log('PASS explicit V4 permit, frozen V25/registration evidence, marker continuity/rollback, rejects old modes after V4, no silent release downgrade');
+
+const a=M.a48Prior,ap={...a,miniappLinkTransition:'retain-a48'},aPins={activeNumber:26,sourceRevision:a.priorRevision,activeVersionHash:a.priorVersionHash,activeDeploymentHash:a.priorDeploymentHash,packageDigest:a.priorPackageDigest},aActive=active+M.a48ActiveMarker,aRollback=active+M.a48RollbackMarker;
+assert.equal(miniappLinkPermitScope(ap,ctx),'retain-a48');
+for(const patch of [{priorRevision:'0'.repeat(40)},{priorVersionHash:'0'.repeat(64)},{priorDeploymentHash:'0'.repeat(64)},{priorPackageDigest:'0'.repeat(64)},{activeNumber:25},{miniappLinkTransition:'retain-a48-v4'}])assert.throws(()=>miniappLinkPermitScope({...ap,...patch},ctx));
+assert(verify('retain-a48',active,aActive,aPins));
+assert.throws(()=>verify('retain-a48',legacy,aActive,aPins));
+assert.throws(()=>verify('retain-a48',active,aActive,{...aPins,sourceRevision:'0'.repeat(40)}));
+assert.throws(()=>verify('retain-a48-v4',active,aRollback,aPins));
+assert(verify('retain-a48-v4',aActive,aRollback,{...aPins,activeNumber:27}));
+assert(verify('retain-a48',aRollback,aActive,{...aPins,activeNumber:28}));
+assert.throws(()=>verify('retain-v4',aActive,active,{...aPins,activeNumber:27}));
+assert.throws(()=>verify('retain-v4-legacy',aActive,legacy,{...aPins,activeNumber:27}));
+assert.throws(()=>M.modeFromCode(M.a48ActiveMarker));assert.throws(()=>M.modeFromCode(aActive+M.a48RollbackMarker));
+const ar=M.a48Registration,arun={...run,id:ar.run,workflow_id:ar.workflowId,head_sha:ar.revision,path:ar.workflow},ajob={...job,id:ar.job,run_id:ar.run,head_sha:ar.revision},arecord={...record,id:ar.record,issue_url:'https://api.github.com/repos/hitoriojisan52/zenryoku-smash-staging/issues/1249',body:'全24厳密RGBA一致 linked=0, defaultChanged=false, webhookChanged=false, publicationAllowed=false, retryAllowed=false'};
+const aresult={results:[18,19].map(version=>({version,created:12,aliasesCreated:12,imagesVerified:12,calls:63,posts:36})),versions:[18,19],created:24,aliasesCreated:24,imagesVerified:24,posts:72,calls:126,linked:0,defaultChanged:false,webhookChanged:false,publicationAllowed:false,tokenIssues:1,lineReads:59,lineWrites:72,d1Queries:0,workerDeployments:0,settingWrites:0,cloudflareReads:10,restUnmeasured:0,mutationScope:'LINE_NEW_CATALOG_ONLY',accountQuotaMode:'NO_D1_OR_WORKER_USAGE',retryAllowed:false};
+const aphase='PRODUCTION_A48_REGISTRATION_PHASE PRODUCTION_A48_STRICT_PIXEL_READBACK_MATCH\n',aprefix='PRODUCTION_A48_REGISTRATION_RESULT ',alog=aphase.repeat(24)+aprefix+JSON.stringify(aresult),ae={run:arun,job:ajob,record:arecord,log:alog,approved:t+12000};
+assert(M.verifyA48Registration(ae));
+for(const change of [{run:{...arun,actor:{...actor,id:1}}},{run:{...arun,run_attempt:2}},{job:{...ajob,conclusion:'failure'}},{record:{...arecord,updated_at:iso(11500)}},{approved:t},{log:aphase.repeat(23)+aprefix+JSON.stringify(aresult)},{log:alog+'\nSTOP_NO_RETRY'},...['linked','d1Queries','workerDeployments','settingWrites','restUnmeasured','webhookChanged'].map(k=>({log:aphase.repeat(24)+aprefix+JSON.stringify({...aresult,[k]:1})}))])assert.throws(()=>M.verifyA48Registration({...ae,...change}));
+console.log('PASS A48 explicit first V26 predecessor, 24 exact-image evidence, transitions within three-epoch family only and rejects unauthorized downgrade');
