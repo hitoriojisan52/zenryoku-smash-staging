@@ -123,7 +123,7 @@
   try{
    const calendar=new URL(p.calendarUrl);
    if(calendar.origin==='https://calendar.google.com'&&calendar.pathname==='/calendar/render'&&calendar.searchParams.get('action')==='TEMPLATE'){
-    const a=node('a','attendance-calendar-link','📅 Googleカレンダー連携');a.href=calendar.href;a.target='_blank';a.rel='noopener noreferrer';end.append(a);
+    const a=node('a','attendance-calendar-link','📅 Googleカレンダー連携');a.href=calendar.href;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';end.append(a);
    }
   }catch{}
   box.append(date,end);card.append(box);return wrapper;

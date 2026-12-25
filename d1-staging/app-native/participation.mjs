@@ -251,7 +251,7 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
  if(categoryChanged&&payment?.completed===1)fail('conflict','PAID_CATEGORY');
  if(categoryChanged&&needsDuty&&m.can_manage!==1)fail('conflict','DUTY_CATEGORY');
  const decision=old?await q(db,"SELECT rowid,result_json FROM operation_audit WHERE rowid=("+latestAttendanceDecision('?')+")",target).first():null;
- const transition=old?{from:priorSelfReportStatus(old,decision,p.practice_date,today),memoChanged:old.remark!==b.memo,categoryChanged}:null;
+ const transition=old?{from:priorSelfReportStatus(old,decision,p.practice_date,today),memoChanged:old.remark!==b.memo,categoryChanged,...(categoryChanged?{categoryFrom:old.category,categoryTo:category}:{})}:null;
  const delta=payment?.completed===1&&!b.attending?-nativeFee(old.category,p.hours):0;
  const plan=await planLedgerDelta(db,p,delta);
  const version=old?old.version+1:0,action=old?'edit':'create',response={operationId:b.operationId,practiceId:b.practiceId,participantId:m.member_id,version,attending:b.attending,memo:b.memo,action,reportedAt:at,attendanceStatus:status,...(hasCategory?{category}:{}),...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})};

@@ -4,6 +4,7 @@ import {developerAuthorized,developerFence} from './developer-authority.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {ScheduleWriteError} from './schedule-add.mjs';
 import {combineLastAccess} from './member-last-access.mjs';
+import {independentAuditCardNameSql,currentAuditCardNameSql} from './my-smash-store.mjs';
 const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const idOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x);
@@ -38,11 +39,17 @@ export async function readAuditMembers({db,verifiedLineSubject:sub,body,develope
  const latest=mergeAuditLastOperations(sources,batch.slice(2).map(x=>x.results));
  try{return {ok:true,data:{members:members.map(x=>({memberId:x.member_id,name:x.display_name,nameKana:x.name_kana||'',role:x.role,active:x.active===1,lastAt:latest.get(x.member_id)||null,...(lastAccessEnabled?combineLastAccess(latest.get(x.member_id),x.last_access_at):{})}))}};}catch{fail('unavailable','AUDIT_ROW_SHAPE');}
 }
+function selfCategoryChange(v){
+ const t=v?.attendanceTransition,allowed=['member','student','shuttle','duty'];
+ if(t?.categoryChanged!==true)return '';
+ if(allowed.includes(t.categoryFrom)&&allowed.includes(t.categoryTo)&&t.categoryFrom!==t.categoryTo&&v?.response?.category===t.categoryTo)return category(t.categoryFrom)+'→'+category(t.categoryTo);
+ return '区分';
+}
 function selfAttendanceChange(v){
  const a=v?.response,t=v?.attendanceTransition,states=['attend','undecided','absent'];
  if(a?.action!=='edit'||!t||!states.includes(a.attendanceStatus))return '';
  if(states.includes(t.from)&&t.from!==a.attendanceStatus)return category(t.from)+'→'+category(a.attendanceStatus);
- const fields=[...(t.memoChanged===true?['備考']:[]),...(t.categoryChanged===true?['区分']:[])];
+ const fields=[...(t.memoChanged===true?['備考']:[]),...(t.categoryChanged===true?[selfCategoryChange(v)]:[])];
  return fields.join('・');
 }
 function describe(x){
@@ -55,7 +62,7 @@ function describe(x){
  if(x.operation==='developer.pin_change'||x.operation==='developer.enroll')return {at:time(x.timestamp_raw),label,details:[]};
  if(x.operation==='notification.setting'){push('通知区分',a.kind==='group'?'グループ':a.kind==='follow'?'個別フォロー':a.kind==='application'?'利用申請':a.kind==='visitor'?'ビジター申請':'');push('設定',typeof a.enabled==='boolean'?(a.enabled?'ON':'OFF'):'');}
  if(x.operation==='developer.self_role'){const from=category(a.from),to=category(a.to);if(from&&to)details.push(from+' → '+to);}
- if(['attendance.submit','attendance.proxy','participant.change'].includes(x.operation)){const status=category(a.attendanceStatus)||(typeof a.attending==='boolean'?(a.attending?'参加':'欠席'):'');if(a.action==='delete')label='参加者回答削除';else {const change=x.operation==='attendance.submit'?selfAttendanceChange(v):'';if(change)push('変更',change);else push('出欠',status);}}
+ if(['attendance.submit','attendance.proxy','participant.change'].includes(x.operation)){const status=category(a.attendanceStatus)||(typeof a.attending==='boolean'?(a.attending?'参加':'欠席'):'');if(a.action==='delete')label='参加者回答削除';else {const change=x.operation==='attendance.submit'?selfAttendanceChange(v):'';if(change)push('変更',change);else push('出欠',status);if(x.operation==='attendance.submit'&&a.action==='edit'&&['attend','undecided','absent'].includes(v?.attendanceTransition?.from)&&['attend','undecided','absent'].includes(a.attendanceStatus)&&v.attendanceTransition.from!==a.attendanceStatus){const c=selfCategoryChange(v);if(c&&c!=='区分')push('区分',c);}}}
  if(x.operation==='parking.configure'&&typeof a.enabled==='boolean')push('設定',a.enabled?'ON':'OFF');
  if(x.operation==='visitor.decide'||x.operation==='visitor.modify')push('状態',category(a.status));
  if(x.operation==='ledger.change'||x.operation==='match.change')push('操作',category(a.action));
@@ -71,9 +78,9 @@ function describe(x){
  push('会場',text(x.place));push('対象',text(x.target_name));if(x.operation==='ledger.change')push('費目',text(after.item)||text(before.item)||text(x.ledger_label));
  return {at:time(x.timestamp_raw),label,details};
 }
-export async function readAuditHistory({db,verifiedLineSubject:sub,body:b,developerEnabled,now=new Date()}={}){
+export async function readAuditHistory({db,verifiedLineSubject:sub,body:b,developerEnabled,mySmashStoreEnabled=false,mySmashManagedEnabled=false,now=new Date()}={}){
  if(!developerEnabled)fail('forbidden');
- if(b?.version===2)return readAuditHistoryV2({db,sub,b,now});
+ if(b?.version===2)return readAuditHistoryV2({db,sub,b,now,cardNames:{store:mySmashStoreEnabled===true,managed:mySmashManagedEnabled===true}});
  if(!b||Object.keys(b).length!==4||!idOk(b.memberId)||!['30','all'].includes(b.period)||!['all','attendance','visitor','finance','schedule','match','member','developer'].includes(b.group)||!(b.before===null||Number.isSafeInteger(b.before)&&b.before>0))fail('invalid_input');
  const groups={attendance:['attendance.submit','attendance.proxy','participant.change'],visitor:['visitor.request','visitor.decide','visitor.modify'],finance:['payment','category','adjustment','expense','cash.save','ledger.change','finance.close','receipt.optional.stage','receipt.optional.ready','receipt.claim','receipt.attach','receipt.abort','receipt.close','receipt.trash.claim','receipt.trash.done'],schedule:['schedule.add','schedule.edit','schedule.participation-lock','schedule.confirm','schedule.delete','schedule.auto','parking.configure','parking.set-open','parking.confirm'],match:['match.change','match.share.issue','match.share.revoke'],member:['member.apply','member.manage.manual_register','member.manage.decide','member.manage.edit','member.manage.role','member.manage.withdraw','notification.setting'],developer:['developer.enroll','developer.self_role','developer.pin_change']};
  const ops=groups[b.group]||[],cutoff=b.period==='30'?new Date(now.getTime()-30*86400000).toISOString():'';
@@ -154,7 +161,7 @@ export function mergeAuditLastOperations(queries,parts){
 export function auditLastOperationWitnessSql(entryPresent){
  return buildAuditLastOperationQueries(entryPresent).map(q=>({source:q.source,sql:"SELECT COUNT(*) AS n,COUNT(DISTINCT member_id) AS unique_n,COALESCE(SUM(CASE WHEN member_id IS NULL OR last_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',last_at) IS NULL THEN 1 ELSE 0 END),0) AS invalid_n FROM ("+q.sql+")"}));
 }
-export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
+export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true,cardNames={}){
  if(!validV2(b))fail('invalid_input');
  const cutoff=b.period==='all'?'':new Date(now.getTime()-Number(b.period)*86400000).toISOString();
  const before=b.before||{at:null,source:null,cursor:null};
@@ -170,8 +177,9 @@ export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
   const actorCondition=s.id==='core'?(b.scope==='system'?"o.actor_member_id IS NULL AND o.operation<>'member.apply'":b.scope==='all'?"(o.actor_member_id IS NOT NULL OR o.operation='member.apply')":"o.actor_member_id=a.member_id"):(b.scope==='system'?s.actor+' IS NULL':b.scope==='member'?s.actor+'=a.member_id':s.actor+' IS NOT NULL');
   const groupCondition=s.id!=='core'||b.group==='all'?'1':b.group==='other'?'o.operation NOT IN ('+quoted(allCore)+')':ops.length?'o.operation IN ('+quoted(ops)+')':'0';
   const cursorCondition=!b.before?'1':s.id===before.source?"("+s.at+",o.rowid)<(a.before_at,a.before_cursor)":s.id<before.source?s.at+"<=a.before_at":s.at+"<a.before_at";
+  const names=s.id==='smash'&&cardNames.store===true,managed=names&&cardNames.managed===true;
   const core=s.id==='core',target=['ticket','smashInit','smashAdmin','entryProfile','entryRank'].includes(s.id);
-  const select="SELECT '"+s.id+"' AS source,o.rowid AS cursor,"+s.at+" AS timestamp_raw,"+s.actor+" AS actor_member_id,"+s.operation+" AS operation,"+s.target+" AS target_id,"+s.json+" AS result_json FROM args a CROSS JOIN "+s.table+" o WHERE "+actorCondition+" AND "+s.at+">=a.cutoff AND "+cursorCondition+" AND ("+s.extra+") AND ("+groupCondition+") ORDER BY "+s.at+" DESC,o.rowid DESC LIMIT 51";
+  const select="SELECT '"+s.id+"' AS source,o.rowid AS cursor,"+s.at+" AS timestamp_raw,"+s.actor+" AS actor_member_id,"+s.operation+" AS operation,"+s.target+" AS target_id,"+(names?fromResponseV2('rarity','stopped','cancelled','exchanged','awarded','reason','cardId','auditCardName','auditProfileCurrent'):s.json)+" AS result_json FROM args a CROSS JOIN "+s.table+" o WHERE "+actorCondition+" AND "+s.at+">=a.cutoff AND "+cursorCondition+" AND ("+s.extra+") AND ("+groupCondition+") ORDER BY "+s.at+" DESC,o.rowid DESC LIMIT 51";
   const actorName="COALESCE((SELECT m.display_name FROM members m WHERE m.member_id=o.actor_member_id),(SELECT h.display_name FROM withdrawal_history h WHERE h.member_id=o.actor_member_id AND h.state='completed' ORDER BY h.rowid DESC LIMIT 1))";
   const targetName="COALESCE((SELECT m.display_name FROM members m WHERE m.member_id=o.target_id),(SELECT h.display_name FROM withdrawal_history h WHERE h.member_id=o.target_id AND h.state='completed' ORDER BY h.rowid DESC LIMIT 1))";
   const projection=core?"p.practice_date,p.place,COALESCE(v.name,t.display_name,att.display_name) AS target_name,l.label AS ledger_label,"+
@@ -184,7 +192,19 @@ export function buildAuditV2Query(db,b,now=new Date(),entryPresent=true){
   "LEFT JOIN members t ON o.source='core' AND t.member_id=COALESCE(CASE WHEN o.operation LIKE 'member.manage.%' THEN o.target_id END,json_extract(o.result_json,'$.response.participantId')) "+
   "LEFT JOIN attendances att ON o.source='core' AND att.practice_id=json_extract(o.result_json,'$.response.practiceId') AND att.participant_id=json_extract(o.result_json,'$.response.participantId') "+
   "LEFT JOIN ledger_rows l ON o.source='core' AND o.operation='ledger.change' AND l.row_id=o.target_id ") : "";
-  const sql="WITH args AS (SELECT ? AS member_id,? AS cutoff,? AS before_at,? AS before_source,? AS before_cursor), page AS ("+select+") SELECT o.*,"+actorName+" AS actor_name,"+projection+" FROM page o "+joins+" ORDER BY o.timestamp_raw DESC,o.cursor DESC LIMIT 51";
+  // Only the bounded page is joined to card data. For personal cards the
+  // current owner must be active and consent accepted in this same fenced DB
+  // read. Old logs are not rewritten; current names are explicitly labeled.
+  const successful="COALESCE(json_extract(o.result_json,'$.cancelled'),0)=0 AND COALESCE(json_extract(o.result_json,'$.stopped'),0)=0";
+  const currentProfile="o.operation='profile' AND "+successful+" AND json_extract(o.result_json,'$.auditProfileCurrent')=1";
+  const cardJoins=names?" LEFT JOIN app_smash_cards c ON o.operation='draw' AND "+successful+" AND c.card_id=json_extract(o.result_json,'$.cardId') AND c.rarity=json_extract(o.result_json,'$.rarity')"+
+   " LEFT JOIN app_smash_card_content f ON f.card_id=c.card_id"+(managed?" LEFT JOIN app_smash_managed_card_content a ON a.card_id=c.card_id":"")+
+   " LEFT JOIN app_smash_profiles p ON p.member_id=CASE WHEN "+currentProfile+" THEN o.actor_member_id ELSE c.owner_member_id END"+
+   " LEFT JOIN members m ON m.member_id=p.member_id":"";
+  const snap="json_extract(o.result_json,'$.auditCardName')";
+  const cardProjection=names?",CASE WHEN c.card_id IS NOT NULL AND ("+independentAuditCardNameSql(managed)+") IS NOT NULL THEN "+snap+" ELSE NULL END AS audit_card_name,"+
+   "CASE WHEN c.card_id IS NOT NULL AND "+snap+" IS NULL THEN "+currentAuditCardNameSql(managed)+" WHEN "+currentProfile+" AND m.active=1 AND p.consent='accepted' THEN p.display_name ELSE NULL END AS audit_card_name_current":"";
+  const sql="WITH args AS (SELECT ? AS member_id,? AS cutoff,? AS before_at,? AS before_source,? AS before_cursor), page AS ("+select+") SELECT o.*,"+actorName+" AS actor_name,"+projection+cardProjection+" FROM page o "+joins+cardJoins+" ORDER BY o.timestamp_raw DESC,o.cursor DESC LIMIT 51";
   return {source:s.id,sql,args:[b.memberId,cutoff,before.at,before.source,before.cursor]};
  });
  return {queries,tables:[...new Set(chosen.map(s=>s.table))]};
@@ -250,7 +270,8 @@ export function projectAuditV2(x){
   label=op==='draw'?'ガチャ実行':op==='exchange'?'カード交換':op==='profile'?'マイカード設定':'マイ☆スマッシュ操作';
   if(v?.cancelled===1||v?.cancelled===true)label+='（取消）';
   else if(op==='draw'&&(v?.stopped===1||v?.stopped===true)){label='ガチャ停止（抽選なし）';const reasons={no_admin:'必要な管理者設定なし',pool_empty:'排出対象なし',invalid_pool:'排出設定要確認'};if(Object.hasOwn(reasons,v?.reason))push('理由',reasons[v.reason]);}
-  else if(op==='draw'&&['N','R','SR','UR','LR'].includes(v?.rarity)){push('獲得',v.rarity+'カード');push('チケット','−1枚');grouping('smash.draw');counts=v.rarity;}
+  else if(op==='draw'&&['N','R','SR','UR','LR'].includes(v?.rarity)){push('獲得',v.rarity+'カード');const name=text(x.audit_card_name),current=text(x.audit_card_name_current);if(name&&name.length<=40)push('カード名',name);else if(current&&current.length<=40)push('カード名（現在）',current);push('チケット','−1枚');grouping('smash.draw');counts=v.rarity;}
+  else if(op==='profile'){const current=text(x.audit_card_name_current);if(current&&current.length<=40)push('カード名（現在）',current);}
   else if(op==='exchange'&&v?.exchanged===3){push('交換','カード3枚 → チケット1枚');}
   else if(op==='draw'||op==='exchange'){label+='（結果未確認）';}
  }else if(source==='smashInit'){
@@ -288,12 +309,12 @@ export function projectAuditV2(x){
  }else fail('unavailable');
  return {at:time(x.timestamp_raw),actor,label,details,groupKey,counts,...(match?{match}:{})};
 }
-async function readAuditHistoryV2({db,sub,b,now}){
+async function readAuditHistoryV2({db,sub,b,now,cardNames}){
  if(!validV2(b))fail('invalid_input');
  // A production initialization schema can intentionally omit every entry table. A paused feature with existing tables still exposes its existing audit records.
  const needEntry=['all','tournament','notification'].includes(b.group);
  const entryPresent=needEntry?auditEntrySchemaState(await read(db,sub,q(db,auditEntrySchemaQuery()),'AUDIT_SCHEMA_READ')):true;
- const {queries}=buildAuditV2Query(db,b,now,entryPresent);
+ const {queries}=buildAuditV2Query(db,b,now,entryPresent,cardNames);
  // One fenced batch. No partial page or cursor after any source failure.
  // At most 10 actor or 6 automatic sources, below Free query budget.
  const id=await authority(db,sub);let batch;
@@ -305,12 +326,12 @@ async function readAuditHistoryV2({db,sub,b,now}){
 }
 
 // Exact first-page SELECT wrapped in an aggregate: no raw row data leaves D1.
-export function auditReadWitnessSql(now=new Date(),entryPresent=false){
- const actor=buildAuditV2Query({}, {version:2,scope:'all',memberId:null,period:'30',group:'all',before:null},now,entryPresent);
- const system=buildAuditV2Query({}, {version:2,scope:'system',memberId:null,period:'30',group:'all',before:null},now,entryPresent);
+export function auditReadWitnessSql(now=new Date(),entryPresent=false,cardNames={}){
+ const actor=buildAuditV2Query({}, {version:2,scope:'all',memberId:null,period:'30',group:'all',before:null},now,entryPresent,cardNames);
+ const system=buildAuditV2Query({}, {version:2,scope:'system',memberId:null,period:'30',group:'all',before:null},now,entryPresent,cardNames);
  return [...actor.queries,...system.queries].map(query=>{
   let index=0;const sql=query.sql.replace(/\?/g,()=>{const value=query.args[index++];if(value===null)return 'NULL';if(typeof value==='string'&&time(value))return "'"+value+"'";fail('unavailable','AUDIT_WITNESS_ARGUMENT');});
   if(index!==query.args.length)fail('unavailable','AUDIT_WITNESS_ARGUMENT');
-  return {source:query.source,sql:"SELECT COUNT(*) AS n,COUNT(DISTINCT cursor) AS unique_n,COALESCE(SUM(CASE WHEN cursor<=0 OR timestamp_raw IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',timestamp_raw) IS NULL OR CASE WHEN json_valid(result_json) THEN json_type(result_json)<>'object' ELSE 1 END THEN 1 ELSE 0 END),0) AS invalid_n,COALESCE(SUM(LENGTH(COALESCE(actor_name,''))+LENGTH(COALESCE(target_name,''))+LENGTH(COALESCE(place,''))+LENGTH(COALESCE(practice_date,''))+LENGTH(COALESCE(ledger_label,''))+LENGTH(COALESCE(receipt_end_id,''))+LENGTH(COALESCE(receipt_end_json,''))),0) AS projection_shape FROM ("+sql+")"};
+  return {source:query.source,sql:"SELECT COUNT(*) AS n,COUNT(DISTINCT cursor) AS unique_n,COALESCE(SUM(CASE WHEN cursor<=0 OR timestamp_raw IS NULL OR strftime('%Y-%m-%dT%H:%M:%S',timestamp_raw) IS NULL OR CASE WHEN json_valid(result_json) THEN json_type(result_json)<>'object' ELSE 1 END THEN 1 ELSE 0 END),0) AS invalid_n,COALESCE(SUM(LENGTH(COALESCE(actor_name,''))+LENGTH(COALESCE(target_name,''))+LENGTH(COALESCE(place,''))+LENGTH(COALESCE(practice_date,''))+LENGTH(COALESCE(ledger_label,''))+LENGTH(COALESCE(receipt_end_id,''))+LENGTH(COALESCE(receipt_end_json,''))" +(query.source==='smash'&&cardNames.store===true?"+LENGTH(COALESCE(audit_card_name,''))+LENGTH(COALESCE(audit_card_name_current,''))":"")+"),0) AS projection_shape FROM ("+sql+")"};
  });
 }

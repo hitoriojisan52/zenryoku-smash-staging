@@ -506,6 +506,11 @@ const collection1249UiEdits=[
  ["nameGroup.append(name,kana);\n   nameRow.append(nameGroup,cat,amt);info.append(nameRow);","const categoryItem=document.createElement('span');categoryItem.className='participation-category-stack';categoryItem.append(cat,amt);nameGroup.append(name,categoryItem,kana);\n   nameRow.append(number,nameGroup);info.append(nameRow);"],
  ["memo.textContent='📝 '+p.memo;info.append(memo);","memo.textContent='📝 '+p.memo;nameGroup.append(memo);"]
 ];
+const parking1259UiEdits=[
+ ['currentId=practiceId;const g=++generation;select.disabled=refresh.disabled=true;','currentId=practiceId;const g=++generation;status.setAttribute("data-sky-transient","false");select.disabled=refresh.disabled=true;'],
+ ["if(g===generation){status.className='stage-system-message stage-system-message--success';status.textContent='許可者をコピーしました。';}","if(g===generation&&!copy.disabled){status.setAttribute('data-sky-transient','true');status.className='stage-system-message stage-system-message--success';status.textContent='許可者をコピーしました。';}"],
+ ["if(g===generation){status.className='stage-system-message stage-system-message--warning';status.textContent='この端末ではコピーできませんでした。';}","if(g===generation&&!copy.disabled){status.setAttribute('data-sky-transient','true');status.className='stage-system-message stage-system-message--warning';status.textContent='この端末ではコピーできませんでした。';}"]
+];
 function legacyAssets(root){
  const assets=Object.fromEntries(files.map(name=>[name,fs.readFileSync(path.join(root,name),'utf8')]));
  const errorCatalog=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-errors.js'),'utf8');
@@ -835,6 +840,11 @@ function legacyAssets(root){
  review=review.slice(0,adminStart)+review.slice(adminEnd);
  review=review.replace("  $('visitorAdminPractice').addEventListener('change',renderAdmin);\n",'').replace("   $('visitorAdminMenu').hidden=actor?.role!=='admin';",'');
  assets['d1-visitor-review.js']=review;
+ // #1259 parking presentation: shared source for both management routes; legacy untouched.
+ replaceAsset('live.html','id="parkingRefresh" class="btn-outline"','id="parkingRefresh" class="btn-blue"');
+ const parkingFields='<div class="parking-fields"><select id="parkingPractice" class="dialog-select" aria-label="対象日程"></select><button id="parkingRefresh" class="btn-blue" type="button">🔄 更新</button></div>';
+ replaceAsset('live.html',parkingFields+'\n <p id="parkingStatus" role="status" aria-live="polite"></p>','<p id="parkingStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite"></p>\n '+parkingFields);
+ for(const [from,to] of parking1259UiEdits)replaceAsset('live.js',from,to);
  const sharedSource=assets['live.js'],visStart=sharedSource.indexOf('const VIS={'),visOpen=sharedSource.indexOf('function openVisitorForm_()',visStart),visDraft=sharedSource.indexOf('function visitorFormDraft_()',visOpen),visEnd=sharedSource.indexOf('// v0.16.45:',visDraft);
  if(visStart<0||visOpen<visStart||visDraft<visOpen||visEnd<visDraft)throw Error('visitor shared source contract');
  assets['d1-visitor.js']=fs.readFileSync(path.join(root,'d1-staging/app-native/d1-visitor.js'),'utf8').replace('/* SHARED_VISITOR_FUNCTIONS */',sharedSource.slice(visStart,visOpen)+sharedSource.slice(visDraft,visEnd));
@@ -1285,4 +1295,4 @@ body[data-match-mode="management"] .native-match-weighted-row #deleteMatch{margi
  for(const m of html.matchAll(/(?:src|href)="([^"]+)"/g)){const v=m[1].split('?')[0];if(v.startsWith('/d1-app/'))continue;if(!Object.hasOwn(assets,v))throw Error('unexpected UI asset: '+v);}
  return assets;
 }
-module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits,collection1249UiEdits};
+module.exports={legacyAssets,receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits,collection1249UiEdits,parking1259UiEdits};

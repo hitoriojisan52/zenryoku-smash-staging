@@ -118,6 +118,32 @@ const {DatabaseSync}=require('node:sqlite');
  await assert.rejects(()=>readAuditHistory({...args,db:revoked}),{code:'unavailable',detail:'AUDIT_HISTORY_READ'});
  db.exec('DROP TABLE app_entry_schedule_notice_delivery');const legacyApi=await readAuditHistory(args);assert.equal(legacyApi.data.entryHistoryPartial,true);assert.equal(legacyApi.data.entries.length,50);
  db.exec('CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)');
+ // #1259: the real developer-only page projection, not a second API. Current
+ // names use the live consent/active flags; only independent snapshots survive.
+ db.exec("SAVEPOINT card_audit1259");
+ try{
+  db.exec("CREATE TABLE app_smash_cards(card_id TEXT PRIMARY KEY,rarity TEXT,owner_member_id TEXT);CREATE TABLE app_smash_card_content(card_id TEXT PRIMARY KEY,display_name TEXT);CREATE TABLE app_smash_managed_card_content(card_id TEXT PRIMARY KEY,display_name TEXT);CREATE TABLE app_smash_profiles(member_id TEXT PRIMARY KEY,display_name TEXT,consent TEXT);");
+  db.exec("INSERT INTO app_smash_cards VALUES('SR-PRIVATE-ID','SR','MEM-2'),('UR-INDEPENDENT-ID','UR','MEM-2'),('FIXED-ID','N',NULL),('UR-LEGACY-ID','UR','MEM-2');INSERT INTO app_smash_profiles VALUES('MEM-2','架空個人名','accepted');INSERT INTO app_smash_card_content VALUES('FIXED-ID','固定現在名');INSERT INTO app_smash_managed_card_content VALUES('UR-INDEPENDENT-ID','独立管理現在名');");
+  db.prepare('INSERT INTO app_smash_admin_operations VALUES(?,?,?,?,?)').run('MEM-1','managedUr',at,JSON.stringify({cardId:'UR-INDEPENDENT-ID'}),'{}');
+  const r=db.prepare('INSERT INTO app_smash_operations VALUES(?,?,?,?)'),when='2026-12-03T07:59:00.000Z';
+  for(const v of [{rarity:'SR',cardId:'SR-PRIVATE-ID'},{rarity:'UR',cardId:'UR-LEGACY-ID'},{rarity:'UR',cardId:'UR-INDEPENDENT-ID',auditCardName:'独立管理当時名'},{rarity:'N',cardId:'FIXED-ID',auditCardName:'固定当時名'},{rarity:'N',cardId:'FIXED-ID'},{stopped:true,rarity:'SR',cardId:'SR-PRIVATE-ID'},{cancelled:true,cardId:'SR-PRIVATE-ID',rarity:'SR'}])r.run('MEM-2','draw',when,JSON.stringify(v));
+  r.run('MEM-2','profile',when,JSON.stringify({version:2,auditProfileCurrent:true}));
+  const q={...args,mySmashStoreEnabled:true,mySmashManagedEnabled:true,body:{...request,scope:'member',memberId:'MEM-2',group:'smash'}};
+  const current=await readAuditHistory(q),flat=current.data.entries.flatMap(x=>x.details);
+  assert.equal(flat.filter(x=>x==='カード名（現在）：架空個人名').length,3);
+  assert.ok(flat.includes('カード名：固定当時名')&&flat.includes('カード名：独立管理当時名')&&flat.includes('カード名（現在）：固定現在名'));
+  assert.ok(!JSON.stringify(current).match(/SR-PRIVATE-ID|FIXED-ID|UR-INDEPENDENT-ID|auditCardName|auditProfileCurrent/));
+  db.exec("UPDATE app_smash_profiles SET display_name='名称変更後' WHERE member_id='MEM-2'");
+  const renamed=await readAuditHistory(q);assert.ok(!JSON.stringify(renamed).includes('架空個人名'));assert.ok(JSON.stringify(renamed).includes('名称変更後'));
+  db.exec("UPDATE app_smash_profiles SET consent='withdrawn' WHERE member_id='MEM-2'");
+  const redacted=await readAuditHistory(q);assert.ok(!JSON.stringify(redacted).includes('名称変更後'));assert.ok(JSON.stringify(redacted).includes('独立管理当時名'));
+  db.exec("UPDATE app_smash_profiles SET consent='accepted' WHERE member_id='MEM-2';UPDATE members SET active=0 WHERE member_id='MEM-2'");
+  const retired=await readAuditHistory(q);assert.ok(!JSON.stringify(retired).includes('名称変更後'));
+  await assert.rejects(()=>readAuditHistory({...q,developerEnabled:false}),{code:'forbidden'});
+  await assert.rejects(()=>readAuditHistory({...q,verifiedLineSubject:'U'+'c'.repeat(32)}),{code:'forbidden'});
+  console.log('#1259 developer API: authenticated projection, card privacy, fixed snapshots, current fallback and no raw identifiers PASS');
+ }finally{db.exec('ROLLBACK TO card_audit1259; RELEASE card_audit1259');}
+
  // Exact 24h / 168h / 30d boundary, across actor and automatic sources.
  for(const days of [1,7,30]){
   const boundary=new Date(now.getTime()-days*86400000).toISOString(),older=new Date(Date.parse(boundary)-1).toISOString();
@@ -177,6 +203,8 @@ const {DatabaseSync}=require('node:sqlite');
  assert.throws(()=>mergeAuditLastOperations([{source:'core'}],[[{member_id:'MEM-1',last_at:'bad'}]]),{detail:'AUDIT_ROW_SHAPE'});
  db.exec('DROP TABLE app_entry_schedule_notice_delivery');assert.equal((await readAuditMembers(memArgs)).data.members.find(x=>x.memberId==='MEM-1').lastAt,later);
  db.exec('CREATE TABLE app_entry_schedule_notice_delivery(at_raw TEXT,status TEXT,recipient_count INTEGER)');
+
+
  db.prepare('DELETE FROM app_entry_rank_operations').run();db.prepare('DELETE FROM app_smash_admin_operations').run();db.prepare('DELETE FROM app_tournament_operations').run();db.prepare('DELETE FROM app_smash_operations WHERE at_raw IN (?,?)').run(earlier,automatic);db.prepare('DELETE FROM app_smash_ticket_journal WHERE at_raw=?').run(automatic);db.prepare("DELETE FROM members WHERE member_id='MEM-3'").run();db.prepare('DELETE FROM withdrawal_history').run();
  console.log('audit latest operation (all actor sources), 1/7/30-day boundaries, authorized batch and witnesses PASS');
  console.log('audit authenticated fictional handler, legacy catalog, safe diagnostic and aggregate witness PASS');

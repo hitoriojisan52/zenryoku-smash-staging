@@ -60,14 +60,14 @@ export function nextPractice(mine,now){
  const candidates=[];
  for(const p of mine.practices){
   const start=iso(p.date,p.startTime),end=iso(p.date,p.endTime);
-  if(!start||!end||+new Date(end)<=+new Date(start)||typeof p.place!=='string')return {practiceState:'error'};
+  if(!start||!end||!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(end))||new Date(p.date+'T00:00:00Z').toISOString().slice(0,10)!==p.date||+new Date(end)<=+new Date(start)||typeof p.place!=='string')return {practiceState:'error'};
   if(p.enabled===true&&new Date(end)>now)candidates.push({...p,start,end});
  }
  candidates.sort((a,b)=>a.start.localeCompare(b.start)||a.practiceId.localeCompare(b.practiceId));
  const p=candidates[0];if(!p)return {practiceState:'none'};
- const compact=s=>s.slice(0,19).replace(/[-:]/g,'');
+ const compact=s=>new Date(s).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
  const url=new URL('https://calendar.google.com/calendar/render');
- for(const [k,v] of Object.entries({action:'TEMPLATE',text:'全力☆スマッシュ 練習',dates:compact(p.start)+'/'+compact(p.end),ctz:'Asia/Tokyo',location:p.place}))url.searchParams.set(k,v);
+ for(const [k,v] of Object.entries({action:'TEMPLATE',text:'全力☆スマッシュ 練習',dates:compact(p.start)+'/'+compact(p.end),stz:'Asia/Tokyo',etz:'Asia/Tokyo',location:p.place,...(typeof p.remark==='string'&&p.remark?{details:p.remark}:{})}))url.searchParams.set(k,v);
  const a=mine.answers.find(x=>x.practiceId===p.practiceId);
  const answer=Object.hasOwn({attend:1,undecided:1,absent:1,unanswered:1},a?.attendanceStatus)?
   a.attendanceStatus==='attend'?'attending':a.attendanceStatus:null;

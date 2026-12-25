@@ -2,6 +2,15 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 (async()=>{
  const assets=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(path.resolve(__dirname,'..'));
+ for(const n of ['live.html','schedule-master.html']){
+  assert.match(assets[n],/<h2 id="parkingTitle" data-sky-icon="schedule">/);
+  assert.match(assets[n],/<button id="parkingRefresh" class="btn-blue"/);
+ }
+ for(const n of ['live.js','d1-schedule-master.js']){
+  assert.match(assets[n],/status.setAttribute\("data-sky-transient","false"\)/);
+  assert.match(assets[n],/status.setAttribute\('data-sky-transient','true'\)/);
+ }
+
  // Static native HTML stays in the same output and is decorated by the same theme.
  const fs=require('node:fs'),sky=require('../scripts/sky-premium-art.cjs');
  const dialogMarkup=fs.readFileSync(path.resolve(__dirname,'../d1-staging/app-native/d1-management-dialogs.html'),'utf8');
@@ -258,7 +267,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('n
  assert.equal(calls.length,beforeCalendar+1);
  await $('attendanceForm').handlers.submit(event);$('attendanceCalendarNext').handlers.click();assert.equal($('attendanceCalendarMonth').value,'2027-01');assert.match($('attendanceCards').children[0].textContent,/ありません/);
  $('attendanceCalendarNext').handlers.click();assert.equal($('attendanceCalendarMonth').value,'2027-02');assert.equal($('attendanceCalendarNext').disabled,true);assert.equal(calls.length,beforeCalendar+1);
- const noRemark=$('attendanceCards').children[0];assert.equal(noRemark.children.length,2);assert.equal(lastRow(noRemark).children[0].textContent,'📍 別会場');const noRemarkLink=calendarLink(noRemark);assert.equal(permit(noRemarkLink),true);const emptyUrl=new URL(noRemarkLink.href);assert.equal(emptyUrl.searchParams.get('details'),'');assert.equal(emptyUrl.searchParams.get('dates'),'20270201T040000Z/20270201T080000Z');
+ const noRemark=$('attendanceCards').children[0];assert.equal(noRemark.children.length,2);assert.equal(lastRow(noRemark).children[0].textContent,'📍 別会場');const noRemarkLink=calendarLink(noRemark);assert.equal(permit(noRemarkLink),true);const emptyUrl=new URL(noRemarkLink.href);assert.equal(emptyUrl.searchParams.get('details'),null);assert.equal(emptyUrl.searchParams.get('dates'),'20270201T040000Z/20270201T080000Z');
  await $('attendanceReload').handlers.click();assert.equal($('attendanceCalendarMonth').value,'2027-02');assert.equal(calls.length,beforeCalendar+2);
  $('attendanceCalendarToggle').handlers.click();for(const stale of [link,noRemarkLink]){assert.equal(stale.href,'');assert.equal(stale.attributes['aria-disabled'],'true');assert.equal(permit(stale),false);assert.equal(permit(stale,'auxclick'),false);}assert.equal(sdkOpens,0);assert.equal(initCalls.length,0);assert.equal($('attendanceSummary').textContent,'📊 回答状況　1/2件回答済み');assert.equal($('attendanceProgress').hidden,false);assert.equal($('attendanceCalendarMonths').hidden,true);assert.equal($('attendanceCards').children.length,2);
  const n=calls.length;open(0);assert.equal($('attendanceCategory').value,'');assert.equal($('attendanceCategory').disabled,true);const none=()=>{for(const id of ['attendanceAttend','attendanceMaybe','attendanceAbsent'])assert.equal($(id).attributes['aria-pressed'],'false');assert.equal($('attendanceSave').disabled,true);};none();await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n);open(1);assert.equal($('attendanceAbsent').attributes['aria-pressed'],'true');open(0);none();$('attendanceAttend').handlers.click();assert.equal($('attendanceCategory').value,'member');assert.equal($('attendanceCategory').disabled,false);assert.deepEqual($('attendanceCategory').children.map(x=>x.value),['','member','student','shuttle']);$('attendanceCategory').value='duty';await $('attendanceForm').handlers.submit(event);assert.equal(calls.length,n);$('attendanceCategory').value='student';$('attendanceMaybe').handlers.click();assert.equal($('attendanceCategory').value,'');assert.equal($('attendanceCategory').disabled,true);assert.equal($('attendanceSave').disabled,false);$('attendanceCancel').handlers.click();open(0);none();$('attendanceMaybe').handlers.click();assert.equal($('attendanceSave').disabled,false);$('attendanceMemo').value='架空備考';assert.equal($('attendanceCategory').value,'');open(1);assert.equal($('attendanceCategory').value,'');assert.equal($('attendanceCategory').disabled,true);assert.equal($('attendanceMaybe').disabled,true);$('attendanceAttend').handlers.click();assert.equal($('attendanceCategory').value,'duty');assert.equal($('attendanceCategory').disabled,true);$('attendanceAbsent').handlers.click();assert.equal($('attendanceCategory').value,'');open(0);assert.equal($('attendanceMaybe').attributes['aria-pressed'],'true');assert.equal($('attendanceMemo').value,'架空備考');assert.equal($('attendanceCategory').value,'');assert.equal(calls.length,n);

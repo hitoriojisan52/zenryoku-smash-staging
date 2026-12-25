@@ -2462,7 +2462,7 @@ async function main(){
    if((postRecovery||repairDeploy||require('./ordinary-stage-recovery.cjs').ordinaryUpdateScopeAllowed(process.env,mode))&&developerState&&smashStoreState&&tournamentState&&notificationState){
     const audit=await import('../d1-staging/app-native/developer-audit.mjs');
     const entry=audit.auditEntrySchemaState(query(c,conf,audit.auditEntrySchemaQuery()));
-    const witnesses=audit.auditReadWitnessSql(new Date(),entry);
+    const witnesses=audit.auditReadWitnessSql(new Date(),entry,{store:smashStoreState,managed:smashManagedState});
     if(witnesses.length<1||witnesses.length>16)stop('AUDIT_HISTORY_WITNESS_PLAN');
     for(const w of witnesses){
      // Fixed internal namespace only. No identifiers, SQL or raw row data.

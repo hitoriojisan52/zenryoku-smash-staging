@@ -28,6 +28,16 @@ export const mySmashLrWeight="COALESCE((SELECT json_extract(w.value,'$.weight') 
 // from the old auto-created personal UR. No new table is required to read
 // old deployments, and the receipt is written atomically with the new content.
 export const managedUrReceipt="EXISTS(SELECT 1 FROM app_smash_admin_operations u WHERE u.kind IN ('managedUr','managedUrAuto','managedUrAll') AND COALESCE(json_extract(u.response_json,'$.cancelled'),0)=0 AND json_extract(u.response_json,'$.cardId')=c.card_id)";
+// #1259: only fixed and provably independent managed UR names may be
+// retained in immutable draw receipts. Personal SR and legacy UR are never
+// copied. Aliases c (card), f (fixed content), a (optional managed content).
+export function independentAuditCardNameSql(managed){
+ const fixed=managed?"COALESCE(a.display_name,f.display_name)":"f.display_name";
+ return "CASE WHEN c.owner_member_id IS NULL AND c.rarity IN ('N','R','LR') THEN "+fixed+(managed?" WHEN c.rarity='UR' AND a.card_id IS NOT NULL AND "+managedUrReceipt+" THEN a.display_name":"")+" ELSE NULL END";
+}
+export function currentAuditCardNameSql(managed){
+ return "COALESCE(("+independentAuditCardNameSql(managed)+"),CASE WHEN c.rarity IN ('SR','UR') AND c.owner_member_id IS NOT NULL AND m.active=1 AND p.consent='accepted'"+(managed?" AND a.card_id IS NULL":"")+" THEN p.display_name ELSE NULL END)";
+}
 export const mySmashManagedUrConfigured="EXISTS(SELECT 1 FROM app_smash_cards c WHERE c.rarity='UR' AND "+managedUrReceipt+")";
 export const mySmashPoolQuery="SELECT c.card_id,c.rarity,CASE WHEN c.rarity='LR' THEN "+mySmashLrWeight+" ELSE 1 END AS weight FROM app_smash_cards c WHERE c.enabled=1 AND (c.rarity IN ('N','R','LR') AND EXISTS(SELECT 1 FROM app_smash_card_content f WHERE f.card_id=c.card_id) OR c.rarity='UR' AND "+managedUrReceipt+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=c.owner_member_id AND m.active=1 AND (m.is_admin=1 OR EXISTS(SELECT 1 FROM app_developer_accounts d WHERE d.member_id=m.member_id))) OR EXISTS(SELECT 1 FROM app_smash_profiles p JOIN members m ON m.member_id=p.member_id WHERE p.member_id=c.owner_member_id AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 AND (c.rarity='SR' OR c.rarity='UR' AND NOT ("+mySmashManagedUrConfigured+") AND "+formal+"))) ORDER BY c.card_id LIMIT 1001";
 const poolQuery=mySmashPoolQuery;
@@ -49,10 +59,18 @@ async function batch(db,ss){
  if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');
  return r.map(x=>x.results);
 }
+// Receipt-only fields never escape through the member draw/profile result,
+// replay, unknown-result lookup or cancellation surfaces.
+function publicReceipt(json){
+ const result=JSON.parse(json);
+ if(!result||typeof result!=='object'||Array.isArray(result))fail('unavailable');
+ delete result.auditCardName;delete result.auditProfileCurrent;
+ return result;
+}
 function replay(rows,kind,hash){
  if(!rows.length)return null;
  const row=rows[0];if(row.kind!==kind)fail('conflict');
- let result;try{result=JSON.parse(row.response_json);}catch{fail('unavailable');}
+ let result;try{result=publicReceipt(row.response_json);}catch{fail('unavailable');}
  if(result?.cancelled===true||row.request_hash!==hash)fail('conflict');
  return result;
 }
@@ -63,14 +81,24 @@ async function context(args,kind,canonical){
  const db=scopedMySmashDb(raw,s),id=s.memberBinding,op=b.operationId.toLowerCase(),at=now.toISOString();
  const hash=await appNativeHashRequest(auditHmacKey,['my-smash.v1',id,kind,canonical]);
  const [rows]=await batch(db,[receipt(db,id,op)]);
- return {db,id,op,at,hash,previous:replay(rows,kind,hash),kind};
+ return {db,id,op,at,hash,previous:replay(rows,kind,hash),kind,managed:args.mySmashManagedEnabled===true};
 }
 const opFence=c=>guard(c.db,"NOT EXISTS(SELECT 1 FROM app_smash_operations WHERE member_id=? AND operation_id=?)",c.id,c.op);
 const activeFence=c=>guard(c.db,program+"='active' AND "+epoch+" AND "+eligible,c.at,c.id);
-const putReceipt=(c,result)=>q(c.db,'INSERT INTO app_smash_operations VALUES(?,?,?,?,?,?)',c.id,c.op,c.kind,c.hash,c.at,JSON.stringify(result));
+function putReceipt(c,result,profileCurrent=false){
+ // The chosen card's name is read by the receipt INSERT inside the same
+ // transaction, after pool/ticket/inventory guards. No extra remote round
+ // trip, stale pre-read, client name or second draw.
+ if(c.kind==='draw'&&!result.stopped&&idOk(result.cardId)&&RARITIES.includes(result.rarity)&&result.rarity!=='SR'){
+  const nameSql=independentAuditCardNameSql(c.managed);
+  const select="SELECT "+nameSql+" FROM app_smash_cards c LEFT JOIN app_smash_card_content f USING(card_id)"+(c.managed?" LEFT JOIN app_smash_managed_card_content a USING(card_id)":"")+" WHERE c.card_id=? AND c.rarity=?";
+  return q(c.db,"INSERT INTO app_smash_operations VALUES(?,?,?,?,?,json_patch(?,json_object('auditCardName',("+select+"))))",c.id,c.op,c.kind,c.hash,c.at,JSON.stringify(result),result.cardId,result.rarity);
+ }
+ return q(c.db,'INSERT INTO app_smash_operations VALUES(?,?,?,?,?,?)',c.id,c.op,c.kind,c.hash,c.at,JSON.stringify(profileCurrent?{...result,auditProfileCurrent:true}:result));
+}
 const journal=(c,kind,source,delta)=>q(c.db,'INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) VALUES(?,?,?,?,?,?)','SMASH-'+c.op,c.id,kind,source,delta,c.at);
-async function commit(c,statements,result){
- try{await batch(c.db,[opFence(c),...statements,putReceipt(c,result),changed(c.db)]);return result;}
+async function commit(c,statements,result,profileCurrent=false){
+ try{await batch(c.db,[opFence(c),...statements,putReceipt(c,result,profileCurrent),changed(c.db)]);return result;}
  catch{
   let rows;try{[rows]=await batch(c.db,[receipt(c.db,c.id,c.op)]);}catch{fail('result_unknown');}
   const found=replay(rows,c.kind,c.hash);if(found)return found;
@@ -83,7 +111,7 @@ export async function lookupMySmashOperation({db:raw,session:s,body:b}){
  await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s);
  const [rows]=await batch(db,[receipt(db,s.memberBinding,b.operationId.toLowerCase())]);
  if(!rows.length)return {found:false};
- try{return {found:true,kind:rows[0].kind,result:JSON.parse(rows[0].response_json)};}catch{fail('unavailable');}
+ try{return {found:true,kind:rows[0].kind,result:publicReceipt(rows[0].response_json)};}catch{fail('unavailable');}
 }
 export async function cancelMySmashOperation({db:raw,session:s,body:b,auditHmacKey,now=new Date()}){
  exact(b,['operationId','kind']);if(!opOk(b.operationId)||!['profile','draw','exchange'].includes(b.kind))fail('invalid_input');
@@ -91,7 +119,7 @@ export async function cancelMySmashOperation({db:raw,session:s,body:b,auditHmacK
  const result={operationId:op,cancelled:true},hash=await appNativeHashRequest(auditHmacKey,['my-smash.cancel.v1',id,op,b.kind]);
  let rows;try{[,rows]=await batch(db,[q(db,"INSERT INTO app_smash_operations VALUES(?,?,?,?,?,?) ON CONFLICT(member_id,operation_id) DO NOTHING",id,op,b.kind,hash,at,JSON.stringify(result)),receipt(db,id,op)]);}catch{fail('result_unknown');}
  if(rows.length!==1)fail('result_unknown');if(rows[0].kind!==b.kind)fail('conflict');
- try{return {found:true,kind:b.kind,result:JSON.parse(rows[0].response_json)};}catch{fail('unavailable');}
+ try{return {found:true,kind:b.kind,result:publicReceipt(rows[0].response_json)};}catch{fail('unavailable');}
 }
 export async function saveMySmashProfile(args){
  const b=args.body,fields=['operationId','expectedVersion','consent','ownerEnabled','displayName','sampleId'];
@@ -133,7 +161,7 @@ export async function saveMySmashProfile(args){
  // the read path checks live consent and membership. Only explicit sample choice replaces it.
  if(award)ss.push(journal(c,'first_card',id,5),changed(db));
  ss.push(pauseMySmashIfPoolInvalid(db));
- return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award,...(custom?{effect:b.effect,creatorVisible:b.creatorVisible}:{})});
+ return commit(c,ss,{operationId:c.op,version:b.expectedVersion+1,eligible:ok,awarded:award,...(custom?{effect:b.effect,creatorVisible:b.creatorVisible}:{})},b.consent==='accepted');
 }
 function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]));for(const row of rows){if(!Object.hasOwn(pools,row.rarity))fail('invalid_state');pools[row.rarity].push({cardId:row.card_id,rarity:row.rarity,...(row.rarity==='LR'?{weight:row.weight??0}:{})});}return pools;}
 export async function drawMySmash(args){
