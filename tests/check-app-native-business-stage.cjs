@@ -557,7 +557,7 @@ require('./check-miniapp-menu-return.cjs');
  for(const route of ['parking/list','parking/change','parking/lookup','miniapp-menu/challenge','miniapp-menu/exchange','miniapp-menu/context','miniapp-menu/summary','miniapp-menu/launch'])assert.ok(stageWorkerSrc.includes("'"+route+"'"),route);
  assert.match(assets['live.html'],/id="manageDialog"/);assert.match(assets['live.html'],/id="scheduleEditDialog"/);assert.doesNotMatch(assets['live.html'],/static.line-scdn|src="runtime-config/);const originalLive=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../live.js'),'utf8');
  assert.doesNotMatch(assets['live.html'],/<a[^>]*>認証画面<\/a>/);assert.match(assets['live.html'],/収支の確定は、古い日付から順に行ってください。/);assert.match(assets['live.html'],/id="cashDisabledReason"/);assert.match(assets['live.html'],/id="d1ArchiveOpen"/);assert.match(assets['live.html'],/d1-archive-review.js/);assert.match(assets['d1-archive-review.js'],/SMD1ArchiveReview/);
- const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits,collection1249UiEdits}=require('../scripts/app-native-legacy-assets.cjs');
+ const {receiptUiEdits,navigationUiEdits,ledgerInputUiEdits,formValidationUiEdits,releaseUiEdits,usabilityUiEdits,scheduleShareUiEdits,multiuserUiEdits,collectionUiEdits,faultIsolationUiEdits,receiptProgressUiEdits,finalScreenUiEdits,dutyTodoUiEdits,homeCashUiEdits,collection1249UiEdits,parking1259UiEdits}=require('../scripts/app-native-legacy-assets.cjs');
  const popupEdits=[
   ["     button.className='btn-green';button.textContent='確定解除';","     button.className='btn-outline';button.textContent='確定解除';"],
   [" $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';"," $('doConfirmAction').className=act==='delete'?'btn-danger':act==='unlock'?'btn-outline':'btn-green';\n $('confirmActionDialog').setAttribute('data-popup-kind',act==='delete'?'danger':'confirm');"],
@@ -565,7 +565,7 @@ require('./check-miniapp-menu-return.cjs');
  ];
  const {setupEntryPersonalInfo}=require('../scripts/tournament-entry-personal-info-ui.cjs');
  const entryPersonalInfoEdits=[['if(S.actor.developerFeaturesEnabled===true){','if(S.actor.developerFeaturesEnabled===true){('+setupEntryPersonalInfo.toString()+')(S.actor,(path,body)=>window.SMD1Transport.call(path,body));']];
- const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...usabilityUiEdits,...scheduleShareUiEdits,...multiuserUiEdits,...collectionUiEdits,...entryPersonalInfoEdits,...faultIsolationUiEdits,...receiptProgressUiEdits,...finalScreenUiEdits,...dutyTodoUiEdits,...homeCashUiEdits,...collection1249UiEdits];
+ const nativeReceiptEdits=[...receiptUiEdits,...navigationUiEdits,...popupEdits,...ledgerInputUiEdits,...formValidationUiEdits,...releaseUiEdits,...parking1259UiEdits,...usabilityUiEdits,...scheduleShareUiEdits,...multiuserUiEdits,...collectionUiEdits,...entryPersonalInfoEdits,...faultIsolationUiEdits,...receiptProgressUiEdits,...finalScreenUiEdits,...dutyTodoUiEdits,...homeCashUiEdits,...collection1249UiEdits];
  assert.match(assets['live.js'],/S.actor\?\.receiptAvailable/);assert.match(assets['live.js'],/RECEIPT_AFTER_LEDGER_UNKNOWN/);assert.match(assets['stage-ui.js'],/収支・領収書を再登録せず更新で確認/);
  let priorLive=assets['live.js'];for(const [from,to] of [...nativeReceiptEdits].reverse()){assert.ok(priorLive.includes(to),'reverse native edit: '+to.slice(0,120));priorLive=priorLive.replace(to,from);}
  assert.equal(priorLive.replace("\n window.SMD1ArchiveReview?.setup(S.actor);\n window.SMD1ReceiptReview?.setup(S.actor);\n window.SMD1MatchArchive?.setup(S.actor);","").replace("notice.textContent=S.actor.guestShareAvailable?'D1移行中：集金・会計・対戦表・閲覧QRが利用できます。領収書は未接続です。':'D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QRは未接続です。';","notice.textContent='D1移行中：集金・会計・対戦表が利用できます。領収書・閲覧QR等は未接続です。';"),originalLive);
@@ -1229,12 +1229,23 @@ require('./check-miniapp-menu-return.cjs');
   assert.ok(detail(auditRow(attendOp)).includes('変更：欠席→参加'));
   const categoryOp='TEST-SELF-AUDIT-CATEGORY';
   await editSelf(categoryOp,{attendanceStatus:'attend',attending:true,expectedVersion:3,category:'student'});
-  assert.ok(detail(auditRow(categoryOp)).includes('変更：区分'));
+  assert.ok(detail(auditRow(categoryOp)).includes('変更：メンバー→学生'));
   const noopOp='TEST-SELF-AUDIT-NOOP';
   await editSelf(noopOp,{attendanceStatus:'attend',attending:true,expectedVersion:4,category:'student'});
   assert.ok(detail(auditRow(noopOp)).includes('出欠：参加'));
   await assert.rejects(()=>editSelf('TEST-SELF-AUDIT-STALE',{expectedVersion:4}),e=>e.code==='conflict');
   assert.equal(auditRow('TEST-SELF-AUDIT-STALE'),undefined);
+  const bothOp='TEST-SELF-AUDIT-BOTH';
+  await editSelf(bothOp,{attendanceStatus:'attend',attending:true,expectedVersion:5,category:'member',memo:'別の架空備考'});
+  assert.ok(detail(auditRow(bothOp)).includes('変更：備考・学生→メンバー'));
+  const bothStatusOp='TEST-SELF-AUDIT-CAT-STATUS';
+  await editSelf(bothStatusOp,{attendanceStatus:'absent',attending:false,expectedVersion:6,category:'student',memo:'別の架空備考'});
+  assert.ok(detail(auditRow(bothStatusOp)).includes('変更：参加→欠席'));
+  assert.ok(detail(auditRow(bothStatusOp)).includes('区分：メンバー→学生'));
+  const oldCategory=auditRow(categoryOp),oldValue=JSON.parse(oldCategory.result_json);delete oldValue.attendanceTransition.categoryFrom;delete oldValue.attendanceTransition.categoryTo;oldCategory.result_json=JSON.stringify(oldValue);
+  assert.ok(detail(oldCategory).includes('変更：区分'));
+  assert.ok(detail(auditRow(categoryOp)).includes('変更：メンバー→学生'));
+
   const legacy=auditRow(attendOp),v=JSON.parse(legacy.result_json);delete v.attendanceTransition;legacy.result_json=JSON.stringify(v);
   assert.ok(detail(legacy).includes('出欠：参加'));
   const unknowable=auditRow(changeOp),unknown=JSON.parse(unknowable.result_json);unknown.attendanceTransition={from:'untrusted free text',memoChanged:false,categoryChanged:false};unknowable.result_json=JSON.stringify(unknown);

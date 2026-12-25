@@ -7,7 +7,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zs-audit-browser-')),sleep=ms=>n
 const fixture=String.raw`window.calls=[];window.mode='ok';window.SMDate={dateTimeJst:x=>x.slice(0,19).replace('T',' ')};
 const at='2026-12-03T00:00:00.000Z',check=(n)=>({at,actor:'架空太郎',label:'集金チェック変更',details:['開催日・日付：2026/12/03','対象：架空'+n],groupKey:'MEM-1|payment|PR-1',counts:n%2?'完了':'解除'});
 window.SMD1Transport={call:async(path,b)=>{calls.push([path,b]);if(path.endsWith('audit-members'))return {members:[{memberId:'MEM-1',name:'架空太郎',nameKana:'カクウタロウ',role:'admin',lastAt:at,lastAccessAt:at,lastAccessSource:'access'}]};if(mode==='fail')throw Error('network');if(mode==='pending')return new Promise(resolve=>window.releaseAudit=resolve);
- const draw={at,actor:'架空次郎',label:'ガチャ実行',details:['獲得：URカード'],groupKey:'MEM-2|smash.draw',counts:'UR'};
+ const draw={at,actor:'架空次郎',label:'ガチャ実行',details:['獲得：URカード','カード名：架空 ＳＲ スマッシャー'],groupKey:'MEM-2|smash.draw',counts:'UR'};
  if(b.scope==='system')return {version:2,entries:[{at,actor:'自動処理',label:'自動欠席処理',details:[],groupKey:null,counts:null}],next:null};
  if(b.group==='smash')return {version:2,entries:[draw],next:null};
  if(b.group==='match'){
@@ -34,6 +34,7 @@ const runner=String.raw`(async()=>{
  first().querySelector('summary').click();await wait(()=>first().querySelectorAll('article').length===50);check(calls.length===2,'no expansion API');
  $('d1AuditNext').click();await wait(()=>first().querySelector('summary').textContent.includes('52件'));check(first().open&&first().querySelectorAll('article').length===52,'cross page group and open state');check(list.textContent.includes('ガチャ実行')&&$('d1AuditNext').disabled,'next page');
  $('d1AuditRecordSearch').value='ガチャ';$('d1AuditRecordSearch').dispatchEvent(new Event('input'));check(!list.textContent.includes('集金チェック変更')&&list.textContent.includes('ガチャ実行'),'loaded-only search');check(calls.length===3,'no search API');
+ $('d1AuditRecordSearch').value='srｽﾏｯｼｬｰ';$('d1AuditRecordSearch').dispatchEvent(new Event('input'));check(list.textContent.includes('カード名：架空 ＳＲ スマッシャー')&&!list.textContent.includes('集金チェック変更')&&calls.length===3,'normalized card name search without extra reads');
  $('d1AuditRecordSearch').value='';$('d1AuditRecordSearch').dispatchEvent(new Event('input'));
  $('d1AuditGroup').value='match';$('d1AuditGroup').dispatchEvent(new Event('change'));await wait(()=>list.textContent.includes('対戦表削除')&&first()?.querySelector('summary').textContent.includes('4件'));
  check(list.querySelectorAll('details').length===1,'match continuous version group');check(list.querySelector(':scope > article').textContent.includes('対戦表削除'),'delete standalone');

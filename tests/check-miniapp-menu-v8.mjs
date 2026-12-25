@@ -9,7 +9,7 @@ const fees={member:800,student:600,duty:0};
 for(const [attendanceStatus,category,fee] of [['attend','member',800],['attend','student',600],['attend','duty',null],['undecided','member',null],['absent','member',null],['unanswered','member',null]]){
  const view=nextPractice({practices:[p],answers:[{practiceId:p.practiceId,attendanceStatus,category,feeByCategory:fees}]},today).practice;
  assert.equal(view.fee,fee);assert.equal(view.dateLabel,'2026/12/21(月)');assert.equal(view.remark,p.remark);
- assert.equal(new URL(view.calendarUrl).origin,'https://calendar.google.com');
+ const u=new URL(view.calendarUrl);assert.equal(u.origin,'https://calendar.google.com');assert.equal(u.pathname,'/calendar/render');assert.deepEqual(Object.fromEntries(u.searchParams),{action:'TEMPLATE',text:'全力☆スマッシュ 練習',dates:'20261221T040000Z/20261221T070000Z',stz:'Asia/Tokyo',etz:'Asia/Tokyo',location:p.place,details:p.remark});
 }
 for(const [attendanceStatus,wanted,displayStatus,expected] of [
  ['attend',true,'allowed','allowed'], ['attend',true,'pending','pending'], ['attend',true,null,'pending'],

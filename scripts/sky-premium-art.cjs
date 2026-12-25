@@ -29,6 +29,7 @@ function decorate(name,html){
  if(name==='attendance.html'){
   html=html.replace(/(<main\b[^>]*\bid="participantViewShell"[^>]*>[\s\S]*?)(<h1\b[^>]*>)([\s\S]*?)(<\/h1>)/u,(_,prefix,tag,body,end)=>prefix+mark(tag,body,'participants')+end);
  }
+ if(name==='schedule-master.html'){html=html.replace(/(<h2\b[^>]*\bid="parkingTitle"[^>]*>)([^<]*)(<\/h2>)/u,(_,tag,body,end)=>mark(tag,body,'schedule')+end);}
  if(name==='live.html'){
   // Screen identity is independent of title wording; preserve label fallback for existing other headings.
   html=html.replace(/<dialog\b[^>]*>[\s\S]*?<\/dialog>/gu,dialog=>{const id=/^<dialog\b[^>]*\bid="([^"]+)"/.exec(dialog)?.[1];const key=Object.hasOwn(dialogIcons,id)?dialogIcons[id]:null;if(!key)return dialog;return dialog.replace(/(<h2\b[^>]*>)([\s\S]*?)(<\/h2>)/u,(_,tag,body,end)=>mark(tag,body,key)+end);});

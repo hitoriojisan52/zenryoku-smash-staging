@@ -114,7 +114,7 @@
  const googleTime=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
  const calendarTime=(p,t)=>googleTime(new Date(p.date+'T'+t+':00+09:00'));
  function googleCalendarUrl(p){
-  const params={action:'TEMPLATE',text:calendarTitle,dates:calendarTime(p,p.startTime)+'/'+calendarTime(p,p.endTime),stz:'Asia/Tokyo',etz:'Asia/Tokyo',location:p.place,details:p.remark};
+  const params={action:'TEMPLATE',text:calendarTitle,dates:calendarTime(p,p.startTime)+'/'+calendarTime(p,p.endTime),stz:'Asia/Tokyo',etz:'Asia/Tokyo',location:p.place,...(p.remark?{details:p.remark}:{})};
   return 'https://calendar.google.com/calendar/render?'+Object.entries(params).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
  }
  function resetCalendarInteraction(){for(const entry of calendarLinks)setCalendarLink(entry,true);calendarRevision++;calendarLinks.length=0;}

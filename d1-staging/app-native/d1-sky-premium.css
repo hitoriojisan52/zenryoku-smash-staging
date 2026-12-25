@@ -127,7 +127,7 @@ body[data-sky-theme] .smash-menu-link:visited {color:#523600;}
  body.stage-ui[data-sky-theme].visitor-page > main:is(#visitorAdminDialog,#visitorDialog,#scheduleDialog,#participantViewShell).visitor-shell{
   width:100%;max-width:920px;box-sizing:border-box;
  }
- body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#visitorAdminDialog){
+ body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#parkingDialog,#visitorAdminDialog){
   width:calc(100% - 16px);max-width:920px;box-sizing:border-box;
  }
  body.stage-ui[data-sky-theme] :is(#participantCards,#participantViewCards,#visitorAdminCards,#visitorMineCards,#scheduleList):not([hidden]){
@@ -215,7 +215,7 @@ body.stage-ui[data-sky-theme] :is(#list,#participantCards,#participantViewCards,
 body[data-sky-theme] #manageDialog .manage-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
 /* One consistent content width for ordinary pages; financial table and court board are wider. */
 body.stage-ui[data-sky-theme] > main.container:not(.match-container),body.stage-ui[data-sky-theme].visitor-page > main:is(#visitorAdminDialog,#visitorDialog,#scheduleDialog,#participantViewShell).visitor-shell,body[data-sky-theme] .attendance-shell,body[data-sky-theme] .smash-shell{width:100%;max-width:920px;box-sizing:border-box;margin-inline:auto;}
-body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#visitorAdminDialog,#memberAccessDialog,#d1TournamentDialog,#manageDialog,#d1AuditDialog,#d1AuditHistoryDialog,#d1PersonalInfoDialog,#d1ReceiptReviewDialog){width:calc(100% - 16px);max-width:920px;box-sizing:border-box;}
+body.stage-ui[data-sky-theme] dialog:is(#participantDialog,#scheduleDialog,#parkingDialog,#visitorAdminDialog,#memberAccessDialog,#d1TournamentDialog,#manageDialog,#d1AuditDialog,#d1AuditHistoryDialog,#d1PersonalInfoDialog,#d1ReceiptReviewDialog){width:calc(100% - 16px);max-width:920px;box-sizing:border-box;}
 body[data-sky-theme] .sky-home-title{display:flex;flex-direction:column;align-items:flex-start;gap:0;line-height:1.2;font-size:clamp(13px,3.5vw,19px);white-space:nowrap;}
 body[data-sky-theme] .sky-home-title::before{display:none;}
 body[data-sky-theme] :is(.stage-dialog-toolbar>h2,.app-header>h1,.visitor-page-header>h1,.attendance-header>h1,h1[data-sky-icon]){color:#174d7a;}
@@ -617,3 +617,5 @@ body[data-sky-theme] .native-duty-todo summary::-webkit-details-marker{display:n
 body[data-sky-theme] .native-duty-todo summary::before{content:"▸";flex:none}
 body[data-sky-theme] .native-duty-todo details[open] summary::before{content:"▾"}
 body[data-sky-theme] .native-duty-todo details:not([open]) .native-duty-todo-grid{display:none}
+
+body.stage-ui[data-sky-theme] #parkingDialog[data-popup-kind="screen"]{width:calc(100% - 16px);max-width:920px;box-sizing:border-box}

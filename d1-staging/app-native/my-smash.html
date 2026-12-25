@@ -10,7 +10,7 @@
  <div id="smashContent" hidden>
   <section class="smash-card smash-next"><h2>次回参加予定</h2><div id="smashNextPractice"></div></section>
   <section class="smash-card"><h2>個人活動記録</h2><div id="smashTotals" class="smash-metrics"></div></section>
-  <section class="smash-card"><h2>全スマ対戦表実績</h2><p id="smashMatchPending" class="stage-system-message stage-system-message--neutral" role="status" hidden></p><div id="smashMatchTotal" class="smash-metrics smash-match-metrics"></div><button id="smashMoreMatches" type="button" class="btn-outline" hidden>さらに読み込む</button></section>
+  <section class="smash-card"><h2>全スマ対戦表実績</h2><p id="smashMatchPending" class="stage-system-message stage-system-message--neutral" role="status" hidden></p><div id="smashMatchTotal" class="smash-metrics smash-match-metrics"></div><p class="smash-note">※ペア・対戦相手の人数にはビジターを含みません。</p><button id="smashMoreMatches" type="button" class="btn-outline" hidden>さらに読み込む</button></section>
   <section class="smash-card"><h2>月別活動</h2><div id="smashMonths"></div></section>
   <section class="smash-card"><div class="d1-section-heading smash-title-heading"><h2>称号</h2><button id="smashTitlesRefresh" class="btn-blue" type="button">🔄 更新</button></div><p id="smashTitlesStatus" class="stage-system-message stage-system-message--neutral" role="status" aria-live="polite" hidden></p><div id="smashTitlesRows">
    <details id="smashTitlesEarned"><summary>実績解除 <span id="smashTitlesEarnedCount"></span></summary><div id="smashTitlesEarnedRows"></div></details>
@@ -22,7 +22,7 @@
   <section class="smash-card"><h2>運営貢献</h2><div id="smashContribution" class="smash-metrics"></div></section>
  </div>
  <section id="smashMenu" class="smash-card" hidden><h2>お楽しみメニュー</h2><p class="smash-balance">チケット残数 <span id="smashTicketBalance"></span></p><a class="smash-menu-link" href="/d1-app/liff/my-smash-gacha.html">🎁 全力☆スマッシュ ガチャ</a></section>
- <dialog id="smashCalendarDialog" class="stage-has-toolbar attendance-calendar-dialog" aria-labelledby="smashCalendarDialogTitle"><div class="stage-dialog-toolbar"><h2 id="smashCalendarDialogTitle">📅 Googleカレンダー連携</h2><div class="stage-dialog-toolbar-actions"><button id="smashCalendarClose" class="btn-outline stage-dialog-top-close" type="button">✕ 閉じる</button></div></div><p id="smashCalendarEvent" class="attendance-calendar-event"></p><p class="stage-system-message stage-system-message--warning">LINEから直接Googleカレンダーを開けませんでした。下のリンクから開いてください。</p><a id="smashCalendarFallback" class="btn-outline" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Googleカレンダーをブラウザで開く</a></dialog>
+
  <p id="smashClosed" hidden>画面を閉じました。LINEのトークへ戻ってください。</p>
 </main>
 <script src="date-format.js"></script><script src="d1-live-transport.js"></script><script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script><script src="d1-my-smash-titles.js" defer></script><script src="d1-my-smash.js" defer></script></body></html>

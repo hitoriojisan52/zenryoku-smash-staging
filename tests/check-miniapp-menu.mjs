@@ -17,11 +17,12 @@ const now=new Date('2026-12-20T14:00:00+09:00');
 for(const status of ['attend','undecided','absent','unanswered']){
  const r=nextPractice({practices:[p],answers:[{practiceId:'demo',attendanceStatus:status}]},now);
  assert.equal(r.practiceState,'ready');assert.equal(r.practice.answer,status==='attend'?'attending':status);
- assert.ok(r.practice.calendarUrl.startsWith('https://calendar.google.com/calendar/render?'));
+ assert.ok(r.practice.calendarUrl.startsWith('https://calendar.google.com/calendar/render?'));assert.equal(new URL(r.practice.calendarUrl).searchParams.get('details'),null);
 }
 assert.equal(nextPractice({practices:[p],answers:[]},now).practice.answer,null);
 assert.deepEqual(nextPractice({practices:[p],answers:[]},new Date('2026-12-20T16:00:00+09:00')),{practiceState:'none'});
 assert.deepEqual(nextPractice({practices:[{...p,endTime:'x'}],answers:[]},now),{practiceState:'error'});
+assert.equal(nextPractice({practices:[{...p,date:'2026-02-30'}],answers:[]},now).practiceState,'error');
 console.log('Mini App menu: staging fence, route and role boundaries, next-practice states passed');
 
 const attendance='/d1-app/liff/attendance.html',smash='/d1-app/liff/my-smash.html',live='/d1-app/liff/live.html';
