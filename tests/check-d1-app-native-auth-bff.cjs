@@ -2056,7 +2056,12 @@ const os=require('node:os');
     try{
     const {optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
     for(const d of optionalReceiptDefinitions)sql.exec(d.sql);
-    const optDb={...stageDb,prepare(q){return db.prepare(q.replace("julianday('now')","julianday('"+now.toISOString()+"')"));}};
+    // The persisted trigger also calls julianday('now'). Freeze the
+    // one-argument SQLite function on this isolated fixture connection
+    // rather than changing the trigger SQL (which is hash/exact checked).
+    // Keep every production deadline guard and test assertion intact.
+    sql.function('julianday',value=>{const ms=value==='now'?now.getTime():Date.parse(value);return Number.isFinite(ms)?ms/86400000+2440587.5:null;});
+    const optDb=stageDb;
     const optEnv={...optionalEnv,APP_NATIVE_BFF_DB:optDb};
     sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES(?,'2026-11-24','架空支出',0,100,900,'reimbursement','open',1,?)").run(optionalBody.rowId,dev);
     const beforeOptionalRemote=remoteCalls,stagedResponse=await stageCall('receipt/optional-stage',optionalBody,stageHeaders,optEnv);

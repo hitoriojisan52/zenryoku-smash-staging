@@ -9,6 +9,8 @@ require('./check-stage-parking-history-witness.cjs');
 require('./check-miniapp-menu-return.cjs');
 (async()=>{
  await import('./check-schedule-parking.mjs');
+ await import('./check-stage-parking-extended.mjs');
+ await import('./check-stage-parking-delete-real.mjs');
  await import('./check-miniapp-menu.mjs');
  await require('./check-miniapp-menu-client-diagnostic.cjs')();
  await import('./check-stage-practice-reward-schedule.mjs');

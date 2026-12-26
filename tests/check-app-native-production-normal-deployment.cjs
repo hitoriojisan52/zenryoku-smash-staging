@@ -764,6 +764,10 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  ].map(l=>l.replace(/[{}]/g,'***'));
  const win74={start:at74-100000,end:at74+30000},w74=v23Exec.verifyRetainResumeUploadLog(log74.join('\n'),scope74,win74);
  assert.equal(w74.createdVersionHash,scope74.createdVersionHash);assert.equal(w74.miniappLinkTransition,'retain');
+ const advisoryScope={environment:'production',revision:scope74.applicationRevision,packageDigest:scope74.sourcePackageDigest,assetDigest:scope74.assetDigest,priorVersionHash:scope74.priorVersionHash,priorDeploymentHash:scope74.priorDeploymentHash,runId:scope74.uploadRunId,jobId:scope74.uploadJobId,approvalId:scope74.uploadApprovalId,permitId:scope74.uploadPermitId,attempt:1};
+ const advisoryObserved={scope:advisoryScope,verifier:'production',complete:true,at:win74.end+1,activeVersionHash:scope74.priorVersionHash,activeDeploymentHash:scope74.priorDeploymentHash,packageDigest:scope74.sourcePackageDigest,assetDigest:scope74.assetDigest,retainedVersionHash:scope74.createdVersionHash,retainedPackageVerified:true,retainedConfigurationVerified:true,noDeploymentIntentVerified:true};
+ const advisory=require('../scripts/deployment-stop-classification.cjs').productionRecordedStop({scope:advisoryScope,log:log74.join('\n'),window:win74,observed:advisoryObserved,retainedUploadScope:scope74,reason:'no_data'});
+ assert.equal(advisory.state,'retained-hold');assert.equal(advisory.mutationAuthorized,false);
  for(const changed of [
    {uploadRunId:51258385352},{uploadJobId:158335666732},{uploadApprovalId:1},{uploadPermitId:2},{applicationRevision:'f'.repeat(40)},{createdVersionHash:'f'.repeat(64)},{sourcePackageBytes:1},{miniappLinkTransition:'enable'},{activeNumber:25}
  ])assert.throws(()=>v23Exec.verifyRetainResumeUploadLog(log74.join('\n'),{...scope74,...changed},win74),/RETAIN_RESUME_LOG/);

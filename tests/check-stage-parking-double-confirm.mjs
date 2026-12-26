@@ -52,6 +52,17 @@ await write({action:'confirm',operationId:'test-confirm-final',expectedRevision:
 assert.deepEqual((await list()).requests.map(x=>x.decision),['denied']);
 const rec=s.prepare("SELECT rowid,operation_id AS id,operation AS op,actor_member_id AS actor,target_id AS target,timestamp_raw AS at,result_json AS receipt FROM operation_audit WHERE operation='parking.confirm' ORDER BY rowid").all();
 assert.equal(rec.length,2);
+for(const row of rec){
+ const w=JSON.parse(row.receipt).parkingWitness;
+ assert.equal(w.kind,'confirm.v1');
+ assert.equal(w.entries.length,1);
+ assert.match(w.entries[0][0],/^[a-f0-9]{64}$/);
+ assert.ok(!row.receipt.includes('M1-1')&&!row.receipt.includes(initial.eligibleToken));
+ assert.equal(w.after[0],w.before[0]+2);
+}
+const firstProof=JSON.parse(rec[0].receipt).parkingWitness;
+assert.deepEqual(firstProof.entries[0].slice(1),['pending','allowed']);
+assert.deepEqual(JSON.parse(rec[1].receipt).parkingWitness.entries[0].slice(1),['allowed','denied']);
 import crypto from 'node:crypto';
 import w from '../scripts/stage-parking-history-witness.cjs';
 import stage from '../scripts/app-native-business-stage.cjs';
@@ -60,4 +71,15 @@ const receipt=JSON.stringify({archiveSha256:crypto.createHash('sha256').update(r
 const stamp='2026-12-23T00:00:00.000Z',del='test-schedule-delete01';
 const chunk={operation_id:del,practice_id:p,archived_by_member_id:'ADMIN',archived_at_raw:stamp,chunk_index:1,chunk_count:1,snapshot_chunk:raw,status:'completed',actor_member_id:'ADMIN',target_id:p,result_json:receipt,deleted_rowid:rec[1].rowid+1,deleted_at:stamp,remains:0};
 assert.equal(w.verifyArchivedParking([{n:2,ops:JSON.stringify(rec),archives:JSON.stringify([chunk])}],'a'.repeat(64),stage.verifyScheduleArchiveRows).length,2);
+for(const mutate of [
+ w=>{w.entries[0][2]='denied';},
+ w=>{w.before[0]++;},
+ w=>{w.after[0]++;},
+ w=>{w.entries[0][0]='0'.repeat(64);},
+ w=>{w.mac='0'.repeat(64);}
+]){
+ const copied=rec.map(x=>({...x}));
+ const invalid=JSON.parse(copied[0].receipt);mutate(invalid.parkingWitness);copied[0].receipt=JSON.stringify(invalid);
+ assert.throws(()=>w.verifyArchivedParking([{n:2,ops:JSON.stringify(copied),archives:JSON.stringify([chunk])}],'a'.repeat(64),stage.verifyScheduleArchiveRows),/UNVERIFIED/);
+}
 console.log('PASS real parking API allow→deny twice without reopen, two exact signed receipts checked against synthetic deletion archive');
