@@ -1,3 +1,4 @@
+import {parkingParticipantWitness} from './parking-audit-witness.mjs';
 import {effectiveDutySql} from './effective-role.mjs';
 import {developerAuthorized,developerFence} from './developer-authority.mjs';
 /** Native participation candidate, deliberately NOT mounted until full
@@ -270,9 +271,21 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
   statements.push(guard(db,"NOT EXISTS(SELECT 1 FROM attendances WHERE practice_id=? AND participant_id=?) AND NOT EXISTS(SELECT 1 FROM payments WHERE practice_id=? AND participant_id=?)",b.practiceId,m.member_id,b.practiceId,m.member_id));
   add("INSERT INTO attendances(practice_id,participant_id,display_name,name_kana,category,attending,remark,version,registered_by_member_id) VALUES(?,?,?,?,?,?,?,0,?)",b.practiceId,m.member_id,m.display_name,m.name_kana,category,b.attending?1:0,b.memo,m.member_id);one();
  }
+ let parkingWitness=null,parkingBefore=null,parkingAfter=null;
+ if(p.parking_enabled===1){
+  parkingBefore=(await q(db,'SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first())?.decision??null;
+  parkingAfter=hasParking?b.parkingWanted?(parkingBefore===null||parkingBefore==='denied'?'pending':parkingBefore):null:status==='absent'?null:parkingBefore;
+  if(parkingBefore!==null||hasParking){
+   parkingWitness=await parkingParticipantWitness(auditHmacKey,{practiceId:b.practiceId,operationId:b.operationId,actor:m.member_id,at,requestHash:hash,operation: 'attendance.submit',participantId:m.member_id,revision:p.parking_revision,before:parkingBefore,after:parkingAfter,qualifiedBefore:old?.attending===1,qualifiedAfter:status==='attend'});
+   if(!parkingWitness)fail('conflict','PARTICIPANT_STATE');
+  }
+  // The actual row is checked before any write, including an absence.
+  // The attendance version and practice version are already fenced.
+  statements.splice(1,0,guard(db,"EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_revision=?) AND (SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?) IS ?",b.practiceId,p.parking_revision,b.practiceId,m.member_id,parkingBefore));
+ }
  if(hasParking){
   if(p.parking_enabled!==1||p.parking_open!==1)fail('conflict','VERSION_CHANGED');
-  const oldParking=await q(db,'SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?',b.practiceId,m.member_id).first();
+  const oldParking=parkingBefore===null?null:{decision:parkingBefore};
   statements.push(guard(db,"EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_enabled=1 AND parking_open=1 AND parking_revision=?)",b.practiceId,p.parking_revision));
   if(b.parkingWanted&&!oldParking){
    add("INSERT INTO practice_parking_requests(practice_id,participant_id,decision) VALUES(?,?,'pending')",b.practiceId,m.member_id);one();
@@ -283,7 +296,8 @@ export async function submitAttendance({db,verifiedLineSubject:sub,body:b,auditH
    add("DELETE FROM practice_parking_requests WHERE practice_id=? AND participant_id=?",b.practiceId,m.member_id);one();
   }
  }
- add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.submit',?,?,?,?)",b.operationId,m.member_id,at,target,JSON.stringify({requestHash:hash,response,...(transition?{attendanceTransition:transition}:{})}));one();
+ add("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'attendance.submit',?,?,?,?)",b.operationId,m.member_id,at,target,JSON.stringify({requestHash:hash,response,...(transition?{attendanceTransition:transition}:{}),...(parkingWitness?{parkingWitness}:{})}));one();
+ if(parkingWitness)statements.push(guard(db,'EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_revision=?) AND (SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?) IS ?',b.practiceId,parkingWitness.to[0],b.practiceId,m.member_id,parkingAfter));
  await batch(db,statements,true);
  return done(response);
 }
@@ -355,9 +369,20 @@ export async function changeParticipant({db,verifiedLineSubject:sub,body:b,audit
    q(db,"INSERT INTO visitor_decision_archive(operation_id,request_id,practice_id,actor_member_id,action,before_json,created_at_raw,status) VALUES(?,?,?,?,'participant.edit',?,?,'completed')",b.operationId,v.request_id,b.practiceId,m.member_id,JSON.stringify(v),at),guard(db,'changes()=1'),
    q(db,"UPDATE visitor_requests SET name=?,name_kana=?,memo=?,version=version+1,last_operation_id=? WHERE request_id=? AND version=?",next.name,next.kana,next.memo,b.operationId,v.request_id,v.version),guard(db,'changes()=1'));
  }
+ let parkingWitness=null,parkingAfter=null;
+ if(p.parking_enabled===1&&!visitor){
+  const before=(await q(db,'SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?',b.practiceId,b.participantId).first())?.decision??null;
+  parkingAfter=b.action==='delete'||status==='absent'?null:before;
+  if(before!==null){
+   parkingWitness=await parkingParticipantWitness(auditHmacKey,{practiceId:b.practiceId,operationId:b.operationId,actor:m.member_id,at,requestHash:hash,operation:op,participantId:b.participantId,revision:p.parking_revision,before,after:parkingAfter,qualifiedBefore:old.attending===1,qualifiedAfter:b.action!=='delete'&&next.attending===true});
+   if(!parkingWitness)fail('conflict','PARTICIPANT_STATE');
+  }
+  stmts.push(guard(db,'EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_revision=?) AND (SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?) IS ?',b.practiceId,p.parking_revision,b.practiceId,b.participantId,before));
+ }
  stmts.push(...plan.stmts);
  const response={operationId:b.operationId,practiceId:b.practiceId,participantId:b.participantId,action:b.action,version:old.version+1,attending:b.action==='edit'&&next.attending,category:next.category,ledgerChanged:plan.delta!==0,archived:true,...(b.action==='edit'?{attendanceStatus:status,reportedAt:at,...(status==='undecided'?{autoAbsentOn:p.practice_date}:{})}:{})};
- stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",b.operationId,op,m.member_id,at,target,JSON.stringify({requestHash:hash,response})),guard(db,'changes()=1'));
+ stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)",b.operationId,op,m.member_id,at,target,JSON.stringify({requestHash:hash,response,...(parkingWitness?{parkingWitness}:{})})),guard(db,'changes()=1'));
+ if(parkingWitness)stmts.push(guard(db,'EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_revision=?) AND (SELECT decision FROM practice_parking_requests WHERE practice_id=? AND participant_id=?) IS ?',b.practiceId,parkingWitness.to[0],b.practiceId,b.participantId,parkingAfter));
  await batch(db,stmts,true);return done(response);
 }
 export async function lookupParticipantChange({db,verifiedLineSubject:sub,body}={}){

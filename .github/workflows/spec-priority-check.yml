@@ -5,6 +5,9 @@ on:
     paths:
       - 'README.md'
       - 'docs/SESSION_HANDOFF.md'
+      - 'docs/ACTIVE_TASK.md'
+      - 'scripts/deployment-stop-classification.cjs'
+      - 'tests/check-deployment-stop-classification.cjs'
       - 'docs/DEPLOYMENT_AND_USER_ACTIONS.md'
       - 'docs/stage-v1653-withdraw-rejoin.md'
       - 'gas-staging/README.md'
@@ -27,4 +30,6 @@ jobs:
         with:
           node-version: '22'
       - name: Verify 1-to-5 priority and required change impact report
-        run: node tests/check-spec-priority-policy.cjs
+        run: |
+          node tests/check-spec-priority-policy.cjs
+          node tests/check-deployment-stop-classification.cjs

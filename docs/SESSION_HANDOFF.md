@@ -2923,3 +2923,35 @@
 - [#1091](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1091)の検証版 `e3a1ec2b0b4e507735ebcabe68fc1a8d91cf977d`（#1115）を基準に、専用 `task/1091-match-count-current-round` で改修。実機確認1・2は本人OK。参加者名の右に「出場数/総試合数」を表示し、保存済み完了・進行中ラウンドを対象にする。固定トリオは記録された3人を各1回、複数コートでも同一人は同一ラウンドに1回。進行取消は分子・分母とも戻り、予定・未実施は対象外。先行検証版の下限／未確定表示はこの指示で置き換える。
 
 - 11:19 JST本人指示。検証版 `745ad0ab849579827aec0d5e9acab256d573d89d` を基準に、専用 `task/1091-match-count-badge` で「○/×試合」を参加／除外のすぐ左の表示列に揃え、既存SKY配色の背景を付ける。前項の集計と既存操作を維持。親担当が固定版のCI・独立評価・共有排他を照合し、通常検証配備と実機確認を調整する。
+
+## 20261226 本番稼働版と復旧候補の区別（#1261）
+
+最新確認済み稼働版（2026-12-26 05:04 JST）：**V28 / 6c4b712b / #78 自動照合・本人確認済み / 直前 V27（切戻し可否未確認）**。
+
+- 対象: 本番 #1259 / #517、PO承認 04:14 JST、owner承認 [8074431378](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/517#issuecomment-8074431378)、単回permit 8074452800 消費済、再使用不可。
+- 実行: [run51837242643](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/51837242643) attempt 1、offline 160259518006 / deploy 160260531119。実行元/配備対象 SHA `6c4b712bf113f9be619b63964da2ae07c342e7cb`、sourceRevision `bb6db6e83af21603fcadd34fbaa0e53eba4e8bf9`。包装 `de269baca53c8a25c976475da0a83e3c454e04df46de690efcb7ee49de445c67`、資産 `4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99`。
+- 応答: versionUploads=1、deploymentPosts=1、configurationWrites=0、rowsWritten=0。04:39:22 JST、自動照合 activeVersion28、versionHash `bd0587d7b464093f90c28d97c1575b74f402f4ba2d0dc3e6e638278322f302db`、deploymentHash `1f6daf2ea8dfdebec9e839991106152e3591f1f3b70e311f32881307b5c20e56`。本人実機合格05:04 JST。[結果](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1259#issuecomment-8074867996)、[受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1259#issuecomment-8075274417)、[独立保全](https://docs.google.com/document/d/1eodnZWkmGc3CX_qA30Bg-hRcjCSrMVJOSDpJhuhMGTo)。
+- production 管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は旧履歴。稼働版と区別し、自動同期/pushしない。直前V27 `bb6db6e83af21603fcadd34fbaa0e53eba4e8bf9` は [#77本人受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1249#issuecomment-8042162646)、最終自動照合未完。現在の切戻し可否は未確認。
+- 更新規則：承認（環境・実施者・時刻・固定全長SHA/成果物）→実行（run/attempt/単回許可・実行元/対象版）→登録応答→切替応答→稼働照合→本人確認を別々に記録。申請・応答のみでは確認済み行を上書きしない。旧担当/別SHA/遅着/結果不明は別欄に保留。固定証跡と独立保存の読戻しを確認した後、ACTIVE_TASKの一行を更新。
+- 復旧候補は履歴のみでは実行不可。保持版・配信資産・設定・現DB構造/保存形式との互換性、現行稼働版、排他、対象版、手順と新しい個別承認を確認。欠落は未確認、不一致は不可。コード切戻しとデータ復元は別判断であり自動実行しない。B3分類は操作許可ではない。
+- #1261/#1262 20:46 JST 実装開始承認。基盤先行、別PR、配備起動main統合/検証配備/本番/実データ操作は別承認。短縮前索引は固定 main `6c4b712bf113f9be619b63964da2ae07c342e7cb` に全量保持。過去の記録・アーカイブは不変。
+
+### #1261 GEN1 作業チェックポイント（2026-12-26 JST）
+- B1候補：V28 稼働証跡・管理ref・未確認復旧候補を分離（上記）。配備操作なし。B2候補：索引38,976→5,134 JS文字、固定版全量保存、既存CI発火対象追加、規約73/73、継続性合格。
+- B3候補：`scripts/deployment-stop-classification.cjs` は対象環境別既存verifierから正規化された証拠だけを入力する副作用なし分類。証拠欠損・別環境・逆順・重複・結果不明を保留、単回承認再利用/無条件再送を許可しない。合格した架空試験は `tests/check-deployment-stop-classification.cjs`。実ログアダプター・登録済版のみの切替経路・43ケースの照合は後続。
+- B4候補：現行 `schedule-parking.mjs` のconfirm receiptには requestHash/responseのみ、選択集合と適格集合が保存されず逆算不能。出欠変更・参加登録の削除・退会・無効化・日程削除は既存SQLトリガー経由もある。過去の不足を推定しない。純粋リプレイ候補 `scripts/stage-parking-transition-replay.cjs` と架空テスト追加。現行stage witness試験も合格。ただし未接続。署名された差分（既存監査鍵、日程内HMAC、操作ID/時刻/前後版/状態/対象資格/選択集合/連続性）を元の業務・監査batchの原子的条件で保持するproducerと、既存証明済み出発点・全操作を対象とするsnapshot reader/validatorが必要。受付と確定、出欠/資格/取消/退会・削除の連動を欠落なく照合し、現在状態一致と直前再読を確認するまで新受理経路に接続しない。氏名/LINE ID/備考/選択トークンは複製・公開しない。上限20/20、300000、削除archive43、既存例外範囲不変。旧履歴の不明は停止。現行実行ゲートは未変更。
+- 未完：B1/B2の全試験と独立保全読戻し、B3の実行記録との接続・事例別試験、B4の安全なproducer/validator/既存配備経路統合試験、必要CI・独立評価。#1262はB基盤成果の上で作業、別PR。main統合/検証配備/本番/実データ書込/LINE通信は未承認。追加AI利用は別承認、残量取得不能。
+
+### #1261 GEN1 継続チェックポイント（2026-12-26 21:03 JST）
+- 再開予約から復帰し、基準main・作業tree同一、先行変更なし。B4: 新しいconfirm.v1、participant.v1の監査内署名候補を既存原子batchに接続。対象は日程内HMAC・前後revision/状態/資格・変更対象のdecision・requestHash/actor/op/時刻。原子的前後ガード、資格集合の既存照合、公開response/旧receipt再送互換、20件を超えるconfirmは従来業務を妨げず新証明を作らない。未確認の旧ログは受理しない。
+- 現存日程は従来の検査を先行し、必要時のみ別の新署名専用全履歴を照合。元の作成・日程更新・ロック・確定・受付・参加者の署名と実更新番号・全行・適格集合を検証、元スナップショットの射影との一致・直前の再読一致。既存20/20・300000・43・2日限定アーカイブ条件維持。withdrawは既存対象/確認IDの署名とトリガーで再現候補、実member APIの回帰・対象履歴検証は追加が必要。
+- 合格: check-stage-parking-extended（実SQLite確定、tamper/欠落/直前再読不一致、退会トリガー）、check-schedule-parking（実confirm、旧dated archive照合と新証明改変拒否）、check-release-qa-integrated（実attendance希望/取消/欠席/再希望・50人/会計）、check-stage-parking-history-witness、check-app-native-business-stage、check-app-native-build-assets、規約73/73、継続性。初期純粋replay候補は実history検査に統合し削除。
+- 広範check-d1-app-native-auth-bffは既存optional receiptの `RECEIPT_OPTIONAL_ACK` で失敗、基準前回checkoutでも同じ失敗。既存テスト時刻固定/署名の原因分離が必要（アプリ回帰成功扱いしない）。その他の現行検査に新receiptのexactKeysがないか確認。
+- 残りB4: 新規日程削除の原子的駐車場事前状態・削除済み証跡の一般照合（旧2日例外はいずれも維持）。実退会/管理者参加者変更の回帰、20/21、0/all/reconfirm、監査失敗、旧署名不足、安全な読み取り回数・性能を確認。B3既存証拠アダプターとB1/B2の残試験、CI・独立品質評価。#1262の機能開発は基盤の成果後。未統合・未配備・実データ操作なし。利用枠取得不能、厳格節約。
+
+### #1261 GEN1 継続（2026-12-26 21:16 JST）
+- B4 新規日程削除の証拠候補：既存archive digestと新しい日程内HMAC/状態・行/資格を署名。旧archive shape/旧操作照合保持、preview tokenに駐車場状態を含め、原子的事前・事後ガードと監査失敗全巻戻しを検証。新署名済み削除のみ全履歴照合の別経路、既存2日限定の条件を不変維持、欠落/不一致/上限/競合は停止。既存照合側の手動公開版の差分は完全署名履歴検証後のみ認める。自動確定・会計等の従来ゲートはそのまま。
+- 実SQLite API: add/publish/希望/取消/再希望/当番変更（未定で資格だけ変化、再参加、参加登録削除・再登録）/確定/削除。古いpreview拒否、監査失敗全巻戻し、同ID再送、削除archive証拠、新規日付、0/all/20/21合格。退会は既存member API回帰+実トリガー/署名全履歴検証。旧限定archiveテスト・現存証明照合・50名会計・既存stage・build合格。
+- auth-bff全体テストの基準でも再現したRECEIPT_OPTIONAL_ACKの原因は、固定の認証時計に対し永続SQLite triggerの時計が実時刻だった。独立した架空DB接続だけjuliandayを同じ固定時刻に合わせ、既存DDL・本体の期限判定と全assertを不変のまま全テスト合格。
+- B3: production/stageの記録を別アダプターで正規化し、副作用なし共通分類。保持版の既存厳格ログ検査を再利用（#74のマスク済記録を含む）、読戻しがない場合は保留、検証uploadと本番version登録を区別、操作許可の発行なし。既存本番回帰と架空8事例/異常系合格。B1 V28のDrive原本読戻し（6c4b712、run51837242643、05:04、受入Issue同値）確認。B2 規約73/73、全必須見出し/安全語の欠損拒否、旧索引は固定版参照、最新main再照合。
+- 次: #1261差分・残試験の確認、ドラフトPR/必要CI、独立レビューの利用枠承認、指摘是正。その成果を使い#1262後続。実DB/LINE・main統合・配備・本番なし。既存安全条件は維持。CI/独立評価はまだ未実施。

@@ -23,11 +23,16 @@ for (const p of ['README.md', 'docs/NEW_CHAT_START_PROMPT.md', 'docs/SESSION_HAN
   assert.ok(s.includes('DEVELOPMENT_CONTINUITY_POLICY.md'), p + ' must link continuity policy');
 }
 const active = file('docs/ACTIVE_TASK.md');
-for (const section of ['## 完了済み', '## 未完了', '## 懸念', '## 作業再開']) {
-  assert.ok(active.includes(section), 'ACTIVE_TASK missing section: ' + section);
-}
-for (const term of ['No-Go', 'ユーザー', 'GitHub', 'main', 'SESSION_HANDOFF.md']) {
-  assert.ok(active.includes(term), 'ACTIVE_TASK missing safety/trace term: ' + term);
+const requiredSections=['## 完了済み', '## 未完了', '## 懸念', '## 作業再開'];
+const requiredTerms=['No-Go', 'ユーザー', 'GitHub', 'main', 'SESSION_HANDOFF.md'];
+const validateIndex=value=>{
+ for (const section of requiredSections) assert.ok(value.includes(section), 'ACTIVE_TASK missing section: ' + section);
+ for (const term of requiredTerms) assert.ok(value.includes(term), 'ACTIVE_TASK missing safety/trace term: ' + term);
+};
+validateIndex(active);
+for(const term of [...requiredSections,...requiredTerms]){
+ const without=active.replaceAll(term,'__missing__');
+ assert.throws(()=>validateIndex(without),/ACTIVE_TASK missing/);
 }
 const policy = file('docs/DEVELOPMENT_CONTINUITY_POLICY.md');
 assert.ok(policy.includes('本番') && policy.includes('GitHub Actions') &&

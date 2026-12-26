@@ -1416,6 +1416,22 @@ const os=require('node:os');
  const savedCash=(await saveCash({...day,body:laterCash})).data;
  assert.equal(savedCash.actual,1500);assert.equal(savedCash.difference,1500-exp.balance);
  assert.deepEqual((await saveCash({...day,body:laterCash})).data,savedCash);assert.equal(savedCash.version,2);await assert.rejects(()=>saveCash({...day,body:{...cash,operationId:'OP-SYN-COLL-CASH03'}}),e=>e.code==='conflict');
+ // #1262: 99 is a new-write limit, not a historical receipt limit.
+ const legacyCash={...laterCash,operationId:'OP-SYN-COLL-CASH-LEGACY1262',expectedVersion:2,counts:{...laterCash.counts,100:100,50:9999}};
+ const ledgerBeforeLegacy=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all());
+ await assert.rejects(()=>saveCash({...day,body:legacyCash}),e=>e.code==='invalid_input');
+ const {appNativeHashRequest:cashHash}=await import('../d1-staging/app-native/schedule-add.mjs');
+ const legacyHash=await cashHash(day.auditHmacKey,['cash.save',savedCash.updatedBy,practiceId,2,legacyCash.counts]);
+ const legacyResponse={...savedCash,operationId:legacyCash.operationId,version:3,counts:legacyCash.counts};
+ sql.prepare('INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)').run(legacyCash.operationId,'cash.save',savedCash.updatedBy,day.now.toISOString(),practiceId,JSON.stringify({requestHash:legacyHash,response:legacyResponse}));
+ assert.deepEqual((await saveCash({...day,body:legacyCash})).data,legacyResponse);
+ await assert.rejects(()=>saveCash({...day,body:{...legacyCash,counts:{...legacyCash.counts,100:99}}}),e=>e.code==='conflict');
+ const oldRow=sql.prepare('SELECT * FROM cash_audits WHERE practice_id=?').get(practiceId);
+ sql.prepare('UPDATE cash_audits SET counts_json=? WHERE practice_id=?').run(JSON.stringify(legacyCash.counts),practiceId);
+ assert.deepEqual((await readCash({...day,body:{practiceId}})).data.counts,legacyCash.counts);
+ sql.prepare('UPDATE cash_audits SET counts_json=? WHERE practice_id=?').run(oldRow.counts_json,practiceId);
+ sql.prepare('DELETE FROM operation_audit WHERE operation_id=?').run(legacyCash.operationId);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY row_id').all()),ledgerBeforeLegacy);
  assert.equal((await readCash({...day,body:{practiceId}})).data.savedBookBalance,exp.balance);
  assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows WHERE row_id=?').get(rowId).balance_yen,exp.balance);
  const cat=(await setCategory({...day,body:{operationId:'OP-SYN-COLL-CAT001',practiceId,participantId:person,category:'student',expectedVersion:0}})).data;
@@ -1440,7 +1456,18 @@ const os=require('node:os');
  const conf={operationId:'OP-SYN-LEDGER-CON1',action:'confirm',rowId:r1.rowId,expectedVersion:1};
  await assert.rejects(()=>changeLedger({...ledgerCtx,body:conf}),e=>e.code==='conflict');
  const pRow=sql.prepare('SELECT * FROM ledger_rows WHERE row_id=?').get(rowId);
- await changeLedger({...ledgerCtx,body:{operationId:'OP-SYN-LEDGER-CONP',action:'confirm',rowId,expectedVersion:pRow.version}});
+ const displayed=(await readLedger({...ledgerCtx,body:{month:'2026-12'}})).data.rows.find(x=>x.rowId===rowId);
+ const collection=await mData('overview',ah,{practiceId,selectEligible:true});
+ assert.ok(collection.ledger.unpaid&&Number.isSafeInteger(collection.ledger.unpaid.count)&&Number.isSafeInteger(collection.ledger.unpaid.amount));
+ assert.equal(displayed.income-displayed.adjustment,collection.completedFee);
+ const confirmPractice={operationId:'OP-SYN-LEDGER-CONP',action:'confirm',rowId,expectedVersion:pRow.version,unpaid:collection.ledger.unpaid};
+ const stale={...confirmPractice,unpaid:{...collection.ledger.unpaid,count:collection.ledger.unpaid.count+1}};
+ await assert.rejects(()=>changeLedger({...ledgerCtx,body:stale}),e=>e.code==='conflict');
+ assert.equal(sql.prepare('SELECT version FROM ledger_rows WHERE row_id=?').get(rowId).version,pRow.version);
+ const confirmedPractice=(await changeLedger({...ledgerCtx,body:confirmPractice})).data;
+ assert.deepEqual((await changeLedger({...ledgerCtx,body:confirmPractice})).data,confirmedPractice);
+ await assert.rejects(()=>changeLedger({...ledgerCtx,body:stale}),e=>e.code==='conflict');
+
  const c1=(await changeLedger({...ledgerCtx,body:conf})).data;assert.equal(c1.version,2);
  assert.deepEqual((await changeLedger({...ledgerCtx,body:conf})).data,c1);
  assert.equal((await lookupLedger({...ledgerCtx,body:{rowId:r1.rowId,operationId:conf.operationId}})).data.status,'committed');
@@ -2056,7 +2083,12 @@ const os=require('node:os');
     try{
     const {optionalReceiptDefinitions}=await import('../d1-staging/app-native/receipt.mjs');
     for(const d of optionalReceiptDefinitions)sql.exec(d.sql);
-    const optDb={...stageDb,prepare(q){return db.prepare(q.replace("julianday('now')","julianday('"+now.toISOString()+"')"));}};
+    // The persisted trigger also calls julianday('now'). Freeze the
+    // one-argument SQLite function on this isolated fixture connection
+    // rather than changing the trigger SQL (which is hash/exact checked).
+    // Keep every production deadline guard and test assertion intact.
+    sql.function('julianday',value=>{const ms=value==='now'?now.getTime():Date.parse(value);return Number.isFinite(ms)?ms/86400000+2440587.5:null;});
+    const optDb=stageDb;
     const optEnv={...optionalEnv,APP_NATIVE_BFF_DB:optDb};
     sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,expense_yen,balance_yen,kind,status,version,created_by_member_id) VALUES(?,'2026-11-24','架空支出',0,100,900,'reimbursement','open',1,?)").run(optionalBody.rowId,dev);
     const beforeOptionalRemote=remoteCalls,stagedResponse=await stageCall('receipt/optional-stage',optionalBody,stageHeaders,optEnv);

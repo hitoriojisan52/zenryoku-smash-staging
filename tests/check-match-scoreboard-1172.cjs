@@ -64,14 +64,41 @@ const host=new Element('main'),body=new Element('body');
 const fake={window:{},document:{createElement:t=>new Element(t),querySelector:()=>host,body,documentElement:{scrollWidth:320}},innerWidth:320};
 vm.runInNewContext(fs.readFileSync(path.join(root,'match-scoreboard.js'),'utf8')+'\n'+behavior,fake);
 assert.equal(body.dataset.result,'PASS');
+const ownBoard=fake.window.SMMatchScoreboard.create(),sameName='同姓同名';
+const roster=[{participationId:'M-ONE',category:'member'},{participationId:'M-TWO',category:'student'},{participationId:'PV-ONE',category:'visitor'}];
+const r=(state,n)=>({roundNumber:n,state,courts:[{courtNumber:1,teamA:['M-ONE'],teamB:['M-TWO']}]});
+let own=fake.window.SMMatchScoreboard.ownParticipant({memberId:'M-ONE'},roster),numbers=true;
+const drawOwn=()=>ownBoard.render(host,{key:'own',ready:false,rounds:[r('running',1),r('planned',2),r('completed',3)],label:id=>numbers?(id==='M-ONE'?'1 ':'2 ')+sameName:sameName,player:id=>id===own?{own:true,name:sameName,number:numbers?'1':''}:null});
+drawOwn();
+assert.equal(host.querySelectorAll('.score-player-own-name').length,2);
+assert.ok(host.querySelectorAll('.score-player-own-name').every(x=>x.textContent===sameName));
+assert.equal(host.querySelectorAll('.score-player-number').length,2);
+numbers=false;drawOwn();assert.equal(host.querySelectorAll('.score-player-number').length,0);
+own=fake.window.SMMatchScoreboard.ownParticipant({memberId:'M-TWO'},roster);drawOwn();assert.equal(host.querySelectorAll('.score-player-own-name').length,2);
+own=fake.window.SMMatchScoreboard.ownParticipant({memberId:'PV-ONE'},roster);drawOwn();assert.equal(host.querySelectorAll('.score-player-own-name').length,0);
+assert.equal(fake.window.SMMatchScoreboard.ownParticipant({memberId:'M-ONE'},[...roster,roster[0]]),null);
+assert.equal(fake.window.SMMatchScoreboard.ownParticipant(null,roster),null);
+const qr=fake.window.SMMatchScoreboard.create();qr.render(host,{key:'qr',ready:true,rounds:[r('running',1)],label:()=>sameName});
+assert.equal(host.querySelectorAll('.score-player-own-name').length,0);
+assert.match(assets['match.css'],/score-round\.current \.score-round-number\{font-size:19px\}/);
+assert.match(assets['match.css'],/score-player-own-name\{color:#B4242D\}/);
+console.log('#1262 exact own name (same names, visitor, QR, role identity, numbering) and score number CSS PASS');
 console.log('#1172 scoreboard synthetic DOM: live/ready, independent folds, polling, regenerate and mixed court labels');
-if(process.env.CHROMIUM)try{
- for(const width of [320,390,680,1024]){
-  const html=`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{margin:0}${fs.readFileSync(path.join(root,'match.css'),'utf8')}</style><body data-sky-theme=premium-sport><main id=matchBody></main><script>${fs.readFileSync(path.join(root,'match-scoreboard.js'),'utf8')}</script><script>${behavior}</script>`;
+const chrome=process.env.CHROMIUM||(process.env.CI?['google-chrome','chromium','chromium-browser'].find(bin=>spawnSync('which',[bin]).status===0):null);
+if(chrome)try{
+ for(const width of [320,360,390,430,680,1024]){
+  const html=`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{margin:0}${fs.readFileSync(path.join(root,'match.css'),'utf8')}</style><body data-sky-theme=premium-sport><main id=matchBody></main><script>${fs.readFileSync(path.join(root,'match-scoreboard.js'),'utf8')}</script><script>${behavior}</script><script>
+if(document.body.dataset.result==='PASS')try{
+ const host=document.querySelector('main'),board=window.SMMatchScoreboard.create();
+ board.render(host,{key:'f1f2',ready:false,rounds:[1,10,100].map((n,i)=>({roundNumber:n,state:i===0?'running':'planned',courts:[{courtNumber:1,teamA:['A'],teamB:['B']}]})),label:id=>'1 長い氏名長い氏名',player:id=>id==='A'?{own:true,name:'長い氏名長い氏名',number:'1'}:null});
+ const current=host.querySelector('.score-round.current .score-round-number'),own=host.querySelector('.score-player-own-name');
+ if(!current||getComputedStyle(current).fontSize!=='19px'||!own||getComputedStyle(own).color!=='rgb(180, 36, 45)'||document.documentElement.scrollWidth>innerWidth)throw Error('F1/F2 style or overflow');
+}catch(e){document.body.dataset.result=e.message}
+</script>`;
   const file=path.join(tmp,width+'.html');fs.writeFileSync(file,html);
-  const run=spawnSync(process.env.CHROMIUM||'chromium',['--headless','--no-sandbox','--disable-gpu','--no-first-run','--disable-background-networking','--force-device-scale-factor=1','--window-size='+width+',400','--dump-dom','file://'+file],{encoding:'utf8',timeout:20000});
+  const run=spawnSync(chrome,['--headless','--no-sandbox','--disable-gpu','--no-first-run','--disable-background-networking','--force-device-scale-factor=1','--window-size='+width+',400','--dump-dom','file://'+file],{encoding:'utf8',timeout:20000});
   assert.equal(run.status,0,run.stderr);
   assert.match(run.stdout,/<body[^>]*data-result="PASS"/,run.stdout.match(/<body[^>]*>/)?.[0]);
  }
- console.log('#1172 scoreboard: Chromium 320/390/680/1024, live/ready, independent folds, polling, regenerate, mixed court labels');
+ console.log('#1172 scoreboard: Chromium 320/360/390/430/680/1024, live/ready, independent folds, polling, regenerate, mixed court labels');
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}

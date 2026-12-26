@@ -1,3 +1,4 @@
+import {parkingConfirmWitness} from './parking-audit-witness.mjs';
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 
 const fail=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
@@ -69,9 +70,11 @@ export async function changeScheduleParking({db,verifiedLineSubject:sub,body:b,a
  const p=snapshot.practices.find(x=>x.practiceId===target);
  if(p.revision!==b.expectedRevision)fail('conflict','VERSION_CHANGED');
  const eligible=eligibleIds(snapshot.requests);
+ const at=now.toISOString();
  // Attendance changes can alter membership without changing parking_revision.
  // Refuse stale displayed sets before writing, then re-check this set in the batch.
  if(action==='confirm'&&(snapshot.eligibleToken!==b.eligibleToken||value.some(x=>!eligible.includes(x))))fail('conflict','VERSION_CHANGED');
+ const parkingWitness=action==='confirm'?await parkingConfirmWitness(auditHmacKey,{practiceId:target,operationId:b.operationId,actor:id,at,requestHash:hash,revision:p.revision,open:p.open,confirmed:p.confirmed,requests:snapshot.requests,selected:value}):null;
  const steps=[fence(db,sub,id),guard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND enabled=1 AND parking_enabled=1 AND practice_date>=? AND parking_revision=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",target,today,b.expectedRevision,b.operationId)];
  if(action==='confirm'){
   steps.push(guard(db,"(SELECT COUNT(*) FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=?)=? AND NOT EXISTS(SELECT 1 FROM json_each(?) chosen WHERE NOT EXISTS(SELECT 1 FROM practice_parking_requests r JOIN practices p USING(practice_id) JOIN members m ON m.member_id=r.participant_id JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE "+currentRequest+" AND r.practice_id=? AND r.participant_id=chosen.value))",target,eligible.length,JSON.stringify(eligible),target));
@@ -83,8 +86,12 @@ export async function changeScheduleParking({db,verifiedLineSubject:sub,body:b,a
  steps.push(action==='confirm'?
   q(db,'UPDATE practices SET parking_open=0,parking_confirmed=1,parking_revision=parking_revision+1 WHERE practice_id=?',target):
   q(db,'UPDATE practices SET parking_open=?,parking_confirmed=CASE WHEN parking_open=0 AND ?=1 THEN 0 ELSE parking_confirmed END,parking_revision=parking_revision+1 WHERE practice_id=?',+b.open,+b.open,target),guard(db,'changes()=1'));
+ // The existing revision CAS and exact eligible-set fence guard every
+ // signed starting decision. Compare the trigger-computed post revision
+ // in the same transaction, before inserting the proof receipt.
+ if(parkingWitness)steps.push(guard(db,'EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_revision=? AND parking_open=0 AND parking_confirmed=1)',target,parkingWitness.after[0]));
  const response={operationId:b.operationId,practiceId:target,action};
- steps.push(q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,id,now.toISOString(),target,JSON.stringify({requestHash:hash,response})),guard(db,'changes()=1'));
+ steps.push(q(db,'INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,?,?,?,?,?)',b.operationId,op,id,at,target,JSON.stringify({requestHash:hash,response,...(parkingWitness?{parkingWitness}:{})})),guard(db,'changes()=1'));
  await batch(db,steps,true);return done(response);
 }
 

@@ -6,6 +6,7 @@
  */
 import {ScheduleWriteError,appNativeCurrentAdmin as requireAdmin,
  appNativeHashRequest as hmac,appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
+import {parkingArchiveWitness} from './parking-audit-witness.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
 const deny=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
@@ -99,6 +100,24 @@ async function validateMatch(rows){
   if(await digest(a.map(x=>x.state_json_chunk).join(''))!==a[0].sha256)deny('conflict');
  }
 }
+// The previous archive shape and replay are preserved. The optional
+// overlay read is a bounded, exact snapshot only for parking-enabled history.
+// Read metadata before SQL referencing the optional schema.
+const parkingRowsSql="SELECT json_group_array(json_array(person,decision,qualified)) AS payload FROM (SELECT r.participant_id AS person,r.decision,CASE WHEN m.active=1 AND a.attending=1 AND a.category<>'visitor' THEN 1 ELSE 0 END AS qualified FROM practice_parking_requests r LEFT JOIN members m ON m.member_id=r.participant_id LEFT JOIN attendances a ON a.practice_id=r.practice_id AND a.participant_id=r.participant_id WHERE r.practice_id=? ORDER BY r.participant_id LIMIT 71)";
+async function parkingDeleteSnapshot(db,id){
+ const metadata=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='practice_parking_requests'").bind().first();
+ if(!metadata||![0,1].includes(metadata.n))deny('unavailable');
+ if(!metadata.n)return null;
+ const p=await db.prepare('SELECT * FROM practices WHERE practice_id=?').bind(id).first();
+ if(!p||![p.parking_enabled,p.parking_open,p.parking_confirmed,p.participation_locked??0].every(x=>[0,1].includes(x))||
+    !Number.isSafeInteger(p.parking_revision)||p.parking_revision<0)deny('unavailable');
+ const state=[p.parking_enabled,p.parking_open,p.parking_confirmed,p.parking_revision,p.participation_locked??0];
+ if(!state.slice(0,4).some(Boolean))return null;
+ const raw=(await db.prepare(parkingRowsSql).bind(id).first())?.payload;
+ let rows;try{rows=JSON.parse(raw);}catch{deny('unavailable');}
+ if(!Array.isArray(rows)||rows.length>70)deny('conflict');
+ return {state,raw,rows,hasLock:Object.hasOwn(p,'participation_locked')};
+}
 async function snapshot(db,actor,sub,b,key,store){
  let results;
  try{results=await db.batch([
@@ -136,8 +155,9 @@ async function snapshot(db,actor,sub,b,key,store){
   ledgerRemoved:removed,ledgerChanged:updates.map(x=>({rowId:x.rowId,beforeBalance:x.beforeBalance,beforeVersion:x.version,afterBalance:x.balance,afterVersion:x.version+1})),
   related:Object.fromEntries(specs.slice(2).map(t=>[t.name,rows[t.name]])),...(receiptManifest.length?{receiptManifest}:{})});
  if(bytes(preimage)>MAX_BYTES)deny('conflict');
- const previewToken=await hmac(key,['schedule.delete.preview',sub,id,b.expectedVersion,await digest(JSON.stringify({raw,receiptChecks}))]);
- return {raw,rows,counts,updates,preimage,previewToken,receiptChecks};
+ const parking=await parkingDeleteSnapshot(db,id);
+ const previewToken=await hmac(key,['schedule.delete.preview',sub,id,b.expectedVersion,await digest(JSON.stringify({raw,receiptChecks,...(parking?{parking:{state:parking.state,rows:parking.raw}}:{})}))]);
+ return {raw,rows,counts,updates,preimage,previewToken,receiptChecks,parking};
 }
 export async function previewAppNativeScheduleDelete({db,verifiedLineSubject,body,auditHmacKey,store}={}){
  const b=input(body,'preview'),actor=await requireAdmin(db,verifiedLineSubject);
@@ -187,10 +207,15 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
  const response={practiceId:b.practiceId,action:'delete',version:b.expectedVersion+1,removed:p.counts,archived:true};
  const archiveSha256=await digest(p.preimage),chars=Array.from(p.preimage),chunks=[];
  for(let i=0;i<chars.length;i+=CHUNK)chunks.push(chars.slice(i,i+CHUNK).join(''));
- const record=JSON.stringify({requestHash,expectedVersion:b.expectedVersion,archiveSha256,response});
+ const parkingWitness=p.parking?await parkingArchiveWitness(auditHmacKey,{practiceId:b.practiceId,operationId:b.operationId,actor,at:now.toISOString(),requestHash,archiveSha256,state:p.parking.state,rows:p.parking.rows}):null;
+ const record=JSON.stringify({requestHash,expectedVersion:b.expectedVersion,archiveSha256,response,...(parkingWitness?{parkingArchiveWitness:parkingWitness}:{})});
  const work=[db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,verifiedLineSubject,b.practiceId,b.practiceId,b.practiceId),
   ...specs.map(t=>db.prepare(guardSql('('+sqlFor(t)+')=?')).bind(...paramsFor(t,b.practiceId),p.raw[t.name])),
   ...p.receiptChecks.map(c=>db.prepare(guardSql('('+receiptCustodySql.replace(' AS payload','')+')=?')).bind(c.rowId,c.raw))];
+ if(p.parking){
+  const [enabled,open,confirmed,revision,locked]=p.parking.state;
+  work.push(db.prepare(guardSql('EXISTS(SELECT 1 FROM practices WHERE practice_id=? AND parking_enabled=? AND parking_open=? AND parking_confirmed=? AND parking_revision=?'+(p.parking.hasLock?' AND participation_locked=?':'')+') AND ('+parkingRowsSql.replace(' AS payload','')+')=?')).bind(b.practiceId,enabled,open,confirmed,revision,...(p.parking.hasLock?[locked]:[]),b.practiceId,p.parking.raw));
+ }
  const write=(sql,args,n)=>{
   work.push(db.prepare(sql).bind(...args));
   // An unexpected zero/partial mutation must abort *inside* the transaction.
@@ -206,6 +231,7 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
   write("UPDATE ledger_rows SET balance_yen=(SELECT json_extract(value,'$.balance') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id),version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",[data,data],p.updates.length);
  }
  write("DELETE FROM practices WHERE practice_id=? AND version=?",[b.practiceId,b.expectedVersion],1);
+ if(p.parking)work.push(db.prepare(guardSql('NOT EXISTS(SELECT 1 FROM practice_parking_requests WHERE practice_id=?)')).bind(b.practiceId));
  write("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'schedule.delete',?,?,?,?)",[b.operationId,actor,now.toISOString(),b.practiceId,record],1);
  if(mySmashMutationsEnabled)work.push(...practiceRewardEventStatements(db,{practiceId:b.practiceId,at:now.toISOString(),operationId:b.operationId,mode:'delete'}));
  let result;try{result=await db.batch(work);}catch{deny('result_unknown');}

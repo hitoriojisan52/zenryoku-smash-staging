@@ -94,8 +94,14 @@ const delivery=read('docs/FEATURE_DELIVERY_PLAN.md');
 for(const term of ['第1〜124工程','GAS_ONLY','旧Sheets','第95〜99','#42/#96/#100/#102','実機','日程']) {
  ok(delivery.includes(term),'feature-first plan preserves '+term);
 }
-ok(read('docs/ACTIVE_TASK.md').length < 10000,
+const activeTaskWithinLimit=s=>typeof s==='string'&&s.length<10000;
+ok(activeTaskWithinLimit(read('docs/ACTIVE_TASK.md')),
   'active task remains a short, usable checkpoint');
+const boundary='\n🏸'+'a'.repeat(9996);
+ok(boundary.length===9999&&activeTaskWithinLimit(boundary),'9999 UTF-16 units allowed');
+ok(!activeTaskWithinLimit(boundary+'a'),'10000 UTF-16 units rejected');
+const policyWorkflow=read('.github/workflows/spec-priority-check.yml');
+ok(/^\s+- 'docs\/ACTIVE_TASK\.md'$/m.test(policyWorkflow),'index-only PR invokes priority check');
 ok(read('docs/archive/ACTIVE_TASK_through_phase124_20261123.md').length > 300000,
   'full legacy activity history is retained unchanged');
 console.log('PASS '+checks+'/'+checks+' revised user priority, safeguards and feature-first handoff');

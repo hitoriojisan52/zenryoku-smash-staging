@@ -503,7 +503,7 @@ function verifyInactiveParkingForSetup(read,tables,parking){
 }
 function verifyStageParkingForSetup(read,tables,parking,key,stageSeed,deletion=false){
  const witness=require('./stage-parking-history-witness.cjs');
- const archivedProofs=parking.present&&deletion&&key?witness.verifyArchivedParking(read(witness.archivedParkingSql),key,verifyScheduleArchiveRows):[];
+ const archivedProofs=parking.present&&deletion&&key?witness.verifyAllArchivedParking(read(witness.archivedParkingSql),key,verifyScheduleArchiveRows,()=>read(witness.extendedArchivedSql)):[];
  const withArchive=proof=>archivedProofs.length?{...proof,archivedProofs}:proof;
  try{return withArchive({tables:verifyInactiveParkingForSetup(read,tables,parking),configureThrough:0});}
  catch(error){
@@ -511,7 +511,34 @@ function verifyStageParkingForSetup(read,tables,parking,key,stageSeed,deletion=f
  }
  const snapshot=read(witness.rehearsalSql);
  // Fixed refusal reasons distinguish unsupported record shapes without exposing any row values.
- const proof=witness.verifyRehearsalSnapshot(snapshot,key,stageSeed,archivedProofs.length);
+ let proof;
+ try{proof=witness.verifyRehearsalSnapshot(snapshot,key,stageSeed,archivedProofs.length);}
+ catch(original){
+  // Original conditions stay first. Only an independently replayed signed
+  // extended history and an identical immediate readback can add evidence.
+  // Do not turn an arbitrary read failure into a new acceptance path.
+  if(!/^ZS_APP_STAGE_NO_GO_PARKING_HISTORY_UNVERIFIED_(REQUESTS_OR_SNAPSHOT|PARKING_STATUS|STATE_MISMATCH|EXACT_SCHEDULE_HISTORY|RECEIPT|RECEPTION_PROOF|AUDIT_COVERAGE)$/.test(original?.message||''))throw original;
+  let extended;
+  try{extended=read(witness.extendedRehearsalSql);}catch{throw original;}
+  // The first snapshot and extended read must refer to the same audit cursor
+  // and global totals. Require all contemporaneous state, not merely counts.
+  const prior=snapshot[0],next=extended[0];
+  if(!prior||!next||['requests','parking_operations','audit_cursor','modified'].some(k=>prior[k]!==next[k]))throw original;
+  // A bounded projection of the same schedule and legacy audit set must
+  // equal the first read, not only the aggregate counts.
+  try{
+   const projection=JSON.parse(next.states).map(p=>{
+    const {requests,...base}=p;
+    return {...base,ops:p.ops.filter(a=>!['attendance.submit','attendance.proxy','participant.change','member.manage.withdraw'].includes(a.op)).map(a=>{
+     const {target,...old}=a;return old;
+    })};
+   });
+   if(JSON.stringify(projection)!==JSON.stringify(JSON.parse(prior.states)))throw original;
+   proof=witness.verifyExtendedRehearsalSnapshot(extended,key,stageSeed,archivedProofs.length);
+  }catch{throw original;}
+  const repeat=read(witness.extendedRehearsalSql);
+  if(JSON.stringify(extended)!==JSON.stringify(repeat))stop('PARKING_HISTORY_CONCURRENT_CHANGE');
+ }
  console.log('ZS_APP_STAGE_PARKING_HISTORY_VERIFIED: '+JSON.stringify({practices:proof.verified,deletedOperations:archivedProofs.length}));
  return withArchive({tables:tables.filter(n=>n!=='practice_parking_requests'),configureThrough:proof.configureThrough});
 }
@@ -1519,8 +1546,10 @@ function archivedManualVersionChain(p,published,receipt,audit,key){
   // Independently authenticate non-version parking receipts too; this gate
   // can be invoked from inspection before the separate parking witness.
   if(row.operation==='parking.confirm'||row.operation==='parking.set-open'){
+   const newProof=row.operation==='parking.confirm'&&Object.hasOwn(r,'parkingWitness');
+   let provedVersion=null;
    if(out.operationId!==row.operation_id||out.action!==row.operation.slice(8)||
-      Object.keys(out).length!==3||Object.keys(r).length!==2)return reject();
+      Object.keys(out).length!==3||Object.keys(r).length!==(newProof?3:2))return reject();
    const matches=[];
    if(row.operation==='parking.set-open'){
     for(let v=0;v<=64;v++)for(const flag of [true,false])if(signed([row.operation,row.actor_member_id,id,v,flag],r.requestHash))matches.push(v);
@@ -1528,12 +1557,18 @@ function archivedManualVersionChain(p,published,receipt,audit,key){
     if(!Array.isArray(p.related?.attendances))return reject();
     const ids=p.related.attendances.filter(x=>x.attending===1&&x.category!=='visitor').map(x=>x.participant_id);
     if(ids.length>70||new Set(ids).size!==ids.length||ids.some(x=>!actor(x)))return reject();
+    if(newProof){
+     const sign=parts=>crypto.createHmac('sha256',key).update(JSON.stringify(parts)).digest('hex');
+     try{provedVersion=require('./stage-parking-history-witness.cjs').verifyScopedConfirmWitness({
+      id:row.operation_id,op:row.operation,target:id,actor:row.actor_member_id,at:row.timestamp_raw
+     },r,ids,sign,()=>{throw Error('PARKING_WITNESS');});}catch{return reject();}
+    }
     for(let v=0;v<=64;v++)for(const person of ids){
      const token=crypto.createHmac('sha256',key).update(JSON.stringify(['parking.eligible-set.v1',row.actor_member_id,id,v,[person]])).digest('hex');
      if(signed([row.operation,row.actor_member_id,id,v,[],token],r.requestHash))matches.push(v);
     }
    }
-   if(matches.length!==1||matches[0]<=lastParkingRevision)return reject();
+   if(matches.length!==1||matches[0]<=lastParkingRevision||newProof&&matches[0]!==provedVersion)return reject();
    lastParkingRevision=matches[0];
    continue;
   }
@@ -1555,7 +1590,7 @@ function archivedManualVersionChain(p,published,receipt,audit,key){
  }
  return version===final&&previousAt<=del.timestamp_raw&&(!previousAttrs||(same(previousAttrs,current)&&p.ledgerRemoved.find(l=>l.row_id==='P-'+id)?.label===p.practice.place));
 }
-function classifyArchivedPublication(p,audit,key){
+function classifyArchivedPublication(p,audit,key,verifiedParkingArchives=new Set()){
  const ledger=p.ledgerRemoved?.filter(l=>l.row_id==='P-'+p.practiceId);
  if(!Array.isArray(ledger)||!p.practice||p.practice.practice_id!==p.practiceId)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
  if(p.practice.enabled===0){
@@ -1573,7 +1608,7 @@ function classifyArchivedPublication(p,audit,key){
    (auto?(a.actor_member_id!==null||l.created_by_member_id!==null):(!a.actor_member_id||a.actor_member_id!==l.created_by_member_id))||
    result.response?.practiceId!==p.practiceId||result.response?.action!==(auto?'auto_confirm':'confirm')||result.response?.ledgerCreated!==true)stop('SCHEDULE_ARCHIVE_PUBLICATION_INVALID');
  if(result.expectedVersion!==p.version-1||result.response?.version!==p.version){
-  if(!manual||!archivedManualVersionChain(p,a,result,audit,key))stop('SCHEDULE_ARCHIVE_PUBLICATION_VERSION_UNPROVEN');
+  if(!manual||(!verifiedParkingArchives.has(p.practiceId)&&!archivedManualVersionChain(p,a,result,audit,key)))stop('SCHEDULE_ARCHIVE_PUBLICATION_VERSION_UNPROVEN');
  }
  return auto?'auto':'manual';
 }
@@ -1627,12 +1662,24 @@ function inspectScheduleAcceptance(c,conf){
  const archives=[...archiveGroups.values()].map(g=>JSON.parse(g.map(x=>x.snapshot_chunk).join('')));
  const auditKey=crypto.createHmac('sha256',c.seed).update('zs-app-stage-audit-v1').digest('hex');
  const audit=query(c,conf,"SELECT a.operation_id,a.operation,a.target_id,a.actor_member_id,a.result_json,a.rowid AS audit_rowid,a.timestamp_raw,m.line_user_id AS subject FROM operation_audit a LEFT JOIN members m ON m.member_id=a.actor_member_id WHERE a.operation IN ('schedule.auto','schedule.confirm','schedule.add','schedule.edit') OR ((a.operation LIKE 'schedule.%' OR a.operation LIKE 'parking.%') AND EXISTS(SELECT 1 FROM practice_delete_archive_chunks d WHERE d.practice_id=a.target_id)) ORDER BY a.rowid");
+ // A new signed terminal archive can prove the complete manual version chain
+ // outside the old dated exception. Independently replay it here as well;
+ // no exception is made solely because the receipt has a marker.
+ const parkingHistory=require('./stage-parking-history-witness.cjs');
+ const newParking=rows.some(x=>{try{return Boolean(JSON.parse(x.result_json).parkingArchiveWitness);}catch{return false;}});
+ let verifiedParkingArchives=new Set();
+ if(newParking){
+  const ex=query(c,conf,parkingHistory.extendedArchivedSql);
+  const proved=parkingHistory.verifyExtendedArchivedParking(ex,auditKey,verifyScheduleArchiveRows);
+  if(JSON.stringify(ex)!==JSON.stringify(query(c,conf,parkingHistory.extendedArchivedSql)))stop('PARKING_HISTORY_CONCURRENT_CHANGE');
+  verifiedParkingArchives=new Set(proved.targets);
+ }
  const diag={archives:v.count,archiveAutoMatched:v.auto,archiveEnabled:0,archiveDisabled:0,archiveManualRef:0,archiveAutoRef:0,archiveOtherOrMissingRef:0,archiveAutoTarget:0,archiveTestRemark:0,archiveTestDate:0,autoAudits:audit.filter(x=>x.operation==='schedule.auto').length,manualAudits:audit.filter(x=>x.operation==='schedule.confirm').length};
  for(const a of archives){
   const p=a.practice;
   if(p.remark==='自動受付・削除検証用')diag.archiveTestRemark++;
   if(['2026-11-29','2026-11-30'].includes(p.practice_date))diag.archiveTestDate++;
-  const publication=classifyArchivedPublication(a,audit,auditKey);
+  const publication=classifyArchivedPublication(a,audit,auditKey,verifiedParkingArchives);
   if(publication==='pending')diag.archiveDisabled++;
   else{diag.archiveEnabled++;if(publication==='manual')diag.archiveManualRef++;else if(publication==='auto')diag.archiveAutoRef++;else diag.archiveOtherOrMissingRef++;}
   if(audit.some(x=>x.operation==='schedule.auto'&&x.target_id===p.practice_id))diag.archiveAutoTarget++;

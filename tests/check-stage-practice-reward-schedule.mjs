@@ -15,3 +15,6 @@ const noMark={prepare:()=>({bind:()=>({first:async()=>null})})};
 assert.deepEqual(await runStagePracticeRewardTick(event,{...env,APP_NATIVE_BFF_DB:noMark},opt),{skipped:true});
 assert.equal(writes,1);
 console.log('#1172 scheduled rewards: explicit verification-only scope, exact tick, live binding separation, stage readiness, JST boundaries PASS');
+
+const {runProductionPracticeRewardTick}=await import('../d1-staging/app-native/production-practice-reward-schedule.mjs');
+assert.deepEqual(await runProductionPracticeRewardTick(event,env,opt),{skipped:true});assert.equal(writes,1);

@@ -96,10 +96,13 @@ module.exports=async function(){
  const countEarly=()=>sql.prepare("SELECT COUNT(*) n FROM app_smash_ticket_journal WHERE source_id=?").get(early).n;
  const tick=now=>settleDeferredPracticeRewards(db,{now,fromDate:'2026-11-29',throughDate:'2026-11-29'});
  assert.equal(countEarly(),0);assert.deepEqual(await tick(confirmEarly),{checked:0,settled:0,already:0,missingProof:0});
+ assert.deepEqual(await settleDeferredPracticeRewards(db,{now:new Date(ends.getTime()+1000),fromDate:'2026-11-29',throughDate:'2026-11-29',notBefore:new Date(ends.getTime()+1).toISOString()}),{checked:0,settled:0,already:0,missingProof:0});
+ assert.equal(countEarly(),0);
+
  sql.exec("CREATE TRIGGER fixture_deferred_failure BEFORE INSERT ON app_smash_ticket_journal WHEN NEW.member_id='M-B' BEGIN SELECT RAISE(ABORT,'fixture'); END");
  await assert.rejects(tick(ends),/result_unknown/);assert.equal(countEarly(),0);
  sql.exec("DROP TRIGGER fixture_deferred_failure");
- assert.deepEqual(await tick(ends),{checked:1,settled:1,already:0,missingProof:0});
+ assert.deepEqual(await settleDeferredPracticeRewards(db,{now:ends,fromDate:'2026-11-29',throughDate:'2026-11-29',notBefore:ends.toISOString()}),{checked:1,settled:1,already:0,missingProof:0});
  assert.deepEqual(sql.prepare("SELECT member_id,kind,delta FROM app_smash_ticket_journal WHERE source_id=? ORDER BY member_id,kind").all(early).map(x=>[x.member_id,x.kind,x.delta]),[['M-A','duty',2],['M-A','practice',3],['M-B','practice',3],['M-B','shuttle',2]]);
  assert.deepEqual(await tick(ends),{checked:1,settled:0,already:1,missingProof:0});
  const beforePersonal=countEarly();await settleMySmashRewards({...ctx,now:ends});assert.equal(countEarly(),beforePersonal);

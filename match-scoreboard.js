@@ -6,14 +6,31 @@
   const node=document.createElement(tag);node.className=cls;
   if(text!==undefined)node.textContent=text;return node;
  }
- function courtCard(c,label){
+ // The authenticated route supplies a presentation-only, exact participant
+ // identity. QR has no actor or player callback and keeps plain labels.
+ function ownParticipant(actor,people){
+  const id=actor?.memberId;
+  if(typeof id!=='string'||!id||!Array.isArray(people))return null;
+  const hits=people.filter(p=>p?.participationId===id);
+  return hits.length===1&&['member','student','duty','shuttle'].includes(hits[0].category)?id:null;
+ }
+ const playerValue=(id,label,player,active)=>active&&player?player(id):null;
+ function courtCard(c,label,player,active){
   const court=el('div','match-court score-court'),head=el('div','score-court-head');
   const kind=Math.max(c.teamA.length,c.teamB.length)===3?'トリダブ':c.teamA.length===1&&c.teamB.length===1?'シングルス':'ダブルス';
   head.append(el('strong','','第'+c.courtNumber+'コート'),el('span','score-format',kind));
   const teams=el('div','score-teams');
   const team=(members,side)=>{
    const box=el('div','match-team score-team-'+side);
-   for(const name of members)box.append(el('div','score-player',label(name)));
+   for(const id of members){
+    const value=playerValue(id,label,player,active);
+    if(value?.own===true&&typeof value.name==='string'){
+     const line=el('div','score-player');
+     if(typeof value.number==='string'&&value.number)line.append(el('span','score-player-number',value.number+' '));
+     line.append(el('span','score-player-own-name',value.name));
+     box.append(line);
+    }else box.append(el('div','score-player',label(id)));
+   }
    return box;
   };
   teams.append(team(c.teamA,'a'),el('div','match-versus score-versus','VS'),team(c.teamB,'b'));
@@ -28,10 +45,11 @@
   function resetPlans(){
    reset=true;signature=null;
   }
-  function render(host,{key,ready,rounds,label,emptyText}){
+  function render(host,{key,ready,rounds,label,player,emptyText}){
    const fresh=scope!==key;
    if(fresh){clear();scope=key;}
-   const snapshot=JSON.stringify([rounds.map(r=>[r.roundNumber,r.state,r.courts.map(c=>[c.courtNumber,c.teamA.map(label),c.teamB.map(label)])]),emptyText]);
+   const courtSignature=(r,c)=>[c.courtNumber,...[c.teamA,c.teamB].map(team=>team.map(id=>[label(id),playerValue(id,label,player,['running','planned'].includes(r.state))]))];
+   const snapshot=JSON.stringify([rounds.map(r=>[r.roundNumber,r.state,r.courts.map(c=>courtSignature(r,c))]),emptyText]);
    if(signature===snapshot&&host.children.length)return;
    const scroll=host.scrollTop;
    const focused=document.activeElement?.closest?.('summary[data-score-round]');
@@ -40,7 +58,7 @@
    for(const [i,r] of rounds.entries()){
     const number=String(r.roundNumber), planned=r.state==='planned';
     const running=r.state==='running';
-    const contents=JSON.stringify([r.state,r.courts.map(c=>[c.courtNumber,c.teamA.map(label),c.teamB.map(label)])]);
+    const contents=JSON.stringify([r.state,r.courts.map(c=>courtSignature(r,c))]);
     const old=nodes.get(number);
     const expanded=planned&&!reset&&(old?.card.tagName==='DETAILS'?old.card.open:opened.get(number)??(fresh&&ready&&i===0));
     let card=old?.contents===contents?old.card:null;
@@ -60,7 +78,7 @@
        }
       });
      }
-     const courts=el('div','score-courts');for(const c of r.courts)courts.append(courtCard(c,label));
+     const courts=el('div','score-courts');for(const c of r.courts)courts.append(courtCard(c,label,player,running||planned));
      card.append(heading,courts);
     }
     if(planned){
@@ -79,6 +97,6 @@
   }
   return {render,clear,resetPlans};
  }
- root.SMMatchScoreboard={create};
+ root.SMMatchScoreboard={create,ownParticipant};
  if(typeof module==='object')module.exports=root.SMMatchScoreboard;
 })(typeof window==='object'?window:globalThis);
