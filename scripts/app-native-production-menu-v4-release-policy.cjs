@@ -14,7 +14,11 @@ const firstPrior=p=>Object.entries(prior).every(([k,v])=>p?.[k]===v);
 const a48Prior=Object.freeze({activeNumber:26,priorRevision:'ba2efdad89330883d370081e993d896e9b80d29e',priorVersionHash:'b295fa2532bb4f60b199817ad41d8ea6acbcadcfabc2513a0bb582913e2640e1',priorDeploymentHash:'90c7ccc358886b5d59ca1b051e86a073436cb5a2214d8d27234194b4ab8bd5e3',priorPackageDigest:'18b7ccbd560ea8a69f9de503ab2a1bfe51322ae049b085819f65909ef577d668'});
 const firstA48Prior=p=>Object.entries(a48Prior).every(([k,v])=>p?.[k]===v);
 function v4PermitScope(p,{publicMode,connected,operation,parkingContinuity,resumeApprovalId}={}){
- if(!isV4Mode(p?.miniappLinkTransition)||!publicMode||!connected||operation!=='v16_ordinary'||!parkingContinuity||resumeApprovalId!==undefined||!Number.isSafeInteger(p.activeNumber)||p.activeNumber<25||
+ // A48 reward-only recovery uses the exact source authorization, immutable
+ // version and current inventory checks in the existing ordinary recovery.
+ // Do not widen any older V4/A48 permit or arbitrary recovery mode.
+ const rewardRecovery=operation!=='v16_ordinary'&&p?.miniappLinkTransition==='retain-a48'&&Object.keys(require('./app-native-production-practice-reward-policy.cjs').validate(p,{retained:publicMode&&connected,operation,parkingContinuity,miniappTransition:p?.miniappLinkTransition})).length>0;
+ if(!isV4Mode(p?.miniappLinkTransition)||!publicMode||!connected||operation!=='v16_ordinary'&&!rewardRecovery||!parkingContinuity||resumeApprovalId!==undefined&&!rewardRecovery||!Number.isSafeInteger(p.activeNumber)||p.activeNumber<25||
   (p.activeNumber===25&&(!firstPrior(p)||p.miniappLinkTransition!=='retain-v4'))||isA48Mode(p.miniappLinkTransition)&&p.activeNumber===26&&(!firstA48Prior(p)||p.miniappLinkTransition!=='retain-a48'))fail();
  return p.miniappLinkTransition;
 }

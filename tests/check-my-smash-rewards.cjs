@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
- const {settleMySmashRewards,practiceRewardEventStatements,settleDeferredPracticeRewards}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
+ const {settleMySmashRewards,practiceRewardEventStatements,settleDeferredPracticeRewards,practiceRewardReadProbe}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -98,6 +98,23 @@ module.exports=async function(){
  assert.equal(countEarly(),0);assert.deepEqual(await tick(confirmEarly),{checked:0,settled:0,already:0,missingProof:0});
  assert.deepEqual(await settleDeferredPracticeRewards(db,{now:new Date(ends.getTime()+1000),fromDate:'2026-11-29',throughDate:'2026-11-29',notBefore:new Date(ends.getTime()+1).toISOString()}),{checked:0,settled:0,already:0,missingProof:0});
  assert.equal(countEarly(),0);
+ // Diagnostic runs the actual SELECTs with anonymous output only, never a
+ // journal write. Assert before/after even with a pending legitimate reward.
+ sql.exec("CREATE TABLE zs_app_business_production_guard(marker TEXT,auth_only INTEGER); INSERT INTO zs_app_business_production_guard VALUES('ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1',1)");
+ const probe=practiceRewardReadProbe(ends),beforeProbe=sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n;
+ const output=probe.map(({sql:stmt,params})=>sql.prepare(stmt).all(...params).map(r=>({...r})));
+ assert.deepEqual(output[0],[{matched:1}]);assert.deepEqual(output[1],[{matched:1}]);
+ assert(output[2][0].candidates>=1);assert(output[2][0].proved>=1);assert.deepEqual(Object.keys(output[3][0]).sort(),['pending','sampled']);assert.equal(output[3][0].sampled,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n,beforeProbe);
+ const policy=require('../scripts/app-native-production-practice-reward-policy.cjs');
+ const mock={success:true,result:output.map((results,i)=>({success:true,results,meta:{rows_read:i+1,rows_written:0,duration:1}}))};
+ const scope={revision:'a'.repeat(40),priorRevision:'b'.repeat(40),priorVersionHash:'c'.repeat(64),priorDeploymentHash:'d'.repeat(64)};
+ const receipt=policy.measureProbe(mock,{d1:{rowsRead:10000,rowsWritten:0},worker:{requests:10},revision:scope.revision,sourceRevision:scope.priorRevision,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash});
+ assert.equal(receipt.rowsWritten,0);assert.equal(receipt.estimatedDailyReadRows,288*(6+16*4));
+ if(receipt.decision==='PASS')assert.equal(policy.verifyProbeReceipt(receipt,{...scope,practiceRewardsProbeDigest:policy.digest(receipt)}),receipt);
+ assert.throws(()=>policy.verifyProbeReceipt({...receipt,rowsWritten:1},{...scope,practiceRewardsProbeDigest:policy.digest(receipt)}));
+ assert.throws(()=>policy.measureProbe({...mock,result:mock.result.map((x,i)=>i===3?{...x,meta:{...x.meta,rows_written:1}}:x)},{d1:{rowsRead:10000,rowsWritten:0},worker:{requests:10}}));
+ console.log('#1262 exact anonymous read-only reward probe; SQL output/zero journal change/metadata checks PASS');
 
  sql.exec("CREATE TRIGGER fixture_deferred_failure BEFORE INSERT ON app_smash_ticket_journal WHEN NEW.member_id='M-B' BEGIN SELECT RAISE(ABORT,'fixture'); END");
  await assert.rejects(tick(ends),/result_unknown/);assert.equal(countEarly(),0);
