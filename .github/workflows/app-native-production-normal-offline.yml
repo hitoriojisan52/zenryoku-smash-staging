@@ -55,6 +55,7 @@ on:
       - 'tests/check-app-native-production-normal-workerd.cjs'
       - 'scripts/app-native-production-normal-deployment.cjs'
       - 'scripts/app-native-production-normal-execution.cjs'
+      - 'scripts/app-native-production-practice-reward-policy.cjs'
       - 'scripts/app-native-production-parking-release-catalog.cjs'
       - 'tests/check-app-native-production-parking-release-catalog.cjs'
       - 'scripts/app-native-production-full-menu.cjs'

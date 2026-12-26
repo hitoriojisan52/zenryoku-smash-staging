@@ -899,6 +899,7 @@ function prepareOffline1121Preflight(options){return prepareOfflineEntryOrdinary
 // Subsequent V16+ code-only update: retain the already approved benefit flags.
 function prepareOffline1121RetainPreflight(options){return prepareOfflineEntryOrdinaryPreflightFor(options,false,true)}
 const {isV4Mode,verifyV4PackageTransition}=require('./app-native-production-menu-v4-release-policy.cjs');
+const rewards=require('./app-native-production-practice-reward-policy.cjs');
 const miniappLinkBinding=Object.freeze({name:'ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED',type:'plain_text',text:'true'});
 function miniappBindingScope(old,expected,mode,retain1121){
  // Prior values and target are exact; no permission widening via arbitrary input.
@@ -927,19 +928,21 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
   require('./app-native-production-initialization-execution.cjs').targetCommitment({accountId:target.accountId,workerId,databaseId:target.databaseId})!==pins.targetHash||
   pack.pdf.digest!==pins.assetDigest||pack.digest===pins.packageDigest||!Number.isSafeInteger(x?.now))fail('ENTRY_ORDINARY_SCOPE');
  const old=normalizeBindings(x.bindings);
+ const rewardPlan=rewards.bindingPlan(old,pins,{retained:retain1121,now:x.now});
  const bot=old.find(b=>b.name==='APP_NATIVE_MESSAGING_BOT_ID')?.text,linked=old.find(b=>b.name==='APP_NATIVE_LINE_FRIENDSHIP_BOT_ID')?.text;
  const conn=offlineEntryReleaseConnectionPlan(input,{messagingBotId:bot,linkedBotId:linked}),flags=conn.entryFlags;
  // Verify the original complete public binding contract on a synthetic view,
  // then compare the actual observed bindings to its exact entry counterpart.
  const pause='APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED';
- const baseline=sorted([...old.filter(b=>!Object.hasOwn(flags,b.name)&&(!benefits||!Object.hasOwn(benefits,b.name))&&b.name!==miniappLinkBinding.name),{name:pause,type:'plain_text',text:'true'}]);
+ const baseline=sorted([...old.filter(b=>!Object.hasOwn(flags,b.name)&&(!benefits||!Object.hasOwn(benefits,b.name))&&b.name!==miniappLinkBinding.name&&b.name!==rewards.bindingName),{name:pause,type:'plain_text',text:'true'}]);
  const standard=publicBindingTransition(input,target,{...x,bindings:baseline},pins);
  const retain=bindings=>sorted([...bindings.filter(b=>!Object.hasOwn(flags,b.name)),...Object.entries(flags).map(([name,text])=>({name,type:'plain_text',text})),...Object.entries(benefits||{}).map(([name,text])=>({name,type:'plain_text',text}))]);
- const expectedOld=miniappBindingScope(old,retain(standard.old),miniappTransition==='retain'||isV4Mode(miniappTransition)?'retain':undefined,retain1121);
- const baseNext=miniappBindingScope(old,retain(standard.expected),miniappTransition,retain1121);
- const expectedChanged=miniappTransition==='enable'?[miniappLinkBinding.name,'ZS_APP_PRODUCTION_REVISION']:['ZS_APP_PRODUCTION_REVISION'];
- if(!eq(old,expectedOld)||baseNext.length!==old.length+(miniappTransition==='enable'?1:0)||baseNext.length>64||
-  !eq(baseNext.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name).sort(),expectedChanged.sort()))fail('ENTRY_ORDINARY_BINDINGS');
+ const expectedOld=sorted([...miniappBindingScope(old,retain(standard.old),miniappTransition==='retain'||isV4Mode(miniappTransition)?'retain':undefined,retain1121),...rewardPlan.old]);
+ const baseNext=sorted([...miniappBindingScope(old,retain(standard.expected),miniappTransition,retain1121),...rewardPlan.next]);
+ const expectedChanged=[...(miniappTransition==='enable'?[miniappLinkBinding.name]:[]),'ZS_APP_PRODUCTION_REVISION',...(rewardPlan.delta===1?[rewards.bindingName]:[])];
+ if(!eq(old,expectedOld)||baseNext.length!==old.length+(miniappTransition==='enable'?1:0)+rewardPlan.delta||baseNext.length>64||
+  !eq(baseNext.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name).sort(),expectedChanged.sort())||
+  !eq(old.filter(b=>!baseNext.some(a=>a.name===b.name)).map(b=>b.name),rewardPlan.delta===-1?[rewards.bindingName]:[]))fail('ENTRY_ORDINARY_BINDINGS');
  const delta=entry1121?require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.sourceRevision,target.revision,activationAt):null;
  const next=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):baseNext;
  const changed=next.filter(b=>!old.some(a=>eq(a,b))).map(b=>b.name);
@@ -974,7 +977,8 @@ function prepareOfflineEntryOrdinaryUploadFor({input,workerId,before:x,pack,pins
  const priorMain=retain1121?entry1121ModuleName:entryReleaseModuleName;
  const main=entry1121||retain1121?entry1121ModuleName:priorMain,old=normalizeBindings(x.bindings),baseNext=old.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:proof.revision}:b),v=x.version;
  const delta=entry1121?require('./app-native-production-1121.cjs').proposeV16BindingDelta(old,pins.sourceRevision,proof.revision,activationAt):null;
- const expected=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):miniappBindingScope(old,baseNext,pins.miniappLinkTransition,retain1121);
+ const rewardPlan=rewards.bindingPlan(old,pins,{retained:retain1121,now:x.now});
+ const expected=delta?sorted([...baseNext,...delta.changes.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')]):sorted([...miniappBindingScope(old,baseNext.filter(b=>b.name!==rewards.bindingName),pins.miniappLinkTransition,retain1121),...rewardPlan.next]);
  if(bindingHash(old)!==proof.oldBindingDigest||bindingHash(expected)!==proof.nextBindingDigest)fail('ENTRY_ORDINARY_DELTA');
  const priorCode=Buffer.from(v.modules.find(m=>m.name===priorMain).content_base64,'base64'),priorTag=v.annotations['workers/tag'];
  const code=Buffer.from(pack.modules[main]),tag='zs-entry-offline-'+hash(pack.digest+'\n'+pack.pdf.digest+'\n'+bindingHash(expected)).slice(0,40);
@@ -998,7 +1002,7 @@ function verifyOffline1121Activation(options){return verifyPublicOrdinaryActivat
 // independently checked by the existing created-version verifier.
 function prepareOffline1121RetainResume({input,workerId,observation:x,pack,pins,activationAt,witness}={}){
  const vs=x?.versions?.result,c=x?.created,createdAt=Date.parse(c?.created_on);
- if(!witness||witness.revision!==input?.revision||witness.activationAt!==activationAt||witness.miniappLinkTransition!==pins?.miniappLinkTransition||
+ if(!witness||witness.revision!==input?.revision||witness.activationAt!==activationAt||witness.miniappLinkTransition!==pins?.miniappLinkTransition||!eq(rewards.fields(witness),rewards.fields(pins))||
   witness.sourceVersionHash!==pins?.activeVersionHash||witness.sourceDeploymentHash!==pins?.activeDeploymentHash||
   witness.packageDigest!==pack?.digest||witness.assetDigest!==pack?.pdf?.digest||witness.bytes!==pack?.bytes||
   !hex(witness.createdVersionHash)||!uuid(c?.id)||versionPin(c.id)!==witness.createdVersionHash||
@@ -1058,7 +1062,7 @@ function prepare1121RollbackFromObservation({input,workerId,pack,pins,activation
  })();
  // Only this private recovery invocation may reconstruct a late switch.
  // Its output is solely an offline rollback plan, never a forward success.
- const observed=retain1121?verifyOffline1121RetainActivation({plan:activation,observation:x,notBefore:source.deployIntentAt}):verifyPublicOrdinaryActivationFor({plan:activation,observation:x,notBefore:source.deployIntentAt},true,true,true);
+ const observed=retain1121?verifyPublicOrdinaryActivationFor({plan:activation,observation:x,notBefore:source.deployIntentAt},true,false,true,true):verifyPublicOrdinaryActivationFor({plan:activation,observation:x,notBefore:source.deployIntentAt},true,true,true);
  if(observed.versionHash!==source.createdVersionHash||observed.deploymentHash!==source.deploymentHash)fail('ENTRY_1121_ROLLBACK_SCOPE');
  return Object.freeze({state:'entry-1121-rollback-prepared-offline',plan:observed.rollbackPlan,restoreVersionHash:pins.activeVersionHash,
   currentVersionHash:source.createdVersionHash,currentDeploymentHash:source.deploymentHash,lateActivation:!retain1121&&deployedAt>=boundary,
@@ -1149,10 +1153,12 @@ function verifyPublicOrdinaryActivationFor({plan,observation:x,notBefore}={},ret
   late1121=deployedAt>=boundary;
   if(late1121&&!recoverLate1121)fail('ENTRY_1121_DEPLOYMENT_BOUNDARY');
  }
+ const rewardLate=!rollback&&p.pins?.practiceRewardsTransition==='enable'&&Date.parse(x.deployments?.result?.deployments?.[0]?.created_on)>=Date.parse(p.pins.practiceRewardsFrom);
+ if(rewardLate&&!recoverLate1121)fail('PRACTICE_REWARDS_DEPLOYMENT_BOUNDARY');
  const transition=verifyExistingVersionDeployment({plan,versions:x.versions,deployments:x.deployments,notBefore,now:x.now});
  if(rollback){const {rollbackPlan,...safe}=transition;return Object.freeze({...safe,state:'public-code-rollback-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false});}
  publicActivations.set(transition.rollbackPlan,{...a,rollback:true});
- return Object.freeze({...transition,state:late1121?'entry-1121-late-deployment-recovery-only':'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
+ return Object.freeze({...transition,state:late1121||rewardLate?'entry-1121-late-deployment-recovery-only':'public-code-deployment-observed',surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:false,nrRefreshEnabled:p.expected.some(b=>b.name==='APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED'&&b.type==='plain_text'&&b.text==='true')});
 }
 
 // #1121 #60: pure observation only, no schema assertion or mutation plan.

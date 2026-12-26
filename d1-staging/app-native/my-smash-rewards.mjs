@@ -80,13 +80,29 @@ export function practiceRewardEventStatements(db,{practiceId,at:instant,operatio
 // Bounded, read-before-write reconciliation for a separately approved tick.
 // Authorization to call this is provided by the scheduled Worker boundary;
 // it is not exposed as a member API or as an ad-hoc historical repair.
+const receiptMatch="o.operation='ledger.change' AND o.target_id=l.row_id AND json_extract(o.result_json,'$.response.action')='confirm' AND json_extract(o.result_json,'$.response.version')=l.version";
+const candidateLookupSql="SELECT p.practice_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(o.operation_id) END FROM operation_audit o WHERE "+receiptMatch+") AS operation_id FROM practices p JOIN ledger_rows l ON "+anchor+" WHERE p.enabled=1 AND l.status='confirmed' AND p.practice_date BETWEEN ? AND ? AND "+end+"<=? AND (? IS NULL OR "+end+">=?) AND "+active+" ORDER BY p.practice_date,p.end_time,p.practice_id LIMIT 17";
+const deferredPendingSql=eventCte+", "+eventBonusCte+"SELECT CASE WHEN EXISTS(SELECT 1 FROM diff WHERE "+positiveDeferred+") OR EXISTS(SELECT 1 FROM totals WHERE "+positiveDeferredBonus+" AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=totals.member_id AND j.operation_id="+eventOp+"||'BONUS')) THEN 1 ELSE 0 END AS pending";
+// Fixed read-only measurement of the exact runtime SQL, with aggregate-only
+// outputs. Historical scope is diagnosis, never an authorization to award.
+export function practiceRewardReadProbe(now=new Date()){
+ const at=now.toISOString(),date=ms=>new Date(ms+9*3600000).toISOString().slice(0,10),today=date(now.getTime()),yesterday=date(now.getTime()-86400000),recent=date(now.getTime()-13*86400000);
+ const prefix='WITH candidates AS ('+candidateLookupSql+'), ';
+ const sampleParams=prefix+"params(practice_id,at_raw,op,mode) AS (SELECT practice_id,?,operation_id,'scheduled' FROM candidates WHERE operation_id IS NOT NULL ORDER BY (SELECT COUNT(*) FROM attendances a WHERE a.practice_id=candidates.practice_id) DESC,practice_id LIMIT 1), ";
+ const sample=deferredPendingSql.replace(eventParams,sampleParams).replace(' AS pending',' AS pending, (SELECT COUNT(*) FROM params) AS sampled');
+ return Object.freeze([
+  {sql:"SELECT COUNT(*) AS matched FROM zs_app_business_production_guard WHERE marker=? AND auth_only=1",params:['ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1']},
+  {sql:"SELECT COUNT(*) AS matched FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2",params:[]},
+  {sql:'SELECT COUNT(*) AS candidates,COUNT(operation_id) AS proved FROM ('+candidateLookupSql+')',params:[yesterday,today,at,null,null]},
+  {sql:sample,params:[recent,today,at,null,null,at]}
+ ]);
+}
 export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,throughDate,notBefore=null}={}){
  const iso=n=>typeof n==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(n)&&Number.isFinite(Date.parse(n))&&new Date(n).toISOString().slice(0,10)===n;
  if(!iso(fromDate)||!iso(throughDate)||throughDate<fromDate||Date.parse(throughDate)-Date.parse(fromDate)>6*86400000)fail('invalid_input');
  const instant=now.toISOString(),jst=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
  if(throughDate>jst||notBefore!==null&&(typeof notBefore!=='string'||!Number.isFinite(Date.parse(notBefore))||new Date(notBefore).toISOString()!==notBefore||notBefore>instant))fail('invalid_input');
- const receiptMatch="o.operation='ledger.change' AND o.target_id=l.row_id AND json_extract(o.result_json,'$.response.action')='confirm' AND json_extract(o.result_json,'$.response.version')=l.version";
- const lookup=q(db,"SELECT p.practice_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(o.operation_id) END FROM operation_audit o WHERE "+receiptMatch+") AS operation_id FROM practices p JOIN ledger_rows l ON "+anchor+" WHERE p.enabled=1 AND l.status='confirmed' AND p.practice_date BETWEEN ? AND ? AND "+end+"<=? AND (? IS NULL OR "+end+">=?) AND "+active+" ORDER BY p.practice_date,p.end_time,p.practice_id LIMIT 17",fromDate,throughDate,instant,notBefore,notBefore);
+ const lookup=q(db,candidateLookupSql,fromDate,throughDate,instant,notBefore,notBefore);
  const found=await lookup.all();
  if(found?.success!==true||!Array.isArray(found.results)||found.results.length>16)fail('unavailable');
  let settled=0,already=0,missingProof=0;
@@ -95,7 +111,7 @@ export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,
   if(typeof practiceId!=='string'||!practiceId)fail('unavailable');
   if(typeof operationId!=='string'||!operationId){missingProof++;continue;}
   const args=[practiceId,instant,operationId,'scheduled'];
-  const pending=await q(db,eventCte+", "+eventBonusCte+"SELECT CASE WHEN EXISTS(SELECT 1 FROM diff WHERE "+positiveDeferred+") OR EXISTS(SELECT 1 FROM totals WHERE "+positiveDeferredBonus+" AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=totals.member_id AND j.operation_id="+eventOp+"||'BONUS')) THEN 1 ELSE 0 END AS pending",...args).first();
+  const pending=await q(db,deferredPendingSql,...args).first();
   if(![0,1].includes(pending?.pending))fail('unavailable');
   if(pending.pending===0){already++;continue;}
   // The mutation rechecks setup, canonical confirmation receipt, current

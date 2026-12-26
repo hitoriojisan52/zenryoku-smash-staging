@@ -663,6 +663,60 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const v4Off=v4Next.replace(v4Policy.activeMarker,v4Policy.legacyMarker);
  assert.deepEqual(pub.prepareOffline1121RetainPreflight({...v4Args,pack:{...v4Pack,miniappLinkTransition:'retain-v4-legacy',modules:{[module1121]:v4Off},bytes:Buffer.byteLength(v4Off),digest:hash(v4Off)},pins:{...v4Args.pins,miniappLinkTransition:'retain-v4-legacy'}}).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
  console.log('#1221 V4 retained deployment preflight/upload and explicit rollback package, silent downgrade rejected PASS');
+ // #1262: create only the optional reward start binding by explicit scope;
+ // retain its exact date later, restore the unmodified predecessor on rollback.
+ const rewardPolicy=require('../scripts/app-native-production-practice-reward-policy.cjs');
+ const a48OldCode=v4PriorCode+'\n// '+v4Policy.a48ActiveMarker,a48NextCode=v4Next+'\n// '+v4Policy.a48ActiveMarker;
+ const a48OldDigest=hash(a48OldCode),a48NextDigest=hash(a48NextCode);
+ const old29={...v4Old,id:vId(29),number:29,annotations:{'workers/tag':'zs-entry-offline-'+hash(a48OldDigest+'\n'+v4Pack.pdf.digest+'\n'+hash(JSON.stringify(canonical(miniBindings)))).slice(0,40)},modules:v4Old.modules.map(m=>({...m,content_base64:Buffer.from(a48OldCode).toString('base64')}))};
+ const ns29=Array.from({length:28},(_,i)=>29-i),hist29=ns29.slice(0,-1).map((n,i)=>di(n,retainStart-10000-i*1000));
+ const rewardStart=new Date(Math.ceil((retainStart+7200000)/300000)*300000).toISOString();
+ const rewardScope={practiceRewardsTransition:'enable',practiceRewardsFrom:rewardStart,practiceRewardsProbeRunId:80,practiceRewardsProbeJobId:81,practiceRewardsProbeDigest:'a'.repeat(64)};
+ const rewardArgs={...v4Args,before:{...v4Before,version:old29,activeVersion:old29,versions:vi(ns29),deployments:deps(hist29),now:retainStart},pins:{...v4Args.pins,activeNumber:29,versionCount:28,deploymentCount:27,activeVersionHash:hash('zs-prod-version-v1\n'+old29.id),activeDeploymentHash:hash('zs-prod-deployment-v1\n'+hist29[0].id),packageDigest:a48OldDigest,miniappLinkTransition:'retain-a48',...rewardScope},pack:{...v4Pack,modules:{[module1121]:a48NextCode},bytes:Buffer.byteLength(a48NextCode),digest:a48NextDigest,miniappLinkTransition:'retain-a48'}};
+ const rp=pub.prepareOffline1121RetainPreflight(rewardArgs);
+ assert.deepEqual(rp.changedBindingNames.slice().sort(),['APP_NATIVE_PRACTICE_REWARDS_FROM','ZS_APP_PRODUCTION_REVISION']);
+ const rewardCandidate=pub.prepareOffline1121RetainUpload(rewardArgs),rewardMeta=JSON.parse(await rewardCandidate.form.get('metadata').text());
+ const rewardFlag={name:rewardPolicy.bindingName,type:'plain_text',text:rewardStart};
+ assert.deepEqual(rewardMeta.bindings.find(b=>b.name===rewardFlag.name),rewardFlag);
+ for(const change of [{practiceRewardsFrom:'2026-01-01T00:00:00.000Z'},{practiceRewardsFrom:'invalid'},{practiceRewardsFrom:undefined},{practiceRewardsTransition:'retain'},{practiceRewardsTransition:'disable'},{practiceRewardsTransition:'arbitrary'},{activeNumber:28},{miniappLinkTransition:'retain-v4'}])assert.throws(()=>pub.prepareOffline1121RetainUpload({...rewardArgs,pins:{...rewardArgs.pins,...change}}));
+ assert.throws(()=>pub.prepareOffline1121RetainUpload({...rewardArgs,before:{...rewardArgs.before,bindings:[...miniBindings,rewardFlag]}}),/PRACTICE_REWARDS_SCOPE/);
+ const target30=rewardMeta.bindings.map(b=>b.type==='inherit'?{name:b.name,type:'secret_text'}:b);
+ const new30={...old29,id:vId(30),number:30,created_on:new Date(retainCreatedAt).toISOString(),annotations:{'workers/tag':rewardCandidate.tag},modules:old29.modules.map(m=>({...m,content_base64:Buffer.from(a48NextCode).toString('base64')})),resources:{bindings:target30}};
+ const created30={...rewardArgs.before,created:new30,createdBindings:target30,versions:vi([30,...ns29]),now:retainCreatedAt};
+ const plan30=pub.prepareOffline1121RetainActivation({candidate:rewardCandidate,observation:created30});
+ const after30={...created30,version:new30,activeVersion:new30,bindings:target30,settings:{bindings:target30},deployments:deps([di(30,retainDeployAt,930),...hist29]),now:retainDeployAt};
+ const result30=pub.verifyOffline1121RetainActivation({plan:plan30,observation:after30,notBefore:retainCreatedAt});
+ assert.equal(result30.activeVersion,30);
+ assert.throws(()=>pub.verifyOffline1121RetainActivation({plan:plan30,observation:{...after30,settings:{bindings:miniBindings}},notBefore:retainCreatedAt}));
+ const restored29={...rewardArgs.before,versions:after30.versions,deployments:deps([di(29,retainDeployAt+1000,931),...after30.deployments.result.deployments]),now:retainDeployAt+1000};
+ assert.equal(pub.verifyOffline1121RetainActivation({plan:result30.rollbackPlan,observation:restored29,notBefore:retainDeployAt}).activeVersion,29);
+ const {practiceRewardsProbeRunId,practiceRewardsProbeJobId,practiceRewardsProbeDigest,...retainedPins}=rewardArgs.pins;
+ const retainedReward=rewardPolicy.bindingPlan([rewardFlag],{...retainedPins,activeNumber:30,practiceRewardsTransition:'retain'},{retained:true,now:retainDeployAt});
+ assert.deepEqual(retainedReward.next,[rewardFlag]);assert.equal(retainedReward.delta,0);
+ assert.throws(()=>rewardPolicy.bindingPlan([rewardFlag],{...rewardArgs.pins,activeNumber:30,practiceRewardsTransition:undefined,practiceRewardsFrom:undefined},{retained:true,now:retainDeployAt}));
+ assert.throws(()=>rewardPolicy.bindingPlan([{...rewardFlag,text:new Date(Date.parse(rewardStart)+300000).toISOString()}],{...retainedPins,activeNumber:30,practiceRewardsTransition:'retain'},{retained:true,now:retainDeployAt}));
+ assert.deepEqual(rewardPolicy.bindingPlan([rewardFlag],{...retainedPins,activeNumber:30,practiceRewardsTransition:'disable'},{retained:true,now:retainDeployAt}).next,[]);
+ const rewardCtx={retained:true,operation:'v16_ordinary',parkingContinuity:true,miniappTransition:'retain-a48'};
+ assert.deepEqual(rewardPolicy.validate(rewardArgs.pins,rewardCtx),rewardScope);
+ for(const change of [{retained:false},{parkingContinuity:false},{operation:'v16_update'},{miniappTransition:'retain'}])assert.throws(()=>rewardPolicy.validate(rewardArgs.pins,{...rewardCtx,...change}));
+ assert.throws(()=>rewardPolicy.checkWindow(rewardScope,'v16_ordinary',Date.parse(rewardStart)-900000,retainStart));
+ rewardPolicy.checkWindow(rewardScope,'v16_ordinary',retainStart+1800000,retainStart);
+ rewardPolicy.checkWindow(rewardScope,'v16_ordinary_rollback',Date.parse(rewardStart)+60000,Date.parse(rewardStart));
+ const probePins={...retainedPins,practiceRewardsTransition:'probe'};delete probePins.practiceRewardsFrom;
+ assert.deepEqual(rewardPolicy.validate(probePins,rewardCtx),{practiceRewardsTransition:'probe'});
+ assert.throws(()=>rewardPolicy.validate(probePins,{...rewardCtx,operation:'v16_ordinary_resume'}));
+ assert.deepEqual(pub.prepareOffline1121RetainPreflight({...rewardArgs,pins:probePins}).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
+ assert.throws(()=>require('../scripts/app-native-production-normal-execution.cjs').createOffline1121RetainUpdateSequence({pins:probePins}),/PROBE_READ_ONLY/);
+ const diagnosticScope={revision:'a'.repeat(40),priorRevision:'b'.repeat(40),priorVersionHash:'c'.repeat(64),priorDeploymentHash:'d'.repeat(64)};
+ const diagnosticMock={success:true,result:[{matched:1},{matched:1},{candidates:1,proved:1},{pending:0,sampled:1}].map((row,i)=>({success:true,results:[row],meta:{rows_read:i+1,rows_written:0,duration:1}}))};
+ const diagnosticInputs={d1:{rowsRead:10,rowsWritten:0},worker:{requests:10},revision:diagnosticScope.revision,sourceRevision:diagnosticScope.priorRevision,sourceVersionHash:diagnosticScope.priorVersionHash,sourceDeploymentHash:diagnosticScope.priorDeploymentHash};
+ const diagnostic=rewardPolicy.measureProbe(diagnosticMock,diagnosticInputs),diagnosticPin={...diagnosticScope,practiceRewardsProbeDigest:rewardPolicy.digest(diagnostic)};
+ assert.equal(diagnostic.decision,'PASS');assert.deepEqual(rewardPolicy.verifyProbeReceipt(diagnostic,diagnosticPin),diagnostic);
+ for(const change of [{sourceVersionHash:'e'.repeat(64)},{rowsWritten:1},{sampled:0},{estimatedDailyReadRows:1},{deploymentPosts:1},{decision:'STOP'}])assert.throws(()=>rewardPolicy.verifyProbeReceipt({...diagnostic,...change},diagnosticPin));
+ assert.equal(rewardPolicy.measureProbe(diagnosticMock,{...diagnosticInputs,d1:{rowsRead:3499999,rowsWritten:0}}).decision,'STOP');
+ assert.throws(()=>rewardPolicy.measureProbe({...diagnosticMock,result:diagnosticMock.result.map((r,i)=>i===2?{...r,results:[{candidates:1,proved:1,private_value:'forbidden'}]}:r)},diagnosticInputs));
+ console.log('#1262 explicit future reward flag enable/retain/disable, version readback and rollback, diagnostic no-mutation/receipt gating PASS');
+
 
  // A known acknowledged upload must be read back and activated only once,
  // without another version upload. Preserve the exact publication binding.
