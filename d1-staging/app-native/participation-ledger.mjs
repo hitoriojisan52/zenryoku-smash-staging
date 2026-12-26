@@ -12,6 +12,12 @@ export function nativeFee(category,hours){
  if(!Object.hasOwn(fees,category)||![2,3,4].includes(hours))fail();
  return Math.ceil(fees[category]*({2:6,3:7,4:8}[hours])/800)*100;
 }
+// Same canonical fee table as collection. Aggregate only the unpaid attendance,
+// excluding absent/undecided and including visitors. No identities are exposed.
+export function unpaidPracticeSql(practiceIdSql,hoursSql){
+ const fee='CASE '+hoursSql+' '+[2,3,4].map(h=>"WHEN "+h+" THEN CASE a.category "+Object.keys(fees).map(c=>"WHEN '"+c+"' THEN "+nativeFee(c,h)).join(' ')+" END").join(' ')+' END';
+ return "SELECT COUNT(*) AS count,COALESCE(SUM("+fee+"),0) AS amount,COUNT(*)-COUNT("+fee+") AS invalid FROM attendances a LEFT JOIN payments y ON y.practice_id=a.practice_id AND y.participant_id=a.participant_id WHERE a.practice_id="+practiceIdSql+" AND a.attending=1 AND COALESCE(y.completed,0)=0";
+}
 export async function planLedgerDelta(db,p,delta,options={}){
  if(!Number.isSafeInteger(delta))fail();
  if(delta===0&&!options.force)return {before:null,changes:[],statements:[]};

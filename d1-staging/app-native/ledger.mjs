@@ -2,7 +2,7 @@ import {effectiveDutySql} from './effective-role.mjs';
 /** Native ledger. Current identity and D1 preimage guard are mandatory.
  * Reuses the existing schema; no Drive or schema changes. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
-import {ledgerColumns,ledgerSnapshotSql} from './participation-ledger.mjs';
+import {ledgerColumns,ledgerSnapshotSql,unpaidPracticeSql} from './participation-ledger.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 import {receiptRecoveryTerminalSql} from './receipt-recovery-policy.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
@@ -74,11 +74,12 @@ export async function lookupLedger({db,verifiedLineSubject:sub,body:b}={}){
 }
 export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditHmacKey,store,mySmashMutationsEnabled=false,receiptRecoveryV2=false}={}){
  if(!b||!['add','edit','delete','confirm','unlock'].includes(b.action))fail('invalid_input');
- const adding=b.action==='add',editing=b.action==='edit',fieldsNeeded=adding||editing;
- exact(b,['operationId','action','rowId',...(!adding?['expectedVersion']:[]),...(fieldsNeeded?['kind','date',...(b.kind==='reimbursement'?['item','payee','amount']:['label','income','expense'])]:[])]);
+ const adding=b.action==='add',editing=b.action==='edit',fieldsNeeded=adding||editing,unpaidProvided=b.action==='confirm'&&Object.hasOwn(b,'unpaid');
+ exact(b,['operationId','action','rowId',...(!adding?['expectedVersion']:[]),...(unpaidProvided?['unpaid']:[]),...(fieldsNeeded?['kind','date',...(b.kind==='reimbursement'?['item','payee','amount']:['label','income','expense'])]:[])]);
  if(!opOk(b.operationId)||!rowOk(b.rowId))fail('invalid_input','LEDGER_ID');if(!adding&&!ver(b.expectedVersion))fail('invalid_input','LEDGER_VERSION');
+ if(unpaidProvided){exact(b.unpaid,['count','amount']);if(![b.unpaid.count,b.unpaid.amount].every(x=>Number.isSafeInteger(x)&&x>=0))fail('invalid_input','LEDGER_FIELDS');}
  const m=await actor(db,sub,b.action==='unlock'),today=appNativeNowJst(now),at=now.toISOString(),f=fieldsNeeded?fields(b,today):null;
- const hash=await appNativeHashRequest(auditHmacKey,['ledger.change',m.member_id,b.action,b.rowId,b.expectedVersion??null,b.kind??null,f]);
+ const hash=await appNativeHashRequest(auditHmacKey,['ledger.change',m.member_id,b.action,b.rowId,b.expectedVersion??null,b.kind??null,f,...(unpaidProvided?[b.unpaid.count,b.unpaid.amount]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=receipt(prior,m,b);if(!a||a.requestHash!==hash)fail('conflict','LEDGER_STATE');return done(a.response);}
  const raw=(await q(db,ledgerSnapshotSql).first())?.payload,old=parseSnapshot(raw),original=old.find(x=>x.row_id===b.rowId),rows=old.map(x=>({...x}));
@@ -124,6 +125,16 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  const target=rows.find(x=>x.row_id===b.rowId),changed=rows.filter(x=>{const y=old.find(z=>z.row_id===x.row_id);return y&&JSON.stringify(y)!==JSON.stringify(x);});
  await checkPending(changed.map(x=>x.row_id).filter(x=>x!==b.rowId));
  const stmts=[auth(db,sub,m,b.action==='unlock'),guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=? AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",raw,b.operationId)];
+ if(unpaidProvided){
+  if(original?.kind!=='practice'||!original.practice_id)fail('invalid_input','LEDGER_FIELDS');
+  const fixedSql="SELECT json_object('count',count,'amount',amount,'invalid',invalid) FROM ("+unpaidPracticeSql("p.practice_id","p.hours")+")";
+  // A correlated subquery uses the fixed target practice; mismatch rolls back.
+  const aggregate="SELECT ("+fixedSql+") AS payload FROM practices p WHERE p.practice_id=? AND p.enabled=1 AND p.confirm_operation_id=?";
+  const expected=JSON.stringify({count:b.unpaid.count,amount:b.unpaid.amount,invalid:0});
+  const current=await q(db,aggregate,original.practice_id,original.publish_operation_id).first();
+  if(current?.payload!==expected)fail('conflict','LEDGER_STATE');
+  stmts.push(guard(db,"("+aggregate.replace(" AS payload","")+")=?",original.practice_id,original.publish_operation_id,expected));
+ }
  if(custody)stmts.push(guard(db,'('+receiptCustodySql.replace(' AS payload','')+')=?',b.rowId,custody.raw));
  const one=()=>stmts.push(guard(db,'changes()=1'));
  if(adding){stmts.push(guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation='ledger.change' AND target_id=?)",b.rowId),q(db,"INSERT INTO ledger_rows("+ledgerColumns.join(',')+") VALUES("+ledgerColumns.map(()=>'?').join(',')+")",...ledgerColumns.map(k=>target[k])));one();}

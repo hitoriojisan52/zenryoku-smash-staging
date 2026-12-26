@@ -66,10 +66,11 @@ const eventOp="CASE WHEN "+em+"='scheduled' THEN 'SMASH-DEFERRED:' ELSE 'SMASH-E
 const positiveDeferred="delta>0 AND "+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=diff.member_id AND m.active=1)";
 const positiveDeferredBonus="delta>0 AND "+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)";
 const eventInsert=eventCte+"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||source_id,member_id,CASE WHEN entries=0 THEN kind ELSE kind||'_adjust' END,source_id,delta,"+at+" FROM diff WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferred+") OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=diff.member_id AND m.active=1)))))";
-const eventBonus=eventParams+
+const eventBonusCte=
  "affected AS (SELECT DISTINCT member_id FROM app_smash_ticket_journal WHERE kind IN ("+kinds+") AND (CASE WHEN kind IN ('visitor','visitor_adjust') THEN CASE WHEN json_valid(source_id) THEN json_extract(source_id,'$[0]') ELSE NULL END ELSE source_id END)="+ep+"), "+
- "totals AS (SELECT j.member_id,("+mySmashEligibleCountSql+"/5)*3-"+bonusNet+" AS delta,COALESCE(SUM(kind IN ('practice_bonus','practice_bonus_adjust')),0) AS entries FROM app_smash_ticket_journal j JOIN affected a USING(member_id) GROUP BY j.member_id) "+
- "INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||'BONUS',member_id,CASE WHEN entries=0 THEN 'practice_bonus' ELSE 'practice_bonus_adjust' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM totals WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferredBonus+") OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)))))";
+ "totals AS (SELECT j.member_id,("+mySmashEligibleCountSql+"/5)*3-"+bonusNet+" AS delta,COALESCE(SUM(kind IN ('practice_bonus','practice_bonus_adjust')),0) AS entries FROM app_smash_ticket_journal j JOIN affected a USING(member_id) GROUP BY j.member_id) ";
+const eventBonus=eventParams+eventBonusCte+
+ "INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||'BONUS',member_id,CASE WHEN entries=0 THEN 'practice_bonus' ELSE 'practice_bonus_adjust' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM totals WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferredBonus+" AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=totals.member_id AND j.operation_id="+eventOp+"||'BONUS')) OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)))))";
 export function practiceRewardEventStatements(db,{practiceId,at:instant,operationId,mode}){
  if(!['confirm','delete'].includes(mode)||typeof practiceId!=='string'||!practiceId||typeof operationId!=='string'||!operationId||typeof instant!=='string')fail('invalid_input');
  const args=[practiceId,instant,operationId,mode];
@@ -79,13 +80,13 @@ export function practiceRewardEventStatements(db,{practiceId,at:instant,operatio
 // Bounded, read-before-write reconciliation for a separately approved tick.
 // Authorization to call this is provided by the scheduled Worker boundary;
 // it is not exposed as a member API or as an ad-hoc historical repair.
-export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,throughDate}={}){
+export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,throughDate,notBefore=null}={}){
  const iso=n=>typeof n==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(n)&&Number.isFinite(Date.parse(n))&&new Date(n).toISOString().slice(0,10)===n;
  if(!iso(fromDate)||!iso(throughDate)||throughDate<fromDate||Date.parse(throughDate)-Date.parse(fromDate)>6*86400000)fail('invalid_input');
  const instant=now.toISOString(),jst=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
- if(throughDate>jst)fail('invalid_input');
+ if(throughDate>jst||notBefore!==null&&(typeof notBefore!=='string'||!Number.isFinite(Date.parse(notBefore))||new Date(notBefore).toISOString()!==notBefore||notBefore>instant))fail('invalid_input');
  const receiptMatch="o.operation='ledger.change' AND o.target_id=l.row_id AND json_extract(o.result_json,'$.response.action')='confirm' AND json_extract(o.result_json,'$.response.version')=l.version";
- const lookup=q(db,"SELECT p.practice_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(o.operation_id) END FROM operation_audit o WHERE "+receiptMatch+") AS operation_id FROM practices p JOIN ledger_rows l ON "+anchor+" WHERE p.enabled=1 AND l.status='confirmed' AND p.practice_date BETWEEN ? AND ? AND "+end+"<=? AND "+active+" ORDER BY p.practice_date,p.end_time,p.practice_id LIMIT 17",fromDate,throughDate,instant);
+ const lookup=q(db,"SELECT p.practice_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(o.operation_id) END FROM operation_audit o WHERE "+receiptMatch+") AS operation_id FROM practices p JOIN ledger_rows l ON "+anchor+" WHERE p.enabled=1 AND l.status='confirmed' AND p.practice_date BETWEEN ? AND ? AND "+end+"<=? AND (? IS NULL OR "+end+">=?) AND "+active+" ORDER BY p.practice_date,p.end_time,p.practice_id LIMIT 17",fromDate,throughDate,instant,notBefore,notBefore);
  const found=await lookup.all();
  if(found?.success!==true||!Array.isArray(found.results)||found.results.length>16)fail('unavailable');
  let settled=0,already=0,missingProof=0;
@@ -94,20 +95,25 @@ export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,
   if(typeof practiceId!=='string'||!practiceId)fail('unavailable');
   if(typeof operationId!=='string'||!operationId){missingProof++;continue;}
   const args=[practiceId,instant,operationId,'scheduled'];
-  const pending=await q(db,eventCte+"SELECT CASE WHEN EXISTS(SELECT 1 FROM diff WHERE "+positiveDeferred+") THEN 1 ELSE 0 END AS pending",...args).first();
+  const pending=await q(db,eventCte+", "+eventBonusCte+"SELECT CASE WHEN EXISTS(SELECT 1 FROM diff WHERE "+positiveDeferred+") OR EXISTS(SELECT 1 FROM totals WHERE "+positiveDeferredBonus+" AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=totals.member_id AND j.operation_id="+eventOp+"||'BONUS')) THEN 1 ELSE 0 END AS pending",...args).first();
   if(![0,1].includes(pending?.pending))fail('unavailable');
   if(pending.pending===0){already++;continue;}
   // The mutation rechecks setup, canonical confirmation receipt, current
   // eligibility, program status and actual remaining delta in one batch.
-  const proof=q(db,eventParams+"proof AS (SELECT "+eventProof+" AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2) AS ok) SELECT CASE WHEN ok=1 THEN 1 ELSE json_extract('SMASH_DEFERRED_PROOF','$.ok') END AS authorized FROM proof",...args);
+  const proof=q(db,eventParams+"proof AS (SELECT "+eventProof+" AND (SELECT COUNT(*) FROM ledger_rows l JOIN operation_audit o ON "+receiptMatch+" WHERE l.row_id='P-'||"+ep+")=1 AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2) AS ok) SELECT CASE WHEN ok=1 THEN 1 ELSE json_extract('SMASH_DEFERRED_PROOF','$.ok') END AS authorized FROM proof",...args);
+  // The activation boundary is also checked inside the existing atomic
+  // write transaction; a schedule edit between lookup and write cannot
+  // convert an old practice into an authorized catch-up.
+  const onset=notBefore===null?[]:[q(db,"SELECT CASE WHEN EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND "+end+">=?) THEN 1 ELSE json_extract('SMASH_DEFERRED_ONSET','$.ok') END AS authorized",practiceId,notBefore)];
   let result;
   try{
-   result=await db.batch([proof,q(db,eventInsert,...args),q(db,'SELECT changes() AS n'),q(db,eventBonus,...args)]);
+   result=await db.batch([...onset,proof,q(db,eventInsert,...args),q(db,'SELECT changes() AS n'),q(db,eventBonus,...args),q(db,'SELECT changes() AS n')]);
   }catch{fail('result_unknown');}
-  if(!Array.isArray(result)||result.length!==4||result.some(x=>x?.success!==true)||result[0].results?.[0]?.authorized!==1)fail('result_unknown');
-  const changes=result[2].results?.[0]?.n;
-  if(!Number.isSafeInteger(changes)||changes<0)fail('result_unknown');
-  if(changes===0)already++;else settled++;
+  if(!Array.isArray(result)||result.length!==5+onset.length||result.some(x=>x?.success!==true)||result[0].results?.[0]?.authorized!==1||result[onset.length].results?.[0]?.authorized!==1)fail('result_unknown');
+  const changes=result[2+onset.length].results?.[0]?.n;
+  const bonusChanges=result[4+onset.length].results?.[0]?.n;
+  if(!Number.isSafeInteger(changes)||changes<0||!Number.isSafeInteger(bonusChanges)||bonusChanges<0)fail('result_unknown');
+  if(changes+bonusChanges===0)already++;else settled++;
  }
  return {checked:found.results.length,settled,already,missingProof};
 }

@@ -218,7 +218,42 @@ const documentDisplayName=d=>d.name||(d.kind==='guidance'?'大会要項.pdf':'�
 const documentNameKey=n=>n.normalize('NFKC').toLocaleLowerCase('ja-JP');
 const documentExtension=n=>n.slice(n.lastIndexOf('.'));
 const documentRenameName=(value,kind)=>{const n=attachmentName(value,kind);if(n!==value||/[<>:"|?*]/.test(n)||!n.slice(0,n.lastIndexOf('.')).trim())deny('invalid_input','ENTRY_DOCUMENT_LIMIT');return n;};
+// #1262: initial publication only. No category/document/application mutation
+// and never an intermediate recruitment-open state.
+async function publishClosedEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,onEntryTournamentCommitted}){
+ exact(b,['operationId','tournamentId','expectedVersion','publicationOnly']);
+ if(b.publicationOnly!==true||!op(b.operationId)||!id(b.tournamentId)||!version(b.expectedVersion)||b.expectedVersion<1)deny('invalid_input');
+ const a=await actor(db,sub,true),tid=b.tournamentId,t='app_entry_tournament_operations',at=now.toISOString(),today=dateJst(now);
+ const h=await hash(auditHmacKey,['entry.tournament.publish-only.v1',a.member_id,tid,b.expectedVersion]);
+ const optionsSql="SELECT category_id,rank_key,event_date,recruitment_deadline,association_deadline_at FROM app_entry_schedule_options WHERE tournament_id=? ORDER BY category_id,rank_key LIMIT 601";
+ const [,ops,events,categories,slots,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),
+  q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),
+  q(db,'SELECT category_id,ranks_json FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id LIMIT 31',tid),
+  q(db,optionsSql,tid),q(db,'SELECT CASE WHEN '+entryNotDeletedSql+' THEN 1 ELSE 0 END AS live',tid)]);
+ const prior=replay(ops,a,h);if(prior)return prior;
+ const old=events[0];
+ if(events.length!==1||!old||live[0]?.live!==1)deny('not_found');
+ if(old.version!==b.expectedVersion||old.published!==0||old.recruitment_open!==0)deny('conflict','TOURNAMENT_STALE');
+ if(!categories.length||categories.length>30||!slots.length||slots.length>600)deny('conflict','ENTRY_SCHEDULE');
+ let expected=[];try{for(const c of categories){
+  const ranks=JSON.parse(c.ranks_json);if(!Array.isArray(ranks)||ranks.length>30||new Set(ranks).size!==ranks.length||ranks.some(r=>typeof r!=='string'||!r))deny('conflict','ENTRY_SCHEDULE');
+  for(const r of ranks.length?ranks:[''])expected.push(JSON.stringify([c.category_id,r]));
+ }}catch{deny('conflict','ENTRY_SCHEDULE');}
+ const actual=slots.map(s=>JSON.stringify([s.category_id,s.rank_key]));
+ if(JSON.stringify(expected.sort())!==JSON.stringify(actual.sort())||slots.some(s=>!day(s.event_date)||s.recruitment_deadline!==null&&!instant(s.recruitment_deadline)||s.association_deadline_at!==null&&!instant(s.association_deadline_at)))deny('conflict','ENTRY_SCHEDULE');
+ const future=slots.filter(s=>s.event_date>=today);
+ if(!future.length||future.some(s=>(s.recruitment_deadline===null||at<s.recruitment_deadline)&&(s.association_deadline_at===null||at<s.association_deadline_at)))deny('conflict','TOURNAMENT_STALE');
+ const raw=JSON.stringify(slots.map(s=>[s.category_id,s.rank_key,s.event_date,s.recruitment_deadline,s.association_deadline_at]));
+ const response={tournamentId:tid,version:old.version+1,published:true,recruitmentOpen:false,publicationOnly:true};
+ const ss=[auth(db,sub,a,true),guard(db,'EXISTS(SELECT 1 FROM app_entry_tournaments WHERE tournament_id=? AND version=? AND published=0 AND recruitment_open=0) AND '+entryNotDeletedSql,tid,b.expectedVersion,tid),
+  guard(db,'(SELECT json_group_array(json_array(category_id,rank_key,event_date,recruitment_deadline,association_deadline_at)) FROM ('+optionsSql+'))=json(?)',tid,raw),
+  q(db,'UPDATE app_entry_tournaments SET published=1,recruitment_open=0,version=version+1 WHERE tournament_id=? AND version=? AND published=0 AND recruitment_open=0',tid,b.expectedVersion),
+  guard(db,'changes()=1'),
+  q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,at,JSON.stringify({published:false,recruitmentOpen:false,version:old.version}),JSON.stringify(response),encodeEntryReceipt(response)),guard(db,'changes()=1')];
+ return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response,onCommitted:onEntryTournamentCommitted?()=>onEntryTournamentCommitted({affectedCount:0}):null});
+}
 export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted,requireRegistrationReview=false,requireSimpleRegistration=false}){
+ if(Object.hasOwn(b??{},'publicationOnly'))return publishClosedEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,onEntryTournamentCommitted});
  if(b?.action==='delete')return deleteEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now});
  optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals','registration','attachments','documentRenames','documentRemovals']);
  if(Object.hasOwn(b,'associationDeadlineAt')&&b.associationDeadlineAt!==null&&!instant(b.associationDeadlineAt))deny('invalid_input','ENTRY_SCHEDULE');

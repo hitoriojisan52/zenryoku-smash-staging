@@ -891,24 +891,59 @@ async function loadLedger(isCurrent=()=>true){const month=$('ledgerMonth').value
  $('ledgerTotal').textContent='残金：'+yen(ledger.closingBalance);
  $('nextMonth').disabled=month>=(ledger.maxMonth||today().slice(0,7));
 }
-function ledgerAction(act,row){
+async function ledgerAction(act,row){
  if(act==='confirm'&&row.canConfirm!==true)return;
  if(act==='unlock'&&row.canUnlock!==true)return;
  if(act==='delete'&&row.kind==='practice')return;
  if(act==='edit'){openEditor(row);return;}
+ const requestKey={};S.confirmReadKey=requestKey;
+ // Monthly ledger confirmation uses exactly the selected practice's existing
+ // overview, not a scan of every roster or an automatic date selection.
+ if(D1_STANDARD_PATH&&act==='confirm'&&row.kind==='practice'&&$('ledgerDialog').open){
+  const original=row,month=S.ledger?.month;
+  const decision=await guard(async()=>{
+   try{
+    const v=await call('/api/overview',{practiceId:original.practiceId,todoDeferEvidence:true});
+    const current=v?.ledger;
+    if(v?.practice?.practiceId!==original.practiceId||current?.canConfirm!==true||!['rowId','practiceId','date','version','income','expense','adjustment','balance','status'].every(k=>current[k]===original[k]))throw Object.assign(new Error('収支内容が変更されています。更新して再確認してください。'),{status:409});
+    return {unpaid:current.unpaid};
+   }catch(e){
+    // Only supplemental data being unavailable may display 未確認. An
+    // explicit denial, conflict, invalid/unknown result or target failure stops.
+    if(e?.code==='unavailable'||e?.code==='REQUEST_TIMEOUT')return {unpaid:null};
+    throw e;
+   }
+  },'収支を確認しています…');
+  if(!decision||S.confirmReadKey!==requestKey||!$('ledgerDialog').open||$('ledgerMonth').value!==month||S.ledger?.month!==month||S.ledger?.rows?.find(r=>r.rowId===original.rowId)!==original)return;
+  row={...original,unpaid:decision.unpaid};
+ }
  S.modalTarget={act,row};
  const titles={confirm:'【収支の確定】',delete:'【収支の削除】',unlock:'【確定の解除】'};
  const verbs={confirm:'確定',delete:'削除',unlock:'確定解除'};
  $('confirmActionTitle').textContent=titles[act]||'【収支の確認】';
  $('confirmActionText').textContent=window.SMDate.date(row.date)+'　'+row.label+
   '\n'+verbs[act]+'しますか？';
+ const warning=$('confirmActionUnpaid');
+ if(warning){warning.hidden=true;warning.textContent='';}
+ if(D1_STANDARD_PATH&&act==='confirm'&&row.kind==='practice'){
+  if(![row.income,row.expense,row.adjustment,row.balance,row.version].every(Number.isSafeInteger)||!row.practiceId||!row.rowId){toast('収支の情報を確認できません。更新して再確認してください。');return;}
+  const collected=row.income-row.adjustment;
+  if(!Number.isSafeInteger(collected)||collected<0){toast('収支の情報を確認できません。更新して再確認してください。');return;}
+  $('confirmActionText').textContent=window.SMDate.date(row.date)+'　'+row.label+
+   '\n集金済み：'+yen(collected)+'\n当日補正：'+yen(row.adjustment)+'\n収入：'+yen(row.income)+'\n支出：'+yen(row.expense)+'\n残金：'+yen(row.balance)+'\n収支を確定しますか？';
+  const u=row.unpaid;
+  const known=u&&[u.count,u.amount].every(x=>Number.isSafeInteger(x)&&x>=0);
+  if(known)S.modalTarget.unpaid={count:u.count,amount:u.amount};
+  if(warning){warning.hidden=false;warning.classList.toggle('stage-system-message',!known||u.count>0||u.amount>0);warning.classList.toggle('stage-system-message--warning',!known||u.count>0||u.amount>0);warning.textContent=known?'未集金：'+u.count+'名 / '+yen(u.amount)+(u.count?'（未集金があります）':''):'未集金：未確認（確定前に確認してください）';}
+ }
+
  $('doConfirmAction').textContent=act==='confirm'?'確定する':
    act==='delete'?'削除する':'解除する';
  $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';
  dialog('confirmActionDialog');
 }
 async function executeLedgerAction(){close('confirmActionDialog');await guard(async()=>{
- const {act,row}=S.modalTarget;await call('/api/ledger/change',{operationId:uuid(),action:act,rowId:row.rowId,expectedVersion:row.version});
+ const {act,row,unpaid}=S.modalTarget;await call('/api/ledger/change',{operationId:uuid(),action:act,rowId:row.rowId,expectedVersion:row.version,...(unpaid?{unpaid}:{})});
  if(act==='confirm')toast('収支を確定しました。',true);
  else toast((act==='unlock'?'確定解除':'削除')+'しました');
  if($('ledgerDialog').open)await loadLedger();await reload(true);
@@ -1223,7 +1258,7 @@ function renderCash(){
  // Keep this row for actionable warnings after a successful data fetch.
  status.classList.remove('stage-system-message--info');
  status.classList.add('stage-system-message--warning');
- status.textContent=invalid||legacy?'枚数を0～99の整数で入力してください。':!snap?'':!snap.found?
+ status.textContent=invalid?'枚数を0～99の整数で入力してください。':legacy?'旧記録はそのまま表示しています。保存するには各金種を0～99枚で入力してください。':!snap?'':!snap.found?
   '指定された日付の行が「全体収支管理表」に見つかりません。':
   snap.updatedBy&&snap.savedBookBalance!==null&&snap.savedBookBalance!==snap.bookBalance?
   '前回確認後に帳簿残金が変わりました':'';

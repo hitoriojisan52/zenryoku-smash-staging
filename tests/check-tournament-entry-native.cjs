@@ -491,4 +491,29 @@ console.log('PASS #731 gender: known mismatch rejects, unknown member allowed, d
  const oldWitness=require('../scripts/app-native-business-stage.cjs').tournamentWitnessSql();assert.equal(db0.prepare(oldWitness).get().bad,0);
  console.log('PASS #1121 entry duty: plan/no credit, JST elapsed boundary, actual credit/replay, signed correction, privacy, retired route and old ledger witness');
 }
+{
+ const first={...tournament,tournamentId:'closed-publication1262',operationId:op(),expectedVersion:0,recruitmentOpen:false,eventDate:'2026-12-02',recruitmentDeadline:'2026-12-01T00:00:00.000Z',associationDeadline:'2026-12-01'};
+ await call('saveEntryTournament','admin',first);
+ const body={operationId:op(),tournamentId:first.tournamentId,expectedVersion:1,publicationOnly:true};
+ const before=new Date('2026-11-30T23:59:59.999Z'),boundary=new Date('2026-12-01T00:00:00.000Z');
+ await assert.rejects(call('saveEntryTournament','admin',body,before),e=>e.code==='conflict');
+ await assert.rejects(call('saveEntryTournament','alice',body,boundary),e=>e.code==='forbidden');
+ failAudit=true;await assert.rejects(call('saveEntryTournament','admin',body,boundary),e=>e.code==='result_unknown');failAudit=false;
+ assert.equal(db0.prepare('SELECT published FROM app_entry_tournaments WHERE tournament_id=?').get(first.tournamentId).published,0);
+ lose=true;const saved=await call('saveEntryTournament','admin',body,boundary);
+ assert.equal(saved.published,true);assert.equal(saved.recruitmentOpen,false);assert.equal(saved.version,2);
+ assert.deepEqual(await call('saveEntryTournament','admin',body,boundary),saved);
+ const row=(await call('readEntryTournaments','other',{},boundary)).tournaments.find(t=>t.tournamentId===first.tournamentId);
+ assert.equal(row.published,true);assert.equal(row.accepting,false);
+ await assert.rejects(call('saveEntryTournament','admin',{...body,operationId:op(),expectedVersion:2},boundary),e=>e.code==='conflict');
+ const noDeadline={...first,tournamentId:'no-deadline1262',operationId:op(),recruitmentDeadline:null,associationDeadline:null};
+ await call('saveEntryTournament','admin',noDeadline);
+ await assert.rejects(call('saveEntryTournament','admin',{...body,operationId:op(),tournamentId:noDeadline.tournamentId},boundary),e=>e.code==='conflict');
+ const sameDay={...first,tournamentId:'same-day1262',operationId:op(),eventDate:'2026-12-02'};
+ await call('saveEntryTournament','admin',sameDay);
+ assert.equal((await call('saveEntryTournament','admin',{...body,operationId:op(),tournamentId:sameDay.tournamentId},new Date('2026-12-02T00:00:00.000Z'))).published,true);
+ const past={...first,tournamentId:'past-day1262',operationId:op()};await call('saveEntryTournament','admin',past);
+ await assert.rejects(call('saveEntryTournament','admin',{...body,operationId:op(),tournamentId:past.tournamentId},new Date('2026-12-03T00:00:00.000Z')),e=>e.code==='conflict');
+ console.log('PASS #1262 initial publication-only: deadline boundary, no deadlines, final-day, role, rollback, lost response and no reopening');
+}
 })().catch(e=>{console.error(e);process.exitCode=1});

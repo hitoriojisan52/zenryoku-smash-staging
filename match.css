@@ -133,6 +133,8 @@ body .score-round summary::-webkit-details-marker{display:none}
 body .score-round summary:focus-visible{outline:2px solid #1565a2;outline-offset:2px;border-radius:5px}
 body .score-round .score-status{margin-inline-start:auto;background:#e0e8ef;color:#3b5366;border-radius:20px;padding:3px 8px;line-height:1.3;font-size:12px;white-space:nowrap}
 body .score-round.current .score-round-head{color:#fff;font-size:21px}
+body .score-round.current .score-round-number{font-size:19px}
+body .score-round .score-player-own-name{color:#B4242D}
 body .score-round.current .score-status{background:#e5f8ff;color:#103e62;font-weight:800}
 .score-chevron::before{content:"▾"}
 .score-round[open] .score-chevron::before{content:"▴"}
