@@ -83,18 +83,29 @@ export function practiceRewardEventStatements(db,{practiceId,at:instant,operatio
 const receiptMatch="o.operation='ledger.change' AND o.target_id=l.row_id AND json_extract(o.result_json,'$.response.action')='confirm' AND json_extract(o.result_json,'$.response.version')=l.version";
 const candidateLookupSql="SELECT p.practice_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(o.operation_id) END FROM operation_audit o WHERE "+receiptMatch+") AS operation_id FROM practices p JOIN ledger_rows l ON "+anchor+" WHERE p.enabled=1 AND l.status='confirmed' AND p.practice_date BETWEEN ? AND ? AND "+end+"<=? AND (? IS NULL OR "+end+">=?) AND "+active+" ORDER BY p.practice_date,p.end_time,p.practice_id LIMIT 17";
 const deferredPendingSql=eventCte+", "+eventBonusCte+"SELECT CASE WHEN EXISTS(SELECT 1 FROM diff WHERE "+positiveDeferred+") OR EXISTS(SELECT 1 FROM totals WHERE "+positiveDeferredBonus+" AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=totals.member_id AND j.operation_id="+eventOp+"||'BONUS')) THEN 1 ELSE 0 END AS pending";
+// Shared JST calendar boundary for both scheduled environments and the
+// deployment probe. Keep the existing five-minute Cron for other features.
+// Two completed calendar days allow the next midnight to reconcile one
+// missed daily run; activation and all business proof gates remain intact.
+const rewardDayMs=86400000,rewardJstOffsetMs=9*3600000;
+const rewardJstDate=ms=>new Date(ms+rewardJstOffsetMs).toISOString().slice(0,10);
+export function dailyPracticeRewardWindow(tick){
+ if(!Number.isSafeInteger(tick)||!Number.isFinite(new Date(tick).getTime())||(tick+rewardJstOffsetMs)%rewardDayMs!==0)return null;
+ return {fromDate:rewardJstDate(tick-2*rewardDayMs),throughDate:rewardJstDate(tick-rewardDayMs)};
+}
 // Fixed read-only measurement of the exact runtime SQL, with aggregate-only
 // outputs. Historical scope is diagnosis, never an authorization to award.
 export function practiceRewardReadProbe(now=new Date()){
- const at=now.toISOString(),date=ms=>new Date(ms+9*3600000).toISOString().slice(0,10),today=date(now.getTime()),yesterday=date(now.getTime()-86400000),recent=date(now.getTime()-13*86400000);
+ const at=now.toISOString(),midnight=Math.floor((now.getTime()+rewardJstOffsetMs)/rewardDayMs)*rewardDayMs-rewardJstOffsetMs;
+ const {fromDate,throughDate}=dailyPracticeRewardWindow(midnight),recent=rewardJstDate(midnight-14*rewardDayMs);
  const prefix='WITH candidates AS ('+candidateLookupSql+'), ';
  const sampleParams=prefix+"params(practice_id,at_raw,op,mode) AS (SELECT practice_id,?,operation_id,'scheduled' FROM candidates WHERE operation_id IS NOT NULL ORDER BY (SELECT COUNT(*) FROM attendances a WHERE a.practice_id=candidates.practice_id) DESC,practice_id LIMIT 1), ";
  const sample=deferredPendingSql.replace(eventParams,sampleParams).replace(' AS pending',' AS pending, (SELECT COUNT(*) FROM params) AS sampled');
  return Object.freeze([
   {sql:"SELECT COUNT(*) AS matched FROM zs_app_business_production_guard WHERE marker=? AND auth_only=1",params:['ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1']},
   {sql:"SELECT COUNT(*) AS matched FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2",params:[]},
-  {sql:'SELECT COUNT(*) AS candidates,COUNT(operation_id) AS proved FROM ('+candidateLookupSql+')',params:[yesterday,today,at,null,null]},
-  {sql:sample,params:[recent,today,at,null,null,at]}
+  {sql:'SELECT COUNT(*) AS candidates,COUNT(operation_id) AS proved FROM ('+candidateLookupSql+')',params:[fromDate,throughDate,at,null,null]},
+  {sql:sample,params:[recent,throughDate,at,null,null,at]}
  ]);
 }
 export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,throughDate,notBefore=null}={}){

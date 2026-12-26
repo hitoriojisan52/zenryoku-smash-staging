@@ -711,7 +711,17 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const diagnosticMock={success:true,result:[{matched:1},{matched:1},{candidates:1,proved:1},{pending:0,sampled:1}].map((row,i)=>({success:true,results:[row],meta:{rows_read:i+1,rows_written:0,duration:1}}))};
  const diagnosticInputs={d1:{rowsRead:10,rowsWritten:0},worker:{requests:10},revision:diagnosticScope.revision,sourceRevision:diagnosticScope.priorRevision,sourceVersionHash:diagnosticScope.priorVersionHash,sourceDeploymentHash:diagnosticScope.priorDeploymentHash};
  const diagnostic=rewardPolicy.measureProbe(diagnosticMock,diagnosticInputs),diagnosticPin={...diagnosticScope,practiceRewardsProbeDigest:rewardPolicy.digest(diagnostic)};
- assert.equal(diagnostic.decision,'PASS');assert.deepEqual(rewardPolicy.verifyProbeReceipt(diagnostic,diagnosticPin),diagnostic);
+ assert.equal(diagnostic.decision,'PASS');assert.equal(diagnostic.cadence,'daily-jst-midnight-v1');assert.equal(diagnostic.estimatedDailyReadRows,6+16*4*4);assert.deepEqual(rewardPolicy.verifyProbeReceipt(diagnostic,diagnosticPin),diagnostic);
+ // Previous actual sample: plain daily reads ~39k; conservative allowance
+ // for the mutation-side reads is larger, with the old 50k reserve intact.
+ const actualMock={...diagnosticMock,result:diagnosticMock.result.map((r,i)=>({...r,meta:{...r.meta,rows_read:[1,1,899,2380][i]}}))};
+ const actualInputs={...diagnosticInputs,d1:{rowsRead:2025287,rowsWritten:11091},worker:{requests:9765}};
+ const daily=rewardPolicy.measureProbe(actualMock,actualInputs);assert.equal(daily.estimatedDailyReadRows,153221);assert.equal(daily.decision,'PASS');
+ for(const limits of [{d1:{rowsRead:3499999,rowsWritten:0}},{d1:{rowsRead:0,rowsWritten:68000}},{worker:{requests:69000}}])assert.equal(rewardPolicy.measureProbe(actualMock,{...actualInputs,...limits}).decision,'STOP');
+ // Even rehashing an old/understated probe cannot authorize daily activation.
+ for(const altered of [{...daily,cadence:'five-minute'},{...daily,estimatedDailyReadRows:39000}]){
+  assert.throws(()=>rewardPolicy.verifyProbeReceipt(altered,{...diagnosticScope,practiceRewardsProbeDigest:rewardPolicy.digest(altered)}));
+ }
  for(const change of [{sourceVersionHash:'e'.repeat(64)},{rowsWritten:1},{sampled:0},{estimatedDailyReadRows:1},{deploymentPosts:1},{decision:'STOP'}])assert.throws(()=>rewardPolicy.verifyProbeReceipt({...diagnostic,...change},diagnosticPin));
  assert.equal(rewardPolicy.measureProbe(diagnosticMock,{...diagnosticInputs,d1:{rowsRead:3499999,rowsWritten:0}}).decision,'STOP');
  assert.throws(()=>rewardPolicy.measureProbe({...diagnosticMock,result:diagnosticMock.result.map((r,i)=>i===2?{...r,results:[{candidates:1,proved:1,private_value:'forbidden'}]}:r)},diagnosticInputs));
