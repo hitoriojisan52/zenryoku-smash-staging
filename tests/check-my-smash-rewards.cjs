@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 module.exports=async function(){
- const {settleMySmashRewards,practiceRewardEventStatements,settleDeferredPracticeRewards,practiceRewardReadProbe}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
+ const {settleMySmashRewards,practiceRewardEventStatements,settleDeferredPracticeRewards,practiceRewardReadProbe,dailyPracticeRewardWindow}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  try{
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
@@ -101,7 +101,12 @@ module.exports=async function(){
  // Diagnostic runs the actual SELECTs with anonymous output only, never a
  // journal write. Assert before/after even with a pending legitimate reward.
  sql.exec("CREATE TABLE zs_app_business_production_guard(marker TEXT,auth_only INTEGER); INSERT INTO zs_app_business_production_guard VALUES('ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1',1)");
- const probe=practiceRewardReadProbe(ends),beforeProbe=sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n;
+ const midnight=Date.parse('2026-11-29T15:00:00Z');
+ assert.deepEqual(dailyPracticeRewardWindow(midnight),{fromDate:'2026-11-28',throughDate:'2026-11-29'});
+ assert.deepEqual(dailyPracticeRewardWindow(midnight+86400000),{fromDate:'2026-11-29',throughDate:'2026-11-30'}); // one missed daily tick
+ assert.deepEqual(dailyPracticeRewardWindow(Date.parse('2026-12-31T15:00:00Z')),{fromDate:'2026-12-30',throughDate:'2026-12-31'});
+ for(const invalid of [null,NaN,Infinity,midnight+1,midnight+300000,8640000000000001])assert.equal(dailyPracticeRewardWindow(invalid),null);
+ const probe=practiceRewardReadProbe(new Date(midnight+1000)),beforeProbe=sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n;
  const output=probe.map(({sql:stmt,params})=>sql.prepare(stmt).all(...params).map(r=>({...r})));
  assert.deepEqual(output[0],[{matched:1}]);assert.deepEqual(output[1],[{matched:1}]);
  assert(output[2][0].candidates>=1);assert(output[2][0].proved>=1);assert.deepEqual(Object.keys(output[3][0]).sort(),['pending','sampled']);assert.equal(output[3][0].sampled,1);
@@ -110,7 +115,7 @@ module.exports=async function(){
  const mock={success:true,result:output.map((results,i)=>({success:true,results,meta:{rows_read:i+1,rows_written:0,duration:1}}))};
  const scope={revision:'a'.repeat(40),priorRevision:'b'.repeat(40),priorVersionHash:'c'.repeat(64),priorDeploymentHash:'d'.repeat(64)};
  const receipt=policy.measureProbe(mock,{d1:{rowsRead:10000,rowsWritten:0},worker:{requests:10},revision:scope.revision,sourceRevision:scope.priorRevision,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash});
- assert.equal(receipt.rowsWritten,0);assert.equal(receipt.estimatedDailyReadRows,288*(6+16*4));
+ assert.equal(receipt.rowsWritten,0);assert.equal(receipt.cadence,'daily-jst-midnight-v1');assert.equal(receipt.estimatedDailyReadRows,6+16*4*4);
  if(receipt.decision==='PASS')assert.equal(policy.verifyProbeReceipt(receipt,{...scope,practiceRewardsProbeDigest:policy.digest(receipt)}),receipt);
  assert.throws(()=>policy.verifyProbeReceipt({...receipt,rowsWritten:1},{...scope,practiceRewardsProbeDigest:policy.digest(receipt)}));
  assert.throws(()=>policy.measureProbe({...mock,result:mock.result.map((x,i)=>i===3?{...x,meta:{...x.meta,rows_written:1}}:x)},{d1:{rowsRead:10000,rowsWritten:0},worker:{requests:10}}));
@@ -122,9 +127,46 @@ module.exports=async function(){
  assert.deepEqual(await settleDeferredPracticeRewards(db,{now:ends,fromDate:'2026-11-29',throughDate:'2026-11-29',notBefore:ends.toISOString()}),{checked:1,settled:1,already:0,missingProof:0});
  assert.deepEqual(sql.prepare("SELECT member_id,kind,delta FROM app_smash_ticket_journal WHERE source_id=? ORDER BY member_id,kind").all(early).map(x=>[x.member_id,x.kind,x.delta]),[['M-A','duty',2],['M-A','practice',3],['M-B','practice',3],['M-B','shuttle',2]]);
  assert.deepEqual(await tick(ends),{checked:1,settled:0,already:1,missingProof:0});
+ const dailyRetry=await settleDeferredPracticeRewards(db,{now:new Date(midnight+86400000+1000),...dailyPracticeRewardWindow(midnight+86400000),notBefore:ends.toISOString()});
+ assert.deepEqual(dailyRetry,{checked:1,settled:0,already:1,missingProof:0});
  const beforePersonal=countEarly();await settleMySmashRewards({...ctx,now:ends});assert.equal(countEarly(),beforePersonal);
  await assert.rejects(settleDeferredPracticeRewards(db,{now:ends,fromDate:'2026-11-01',throughDate:'2026-11-29'}),/invalid_input/);
  console.log('#1172 deferred rewards: early close, two members, eligible components, atomic rollback, replay and personal settlement PASS');
+ // 50 fictional active participants in a real SQL daily-window fixture.
+ // The real schema makes practice_date unique; exercise the defensive
+ // 16/17 response boundary separately without removing that constraint.
+ const day='2026-12-01',boundary=Date.parse('2026-12-01T15:00:00Z');
+ const makeDaily=i=>{
+  const pid='PR-DAILY-'+i,pub='PUB-DAILY-'+i;
+  sql.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,?,'架空','09:00','11:00',2,0,0)").run(pid,day);
+  sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,practice_id,status,version,publish_operation_id) VALUES(?,?,?,0,'practice',?,'open',1,?)").run('P-'+pid,day,'fixture',pid,pub);
+  sql.prepare("UPDATE practices SET enabled=1,version=1,confirm_operation_id=? WHERE practice_id=?").run(pub,pid);
+  sql.prepare("UPDATE ledger_rows SET status='confirmed',version=2 WHERE practice_id=?").run(pid);
+  sql.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change','M-A',?,?,?)").run('CONF-DAILY-'+i,day+'T00:00:00.000Z','P-'+pid,JSON.stringify({response:{action:'confirm',version:2}}));
+  return pid;
+ };
+ const bulk=makeDaily(0);
+ for(let i=0;i<50;i++){
+  const mid='M-FIX-'+i,sub='U'+i.toString(16).padStart(32,'0');
+  sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,'架空',?,1,0)").run(mid,sub);
+  sql.prepare("INSERT INTO app_smash_eligibility_events VALUES(?,1,'2026-11-01T00:00:00.000Z',1)").run(mid);
+  sql.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES(?,?,'fixture','member',1,?)").run(bulk,mid,mid);
+  sql.prepare("INSERT INTO payments(practice_id,participant_id,completed) VALUES(?,?,1)").run(bulk,mid);
+ }
+ const bulkCount=()=>sql.prepare("SELECT COUNT(*) n,COALESCE(SUM(delta),0) net FROM app_smash_ticket_journal WHERE source_id=?").get(bulk);
+ const dailyOpts={now:new Date(boundary+1000),...dailyPracticeRewardWindow(boundary),notBefore:'2026-12-01T00:00:00.000Z'};
+ assert.deepEqual(await settleDeferredPracticeRewards(db,dailyOpts),{checked:1,settled:1,already:0,missingProof:0});
+ assert.deepEqual({...bulkCount()},{n:50,net:150});
+ // Duplicate midnight events never grant twice.
+ assert.deepEqual(await settleDeferredPracticeRewards(db,dailyOpts),{checked:1,settled:0,already:1,missingProof:0});
+ assert.deepEqual({...bulkCount()},{n:50,net:150});
+ let guardBatchCalls=0;
+ const boundedDb=n=>({prepare(stmt){return {bind(){return {all:async()=>({success:true,results:Array.from({length:n},(_,i)=>({practice_id:'SYN-'+i,operation_id:'SYN-OP-'+i}))}),first:async()=>({pending:0})}}}},batch(){guardBatchCalls++;throw Error('unexpected write')}});
+ assert.deepEqual(await settleDeferredPracticeRewards(boundedDb(16),dailyOpts),{checked:16,settled:0,already:16,missingProof:0});
+ await assert.rejects(settleDeferredPracticeRewards(boundedDb(17),dailyOpts),/unavailable/);
+ assert.equal(guardBatchCalls,0);
+ assert.deepEqual({...bulkCount()},{n:50,net:150});
+ console.log('#1262 midnight SQL: 50 members, duplicate midnight no additional awards; defensive 16/17 response boundary PASS');
  // Real production routes remain disabled; this fixture is local only.
  sql.exec("UPDATE app_smash_ticket_program SET state='retired'");const retired=await settleMySmashRewards({...ctx,now:biz.now});assert.equal(retired.journalEntries,0);
  console.log('My Smash rewards: actual ledger confirm/unlock/reconfirm and schedule delete transaction, rollback and replay PASS (SQLite only)');

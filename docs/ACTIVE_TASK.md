@@ -1,11 +1,12 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2026-12-27 JST / 担当: Dot / 作業世代: #1262 GEN2（F4有効化準備）
-本番 V29 ／ `345778a341e39fbfcce895538067f83b269675ef` ／ [#79 自動稼働照合合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/51962748483) ／ 本番実機確認待ち。直前V28。V29で業務DB・LINE設定変更なし、自動報酬補正はOFF。基準mainはこのV29 SHA。productionは旧管理refであり稼働版の根拠ではない。自動同期禁止。
+確認日: 2026-12-27 JST / 担当: Dot / 作業世代: #1262 GEN3（F4 毎日00:00 JST負荷対策）
+本番 V29 ／ `345778a341e39fbfcce895538067f83b269675ef` ／ [#79 自動稼働照合合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/51962748483) ／ 本番実機確認待ち。直前V28。V29で業務DB・LINE設定変更なし、自動報酬補正はOFF。基準mainは `8aa44512850459fa58d4cbe4e193f1177724d0fc`。productionは旧管理refであり稼働版の根拠ではない。自動同期禁止。
 
 ## 未完了
 - [#1261 基盤改善](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261)・[#1262 機能改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262)：PR #1263/#1264統合、CI・独立品質評価・検証配備合格、F1/F2/F3/F6実機確認、F4/F5は自動試験結果に基づきユーザー受入。V29本番コード反映成功。F4の本番作動は別承認のため未完了。実機確認とF4以外の完了処理を次に行う。
-- [#1265 F4本番有効化・限定負荷診断候補](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1265) branch `dot/1262-reward-activation-probe`、本人 12/26 23:51 JST 経路整備・限定診断1回・独立レビュー1回承認。V29本番は変更しない。CI・独立評価後に、main統合（検証配備起動）と既存owner/permitによる読み取り診断の準備をまとめる。4固定匿名SELECTを1回のバッチで照合、実測と見積を区別。診断専用permitでupload/deployを拒否。有効化は将来の開始時刻、既存の排他・無料枠・独立証跡を確認し別途本番承認。既存回帰・架空SQLiteの成功を再利用。CI不合格/指摘は是正後に再検証。最新証跡は[#1262の記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8096014644)と[独立保全](https://docs.google.com/document/d/1F4b89iRj-RsGplZ8uFZdehoAB9K-NFaBqTCw89ZrPOE)。
+- [#1265 F4本番有効化・限定負荷診断](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1265) main統合済み、CI・独立レビュー・検証配備合格。本番読み取り診断 #80 run51974934989/job160699285620 は単回成功、負荷判定STOP（実測3281行、5分周期推計11,226,528行/日）。書込・upload・deploy・設定更新0、許可使用済み、再実行禁止。F4 OFF・V29維持。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8097903603)。
+- #1262 GEN3：本人 12/27 01:43 JST「1日1回(00:00)の実装・試験を承認します。」既存5分Cronは保持、F4のみJST 00:00のscheduledTimeで実行、15分遅延上限、他287周期のD1読み取り0。前2完了日を対象（1回の欠測を翌日に救済、承認済み開始時刻以降のみ）、同時実行・二重付与・監査・資格・16/17候補・結果不明非再送維持。既存の即時付与、DB定義、LINE、他定期処理不変。旧診断を新承認へ流用しない。新診断のcadenceと厳格照合を追加し、旧測定値に対する日次の単純推計38,981行、書込側の読み取り4倍余裕込み推計153,221行（測定ではない）＋既存の別枠50,000行予備、350万/7万/7万上限不変。実DB読み取り・独立レビュー・ドラフト解除/検証配備・本番反映有効化は別途承認。次はドラフトPR・既存回帰CI。独立保全 [Drive](https://docs.google.com/document/d/1F4b89iRj-RsGplZ8uFZdehoAB9K-NFaBqTCw89ZrPOE)。
 - #797 保留、未統合成果は自動取り込みしない。#1172等の既存課題は各Issueから最新方針を照合する。
 - #958 未公開配備の既存記録・#959追加完了は旧索引参照。履歴を再実行しない。
 - 承認範囲: 実装・架空データの回帰試験・品質評価・是正・ドラフトPRまで。検証配備を起動するmain統合、検証配備、本番反映、実データ操作・LINE実通信は別承認。利用量は取得不能、厳格節約。重要な独立評価は必要時に利用枠の個別承認を得る。
