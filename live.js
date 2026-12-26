@@ -942,8 +942,8 @@ async function ledgerAction(act,row){
  $('doConfirmAction').className=act==='delete'?'btn-danger':'btn-green';
  dialog('confirmActionDialog');
 }
-async function executeLedgerAction(){close('confirmActionDialog');await guard(async()=>{
- const {act,row,unpaid}=S.modalTarget;await call('/api/ledger/change',{operationId:uuid(),action:act,rowId:row.rowId,expectedVersion:row.version,...(unpaid?{unpaid}:{})});
+async function executeLedgerAction(){if(!$('confirmActionDialog').open||!S.modalTarget?.row)return;const {act,row,unpaid}=S.modalTarget;close('confirmActionDialog');await guard(async()=>{
+ await call('/api/ledger/change',{operationId:uuid(),action:act,rowId:row.rowId,expectedVersion:row.version,...(unpaid?{unpaid}:{})});
  if(act==='confirm')toast('収支を確定しました。',true);
  else toast((act==='unlock'?'確定解除':'削除')+'しました');
  if($('ledgerDialog').open)await loadLedger();await reload(true);

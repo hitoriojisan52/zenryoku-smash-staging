@@ -38,7 +38,7 @@ async function until(f,ms=20000){const start=Date.now();while(Date.now()-start<m
  const dialogs=['stageBusyDialog','stageErrorDialog','reimbursementDialog'].map(id=>{const start=generated['live.html'].indexOf('<dialog id="'+id+'"');assert.ok(start>=0,id);return generated['live.html'].slice(start,generated['live.html'].indexOf('</dialog>',start)+9);}).join('');
  const source=generated['live.js'],first=source.indexOf('function syncPayoutWeekday_('),last=source.indexOf('async function submitReimbursement(',first);
  assert.ok(first>=0&&last>first);
- const listStart=source.indexOf('function nativeLedgerItemLabel_('),listEnd=source.indexOf('function ledgerAction(',listStart);
+ const listStart=source.indexOf('function nativeLedgerItemLabel_('),listEnd=source.indexOf('async function ledgerAction(',listStart);
  assert.ok(listStart>=0&&listEnd>listStart);
  const ledgerListRunner=`
 const $=id=>document.getElementById(id),S={actor:{role:'admin'}},today=()=> '2026-12-06',yen=x=>String(x);

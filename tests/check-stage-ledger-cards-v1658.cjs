@@ -68,7 +68,7 @@ const rows=[
 const payload={carried:900,rows,maxMonth:'2026-11',closingBalance:860};
 const S={actor:{role:'duty'},ledger:null},calls=[];
 const lStart=ui.indexOf('async function loadLedger('),
- lEnd=ui.indexOf('function ledgerAction(',lStart);
+ lEnd=ui.indexOf('async function ledgerAction(',lStart);
 ok(lStart>=0&&lEnd>lStart,'real ledger renderer extracted from LIVE code');
 const render=new Function('$','call','S','document','today','window','yen','ledgerAction',
  ui.slice(lStart,lEnd)+'\nreturn loadLedger;')(
@@ -118,5 +118,35 @@ const status=i=>card(i).children[6].children[1];
   'normal open action slots remain stable regardless of actor role');
  ok(nodes.ledgerTotal.textContent==='残金：860'&&nodes.nextMonth.disabled,
   'month navigation and closing balance are still computed from server response');
+ // #1262: exercise the generated confirmation UI for both entry points,
+ // including delayed selection, unknown supplemental data, and repeat clicks.
+ const source=require('../scripts/app-native-legacy-assets.cjs').legacyAssets(root)['live.js'];
+ const a=source.indexOf('async function ledgerAction('),b=source.indexOf('const RECEIPT_MAX_BYTES',a);
+ assert.ok(a>=0&&b>a);
+ const fields=Object.fromEntries(['ledgerDialog','ledgerMonth','confirmActionDialog','confirmActionTitle','confirmActionText','confirmActionUnpaid','doConfirmAction'].map(k=>[k,{open:false,value:'2026-11',hidden:true,textContent:'',classList:{toggle(){}},setAttribute(){}}]));
+ const practice={rowId:'P-example',practiceId:'PR-example',date:'2026-11-10',label:'架空体育館',kind:'practice',status:'open',version:3,canConfirm:true,income:8300,expense:4000,adjustment:-100,balance:14300,unpaid:{count:2,amount:1100}};
+ const state={ledger:{month:'2026-11',rows:[practice]}},reads=[],writes=[],messages=[];
+ let answer=async()=>({practice:{practiceId:practice.practiceId},ledger:{...practice}}),seq=0;
+ const action=new Function('$','S','D1_STANDARD_PATH','guard','call','window','yen','dialog','close','toast','uuid','loadLedger','reload',source.slice(a,b)+';return {ledgerAction,executeLedgerAction};')(
+  k=>fields[k],state,true,async fn=>{try{return await fn();}catch(e){messages.push(e.message);return undefined;}},
+  async(p,v)=>{if(p==='/api/overview'){reads.push(v);return answer();}writes.push(v);return {};}, {SMDate:{date:x=>x}},n=>String(n)+'円',k=>fields[k].open=true,k=>fields[k].open=false,m=>messages.push(m),()=> 'fixture-operation-'+(++seq),async()=>{},async()=>{});
+ await action.ledgerAction('confirm',practice);
+ assert.match(fields.confirmActionText.textContent,/集金済み：8400円[\s\S]*当日補正：-100円[\s\S]*残金：14300円/);
+ assert.match(fields.confirmActionUnpaid.textContent,/2名 \/ 1100円/);
+ assert.equal(reads.length,0);
+ await action.executeLedgerAction();await action.executeLedgerAction();
+ assert.equal(writes.length,1);assert.deepEqual(writes[0].unpaid,{count:2,amount:1100});
+ fields.ledgerDialog.open=true;
+ await action.ledgerAction('confirm',practice);assert.equal(reads.length,1);assert.deepEqual(reads[0],{practiceId:'PR-example',todoDeferEvidence:true});
+ assert.match(fields.confirmActionUnpaid.textContent,/2名 \/ 1100円/);fields.confirmActionDialog.open=false;
+ answer=async()=>({practice:{practiceId:practice.practiceId},ledger:{...practice,version:4}});
+ await action.ledgerAction('confirm',practice);assert.equal(fields.confirmActionDialog.open,false);assert.equal(writes.length,1);
+ answer=async()=>{throw Object.assign(Error('timeout'),{code:'REQUEST_TIMEOUT'})};
+ await action.ledgerAction('confirm',practice);assert.match(fields.confirmActionUnpaid.textContent,/未確認/);assert.equal(state.modalTarget.unpaid,undefined);fields.confirmActionDialog.open=false;
+ let resolve;answer=()=>new Promise(r=>resolve=r);const delayed=action.ledgerAction('confirm',practice);fields.ledgerMonth.value='2026-12';resolve({practice:{practiceId:practice.practiceId},ledger:{...practice}});await delayed;assert.equal(fields.confirmActionDialog.open,false);
+ fields.ledgerDialog.open=false;
+ await action.ledgerAction('confirm',{...practice,unpaid:{count:0,amount:0}});assert.match(fields.confirmActionUnpaid.textContent,/0名 \/ 0円/);
+ await action.ledgerAction('unlock',{...practice,canUnlock:true});assert.equal(fields.confirmActionUnpaid.hidden,true);
+ console.log('#1262 both confirmation routes, selected target, stale response, unknown, zero and no duplicate write PASS');
  console.log('PASS '+n+'/'+n+' responsive finance cards and untouched ledger API semantics');
 })().catch(e=>{console.error(e);process.exitCode=1});
