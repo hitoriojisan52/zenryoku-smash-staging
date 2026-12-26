@@ -1,12 +1,11 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2026-12-26 JST / 担当: Dot / 作業世代: #1261 GEN1 → #1262 GEN1
-本番 V28 ／ 6c4b712b ／ #78 自動照合済み・本人確認済み ／ 直前 V27（切戻し可否は未確認）。[原本証跡と版管理規則](SESSION_HANDOFF.md#20261226-本番稼働版と復旧候補の区別1261)。
-基準 main: `6c4b712bf113f9be619b63964da2ae07c342e7cb`。production は旧管理refであり稼働版の根拠ではない。自動同期禁止。
+確認日: 2026-12-27 JST / 担当: Dot / 作業世代: #1262 GEN2（F4有効化準備）
+本番 V29 ／ `345778a341e39fbfcce895538067f83b269675ef` ／ [#79 自動稼働照合合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/51962748483) ／ 本番実機確認待ち。直前V28。V29で業務DB・LINE設定変更なし、自動報酬補正はOFF。基準mainはこのV29 SHA。productionは旧管理refであり稼働版の根拠ではない。自動同期禁止。
 
 ## 未完了
-- [#1261 基盤改善](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261) 2026-12-26 20:46 JST ユーザー実装承認。B1版管理、B2索引・CI、B3停止点分類、B4駐車場履歴。branch feature/issue-1261。次の一手: 基盤の既存実装照合、ローカル回帰、独立評価。
-- [#1262 機能改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262) は #1261 の成果に基づき後続。F1/F2 対戦表、F3 大会、F4 チケット、F5 収支、F6 現金確認。別PR。承認済み43件の試験を共通計画として維持。
+- [#1261 基盤改善](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261)・[#1262 機能改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262)：PR #1263/#1264統合、CI・独立品質評価・検証配備合格、F1/F2/F3/F6実機確認、F4/F5は自動試験結果に基づきユーザー受入。V29本番コード反映成功。F4の本番作動は別承認のため未完了。実機確認とF4以外の完了処理を次に行う。
+- [#1265 F4本番有効化・限定負荷診断候補](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1265) branch `dot/1262-reward-activation-probe`、本人 12/26 23:51 JST 経路整備・限定診断1回・独立レビュー1回承認。V29本番は変更しない。CI・独立評価後に、main統合（検証配備起動）と既存owner/permitによる読み取り診断の準備をまとめる。4固定匿名SELECTを1回のバッチで照合、実測と見積を区別。診断専用permitでupload/deployを拒否。有効化は将来の開始時刻、既存の排他・無料枠・独立証跡を確認し別途本番承認。既存回帰・架空SQLiteの成功を再利用。CI不合格/指摘は是正後に再検証。最新証跡は[#1262の記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8096014644)と[独立保全](https://docs.google.com/document/d/1F4b89iRj-RsGplZ8uFZdehoAB9K-NFaBqTCw89ZrPOE)。
 - #797 保留、未統合成果は自動取り込みしない。#1172等の既存課題は各Issueから最新方針を照合する。
 - #958 未公開配備の既存記録・#959追加完了は旧索引参照。履歴を再実行しない。
 - 承認範囲: 実装・架空データの回帰試験・品質評価・是正・ドラフトPRまで。検証配備を起動するmain統合、検証配備、本番反映、実データ操作・LINE実通信は別承認。利用量は取得不能、厳格節約。重要な独立評価は必要時に利用枠の個別承認を得る。
