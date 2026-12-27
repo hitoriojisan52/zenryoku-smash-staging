@@ -1,0 +1,91 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
+const {classify,MAX_READ}=require('../scripts/stage-bonus-migration-diagnostic-once.cjs');
+const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{guardedSql}=p;
+(async()=>{
+ const d=new DatabaseSync(':memory:');d.exec('PRAGMA foreign_keys=ON');
+ for(const file of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])d.exec(fs.readFileSync(path.resolve(__dirname,'..',file),'utf8'));
+ const now=new Date('2026-12-27T12:00:00.000Z'),at=now.toISOString(),sub='U'+'a'.repeat(32);
+ d.exec("CREATE TABLE zs_app_business_production_guard(marker,auth_only); INSERT INTO zs_app_business_production_guard VALUES('ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1',1); UPDATE app_smash_ticket_program SET state='active'; UPDATE app_smash_program_epoch SET activated_at='2026-12-01T00:00:00.000Z'; UPDATE app_smash_publication SET scope='all'; INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-A','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
+ const add=(id,ch,admin=0)=>{d.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,?)").run(id,'secret-name-'+id,'U'+(ch.length===1?ch.repeat(32):ch.padStart(32,'0')),admin);d.prepare("INSERT INTO app_smash_profiles VALUES(?,'accepted',1,0,'secret-card','S01',1)").run(id);d.prepare("INSERT INTO app_smash_eligibility_events VALUES(?,1,'2026-12-01T00:00:00.000Z',1)").run(id);};
+ add('M-A','a',1);add('M-B','b');add('M-C','c');add('M-D','d');add('M-E','e');
+ d.prepare("INSERT INTO app_developer_accounts VALUES('M-A',?,1,1)").run('a'.repeat(64));
+ const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>d.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){d.exec('BEGIN IMMEDIATE');try{const rows=ss.map(({s,v})=>{const st=d.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});d.exec('COMMIT');return rows;}catch(e){d.exec('ROLLBACK');throw e;}}};
+ const {settleMySmashRewards,previewPracticeBonusMigration}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
+ const make=(day,id)=>{
+  const date='2026-12-'+String(day).padStart(2,'0'),pid='PR-SYN-'+day,op='OP-'+pid;
+  if(!d.prepare('SELECT 1 FROM practices WHERE practice_id=?').get(pid)){
+   d.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,?,'架空','09:00','11:00',2,0,0)").run(pid,date);
+   d.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,practice_id,status,version,publish_operation_id) VALUES(?,?,?,0,'practice',?,'open',1,?)").run('P-'+pid,date,'fixture',pid,op);
+   d.prepare("UPDATE practices SET enabled=1,version=1,confirm_operation_id=? WHERE practice_id=?").run(op,pid);
+   d.prepare("UPDATE ledger_rows SET status='confirmed' WHERE practice_id=?").run(pid);
+   d.prepare("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change','M-A',?,?,?)").run('CONF-'+pid,at,'P-'+pid,JSON.stringify({response:{action:'confirm',version:1}}));
+  }
+  d.prepare("INSERT INTO attendances(practice_id,participant_id,display_name,category,attending,registered_by_member_id) VALUES(?,?,'架空','member',1,?)").run(pid,id,id);
+  d.prepare("INSERT INTO payments(practice_id,participant_id,completed) VALUES(?,?,1)").run(pid,id);
+ };
+ for(const [id,ch,n] of [['M-A','a',8],['M-B','b',5],['M-C','c',3],['M-D','d',0],['M-E','e',3]]){
+  for(let i=1;i<=n;i++)make(i,id);
+  await settleMySmashRewards({db,session:{source:'liff',memberBinding:id,sub:'U'+ch.repeat(32)},body:{},now});
+ }
+ d.exec("UPDATE app_smash_profiles SET owner_enabled=0 WHERE member_id='M-C'; INSERT INTO app_smash_eligibility_events VALUES('M-C',2,'2026-12-27T12:00:00.000Z',0)");
+ const sql=guardedSql(),snapshot=()=>d.prepare(sql).get(at),row=snapshot(),count=classify(row);
+ assert.deepEqual(count,{ready:1,eligible:4,excluded:1,inactiveHistory:0,blocked:0,pending:2,zero:2,eligibleBlocked:0,excludedResidual:1,tickets:6,maxDelta:3});
+ const preview=await previewPracticeBonusMigration({db,session:{source:'liff',memberBinding:'M-A',sub},now});
+ assert.equal(preview.members.length,count.eligible);assert.equal(preview.members.filter(x=>x.state==='pending').length,count.pending);assert.equal(preview.members.filter(x=>x.state==='pending').reduce((a,x)=>a+x.delta,0),count.tickets);
+ assert(!JSON.stringify(count).includes('M-')&&!JSON.stringify(count).includes('secret'));
+ const tamper=(fn,check)=>{d.exec('SAVEPOINT t');try{fn();check();}finally{d.exec('ROLLBACK TO t; RELEASE t');}};
+ // Missing/duplicate canonical source proof, unsettled source, invalid old
+ // net and excluded corruption cannot be read as an executable candidate.
+ tamper(()=>d.exec("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) SELECT 'DUP-1',operation,actor_member_id,timestamp_raw,target_id,result_json FROM operation_audit WHERE operation_id='CONF-PR-SYN-1'"),()=>{assert.ok(classify(snapshot()).eligibleBlocked>0);});
+ tamper(()=>d.exec("UPDATE payments SET completed=0 WHERE participant_id='M-A' AND practice_id='PR-SYN-1'"),()=>{assert.equal(classify(snapshot()).eligibleBlocked,1);});
+ tamper(()=>d.prepare("INSERT INTO app_smash_ticket_journal VALUES('CORRUPT','M-C','practice_adjust','PR-SYN-1',1,?)").run(at),()=>{assert.equal(classify(snapshot()).blocked,1);assert.equal(classify(snapshot()).excludedResidual,0);});
+ tamper(()=>d.exec("CREATE TABLE zs_app_native_integration_guard(marker)"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
+ tamper(()=>d.exec("CREATE TABLE zs_app_business_stage_guard(marker,auth_only)"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
+ tamper(()=>d.exec("UPDATE zs_app_business_production_guard SET marker='WRONG'"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
+ tamper(()=>d.exec("UPDATE app_smash_ticket_program SET state='retired'"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
+ tamper(()=>{for(let i=0;i<96;i++)add('SYN-'+i.toString().padStart(3,'0'),(i+100).toString(16).padStart(4,'0'));},()=>{const t=performance.now();assert.equal(classify(snapshot()).eligible,100);console.log('Fictional 100-member read-only diagnostic SQLite ms='+Math.round(performance.now()-t));add('SYN-OVER','0fff');assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/);});
+ assert.throws(()=>classify({...row,private:'secret'}),/SCOPE_OR_BOUNDS/);assert.throws(()=>classify({...row,pending:99}),/COUNTS/);
+ d.close();
+ const {targetCommitment}=require('../scripts/app-native-production-initialization-execution.cjs'),{versionHash}=require('../scripts/app-native-production-version-reset.cjs'),{deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs'),{pins:apac}=require('../scripts/app-native-production-release-surface.cjs'),{spec}=require('../scripts/app-native-production-target.cjs');
+ const rev='a'.repeat(40),account='b'.repeat(32),worker='c'.repeat(32),vid='00000000-0000-0000-0000-000000000001',did='00000000-0000-0000-0000-000000000002',clock=()=>now.getTime(),created=new Date(clock()-1000).toISOString(),earlier=new Date(clock()-3000).toISOString(),permitId=999,runId=998,workflowId=997,runNumber=4;
+ const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:p.REPO,GITHUB_REPOSITORY_ID:String(p.REPO_ID),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'diagnose',GITHUB_ACTOR:p.OWNER,GITHUB_ACTOR_ID:String(p.OWNER_ID),GITHUB_WORKFLOW_REF:p.REPO+'/'+p.WORKFLOW+'@refs/heads/main',GITHUB_WORKFLOW_SHA:rev,GITHUB_SHA:rev,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ACCOUNT_ID:account,ZS_APP_PROD_BOOTSTRAP_TOKEN:'d'.repeat(32),ZS_APP_PROD_ZONE_READ_TOKEN:'z'.repeat(32),ZS_APP_PROD_ANALYTICS_TOKEN:'q'.repeat(32)};
+ const event={repository:{id:p.REPO_ID,full_name:p.REPO},sender:{id:p.OWNER_ID,login:p.OWNER},inputs:{expected_sha:rev,permit_record:String(permitId)},ref:'main'};
+ const comment=(id,body,at)=>({id,issue_url:'https://api.github.com/repos/'+p.REPO+'/issues/1267',author_association:'OWNER',user:{id:p.OWNER_ID,login:p.OWNER,type:'User'},created_at:at,updated_at:at,body});
+ const identity={repository:{id:p.REPO_ID},head_repository:{id:p.REPO_ID},actor:{id:p.OWNER_ID},triggering_actor:{id:p.OWNER_ID},head_branch:'main',event:'workflow_dispatch',run_attempt:1};
+ const permit=p.permitFor(rev,workflowId,runNumber,new Date(clock()+1800000).toISOString());
+ const fixtures={};
+ fixtures['/actions/workflows/'+p.WORKFLOW.split('/').at(-1)]={id:workflowId,path:p.WORKFLOW,state:'active'};
+ fixtures['/actions/runs/'+p.SOURCE_RUN]={...identity,id:p.SOURCE_RUN,workflow_id:442113753,run_number:83,head_sha:p.SOURCE_REV,status:'completed',conclusion:'success',updated_at:new Date(clock()-4000).toISOString()};
+ fixtures['/issues/comments/'+p.APPROVAL]=comment(p.APPROVAL,'本番限定診断の整備・CI・独立レビュー1回・条件付き単回読み取り',earlier);
+ fixtures['/issues/comments/'+permitId]=comment(permitId,JSON.stringify(permit),created);
+ fixtures['/actions/runs/'+runId]={...identity,id:runId,workflow_id:workflowId,run_number:runNumber,head_sha:rev,path:p.WORKFLOW,status:'in_progress',conclusion:null,created_at:at};
+ const get=async k=>structuredClone(fixtures[k]),authInput={env,event,get,proveMain:()=>true,clock};
+ const auth=await p.authorization(authInput);assert(auth.claim());assert.throws(()=>auth.claim(),/AUTH_CONSUMED/);assert(await auth.refresh());
+ for(const patch of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_ACTOR_ID:'1'},{GITHUB_JOB:'other'},{ZS_APP_PROD_FREE_CONFIRMED:'false'}])await assert.rejects(p.authorization({...authInput,env:{...env,...patch}}),/AUTH/);
+ for(const [key,patch] of [['/issues/comments/'+permitId,{updated_at:at}],['/actions/runs/'+runId,{triggering_actor:{id:1}}],['/actions/runs/'+runId,{run_number:runNumber+1}],['/actions/runs/'+p.SOURCE_RUN,{conclusion:'failure'}]]){const old=fixtures[key];fixtures[key]={...old,...patch};await assert.rejects(p.authorization(authInput));fixtures[key]=old}
+ await assert.rejects(p.authorization({...authInput,proveMain:()=>false}),/MAIN_CHANGED/);
+ const plist=(name,type,value,key='text')=>({name,type,[key]:value}),bindings=[plist('APP_NATIVE_BFF_DB','d1',apac.database,'id'),plist('ZS_APP_PRODUCTION_REVISION','plain_text',p.SOURCE_REV),plist('APP_NATIVE_BFF_ORIGIN','plain_text',spec.origin),plist('APP_NATIVE_BFF_ENABLED','plain_text','true'),plist('APP_NATIVE_BUSINESS_ENABLED','plain_text','true'),plist('APP_NATIVE_PRACTICE_REWARDS_FROM','plain_text','2026-12-27T11:00:00.000Z')],version={id:vid,number:30,resources:{bindings}},deployments={success:true,result:{deployments:[{id:did,strategy:'percentage',versions:[{version_id:vid,percentage:100}],created_on:earlier}]}};
+ const expected={targetHash:targetCommitment({accountId:account,workerId:worker,databaseId:apac.sourceDb}),versionHash:versionHash(vid),deploymentHash:deploymentCommitment(did)};
+ p.verifyVersion(version,vid);assert.equal(p.verifyActive(deployments,expected),vid);assert.throws(()=>p.verifyActive(deployments),/ACTIVE_DEPLOYMENT/);assert.throws(()=>p.verifyVersion({...version,resources:{bindings:bindings.map(x=>x.name==='APP_NATIVE_BFF_DB'?{...x,id:apac.sourceDb}:x)}},vid),/ACTIVE_VERSION_BINDINGS/);
+ const headers=new Headers({'ratelimit':'"default";r=1000;t=200','ratelimit-policy':'"default";q=1200;w=300'}),json=b=>({ok:true,status:200,redirected:false,headers,json:async()=>({...b,errors:null})}),list=a=>({success:true,result:a,result_info:{page:1,count:a.length,total_count:a.length,total_pages:1}}),calls=[],logs=[];
+ let fault='',selects=0,deployReads=0;
+ const fetcher=async(url,o)=>{
+   calls.push({url,method:o.method});
+   if(url.endsWith('/graphql')){const body=JSON.parse(o.body);return json(body.query.includes('ProductionWorkerQuota')?{data:{viewer:{accounts:[{workersInvocationsAdaptive:[{sum:{requests:1000}}]}]}}}:{data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:at.slice(0,10)},sum:{rowsRead:fault==='quota'?3200000:10000,rowsWritten:0}}]}]}}})}
+   if(url.endsWith('workers/workers?page=1&per_page=100'))return json(list([{name:spec.worker,id:worker,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false}]));
+   if(url.endsWith('d1/database?page=1&per_page=100'))return json(list([{name:spec.database,uuid:apac.sourceDb},{name:spec.database+'-apac',uuid:apac.database}]));
+   if(url.endsWith('/deployments?page=1&per_page=100')){deployReads++;return json(fault==='changed'&&deployReads>1?{success:true,result:{deployments:[]}}:deployments)}
+   if(url.endsWith('/versions/'+vid))return json({success:true,result:fault==='binding'?{...version,resources:{bindings:[]}}:version});
+   if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),{sql,params:[at]});if(fault==='network')throw Error('secret');return json({success:true,result:[{success:true,results:[row],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
+   throw Error('unexpected endpoint');
+ };
+ for(const x of ['', 'quota','binding','changed','network','write','readcap']){
+   fault=x;selects=0;deployReads=0;calls.length=0;logs.length=0;
+   const auth=await p.authorization(authInput),opts={env,auth,clock,fetcher,report:(n,v)=>logs.push([n,v])};
+   if(!x){const out=await p.runWithPins(opts,expected);assert.equal(out.tickets,6);assert.equal(out.rowsWritten,0);assert.equal(out.mutationAllowed,false);assert.equal(logs.at(-1)[0],'PROD_BONUS_DIAG_RESULT');assert(!JSON.stringify(logs).includes('M-A'));}else{await assert.rejects(p.runWithPins(opts,expected));assert(!logs.some(([n])=>n==='PROD_BONUS_DIAG_RESULT'))}
+   assert.equal(selects,['quota','binding','changed'].includes(x)?0:1);
+   assert(calls.every(c=>c.method==='GET'||c.method==='POST'&&(c.url.endsWith('/graphql')||c.url.endsWith('/query'))));
+ }
+ console.log('PASS production fixed one SELECT: fictional SQL parity, environment/identity/permit/target/active V30/quota/rate fence, no identities, no writes and no retry');
+})().catch(e=>{console.error(e);process.exitCode=1;});

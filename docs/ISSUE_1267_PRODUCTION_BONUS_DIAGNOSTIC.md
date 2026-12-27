@@ -1,0 +1,17 @@
+# #1267 GEN4 — 本番限定・過去参加差額の単回読み取り
+
+## 承認と固定対象
+- 検証実機合格（Issue #1267 コメント8126941912）、検証切替#1270 main 78a22f23a19fb83ba3c4f5a7361923ee7f8b2964、run52148373508成功、対象14／差額0。
+- PO 12/28 03:10 JST 本番限定診断経路、CI、独立レビュー1回、条件付き単回読み取り承認（8127112972）。**実付与・本番配備・LINE実通信・環境/権限変更は未承認**。追加課金なし。利用枠取得不能、厳格節約。
+- 本番V30 #83 run52088758577 / job161063243475 / applicationRevision 792a4d4684c682e149c1273c28d5c6773cd05359 / versionHash 5dd1b5748738bd94fc0e89d2e5556ac4ea416cc0ce543835798d23e89bfcae98 / deploymentHash 774f3756c9160d7aa35590e20482fd92c8c96b98049c2367017f7f122ec01a5f（実ログ再照合済）。現用APAC DBは旧本番DBと区別し既存両DB一覧、owner/Worker/account commitment、稼働版100%、版のAPP_NATIVE_BFF_DB・revision・origin・業務/認証・F4境界を照合。
+
+## 実行境界
+- .github/workflows/production-bonus-migration-diagnostic-once.yml：PR時は架空試験のみ。main統合によるremote自動起動なし。本人workflow_dispatch、main・固定SHA・repo/owner/triggering_actor・workflow/author/初回実行を照合、既存app-native-business-production Environment・共有排他を維持。Secretsはauthorizeには不要、実行jobのみ既存値。
+- #1267の未編集owner JSON許可記録（kind=zs-prod-bonus-diagnosis-permit-v1、approvalRecord=8127112972、sourceRun=52088758577、revision、workflowId、runNumber、targetHash、versionHash、deploymentHash、validUntil）。run number固定、最長1時間・作成後の起動・期限厳守・再使用不可。投稿／dispatchはユーザーが操作できる時点で案内。別の古い許可は使わない。
+- 検証の既存実SQL（mySmashRewardPending）を厳密に再利用し、同一の本番専用markerへ差し替えるだけ。検証・統合環境混在拒否、setup/active/旧式/受領証未作成を同一SQL内で証明。対象会員、対象外、未精算、差額、整合性のみ集計。上限100対象／150会員、その他既存入力境界、相関読取保守的作業枠30万・実測max500,000 rows。実D1事前上界は未証明。fresh D1/Worker70%・既存reserve（50,000read/2,000write、Worker1,000）と本診断500,000read余地を別に確保し、不明・不足・429/Retry-Afterで停止。
+- 同一tokenの直前/直後REST global bracket、既存mutationRateの読み取りPOST扱い、固定APAC /query に一度だけSELECT。許可・稼働版再照合、受信行形状/集計/rowsWritten=0/実測/無料枠を厳密確認。出力は集計・消費量・固定SHA/ハッシュのみ。個人情報なし。INTENT後に結果不明・照合失敗は非再送、追加調査は別途承認。診断結果は差額実行許可ではない。
+- 架空SQLiteで実DDL・対象/対象外/不足/重複証跡・100/101境界・本番marker/誤環境を確認。架空provider/owner permit・期限/actor/run・V30/APAC binding・無料枠・対象変動・POST一回・不明応答/書込み/行数超過・個人非出力を確認。実DB未実行。
+
+## 後続（診断結果に応じて別承認）
+- 有資格者への正の差額を既存immutable受領証とticket journalで一度だけ補正。最大5名ずつ。未精算や不整合があれば原因調査、正常な対象外残高は変更しない。対象/差額の再計算、確認、排他、再実行防止、無料枠内確保、履歴・残高整合性を維持。通常V30との競合を避けるため新アプリ配備と実移行の順序を明確にする。グローバル切替は全残差と対象外の厳密照合後。
+- 互換復旧候補 56e3f6e87de7834b2b3247b7eb5b9c1a0212f39f を実ビルド・独立評価し、配備対象・実行手順を証明する。移行後に旧V30そのままの切戻しは禁止。実付与、本番配備、復旧準備の対象外評価は別承認。
