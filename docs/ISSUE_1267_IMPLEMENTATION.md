@@ -19,3 +19,7 @@
 - V30互換復旧候補 `9723a9fc3ce31bd7e33bb6d6b5e8acddc0c982e1`（GitHub保存、ローカル検証tree 7c7c5934caea120d733b4bdd9591fe1143f4fd5d一致）（recovery/1267-v30-compatible）。旧V30から報酬・wallet・投影・検証照合7ファイルのみ変更。差額移行writerなし、一括付与/直接追加の新規API/UIなし。本番反映不可・独立評価/実ビルド/復旧承認別。
 - 同一の移行済架空SQLiteに復旧候補の実reward/wallet/admin履歴を接続：差額取消0、残高維持、3回式維持、旧grant子履歴の理由読出合格。復旧候補既存報酬回帰、live witness回帰合格。
 - 100人一括付与 8ms（架空ローカルSQLite）。歴史移行は50人累計の追加48名 260 SQL文/566ms、100人累計の追加50名 270 SQL文/578ms。各5名以下・部分障害/重複再実行0。実D1 rowsRead/消費量とは区別し、実行時の限定測定・既存無料枠判定を別承認で行うこと。
+
+### 12/28 00:08 JST以降のCI是正
+- 初回CIの既存Chromium fixture確認モーダル不足は修正、再CIはブラウザ工程を通過し5/6合格。残1件は既存配備照合SQLの32 KiB制約（32,902 bytes）。参加者・ビジター照合のscalar JSON抽出を同値の SQLite `->>` へ変更し、連結演算の括弧を明示。32,678 bytes、既存上限・検証項目を維持。Receipt management deployment、business stage、実HTTP/SQLiteの通常＋直接追加・監査照合の回帰成功。
+- 互換復旧候補も同じ照合修正に更新：`d539090c789115b54b65708bc4a4e14c1f604ebc`（tree `36c00b62ab5e978ac5feb34b67f34e7fa453fe66`）。前候補9723a9fc…を置換、配備禁止。復旧候補のreceipt管理照合も合格。
