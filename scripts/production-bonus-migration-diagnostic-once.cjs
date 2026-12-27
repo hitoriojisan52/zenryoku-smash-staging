@@ -14,6 +14,7 @@ const {verifyStandardDeploymentList}=require('./app-native-production-initializa
 const {collectQuota,verifyCombinedQuota}=require('./app-native-production-measured-quota.cjs');
 const {rateSample,requireFresh}=require('./app-native-production-registration-evidence.cjs');
 const {mutationRate,confirmBracket}=require('./app-native-production-normal-execution.cjs');
+const {sameNormalizedBindings}=require('./app-native-production-normal-deployment.cjs');
 const REPO='hitoriojisan52/zenryoku-smash-staging',OWNER='hitoriojisan52',OWNER_ID=357278270,REPO_ID=1459765623;
 const WORKFLOW='.github/workflows/production-bonus-migration-diagnostic-once.yml';
 const APPROVAL=8127112972,SOURCE_RUN=52088758577,SOURCE_REV='792a4d4684c682e149c1273c28d5c6773cd05359',VERSION_HASH='5dd1b5748738bd94fc0e89d2e5556ac4ea416cc0ce543835798d23e89bfcae98',DEPLOYMENT_HASH='774f3756c9160d7aa35590e20482fd92c8c96b98049c2367017f7f122ec01a5f',MAX_READ=stage.MAX_READ;
@@ -68,8 +69,22 @@ function verifyActive(deployments,expected={versionHash:VERSION_HASH,deploymentH
  return v;
 }
 function verifyVersion(v,id){
- const bindings=v?.resources?.bindings,one=(name,type,value,key='text')=>Array.isArray(bindings)&&bindings.filter(b=>b.name===name).length===1&&bindings.some(b=>b.name===name&&b.type===type&&b[key]===value);
- need(v?.id===id&&v.number===30&&one('APP_NATIVE_BFF_DB','d1',apac.database,'id')&&one('ZS_APP_PRODUCTION_REVISION','plain_text',SOURCE_REV)&&one('APP_NATIVE_BFF_ORIGIN','plain_text',spec.origin)&&one('APP_NATIVE_BFF_ENABLED','plain_text','true')&&one('APP_NATIVE_BUSINESS_ENABLED','plain_text','true')&&one('APP_NATIVE_PRACTICE_REWARDS_FROM','plain_text','2026-12-27T11:00:00.000Z')&&!bindings.some(b=>b.name==='APP_NATIVE_DB'||b.name.startsWith('ZS_APP_STAGE_')),'ACTIVE_VERSION_BINDINGS');
+ const bindings=v?.resources?.bindings;
+ need(v?.id===id&&v.number===30,'ACTIVE_VERSION_BINDINGS_ID');
+ need(Array.isArray(bindings)&&bindings.every(b=>b&&typeof b.name==='string')&&new Set(bindings.map(b=>b.name)).size===bindings.length,'ACTIVE_VERSION_BINDINGS_SHAPE');
+ // Reuse the V30 deployment verifier's strict provider normalization. The
+ // version endpoint may report id, database_id, or both agreeing; never
+ // accept a conflicting alias or a different/additional D1 database.
+ const dbs=bindings.filter(b=>b.type==='d1');
+ let exactDb=false;
+ try{exactDb=sameNormalizedBindings(dbs,[{name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database}]);}catch{}
+ need(exactDb,'ACTIVE_VERSION_BINDINGS_DB');
+ const one=(name,value)=>bindings.some(b=>b.name===name&&b.type==='plain_text'&&b.text===value);
+ need(one('ZS_APP_PRODUCTION_REVISION',SOURCE_REV),'ACTIVE_VERSION_BINDINGS_REVISION');
+ need(one('APP_NATIVE_BFF_ORIGIN',spec.origin),'ACTIVE_VERSION_BINDINGS_ORIGIN');
+ need(one('APP_NATIVE_BFF_ENABLED','true')&&one('APP_NATIVE_BUSINESS_ENABLED','true'),'ACTIVE_VERSION_BINDINGS_FLAGS');
+ need(one('APP_NATIVE_PRACTICE_REWARDS_FROM','2026-12-27T11:00:00.000Z'),'ACTIVE_VERSION_BINDINGS_REWARDS');
+ need(!bindings.some(b=>b.name==='APP_NATIVE_DB'||b.name.startsWith('ZS_APP_STAGE_')),'ACTIVE_VERSION_BINDINGS_ISOLATION');
 }
 async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}},expected){
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zone=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
