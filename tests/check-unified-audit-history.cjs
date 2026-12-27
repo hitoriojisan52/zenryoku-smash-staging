@@ -301,6 +301,17 @@ const {DatabaseSync}=require('node:sqlite');
  const proxy=run({...request,group:'attendance',before:null}).filter(x=>x.operation==='attendance.proxy').map(projectAuditV2);
  assert.equal(proxy.length,1);assert.equal(proxy[0].actor,'架空太郎');assert.equal(proxy[0].label,'参加者追加（代理回答）');assert(!JSON.stringify(proxy).includes('secret-hash'));
  assert.equal(run({...request,memberId:'MEM-2',group:'attendance',before:null}).filter(x=>x.operation==='attendance.proxy').length,0);
+ // #1267: actual filtered audit query includes the new route, with actor and
+ // target resolved through relational columns, never exposing private receipt data.
+ db.prepare('INSERT INTO visitor_requests VALUES(?,?)').run('VR-DIRECT-1267','架空ビジター');
+ insert.run('visitor.admin-add','MEM-1',at,'VR-DIRECT-1267',JSON.stringify({requestHash:'secret-direct-hash',response:{practiceId:'PR-1',participantId:'PERSON-1267',status:'approved',operationId:'secret-direct-op'}}));
+ const direct=run({...request,group:'visitor',before:null}).filter(x=>x.operation==='visitor.admin-add').map(projectAuditV2);
+ assert.equal(direct.length,1);assert.equal(direct[0].actor,'架空太郎');assert.equal(direct[0].label,'管理者ビジター追加');assert(direct[0].details.includes('対象：架空ビジター'));assert(!JSON.stringify(direct).includes('secret-direct'));
+ assert.equal(run({...request,memberId:'MEM-2',group:'visitor',before:null}).filter(x=>x.operation==='visitor.admin-add').length,0);
+ const bulkGrant=db.prepare('INSERT INTO app_smash_admin_operations VALUES(?,?,?,?,?)');
+ bulkGrant.run('MEM-1','grantAll',at,'{}',JSON.stringify({detail:{count:2,amount:3,total:6,token:'secret-grant'}}));
+ const bulk=run({...request,group:'smash',before:null}).filter(x=>x.operation==='grantAll').map(projectAuditV2);
+ assert.equal(bulk.length,1);assert.equal(bulk[0].label,'チケット全員一括付与');assert(bulk[0].details.includes('付与：2人 × 3枚（合計 6枚）'));assert(!JSON.stringify(bulk).includes('secret-grant'));
  console.log('unified audit candidate regression PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
@@ -431,6 +442,7 @@ const {DatabaseSync}=require('node:sqlite');
     "tournament/change",
     "tournament/list",
     "tournament/lookup",
+    "visitor/admin-add", // Admin direct registration commits visitor.admin-add audit atomically.
     "visitor/admin-list",
     "visitor/decide",
     "visitor/lookup",
@@ -444,7 +456,7 @@ const {DatabaseSync}=require('node:sqlite');
     "const matchWrites=new Set(['match/create','match/change','match/delete','match/restore','match/share','match/share/revoke'].map(x=>P+x));",
     "const memberWrites=new Set([P+'member/apply',...['decide','edit','role','withdraw'].map(a=>P+'member/manage/'+a)]);",
     "const mySmashWrites=new Set(['profile','draw','exchange','cancel','settle','admin/change','admin/lookup','managed/save','managed/lookup','mark'].map(p=>P+'my-smash/'+p));",
-    "const participationWrites=new Set(['parking/change','attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify'].map(x=>P+x));",
+    "const participationWrites=new Set(['parking/change','attendance/submit','participant/change','visitor/request','visitor/admin-add','visitor/decide','visitor/modify'].map(x=>P+x));",
     "const receiptManagementWrites=new Set([P+'receipt/manage-trash',P+'receipt/manage-reconcile']);"
   ],
   "entryWriteSets": [

@@ -1215,6 +1215,9 @@ const os=require('node:os');
  assert.equal(directRow.requested_by_member_id,directRow.reviewed_by_member_id);assert.equal(directAttendance.registered_by_member_id,directRow.requested_by_member_id);assert.equal(directAttendance.attending,1);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE participant_id=?').get(directV.participantId).n,0);
  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE target_id=? AND operation='visitor.request'").get(directV.requestId).n,0);
+ const directAudit=sql.prepare("SELECT operation,actor_member_id,target_id,result_json FROM operation_audit WHERE operation_id=?").get(directV.operationId);
+ assert.equal(directAudit.operation,'visitor.admin-add');assert.equal(directAudit.actor_member_id,directRow.requested_by_member_id);assert.equal(directAudit.target_id,directV.requestId);assert.deepEqual(JSON.parse(directAudit.result_json).response,directResult);
+
  assert.equal((await lookupVisitorChange({...adminCtx,body:{requestId:directV.requestId,operationId:directV.operationId,mode:'admin-add'}})).data.status,'committed');
  assert.equal(visitorNotices.length,directBefore);assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY rowid').all()),priorLedger);assert.equal(witness(),0);
  // Reuse the normal rejection path without a provider, retaining audit.
