@@ -72,7 +72,7 @@
  catch(e){if([400,401,403,404,409].includes(e?.status)&&['invalid_input','unauthorized','forbidden','forbidden_csrf','forbidden_origin','not_found','conflict'].includes(e?.code)){localStorage.removeItem(memberKey);throw e;}throw error('変更結果が不明です。再操作せず更新で確認してください。','D1_OPERATION_UNKNOWN',503);}}
  const participationKey='zs-participation-pending-v1';
  const readPaths=new Set(['attendance/mine','participant/list','visitor/practices','visitor/mine','visitor/admin-list']);
- const writePaths=new Set(['attendance/submit','participant/change','visitor/request','visitor/decide','visitor/modify']);
+ const writePaths=new Set(['attendance/submit','participant/change','visitor/request','visitor/admin-add','visitor/decide','visitor/modify']);
  function participationJournal(){
   const raw=localStorage.getItem(participationKey);if(raw===null)return null;
   try{const p=JSON.parse(raw);if(!writePaths.has(p.path)||!validOp(p.operationId)||typeof p.target!=='string'||!/^[A-Za-z0-9_-]{3,100}$/.test(p.target)||p.path==='participant/change'&&!validId(p.practiceId)||Object.keys(p).length!==(p.path==='participant/change'?4:3))throw Error();return p;}catch{throw unknown();}
@@ -361,7 +361,7 @@
   if(path==='/api/attendance/schedule'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('attendance/schedule',body);if(v?.readOnly!==true||!Array.isArray(v.schedules))throw error('日程の取得結果を確認できません。','D1_READ_INVALID',503);return v;}
   if(path==='/api/participant/view'){const a=await actor(false);if(!a.participationAvailable)throw error('利用権限がありません。','forbidden',403);const v=await request('participant/view',body);if(v?.readOnly!==true||!Array.isArray(v.practices)||!Array.isArray(v.participants))throw error('取得結果を確認できません。','D1_READ_INVALID',503);return v;}
   if(location.pathname==='/d1-app/liff/visitor.html'&&(!['/api/session','/api/visitor/practices','/api/visitor/mine','/api/visitor/request','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&['adminEdit','adminDelete'].includes(body?.action))))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
-  if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
+  if(location.pathname==='/d1-app/liff/visitor-admin.html'&&(!['/api/session','/api/visitor/admin-list','/api/visitor/admin-add','/api/visitor/decide','/api/visitor/modify'].includes(path)||(path==='/api/visitor/modify'&&body?.action!=='adminEdit')))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/schedule-master.html'&&!['/api/session','/api/schedule/list','/api/schedule/change','/api/schedule/delete-preview','/api/parking/list','/api/parking/change'].includes(path))throw error('この画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(location.pathname==='/d1-app/liff/match-view.html'&&!['/api/session','/api/match/practices','/api/match/get','/api/match/share'].includes(path))throw error('閲覧専用画面では利用できない操作です。','D1_UNSUPPORTED',403);
   if(['/api/participant/add-candidates','/api/participant/add'].includes(path))return proxyAttendance(path,body);

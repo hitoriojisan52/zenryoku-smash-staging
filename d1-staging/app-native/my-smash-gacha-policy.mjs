@@ -19,13 +19,13 @@ export function firstCardReward({programState,eligible,alreadyGranted}={}){
  if(![eligible,alreadyGranted].every(bool))err('invalid_state');
  return active&&eligible&&!alreadyGranted?5:0;
 }
-export function practiceReward({programState,programActiveAtEnd,eligibleAtEnd,ended,attending,paid,confirmed,category,priorEligiblePracticeCount}={}){
+export function practiceReward({programState,programActiveAtEnd,eligibleAtEnd,ended,attending,paid,confirmed,category,priorEligiblePracticeCount,bonusEvery=5}={}){
  const active=program(programState);
- if(![programActiveAtEnd,eligibleAtEnd,ended,attending,paid,confirmed].every(bool)||!['member','student','duty','shuttle'].includes(category)||!natural(priorEligiblePracticeCount)||priorEligiblePracticeCount===Number.MAX_SAFE_INTEGER)err('invalid_state');
+ if(![programActiveAtEnd,eligibleAtEnd,ended,attending,paid,confirmed].every(bool)||!['member','student','duty','shuttle'].includes(category)||![3,5].includes(bonusEvery)||!natural(priorEligiblePracticeCount)||priorEligiblePracticeCount===Number.MAX_SAFE_INTEGER)err('invalid_state');
  // No current card ON test: an event is judged at scheduled end, not at
  // subsequent settlement. Entire gacha pause is independent of earning.
  const earned=active&&programActiveAtEnd&&eligibleAtEnd&&ended&&attending&&paid&&confirmed;
- return {practice:earned?3:0,duty:earned&&category==='duty'?2:0,shuttle:earned&&category==='shuttle'?2:0,bonus:earned&&(priorEligiblePracticeCount+1)%5===0?3:0,counted:earned};
+ return {practice:earned?3:0,duty:earned&&category==='duty'?2:0,shuttle:earned&&category==='shuttle'?2:0,bonus:earned&&(priorEligiblePracticeCount+1)%bonusEvery===0?3:0,counted:earned};
 }
 export function visitorReward({programState,programActiveAtEnd,eligibleAtEnd,ended,attending,paid,confirmed,approved,ownerMatches,alreadyGrantedForPracticeVisitor}={}){
  const active=program(programState);

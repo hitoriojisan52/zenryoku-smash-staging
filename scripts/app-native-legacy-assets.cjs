@@ -830,6 +830,15 @@ function legacyAssets(root){
   if(start<0||end<start)throw Error('visitor shared dialog: '+id);
   return s.slice(start,end+9);
  };
+ // #1267 Direct visitor registration: same generated form classes and
+ // shared review transport for both integrated and standalone admin screens.
+ const directMarkup='<details id="visitorAdminAddSection" class="visitor-new-form-section"><summary>新しいビジターを追加</summary><form id="visitorAdminAddForm"><label for="visitorAdminAddPractice" class="dialog-label">参加希望日</label><select id="visitorAdminAddPractice" class="dialog-select" required></select><label for="visitorAdminAddName" class="dialog-label">お名前</label><input id="visitorAdminAddName" class="dialog-input" maxlength="60" required autocomplete="off"><label for="visitorAdminAddKana" class="dialog-label">氏名カナ（任意）</label><input id="visitorAdminAddKana" class="dialog-input" maxlength="100" autocomplete="off"><label for="visitorAdminAddMemo" class="dialog-label">備考（任意）</label><input id="visitorAdminAddMemo" class="dialog-input" maxlength="200"><p id="visitorAdminAddInviter"></p><div class="modal-actions"><button id="visitorAdminAddCancel" type="button" class="btn-outline">キャンセル</button><button id="visitorAdminAddSubmit" type="submit" class="btn-green">確認する</button></div></form></details>';
+ replaceAsset('live.html','<div id="visitorAdminCards" class="visitor-review-list" role="status" aria-live="polite"></div>','<div id="visitorAdminCards" class="visitor-review-list" role="status" aria-live="polite"></div>'+directMarkup);
+ const directDialog='<dialog id="visitorAdminAddConfirm" aria-labelledby="visitorAdminAddTitle" data-popup-kind="confirm"><h2 id="visitorAdminAddTitle">ビジター追加の確認</h2><p id="visitorAdminAddText"></p><div class="modal-actions"><button id="visitorAdminAddBack" type="button" class="btn-outline">キャンセル</button><button id="visitorAdminAddSave" type="button" class="btn-green">追加する</button></div></dialog>';
+ replaceAsset('live.html','<dialog id="visitorDecisionDialog"',directDialog+'<dialog id="visitorDecisionDialog"');
+ const directFunctions=fs.readFileSync(path.join(root,'d1-staging/app-native/visitor-admin-add-ui.js'),'utf8');
+ replaceAsset('visitor-approval.js',' function bind(){',directFunctions+'\n function bind(){\n  bindDirectAdd();');
+ replaceAsset('visitor-approval.js','adminRows=result.requests;renderAdmin();return adminRows;','adminRows=result.requests;renderAdmin();loadDirectAdd(result);return adminRows;');
  let visitorContent=dialogAsset('visitorDialog').replace(/^<dialog\b[^>]*>/,'').replace(/<\/dialog>$/,'').replace(/<h2 id="visitorDialogTitle">[\s\S]*?<\/h2>/,'');
  const visitorDialogs=['visitorConfirmDialog','visitorMineEditDialog','visitorMineDeleteDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
  // No admin DOM or bind handlers on the standalone page. Use exactly
@@ -839,6 +848,7 @@ function legacyAssets(root){
  if(adminStart<0||adminEnd<adminStart)throw Error('visitor shared bind contract');
  review=review.slice(0,adminStart)+review.slice(adminEnd);
  review=review.replace("  $('visitorAdminPractice').addEventListener('change',renderAdmin);\n",'').replace("   $('visitorAdminMenu').hidden=actor?.role!=='admin';",'');
+ review=review.replace(directFunctions,'').replace('  bindDirectAdd();\n','').replace('loadDirectAdd(result);','');
  assets['d1-visitor-review.js']=review;
  // #1259 parking presentation: shared source for both management routes; legacy untouched.
  replaceAsset('live.html','id="parkingRefresh" class="btn-outline"','id="parkingRefresh" class="btn-blue"');
@@ -873,7 +883,7 @@ function legacyAssets(root){
  const adminClose=/<div class="modal-actions">\s*<button\b[^>]*\bid="visitorAdminClose"[^>]*>[^<]*<\/button>\s*<\/div>/;
  if(!adminClose.test(adminContent))throw Error('visitor admin close contract');
  adminContent=adminContent.replace(adminClose,'');
- const adminDialogs=['visitorDecisionDialog','visitorMineEditDialog','visitorMineDeleteDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
+ const adminDialogs=['visitorAdminAddConfirm','visitorDecisionDialog','visitorMineEditDialog','visitorMineDeleteDialog','stageBusyDialog','stageErrorDialog'].map(dialogAsset).join('');
  const adminScripts=['date-format.js','d1-live-transport.js','stage-ui.js','d1-ui-interaction.js','d1-visitor-admin-review.js','d1-visitor-admin.js'];
  const adminTags=scriptTagsFor(adminScripts);
  assets['visitor-admin.html']='<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>全力☆スマッシュ ビジター管理</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="stage-ui.css"><link rel="stylesheet" href="registration.css"><link rel="stylesheet" href="d1-visitor.css"></head><body class="stage-ui visitor-page" data-liff-id=""><main id="visitorAdminDialog" class="visitor-shell"><header class="visitor-page-header"><h1>👤 ビジター管理</h1><button id="visitorAdminPageClose" type="button" class="btn-outline">✕ 閉じる</button></header><p id="visitorAdminPageStatus" class="stage-system-message stage-system-message--processing" role="status" aria-live="polite">審査情報を読み込んでいます…</p><p id="stageInlineError" class="stage-system-message stage-system-message--error" role="alert" hidden></p><section id="visitorAdminContent">'+adminContent+'</section><p id="visitorAdminClosed" hidden>画面を閉じました。LINEから開き直してください。</p></main>'+adminDialogs+'<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>'+adminTags+'</body></html>';
