@@ -1,14 +1,14 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2026-12-27 JST / 担当: Dot / 作業世代: #1267 GEN1
-本番 V30 ／ `792a4d4684c682e149c1273c28d5c6773cd05359` ／ [#83 自動稼働照合合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52088758577) ／ [実機受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)。F4 00:00 JST有効、初回00:15観測は既存予約で分離。production旧管理refは稼働根拠でない。今回のmain統合・検証配備・本番反映・実DB・差額実行・LINE実通信は禁止。
+確認日: 2026-12-28 JST / 担当: Dot / 作業世代: #1267 GEN2
+本番 V30 ／ `792a4d4684c682e149c1273c28d5c6773cd05359` ／ [#83 自動稼働照合合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52088758577) ／ [実機受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)。F4 00:00 JST有効、[初回Cron集計観測](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8123652108)済（個別補正件数未観測）。production旧管理refは稼働根拠でない。
 
 ## 未完了
-- [#1267 機能一括改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267)：本人12/27 23:39 JST実装開始承認、A1全員チケット、A2過去差額と3回ボーナス、A3管理者ビジター追加。隔離branchで架空試験・ドラフトPRまで。[実装・検証記録](ISSUE_1267_IMPLEMENTATION.md)。CI/独立レビューは別判定。過去分差額は別承認まで実行不可、配備のみで切替不可。
-- #1261/#1262：V29をV30が置換、CI/評価・本番・実機受入済み。Issue実状態 #1261 open、#1262 closed。旧V29停止、#80 NO-GO、#82期限切れは再利用しない。[最新受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)、[旧固定正本](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/792a4d4684c682e149c1273c28d5c6773cd05359/docs/ACTIVE_TASK.md)、[独立保全](https://docs.google.com/document/d/1F4b89iRj-RsGplZ8uFZdehoAB9K-NFaBqTCw89ZrPOE)。F4 12/28 00:15観測のみ、実読み取り診断/再配備禁止。
+- [#1267 機能一括改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267)：A1全員チケット、A2過去差額と3回ボーナス、A3管理者ビジター追加。PR #1268 CI6/6・独立評価0、main `e72a69b2923412c465cd8d76e5c05de298251af2` で[検証配備成功・照合](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8124778317)。A2旧5回維持。12/28 01:18 JST PO検証専用経路・独立レビュー1回・条件付き限定読取診断承認。[実装・検証記録](ISSUE_1267_IMPLEMENTATION.md)、[診断・実移行設計](ISSUE_1267_STAGE_BONUS_DIAGNOSTIC.md)。実差額付与、有効化、本番反映、LINE実通信未承認。3項目実機確認は移行後にまとめる。
+- #1261/#1262：V29をV30が置換、CI/評価・本番・実機受入済み。Issue実状態 #1261 open、#1262 closed。旧V29停止、#80 NO-GO、#82期限切れは再利用しない。[最新受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)、[旧固定正本](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/792a4d4684c682e149c1273c28d5c6773cd05359/docs/ACTIVE_TASK.md)、[独立保全](https://docs.google.com/document/d/1F4b89iRj-RsGplZ8uFZdehoAB9K-NFaBqTCw89ZrPOE)。F4 初回Cron集計観測済（個別件数未観測）、再実行・追加診断は別承認。
 - #797 保留、未統合成果は自動取り込みしない。#1172等の既存課題は各Issueから最新方針を照合する。
 - #958 未公開配備の既存記録・#959追加完了は旧索引参照。履歴を再実行しない。
-- 承認範囲: 実装・架空データの回帰試験・品質評価・是正・ドラフトPRまで。検証配備を起動するmain統合、検証配備、本番反映、実データ操作・LINE実通信は別承認。利用量は取得不能、厳格節約。重要な独立評価は必要時に利用枠の個別承認を得る。
+- 承認範囲: #1267 GEN2 の診断専用差分、CI、独立レビュー1回、条件付きmain統合と固定SELECT1回。実差額付与・3回式切替・実書込・本番反映・LINE実通信は別承認。利用量取得不能、厳格節約。
 
 ## 完了済み
 - #1259/#1201、PR #1260、2026-12-26 V28 検証・本番・実機受入合格、Issueクローズ。 [受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1259#issuecomment-8075274417)、[保全](https://docs.google.com/document/d/1eodnZWkmGc3CX_qA30Bg-hRcjCSrMVJOSDpJhuhMGTo)。個人由来カード過去名を保全しない（現行名のみ）、3導線のカレンダー・会計/監査保護維持。
