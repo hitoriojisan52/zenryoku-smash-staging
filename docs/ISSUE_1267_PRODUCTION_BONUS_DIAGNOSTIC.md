@@ -20,3 +20,8 @@
 - 本人許可 8128904687、run 52162774283 / diagnose 161299658035、offline/authorize 成功。固定 main 722cb03657e219fcdd85162e472a15b75cc3a7c8 で `PROD_BONUS_DIAG_ACTIVE_VERSION_BINDINGS` 停止。INTENT/RESULTなし、SELECT送信前、実D1読み取り・書込みなし。本番V30不変。旧run/permitの再利用・再実行禁止。
 - V30配備で使用する `sameNormalizedBindings` は D1 の `id` / `database_id` の同一値表現を厳密に正規化する。診断側は `id` に限定していた。応答値の実観測はないため、この表現差は原因候補（確定ではない）。既存正規化を再利用し、完全一致する単一D1、重複/矛盾/環境混入拒否、既存全ピン検証を維持する。エラーを非機密の照合項目別コードに分離。
 - 架空APIの別名表現・矛盾・追加D1・環境混入およびSELECT前停止、既存本番/検証診断試験合格。次はCI/独立評価、別の未編集owner permitと新runでのみ、改めて単回読み取りの承認を得る。実付与、配備、LINE通信、環境変更なし。
+
+### 2026-12-28 #5 環境分離誤判定の是正候補
+- #1272統合 main477b9deed542c87d06a95794d9f5f9862ac99033、本人許可8130007651、run52169219019/job161320291788。offline/authorize合格後 `PROD_BONUS_DIAG_ACTIVE_VERSION_BINDINGS_ISOLATION`、直前の版・DB・revision・origin・業務フラグ・補正境界の検査は通過、INTENT/RESULTなし、SELECT0、実DB未読・未書込。旧run/permit再使用禁止。
+- V30配備時の正本 `scripts/app-native-production-normal-package.cjs:publicBindingPlan` には歴史的名称の `ZS_APP_STAGE_MEMBER_ENABLED`、`ZS_APP_STAGE_DELETE_ENABLED`、`ZS_APP_STAGE_GUEST_ENABLED`、`ZS_APP_STAGE_RECEIPT_ENABLED` が正規のplain_text trueとして含まれる。現用版の識別子・配備ハッシュ固定は合格しており、全stage prefix拒否は正規設定を誤判定する設計だった。4件の名称・型・trueの集合完全一致を既存正規化で厳密要求し、その他stageフラグ/接続先、旧DB、架空専用、複数DB・重複を拒否。安全条件の無効化なし。実際の応答値は出力していない。
+- 前回の簡略化しすぎた架空version fixtureを、実production publicBindingPlanによる生成（架空入力）に置換。必須4件の欠落、false、別値、型違い、非許可stage設定・架空専用、既存のDB別名矛盾、単回・無料枠・REST・権限・結果不明拒否の試験。既存本番/検証診断回帰PASS。CI合格後の独立評価・追加許可・新規run以外には実行しない。本番配備、付与、LINE通信なし。

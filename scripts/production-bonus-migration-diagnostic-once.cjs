@@ -84,7 +84,13 @@ function verifyVersion(v,id){
  need(one('APP_NATIVE_BFF_ORIGIN',spec.origin),'ACTIVE_VERSION_BINDINGS_ORIGIN');
  need(one('APP_NATIVE_BFF_ENABLED','true')&&one('APP_NATIVE_BUSINESS_ENABLED','true'),'ACTIVE_VERSION_BINDINGS_FLAGS');
  need(one('APP_NATIVE_PRACTICE_REWARDS_FROM','2026-12-27T11:00:00.000Z'),'ACTIVE_VERSION_BINDINGS_REWARDS');
- need(!bindings.some(b=>b.name==='APP_NATIVE_DB'||b.name.startsWith('ZS_APP_STAGE_')),'ACTIVE_VERSION_BINDINGS_ISOLATION');
+ // Despite their historical names, these four feature switches are part
+ // of the approved production publicBindingPlan, not staging credentials.
+ // Require the exact canonical set (name, type, true), not a prefix allowance.
+ const retainedFlags=['ZS_APP_STAGE_MEMBER_ENABLED','ZS_APP_STAGE_DELETE_ENABLED','ZS_APP_STAGE_GUEST_ENABLED','ZS_APP_STAGE_RECEIPT_ENABLED'].map(name=>({name,type:'plain_text',text:'true'}));
+ let exactRetained=false;
+ try{exactRetained=sameNormalizedBindings(bindings.filter(b=>b.name.startsWith('ZS_APP_STAGE_')),retainedFlags);}catch{}
+ need(exactRetained&&!bindings.some(b=>b.name==='APP_NATIVE_DB'||b.name==='ZS_APP_NATIVE_SYNTHETIC_ONLY'),'ACTIVE_VERSION_BINDINGS_ISOLATION');
 }
 async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}},expected){
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zone=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
