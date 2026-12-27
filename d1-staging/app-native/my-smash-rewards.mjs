@@ -199,11 +199,17 @@ export async function applyPracticeBonusMigration({db,session:s,memberIds,permit
 export async function finishPracticeBonusMigration({db,session:s,permitRecord,auditHmacKey,now=new Date()}){
  if(!migrationSession(s)||typeof permitRecord!=='string'||!/^\d{1,30}$/.test(permitRecord))fail('invalid_input');
  const op=bonusV3GlobalId,instant=now.toISOString(),hash=await appNativeHashRequest(auditHmacKey,['practice-bonus-v3-finish',s.memberBinding,permitRecord]);
- const residual="SELECT member_id,"+migrationNet+" AS p,"+bonusNet+" AS b FROM app_smash_ticket_journal GROUP BY member_id";
- const safe="NOT EXISTS(SELECT 1 FROM ("+residual+") x WHERE p<0 OR p%3<>0 OR b<0 OR b%3<>0 OR b>(p/9)*3 OR ("+migrationEligible("x.member_id")+" AND b<>(p/9)*3))";
+ const residual="SELECT member_id,"+migrationNet+" AS p,"+bonusNet+" AS b,SUM(kind IN ('practice','practice_adjust','practice_bonus','practice_bonus_adjust')) AS n FROM app_smash_ticket_journal GROUP BY member_id";
+ const currentActive="EXISTS(SELECT 1 FROM members m WHERE m.member_id=x.member_id AND m.active=1)";
+ const eligibleNow="("+migrationEligible("x.member_id")+" OR "+bonusV3MemberSql("x.member_id")+")";
+ // Active excluded members keep their exact valid 5x residual, not an
+ // arbitrary underpayment. Snapshot only the nonzero residuals in the same
+ // immutable final receipt. Count fences further reward-journal changes.
+ const safe="NOT EXISTS(SELECT 1 FROM ("+residual+") x WHERE p<0 OR p%3<>0 OR b<0 OR b%3<>0 OR b>(p/9)*3 OR ("+eligibleNow+" AND b<>(p/9)*3) OR ("+currentActive+" AND NOT "+eligibleNow+" AND b<>(p/9)*3 AND b<>(p/15)*3))";
+ const excluded="(SELECT json_group_array(json_array(member_id,p,b,n)) FROM (SELECT x.* FROM ("+residual+") x WHERE "+currentActive+" AND NOT "+eligibleNow+" AND b<(p/9)*3 ORDER BY member_id))";
  const r=await migrationBatch(db,[migrationFence(db,s),migrationSetup(db),
-  migrationGuard(db,safe),
-  q(db,"INSERT INTO app_smash_admin_operations SELECT ?,?,?,'practiceBonusV3',?,'null',json_object('detail',json_object('permitRecord',?)),json_object('operationId',?,'action','practiceBonusV3','version',version+1,'bonusEvery',3) FROM app_smash_admin_control WHERE singleton_key='smash' AND NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?)",op,s.memberBinding,hash,instant,permitRecord,op,op),
+  migrationGuard(db,bonusV3GlobalSql+" OR "+safe),
+  q(db,"INSERT INTO app_smash_admin_operations SELECT ?,?,?,'practiceBonusV3',?,'null',json_object('detail',json_object('permitRecord',?,'excludedResiduals',json("+excluded+"))),json_object('operationId',?,'action','practiceBonusV3','version',version+1,'bonusEvery',3) FROM app_smash_admin_control WHERE singleton_key='smash' AND NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?)",op,s.memberBinding,hash,instant,permitRecord,op,op),
   q(db,"UPDATE app_smash_admin_control SET version=version+1 WHERE singleton_key='smash' AND changes()=1 AND EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=? AND json_extract(response_json,'$.version')=app_smash_admin_control.version+1)",op),
   migrationGuard(db,bonusV3GlobalSql+" AND EXISTS(SELECT 1 FROM app_smash_admin_operations a JOIN app_smash_admin_control c ON c.singleton_key='smash' AND c.version>=json_extract(a.response_json,'$.version') WHERE a.operation_id='SMASH-PRACTICE-BONUS-V3')")]);
  return {enabled:r.at(-1)?.[0]?.authorized===1};

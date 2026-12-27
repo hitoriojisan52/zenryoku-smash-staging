@@ -6,10 +6,11 @@ module.exports=async function(){
  const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');
  const {settleMySmashRewards,practiceRewardEventStatements,previewPracticeBonusMigration,applyPracticeBonusMigration,finishPracticeBonusMigration}=await import('../d1-staging/app-native/my-smash-rewards.mjs');
  const {practiceBonusDifference,practiceBonusEverySql}=await import('../d1-staging/app-native/my-smash-bonus-rule.mjs');
+ const {smashLiveWitnessSql}=require('../scripts/app-native-business-stage.cjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  const now=new Date('2026-12-27T10:00:00.000Z'),at=now.toISOString(),key='x'.repeat(64),sub='U'+'a'.repeat(32);
  try{
-  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
+  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql','d1-staging/app-native/my-smash-marks-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
   const member=(id,line,admin=0,enabled=1)=>{sql.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,?)").run(id,'架空'+id,line,admin);sql.prepare("INSERT INTO app_smash_profiles VALUES(?,'accepted',?,0,'架空','S01',1)").run(id,enabled);sql.prepare("INSERT INTO app_smash_eligibility_events VALUES(?,1,'2026-12-01T00:00:00.000Z',?)").run(id,enabled);};
   member('M-A',sub,1);member('M-B','U'+'b'.repeat(32));member('M-C','U'+'c'.repeat(32),0,0);
   sql.prepare("INSERT INTO app_developer_accounts VALUES('M-A',?,1,1)").run('a'.repeat(64));
@@ -18,6 +19,7 @@ module.exports=async function(){
   const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null,all:async()=>({success:true,results:sql.prepare(s).all(...v)})});return {...bind(),bind};},async batch(ss){statements+=ss.length;sql.exec('BEGIN IMMEDIATE');let results;try{results=ss.map(({s,v})=>{if(failSql&&s.startsWith('INSERT INTO app_smash_ticket_journal'))throw Error('fictional transaction fault');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}if(lost&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_admin_operations SELECT'))){lost=false;throw Error('fictional lost reply');}return results;}};
   const session={source:'liff',memberBinding:'M-A',sub};
   const ctx=body=>({db,session,body,auditHmacKey:key,now});
+  const bad=()=>sql.prepare(smashLiveWitnessSql(true)).get().bad;
   const balance=id=>sql.prepare('SELECT COALESCE(SUM(delta),0) n FROM app_smash_ticket_journal WHERE member_id=?').get(id).n;
   const count=()=>sql.prepare("SELECT COUNT(*) n FROM app_smash_ticket_journal WHERE kind='manual'").get().n;
   const prep=async(amount=5)=>{const {state,grantAll}=await readMySmashAdmin(ctx({}));return {operationId:randomUUID(),expectedVersion:state.version,action:'grantAll',amount,reason:'架空一括',token:grantAll.token};};
@@ -38,6 +40,7 @@ module.exports=async function(){
   v=await readMySmashAdmin(ctx({}));assert.equal(v.grantAll.count,100);b=await prep(1);
   const start=performance.now();const hundred=await changeMySmashAdmin(ctx(b));assert.equal(hundred.count,100);assert.equal(hundred.total,100);assert.equal(count(),102);
   console.log('#1267 grant 100 fictional recipients atomic SQLite ms='+Math.round(performance.now()-start));
+  assert.equal(bad(),0); // all child receipt versions must be JSON integers
   member('M-OVER','U'+'f'.repeat(32));v=await readMySmashAdmin(ctx({}));assert.equal(v.grantAll.count,101);assert.equal(v.grantAll.token,null);
   sql.exec("UPDATE app_smash_profiles SET owner_enabled=0");v=await readMySmashAdmin(ctx({}));assert.equal(v.grantAll.count,0);assert.equal(v.grantAll.token,null);
   sql.exec("UPDATE app_smash_profiles SET owner_enabled=1 WHERE member_id IN ('M-A','M-B')");
@@ -89,7 +92,51 @@ module.exports=async function(){
    assert.equal(total,ids.length);assert.ok(ids.every(id=>bonus(id)===3));
    console.log('#1267 historical migration fictional cumulative members='+(to+2)+' batch size<=5, new awards='+total+', statements='+(statements-beforeStatements)+', SQLite ms='+Math.round(performance.now()-t));
   }
+  // P2: reproduce all three present-day exclusions with genuine past 5x
+  // awards. The migration must preserve their balances and the complete
+  // deployment witness, while still rejecting unexplained missing awards.
+  member('M-D','U'+'d'.repeat(32));member('M-E','U'+'e'.repeat(32));
+  const cSession={source:'liff',memberBinding:'M-C',sub:'U'+'c'.repeat(32)};
+  sql.exec("UPDATE app_smash_profiles SET owner_enabled=1 WHERE member_id='M-C'; INSERT INTO app_smash_eligibility_events VALUES('M-C',2,'2026-12-01T00:00:00.001Z',1); INSERT INTO app_smash_eligibility_events VALUES('M-OVER',2,'2026-12-27T10:00:00.000Z',0)");
+  for(const [id,peer,n] of [['M-C','c',3],['M-D','d',8],['M-E','e',3]]){
+   for(let d=1;d<=n;d++)make(d,id);
+   await settleMySmashRewards({...ctx({}),session:{source:'liff',memberBinding:id,sub:'U'+peer.repeat(32)}});
+   assert.equal(bonus(id),Math.floor(n/5)*3);
+  }
+  sql.exec("UPDATE app_smash_profiles SET owner_enabled=0 WHERE member_id IN ('M-C','M-D'); UPDATE app_smash_profiles SET consent='withdrawn' WHERE member_id='M-D'; UPDATE app_smash_profiles SET developer_stopped=1 WHERE member_id='M-E'; INSERT INTO app_smash_eligibility_events VALUES('M-C',3,'2026-12-27T10:00:00.000Z',0),('M-D',2,'2026-12-27T10:00:00.000Z',0),('M-E',2,'2026-12-27T10:00:00.000Z',0)");
+  const excludedIds=['M-C','M-D','M-E'],excludedBalances=excludedIds.map(balance);
+  assert.equal((await applyPracticeBonusMigration({...mig,memberIds:excludedIds})).credited,0);
+  assert.equal(bad(),0);
+  // An excluded but underpaid old-rule account cannot be masked by cutover.
+  sql.exec('SAVEPOINT old_gap');
+  try{sql.prepare("INSERT INTO app_smash_ticket_journal VALUES('SYN-OLD-GAP','M-D','practice_bonus_adjust','SMASH-PRACTICE-BONUS',-3,?)").run(at);await assert.rejects(finishPracticeBonusMigration(mig),/result_unknown/);}finally{sql.exec('ROLLBACK TO old_gap; RELEASE old_gap');}
   assert.equal((await finishPracticeBonusMigration(mig)).enabled,true);assert.equal((await finishPracticeBonusMigration(mig)).enabled,true);
+  assert.deepEqual(excludedIds.map(balance),excludedBalances);assert.equal(bad(),0);
+  const marker=sql.prepare("SELECT after_json FROM app_smash_admin_operations WHERE operation_id='SMASH-PRACTICE-BONUS-V3'").get();
+  assert.deepEqual(JSON.parse(marker.after_json).detail.excludedResiduals,[['M-C',9,0,3],['M-D',24,3,9],['M-E',9,0,3]]);
+  // A malformed, missing or duplicated proof is not an acceptable global
+  // marker, even for an excluded member with the old correct balance.
+  for(const snapshot of [null,[['M-C',9,0,3],['M-C',9,0,3],['M-D',24,3,9],['M-E',9,0,3]],[['M-C',9,0,2],['M-D',24,3,9],['M-E',9,0,3]]]){
+   sql.exec('SAVEPOINT marker_tamper');
+   try{sql.exec('DROP TRIGGER tr_smash_admin_operations_update');const malformed=JSON.parse(marker.after_json);malformed.detail.excludedResiduals=snapshot;sql.prepare("UPDATE app_smash_admin_operations SET after_json=? WHERE operation_id='SMASH-PRACTICE-BONUS-V3'").run(JSON.stringify(malformed));let result;try{result=bad();}catch{result=1;}assert.ok(result>0);}
+   finally{sql.exec('ROLLBACK TO marker_tamper; RELEASE marker_tamper');}
+   assert.equal(bad(),0);
+  }
+  // Mutation (including fake zero-net entries) must not match the immutable
+  // snapshot. An eligible shortfall and any overcredit still fail closed.
+  const corrupt=(member,kind,delta,source)=>sql.prepare("INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?,?,?)").run('SYN-CORRUPT-'+kind,member,kind,source,delta,at);
+  for(const tamper of [
+   ()=>{corrupt('M-C','practice_adjust',3,'PR-SYN-1');sql.prepare("INSERT INTO app_smash_ticket_journal VALUES(?,?,?,?,?,?)").run('SYN-CORRUPT-SECOND','M-C','practice_adjust','PR-SYN-1',-3,at);},
+   ()=>corrupt('M-A','practice_bonus_adjust',-3,'SMASH-PRACTICE-BONUS'),
+   ()=>corrupt('M-E','practice_bonus_adjust',6,'SMASH-PRACTICE-BONUS')
+  ]){sql.exec('SAVEPOINT tamper');try{tamper();assert.ok(bad()>0);}finally{sql.exec('ROLLBACK TO tamper; RELEASE tamper');}assert.equal(bad(),0);}
+  // Re-enabling after cutover is legitimate: unchanged snapshot remains
+  // verifiable until normal member settlement catches up with no duplicate.
+  sql.exec("UPDATE app_smash_profiles SET owner_enabled=1 WHERE member_id='M-C'; INSERT INTO app_smash_eligibility_events VALUES('M-C',4,'2026-12-27T10:00:00.001Z',1)");
+  assert.equal(bad(),0);assert.equal((await finishPracticeBonusMigration(mig)).enabled,true);
+  assert.equal((await settleMySmashRewards({...ctx({}),session:cSession})).journalEntries,1);
+  assert.equal(bonus('M-C'),3);assert.equal(bad(),0);assert.equal((await settleMySmashRewards({...ctx({}),session:cSession})).journalEntries,0);
+  console.log('#1267 P2: genuine excluded residual snapshots, no grant on migration, live witness, re-enable settlement and tamper rejection PASS');
   assert.equal((await settleMySmashRewards({...ctx({}),session:bSession})).journalEntries,0);
   // Legitimate correction across a three-practice boundary must decrease
   // the bonus; subsequent genuine re-confirmation awards it once.
@@ -113,6 +160,7 @@ module.exports=async function(){
    assert.equal((await recoveryAdmin.readMySmashAdminInventory(ctx({mode:'history',target:'M-B',offset:0}))).rows.find(x=>x.kind==='manual').reason,'架空一括');
    assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_smash_ticket_journal').get().n,beforeRows);
    assert.equal(recoveryRewards.applyPracticeBonusMigration,undefined);
+   const recoveryWitness=require(path.resolve(process.env.ZS_1267_RECOVERY_ROOT,'scripts/app-native-business-stage.cjs')).smashLiveWitnessSql;assert.equal(sql.prepare(recoveryWitness(true)).get().bad,0);
    console.log('#1267 V30 compatibility recovery isolated source: 3x rule persists, no negative clawback, legacy grant history readable, migration writer absent PASS');
   }
   console.log('#1267 B01-B05: exact old-vs-new boundaries, current gate, source proof, interrupted batches, no duplicate, durable 3x receipts and no clawback, final zero PASS; SQL statements='+statements);
