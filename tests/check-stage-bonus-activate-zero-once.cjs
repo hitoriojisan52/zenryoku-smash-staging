@@ -1,0 +1,47 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
+const {plan,resultSummary,readScope,run,REPO,OWNER,OWNER_ID,REPO_ID,PARENT,TITLE,FILE,ACTOR,OP,APPROVAL,MAX_READ,MAX_WRITE}=require('../scripts/stage-bonus-activate-zero-once.cjs');
+const {guardedSql,classify}=require('../scripts/stage-bonus-migration-diagnostic-once.cjs');
+const {smashLiveWitnessSql}=require('../scripts/app-native-business-stage.cjs');
+const {practiceBonusEverySql}=require('../d1-staging/app-native/my-smash-bonus-rule.mjs');
+const at='2026-12-27T17:30:00.000Z',now=new Date(at),hash='a'.repeat(64),runId='123456789';
+function fixture(){
+ const d=new DatabaseSync(':memory:');d.exec('PRAGMA foreign_keys=ON');
+ for(const file of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql','d1-staging/app-native/my-smash-marks-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql'])d.exec(fs.readFileSync(path.resolve(__dirname,'..',file),'utf8'));
+ d.exec("CREATE TABLE zs_app_business_stage_guard(marker,auth_only); INSERT INTO zs_app_business_stage_guard VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1); UPDATE app_smash_ticket_program SET state='active'; UPDATE app_smash_program_epoch SET activated_at='2026-12-01T00:00:00.000Z'; UPDATE app_smash_publication SET scope='all'; INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-1','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
+ for(let i=1;i<=14;i++){const id='M-'+i;d.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,?)").run(id,'secret-'+id,'U'+i.toString(16).padStart(32,'0'),i===1?1:0);d.prepare("INSERT INTO app_smash_profiles VALUES(?,'accepted',1,0,'secret-card','S01',1)").run(id);d.prepare("INSERT INTO app_smash_eligibility_events VALUES(?,1,'2026-12-01T00:00:00.000Z',1)").run(id);}
+ for(let i=1;i<=6;i++)d.prepare("INSERT INTO app_smash_ticket_journal VALUES(?,?,'practice','PR-SYN',3,?)").run('SYN-OLD-'+i,'OLD-'+i,at);
+ return d;
+}
+const snapshot=d=>JSON.stringify({journal:d.prepare('SELECT * FROM app_smash_ticket_journal ORDER BY member_id,operation_id,kind').all(),control:d.prepare('SELECT * FROM app_smash_admin_control').all(),operations:d.prepare('SELECT * FROM app_smash_admin_operations').all(),members:d.prepare('SELECT * FROM members ORDER BY member_id').all()});
+const batch=plan({at,requestHash:hash,runId});
+function execute(d,stmts=batch,breakAt=-1){d.exec('BEGIN IMMEDIATE');try{const result=stmts.map(({sql,params},i)=>{if(i===breakAt)throw Error('SYNTHETIC_FAILURE');const s=d.prepare(sql);if(s.columns().length)return {success:true,results:s.all(...params),meta:{rows_read:10,rows_written:0}};const r=s.run(...params);return {success:true,results:[],meta:{rows_read:2,rows_written:r.changes+1}};});d.exec('COMMIT');return result;}catch(e){d.exec('ROLLBACK');throw e;}}
+(async()=>{
+ let d=fixture();assert.equal(d.prepare(smashLiveWitnessSql(true)).get().bad,0);
+ const initial=snapshot(d),diag=classify(d.prepare(guardedSql()).get(at));assert.deepEqual(diag,{ready:1,eligible:14,excluded:0,inactiveHistory:6,blocked:0,pending:0,zero:14,eligibleBlocked:0,excludedResidual:0,tickets:0,maxDelta:0});
+ const result=execute(d),s=resultSummary(result);assert.equal(s.bonusEvery,3);assert.equal(s.tickets,0);assert.equal(s.businessWrites,2);assert.equal(s.version,2);
+ const before=JSON.parse(initial),after=JSON.parse(snapshot(d));assert.deepEqual(after.journal,before.journal);assert.deepEqual(after.members,before.members);assert.equal(after.operations.length,1);assert.equal(after.operations[0].actor_member_id,ACTOR);assert.equal(after.control[0].version,2);assert.equal(JSON.parse(after.operations[0].after_json).detail.permitRecord,APPROVAL);
+ assert.equal(d.prepare(smashLiveWitnessSql(true)).get().bad,0);
+ assert.equal(d.prepare("SELECT COUNT(*) n FROM members WHERE "+practiceBonusEverySql('member_id')+"=3").get().n,14);
+ const done=snapshot(d);assert.throws(()=>execute(d));assert.equal(snapshot(d),done);d.close();
+ // Any partial attempt or mismatch rolls back both writes. No separate
+ // pre-read can cause a race; each attempt has the original guard.
+ for(const i of [1,2,3,4,5]){d=fixture();const before=snapshot(d);assert.throws(()=>execute(d,batch,i));assert.equal(snapshot(d),before);d.close();}
+ for(const sql of ["UPDATE members SET active=0 WHERE member_id='M-1'","UPDATE app_smash_profiles SET owner_enabled=0 WHERE member_id='M-2'","UPDATE app_smash_admin_control SET version=2","CREATE TABLE zs_app_native_integration_guard(marker)","UPDATE zs_app_business_stage_guard SET auth_only=0","UPDATE app_smash_ticket_program SET state='retired'","INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES('"+ACTOR+"','secret','Uffffffffffffffffffffffffffffffff',0,0)"]){d=fixture();d.exec(sql);const before=snapshot(d);assert.throws(()=>execute(d));assert.equal(snapshot(d),before);d.close();}
+ d=fixture();d.prepare("INSERT INTO app_smash_ticket_journal VALUES('INVALID','M-1','practice_adjust','PR-SYN',9,?)").run(at);const changed=snapshot(d);assert.throws(()=>execute(d));assert.equal(snapshot(d),changed);d.close();
+ // Strict metadata, cardinalities, actor and attempt; errors/unknown reply
+ // must never reissue a mutation.
+ const sha='b'.repeat(40),id='00000000-0000-0000-0000-000000000001',env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:REPO,GITHUB_REPOSITORY_ID:REPO_ID,GITHUB_ACTOR:OWNER,GITHUB_ACTOR_ID:OWNER_ID,GITHUB_TRIGGERING_ACTOR:OWNER,GITHUB_JOB:'activate-zero-once',GITHUB_WORKFLOW_REF:REPO+'/'+FILE+'@refs/heads/main',GITHUB_WORKFLOW_SHA:sha,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:sha,GITHUB_RUN_ID:runId,ZS_APP_STAGE_ACCOUNT_ID:'b'.repeat(32),ZS_APP_STAGE_DB_ID:id,ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'q'.repeat(32),ZS_APP_STAGE_KEY_SEED:'s'.repeat(64),ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ORIGIN:'https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev'};
+ const event={repository:{full_name:REPO,id:Number(REPO_ID)},sender:{login:OWNER,id:Number(OWNER_ID)},ref:env.GITHUB_REF,before:PARENT,after:sha,head_commit:{message:TITLE}};
+ for(const e of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_ACTOR:'other'},{...env,GITHUB_TRIGGERING_ACTOR:'other'},{...env,GITHUB_WORKFLOW_SHA:'c'.repeat(40)},{...env,ZS_APP_STAGE_ORIGIN:'https://wrong.example'}])assert.throws(()=>readScope(e,event));
+ assert.throws(()=>readScope(env,{...event,sender:{login:'other',id:Number(OWNER_ID)}}));assert.throws(()=>readScope(env,{...event,head_commit:{message:TITLE+' retry'}}));
+ const calls=[],logs=[],json=r=>({ok:true,redirected:false,json:async()=>({success:true,result:r})});
+ let wrongBinding=false,unknown=false,overRead=false,badMeta=false,gotQuota=false;
+ const fetcher=async(url,o)=>{calls.push(o.method+':'+url.split('/').at(-1));if(url.endsWith('/settings'))return json({bindings:[{name:'APP_NATIVE_BFF_DB',type:'d1',id:wrongBinding?'other':id}]});
+  if(url.endsWith('/query')){assert(gotQuota);const req=JSON.parse(o.body);assert.equal(req.batch.length,6);assert(req.batch[0].sql.includes('eligible=14')&&req.batch[0].sql.includes('tickets=0'));if(unknown)throw Error('secret error');const st=structuredClone(result);if(overRead)st[0].meta.rows_read=MAX_READ+1;if(badMeta)st[0].meta.rows_written=MAX_WRITE+1;return json(st);}
+  return json({name:'zenryoku-smash-app-native-business-stage-d1',uuid:id});};
+ const common={env,event,fetcher,checkMain:()=>{},quota:async()=>{gotQuota=true;return {day:at.slice(0,10),withinReserve:true,rowsRead:10000,rowsWritten:0};},report:x=>logs.push(x),clock:()=>now};
+ const summary=await run(common);assert.equal(summary.bonusEvery,3);assert.equal(summary.tickets,0);assert.equal(calls.filter(x=>x.startsWith('POST')).length,1);assert(logs.at(-1).startsWith('ZS_STAGE_BONUS_ZERO_RESULT '));assert(!logs.join('').includes('secret')&&!logs.join('').includes(ACTOR));
+ for(const mode of ['quota','binding','unknown','read','meta']){calls.length=0;logs.length=0;gotQuota=false;wrongBinding=mode==='binding';unknown=mode==='unknown';overRead=mode==='read';badMeta=mode==='meta';await assert.rejects(run({...common,...(mode==='quota'?{quota:async()=>({day:at.slice(0,10),withinReserve:true,rowsRead:3200000,rowsWritten:0})}:{})}));assert.equal(calls.filter(x=>x.startsWith('POST')).length,['quota','binding'].includes(mode)?0:1);assert(!logs.some(x=>x.startsWith('ZS_STAGE_BONUS_ZERO_RESULT')));}
+ console.log('PASS #1267 zero-only stage activation: exact aggregate, system receipt/version 2 writes, journal and members unchanged, live witness/3x, rollback/replay, owner/target/quota/non-retry');
+})().catch(e=>{console.error(e);process.exitCode=1;});
