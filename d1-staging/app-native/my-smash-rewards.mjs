@@ -2,6 +2,8 @@
  * entries stay immutable. Open accounts retain prior awards; a confirmed
  * replacement or completed, audited schedule deletion is required to correct.
  * The caller supplies the session/publication-fenced D1 adapter. */
+import {practiceBonusEverySql,bonusV3GlobalSql,bonusV3MemberSql,bonusV3GlobalId,bonusV3MemberPrefix} from './my-smash-bonus-rule.mjs';
+import {appNativeHashRequest} from './schedule-add.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -26,7 +28,7 @@ const cte="WITH params(member_id,at_raw) AS (VALUES(?,?)), "+
  "selected AS (SELECT * FROM diff ORDER BY CASE WHEN delta<0 THEN 0 ELSE 1 END,practice_id,source_id,kind LIMIT 40) ";
 const unknown="EXISTS(SELECT 1 FROM states WHERE state='unknown')";
 const bonusNet="COALESCE(SUM(CASE WHEN kind IN ('practice_bonus','practice_bonus_adjust') THEN delta ELSE 0 END),0)";
-const bonusDiff="(SELECT ("+mySmashEligibleCountSql+"/5)*3-"+bonusNet+" FROM app_smash_ticket_journal WHERE member_id="+id+")";
+const bonusDiff="(SELECT ("+mySmashEligibleCountSql+"/"+practiceBonusEverySql(id)+")*3-"+bonusNet+" FROM app_smash_ticket_journal WHERE member_id="+id+")";
 const insertRewards=cte+"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT ?||':'||source_id,"+id+",CASE WHEN entries=0 THEN kind ELSE kind||'_adjust' END,source_id,delta,"+at+" FROM selected WHERE NOT "+unknown;
 const insertBonus="WITH params(member_id,at_raw) AS (VALUES(?,?)), difference AS (SELECT "+bonusDiff+" AS delta) INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT ?,"+id+",CASE WHEN EXISTS(SELECT 1 FROM app_smash_ticket_journal WHERE member_id="+id+" AND kind IN ('practice_bonus','practice_bonus_adjust')) THEN 'practice_bonus_adjust' ELSE 'practice_bonus' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM difference WHERE delta<>0 AND "+active;
 const unsettled=cte+"SELECT CASE WHEN "+unknown+" THEN 2 WHEN "+active+" AND (EXISTS(SELECT 1 FROM diff) OR "+bonusDiff+"<>0) THEN 1 ELSE 0 END AS pending";
@@ -68,7 +70,7 @@ const positiveDeferredBonus="delta>0 AND "+active+" AND EXISTS(SELECT 1 FROM mem
 const eventInsert=eventCte+"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||source_id,member_id,CASE WHEN entries=0 THEN kind ELSE kind||'_adjust' END,source_id,delta,"+at+" FROM diff WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferred+") OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=diff.member_id AND m.active=1)))))";
 const eventBonusCte=
  "affected AS (SELECT DISTINCT member_id FROM app_smash_ticket_journal WHERE kind IN ("+kinds+") AND (CASE WHEN kind IN ('visitor','visitor_adjust') THEN CASE WHEN json_valid(source_id) THEN json_extract(source_id,'$[0]') ELSE NULL END ELSE source_id END)="+ep+"), "+
- "totals AS (SELECT j.member_id,("+mySmashEligibleCountSql+"/5)*3-"+bonusNet+" AS delta,COALESCE(SUM(kind IN ('practice_bonus','practice_bonus_adjust')),0) AS entries FROM app_smash_ticket_journal j JOIN affected a USING(member_id) GROUP BY j.member_id) ";
+ "totals AS (SELECT j.member_id,("+mySmashEligibleCountSql+"/"+practiceBonusEverySql("j.member_id")+")*3-"+bonusNet+" AS delta,COALESCE(SUM(kind IN ('practice_bonus','practice_bonus_adjust')),0) AS entries FROM app_smash_ticket_journal j JOIN affected a USING(member_id) GROUP BY j.member_id) ";
 const eventBonus=eventParams+eventBonusCte+
  "INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||'BONUS',member_id,CASE WHEN entries=0 THEN 'practice_bonus' ELSE 'practice_bonus_adjust' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM totals WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferredBonus+" AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=totals.member_id AND j.operation_id="+eventOp+"||'BONUS')) OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)))))";
 export function practiceRewardEventStatements(db,{practiceId,at:instant,operationId,mode}){
@@ -143,4 +145,66 @@ export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,
   if(changes+bonusChanges===0)already++;else settled++;
  }
  return {checked:found.results.length,settled,already,missingProof};
+}
+
+// #1267 historical migration candidate. Not registered in BFF, cron, or any
+// production workflow. Only a separately approved, bounded execution runner
+// may call these functions after target/quota/lease/permit validation.
+// The existing program/start and source proofs remain effective.
+const migrationEligible=member=>"EXISTS(SELECT 1 FROM members m JOIN app_smash_profiles p USING(member_id) WHERE m.member_id="+member+" AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0)";
+const migrationAuthority="EXISTS(SELECT 1 FROM members m JOIN app_developer_accounts d USING(member_id) WHERE m.member_id=? AND m.line_user_id=? AND m.active=1 AND m.is_admin=1 AND d.elevated=1 AND d.phrase_hash IS NOT NULL)";
+const migrationGuard=(db,sql,...params)=>q(db,"SELECT CASE WHEN ("+sql+") THEN 1 ELSE json_extract('SMASH_BONUS_MIGRATION_GUARD','$.ok') END AS authorized",...params);
+const migrationNet="COALESCE(SUM(CASE WHEN kind IN ('practice','practice_adjust') THEN delta ELSE 0 END),0)";
+// For a current confirmed source require the same exact confirmation
+// receipt used by the existing daily reward path; deleted sources already
+// require the complete immutable archive in cte.states.
+const migrationUnproved="EXISTS(SELECT 1 FROM states s JOIN practices p ON p.practice_id=s.practice_id JOIN ledger_rows l ON "+anchor+" WHERE s.state='final' AND (SELECT COUNT(*) FROM operation_audit o WHERE "+receiptMatch+")<>1)";
+const migrationCte=cte+", net AS (SELECT "+migrationNet+" AS p,"+bonusNet+" AS b FROM app_smash_ticket_journal WHERE member_id="+id+"), candidate AS (SELECT p,b,(p/9)*3-b AS delta,CASE WHEN p<0 OR p%3<>0 OR b<0 OR b%3<>0 OR b>(p/9)*3 OR "+unknown+" OR "+migrationUnproved+" OR EXISTS(SELECT 1 FROM diff) THEN 1 ELSE 0 END AS blocked FROM net) ";
+const migrationPreview=migrationCte+"SELECT p,b,delta,CASE WHEN NOT "+active+" OR NOT "+migrationEligible(id)+" THEN 'excluded' WHEN blocked=1 THEN 'blocked' WHEN "+practiceBonusEverySql(id)+"=3 THEN 'current' WHEN delta>0 THEN 'pending' ELSE 'zero' END AS state FROM candidate";
+const migrationIdsOk=ids=>Array.isArray(ids)&&ids.length>=1&&ids.length<=5&&new Set(ids).size===ids.length&&ids.every(x=>typeof x==='string'&&/^[A-Za-z0-9_-]{3,100}$/.test(x));
+const migrationSession=s=>s?.source==='liff'&&typeof s.memberBinding==='string'&&/^U[0-9a-f]{32}$/i.test(s.sub||'');
+const migrationFence=(db,s)=>migrationGuard(db,migrationAuthority,s.memberBinding,s.sub);
+const migrationSetup=db=>migrationGuard(db,"EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) AND "+active);
+async function migrationBatch(db,statements){let r;try{r=await db.batch(statements);}catch{fail('result_unknown');}if(!Array.isArray(r)||r.length!==statements.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)||x.results.some(y=>Object.hasOwn(y,'authorized')&&y.authorized!==1)))fail('result_unknown');return r.map(x=>x.results);}
+export async function previewPracticeBonusMigration({db,session:s,after='',now=new Date()}){
+ if(!migrationSession(s)||typeof after!=='string'||after.length>100)fail('invalid_input');
+ const [,candidates]=await migrationBatch(db,[migrationFence(db,s),q(db,"SELECT m.member_id FROM members m JOIN app_smash_profiles p USING(member_id) WHERE m.member_id>? AND m.active=1 AND p.consent='accepted' AND p.owner_enabled=1 AND p.developer_stopped=0 ORDER BY m.member_id LIMIT 6",after)]);
+ const ids=candidates.slice(0,5).map(x=>x.member_id);
+ if(!ids.length)return {members:[],next:null};
+ if(!migrationIdsOk(ids))fail('unavailable');
+ const [, ...results]=await migrationBatch(db,[migrationFence(db,s),...ids.map(member=>q(db,migrationPreview,member,now.toISOString()))]);
+ return {members:ids.map((member,i)=>({memberId:member,...results[i][0]})),next:candidates.length===6?ids.at(-1):null};
+}
+export async function applyPracticeBonusMigration({db,session:s,memberIds,permitRecord,auditHmacKey,now=new Date()}){
+ if(!migrationSession(s)||!migrationIdsOk(memberIds)||typeof permitRecord!=='string'||!/^\d{1,30}$/.test(permitRecord))fail('invalid_input');
+ const instant=now.toISOString(),statements=[migrationFence(db,s),migrationSetup(db)];
+ for(const member of memberIds){
+  const op=bonusV3MemberPrefix+member,hash=await appNativeHashRequest(auditHmacKey,['practice-bonus-v3-member',s.memberBinding,member,permitRecord]);
+  // Qualification/current state, source consistency and positive-only
+  // residual are evaluated inside the same D1 transaction as the credit.
+  statements.push(q(db,migrationCte+"SELECT CASE WHEN NOT "+migrationEligible(id)+" OR "+practiceBonusEverySql(id)+"=3 OR (SELECT blocked=0 FROM candidate) THEN 1 ELSE json_extract('SMASH_BONUS_SOURCE_INVALID','$.ok') END AS authorized",member,instant));
+  statements.push(q(db,migrationCte+"INSERT INTO app_smash_admin_operations SELECT ?,?,?,'practiceBonusV3Member',?,json_object('practiceNet',p,'bonusNet',b),json_object('detail',json_object('memberId',"+id+",'amount',delta,'permitRecord',?)),json_object('operationId',?,'action','practiceBonusV3Member','version',a.version+1,'bonusEvery',3,'amount',delta) FROM candidate CROSS JOIN app_smash_admin_control a WHERE a.singleton_key='smash' AND blocked=0 AND delta>0 AND "+migrationEligible(id)+" AND NOT "+bonusV3GlobalSql+" AND NOT "+bonusV3MemberSql(id)+" AND NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?)",member,instant,op,s.memberBinding,hash,instant,permitRecord,op,op));
+  statements.push(q(db,"INSERT INTO app_smash_ticket_journal SELECT ?,?,'practice_bonus_adjust','SMASH-PRACTICE-BONUS',json_extract(after_json,'$.detail.amount'),? FROM app_smash_admin_operations WHERE operation_id=? AND kind='practiceBonusV3Member' AND changes()=1",op,member,instant,op));
+  statements.push(q(db,"UPDATE app_smash_admin_control SET version=version+1 WHERE singleton_key='smash' AND changes()=1 AND EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=? AND json_extract(response_json,'$.version')=app_smash_admin_control.version+1)",op));
+  statements.push(q(db,"SELECT changes() AS credited,CASE WHEN NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?) OR EXISTS(SELECT 1 FROM app_smash_admin_operations a JOIN app_smash_ticket_journal j ON j.operation_id=a.operation_id AND j.member_id=? AND j.kind='practice_bonus_adjust' AND j.source_id='SMASH-PRACTICE-BONUS' AND j.delta=json_extract(a.after_json,'$.detail.amount') JOIN app_smash_admin_control c ON c.singleton_key='smash' AND c.version>=json_extract(a.response_json,'$.version') WHERE a.operation_id=? AND a.kind='practiceBonusV3Member' AND json_extract(a.after_json,'$.detail.memberId')=j.member_id AND j.delta>0 AND j.at_raw=a.at_raw) THEN 1 ELSE json_extract('SMASH_BONUS_RECEIPT_INVALID','$.ok') END AS authorized",op,member,op));
+ }
+ const r=await migrationBatch(db,statements);
+ const credited=memberIds.reduce((n,_,i)=>{const c=r[2+i*5+4]?.[0]?.credited;if(![0,1].includes(c))fail('result_unknown');return n+c;},0);
+ return {checked:memberIds.length,credited};
+}
+// Final activation is separate from per-member batches and refuses unresolved
+// active eligible residuals and invalid net across all historical journals.
+// No credit is issued here. Do not invoke until the approved runner has
+// completed the bounded source-proof inspections and all authorized batches.
+export async function finishPracticeBonusMigration({db,session:s,permitRecord,auditHmacKey,now=new Date()}){
+ if(!migrationSession(s)||typeof permitRecord!=='string'||!/^\d{1,30}$/.test(permitRecord))fail('invalid_input');
+ const op=bonusV3GlobalId,instant=now.toISOString(),hash=await appNativeHashRequest(auditHmacKey,['practice-bonus-v3-finish',s.memberBinding,permitRecord]);
+ const residual="SELECT member_id,"+migrationNet+" AS p,"+bonusNet+" AS b FROM app_smash_ticket_journal GROUP BY member_id";
+ const safe="NOT EXISTS(SELECT 1 FROM ("+residual+") x WHERE p<0 OR p%3<>0 OR b<0 OR b%3<>0 OR b>(p/9)*3 OR ("+migrationEligible("x.member_id")+" AND b<>(p/9)*3))";
+ const r=await migrationBatch(db,[migrationFence(db,s),migrationSetup(db),
+  migrationGuard(db,safe),
+  q(db,"INSERT INTO app_smash_admin_operations SELECT ?,?,?,'practiceBonusV3',?,'null',json_object('detail',json_object('permitRecord',?)),json_object('operationId',?,'action','practiceBonusV3','version',version+1,'bonusEvery',3) FROM app_smash_admin_control WHERE singleton_key='smash' AND NOT EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=?)",op,s.memberBinding,hash,instant,permitRecord,op,op),
+  q(db,"UPDATE app_smash_admin_control SET version=version+1 WHERE singleton_key='smash' AND changes()=1 AND EXISTS(SELECT 1 FROM app_smash_admin_operations WHERE operation_id=? AND json_extract(response_json,'$.version')=app_smash_admin_control.version+1)",op),
+  migrationGuard(db,bonusV3GlobalSql+" AND EXISTS(SELECT 1 FROM app_smash_admin_operations a JOIN app_smash_admin_control c ON c.singleton_key='smash' AND c.version>=json_extract(a.response_json,'$.version') WHERE a.operation_id='SMASH-PRACTICE-BONUS-V3')")]);
+ return {enabled:r.at(-1)?.[0]?.authorized===1};
 }

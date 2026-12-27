@@ -7,7 +7,7 @@
  function invalidate(){ready=false;$('visitorAdminCards').replaceChildren();$('visitorAdminPractice').disabled=true;}
  async function call(path,body){
   if(closed)throw Error('画面を閉じました');
-  const writing=['/api/visitor/decide','/api/visitor/modify'].includes(path);
+  const writing=['/api/visitor/decide','/api/visitor/modify','/api/visitor/admin-add'].includes(path);
   if(writing&&(!ready||loading))throw Object.assign(Error('審査情報を更新してください'),{code:'D1_OPERATION_UNKNOWN'});
   try{return await window.SMD1Transport.call(path,body);}
   catch(e){if(!closed&&(path==='/api/visitor/admin-list'||e?.code==='D1_OPERATION_UNKNOWN'))invalidate();throw e;}

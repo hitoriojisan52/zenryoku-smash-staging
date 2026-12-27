@@ -15,6 +15,7 @@ const os=require('node:os');
  await require('./check-my-smash-rewards.cjs')();
  await require('./check-my-smash-live-witness.cjs')();
  await require('./check-my-smash-admin.cjs')();
+ await require('./check-1267-batch-enhancements.cjs')();
  await require('./check-my-smash-managed-card.cjs')();
  await require('./check-my-smash-member-init.cjs')();
  await require('./check-my-smash-image.cjs')();
@@ -1194,6 +1195,32 @@ const os=require('node:os');
  assert.ok(witness()>0);
  sql.prepare('UPDATE visitor_requests SET last_operation_id=? WHERE request_id=?').run(rejectV.operationId,vr.requestId);
  assert.equal(witness(),0);
+ // #1267 direct add on the actual admin-only standalone transport.
+ const directV={...oldRequest,operationId:'OP-SYN-VIS-DIRECT-1267',requestId:'VR-SYN-DIRECT1267',participantId:'PV-SYN-DIRECT1267',name:'架空直接'};
+ const directBefore=visitorNotices.length,priorLedger=JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY rowid').all());
+ await mData('visitor/admin-add',jh,directV,403);
+ await assert.rejects(()=>ownerVisitor.api.call('/api/visitor/admin-add',directV),e=>e.code==='D1_UNSUPPORTED');
+ await mData('visitor/admin-add',ah,{...directV,name:''},400);
+ await mData('visitor/admin-add',ah,{...directV,nameKana:'ひらがな'},400);
+ sql.prepare("UPDATE ledger_rows SET status='confirmed' WHERE row_id=?").run(rowId);
+ await mData('visitor/admin-add',ah,directV,409);
+ sql.prepare("UPDATE ledger_rows SET status='open' WHERE row_id=?").run(rowId);
+ const directResult=await directAdmin.api.call('/api/visitor/admin-add',directV);
+ assert.equal(directResult.status,'approved');assert.equal(directResult.version,1);assert.equal(directResult.notificationStatus,undefined);
+ await directAdmin.api.call('/api/visitor/admin-list');assert.equal(directAdmin.store.size,0);
+ assert.deepEqual(await mData('visitor/admin-add',ah,directV),directResult);
+ await mData('visitor/admin-add',ah,{...directV,name:'相違'},409);
+ const directRow=sql.prepare('SELECT * FROM visitor_requests WHERE request_id=?').get(directV.requestId);
+ const directAttendance=sql.prepare('SELECT * FROM attendances WHERE participant_id=?').get(directV.participantId);
+ assert.equal(directRow.requested_by_member_id,directRow.reviewed_by_member_id);assert.equal(directAttendance.registered_by_member_id,directRow.requested_by_member_id);assert.equal(directAttendance.attending,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM payments WHERE participant_id=?').get(directV.participantId).n,0);
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM operation_audit WHERE target_id=? AND operation='visitor.request'").get(directV.requestId).n,0);
+ assert.equal((await lookupVisitorChange({...adminCtx,body:{requestId:directV.requestId,operationId:directV.operationId,mode:'admin-add'}})).data.status,'committed');
+ assert.equal(visitorNotices.length,directBefore);assert.equal(JSON.stringify(sql.prepare('SELECT * FROM ledger_rows ORDER BY rowid').all()),priorLedger);assert.equal(witness(),0);
+ // Reuse the normal rejection path without a provider, retaining audit.
+ await decideVisitor({...adminCtx,body:{requestId:directV.requestId,practiceId,action:'reject',expectedVersion:1,operationId:'OP-SYN-DIRECT-REJECT1267'}});
+ assert.equal(witness(),0);
+ console.log('#1267 admin direct visitor HTTP/standalone, role/input/finance denial, replay, no notification/payment, compliance witness PASS');
  // Same-day other-income flow via the actual generated submitEditor,
  // native transport, authenticated HTTP, and real SQLite-backed D1 adapter.
  {
