@@ -2,6 +2,7 @@
  * entries stay immutable. Open accounts retain prior awards; a confirmed
  * replacement or completed, audited schedule deletion is required to correct.
  * The caller supplies the session/publication-fenced D1 adapter. */
+import {practiceBonusEverySql} from './my-smash-bonus-rule.mjs';
 import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -26,7 +27,7 @@ const cte="WITH params(member_id,at_raw) AS (VALUES(?,?)), "+
  "selected AS (SELECT * FROM diff ORDER BY CASE WHEN delta<0 THEN 0 ELSE 1 END,practice_id,source_id,kind LIMIT 40) ";
 const unknown="EXISTS(SELECT 1 FROM states WHERE state='unknown')";
 const bonusNet="COALESCE(SUM(CASE WHEN kind IN ('practice_bonus','practice_bonus_adjust') THEN delta ELSE 0 END),0)";
-const bonusDiff="(SELECT ("+mySmashEligibleCountSql+"/5)*3-"+bonusNet+" FROM app_smash_ticket_journal WHERE member_id="+id+")";
+const bonusDiff="(SELECT ("+mySmashEligibleCountSql+"/"+practiceBonusEverySql(id)+")*3-"+bonusNet+" FROM app_smash_ticket_journal WHERE member_id="+id+")";
 const insertRewards=cte+"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT ?||':'||source_id,"+id+",CASE WHEN entries=0 THEN kind ELSE kind||'_adjust' END,source_id,delta,"+at+" FROM selected WHERE NOT "+unknown;
 const insertBonus="WITH params(member_id,at_raw) AS (VALUES(?,?)), difference AS (SELECT "+bonusDiff+" AS delta) INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT ?,"+id+",CASE WHEN EXISTS(SELECT 1 FROM app_smash_ticket_journal WHERE member_id="+id+" AND kind IN ('practice_bonus','practice_bonus_adjust')) THEN 'practice_bonus_adjust' ELSE 'practice_bonus' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM difference WHERE delta<>0 AND "+active;
 const unsettled=cte+"SELECT CASE WHEN "+unknown+" THEN 2 WHEN "+active+" AND (EXISTS(SELECT 1 FROM diff) OR "+bonusDiff+"<>0) THEN 1 ELSE 0 END AS pending";
@@ -68,7 +69,7 @@ const positiveDeferredBonus="delta>0 AND "+active+" AND EXISTS(SELECT 1 FROM mem
 const eventInsert=eventCte+"INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||source_id,member_id,CASE WHEN entries=0 THEN kind ELSE kind||'_adjust' END,source_id,delta,"+at+" FROM diff WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferred+") OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=diff.member_id AND m.active=1)))))";
 const eventBonusCte=
  "affected AS (SELECT DISTINCT member_id FROM app_smash_ticket_journal WHERE kind IN ("+kinds+") AND (CASE WHEN kind IN ('visitor','visitor_adjust') THEN CASE WHEN json_valid(source_id) THEN json_extract(source_id,'$[0]') ELSE NULL END ELSE source_id END)="+ep+"), "+
- "totals AS (SELECT j.member_id,("+mySmashEligibleCountSql+"/5)*3-"+bonusNet+" AS delta,COALESCE(SUM(kind IN ('practice_bonus','practice_bonus_adjust')),0) AS entries FROM app_smash_ticket_journal j JOIN affected a USING(member_id) GROUP BY j.member_id) ";
+ "totals AS (SELECT j.member_id,("+mySmashEligibleCountSql+"/"+practiceBonusEverySql("j.member_id")+")*3-"+bonusNet+" AS delta,COALESCE(SUM(kind IN ('practice_bonus','practice_bonus_adjust')),0) AS entries FROM app_smash_ticket_journal j JOIN affected a USING(member_id) GROUP BY j.member_id) ";
 const eventBonus=eventParams+eventBonusCte+
  "INSERT INTO app_smash_ticket_journal(operation_id,member_id,kind,source_id,delta,at_raw) SELECT "+eventOp+"||'BONUS',member_id,CASE WHEN entries=0 THEN 'practice_bonus' ELSE 'practice_bonus_adjust' END,'SMASH-PRACTICE-BONUS',delta,"+at+" FROM totals WHERE "+eventActive+" AND "+eventEnded+" AND delta<>0 AND (("+em+"='scheduled' AND "+positiveDeferredBonus+" AND NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.member_id=totals.member_id AND j.operation_id="+eventOp+"||'BONUS')) OR ("+em+"<>'scheduled' AND (delta<0 OR ("+active+" AND EXISTS(SELECT 1 FROM members m WHERE m.member_id=totals.member_id AND m.active=1)))))";
 export function practiceRewardEventStatements(db,{practiceId,at:instant,operationId,mode}){
@@ -144,3 +145,4 @@ export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,
  }
  return {checked:found.results.length,settled,already,missingProof};
 }
+
