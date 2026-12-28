@@ -1,15 +1,15 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2026-12-28 JST / 担当: Dot / 作業世代: #1267 GEN6
+確認日: 2026-12-28 JST / 担当: Dot / 作業世代: #1267 GEN7
 本番 V30 ／ `792a4d4684c682e149c1273c28d5c6773cd05359` ／ [#83 自動稼働照合合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52088758577) ／ [実機受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)。F4 00:00 JST有効、[初回Cron集計観測](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8123652108)済（個別補正件数未観測）。production旧管理refは稼働根拠でない。
 
 ## 未完了
-- #1267 GEN6：#1274 [原因分類 #9](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52222914668) 成功、SELECT1/rowsRead21893/rowsWritten0、48名中18名が通常報酬差分のみ、他7原因0。[実測記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8139016627)。[13:25 PO承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8139068399) 限定補正経路の実装・CI・独立レビュー1回。 [仕様/検証](ISSUE_1267_REWARD_RECOVERY.md)。集計専用経路と原子的補正候補（実行経路未接続）。診断#2/#5/#7/#9許可再利用不可。本番V30維持。統合・実DB操作・配備未承認。
+- #1267 GEN7：#1275 [本番単回事前集計 #3](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52231800354) 合格、48名中18名・通常22源泉+64枚、取消0、旧5回bonus差0、負残高0、補正後3回式+15枚/5名予測、SELECT1 rowsRead36219 rowsWritten0。[記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8140317648)、[実装承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8140352725)。限定補正専用実行経路の実装/CI/独立レビュー1回。詳細[復旧仕様](ISSUE_1267_REWARD_RECOVERY.md)。本番補正・main統合・V31配備・3回差額付与は別承認。読取permit8140259433消費済・再利用不可。
 - [#1267 機能一括改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267)：#1268 検証配備・#1269 単回診断・#1270 3回式切替成功（main 78a22f23…、対象14・差額0、[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8126845995)）、[実機合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8126941912)。PO 03:10 JST [本番限定診断承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8127112972)。[固定対象・単回許可・診断設計](ISSUE_1267_PRODUCTION_BONUS_DIAGNOSTIC.md)。本番V30不変。実付与/配備/LINE実通信禁止。
 - #1261/#1262：V29をV30が置換、CI/評価・本番・実機受入済み。Issue実状態 #1261 open、#1262 closed。旧V29停止、#80 NO-GO、#82期限切れは再利用しない。[最新受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)、[旧固定正本](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/792a4d4684c682e149c1273c28d5c6773cd05359/docs/ACTIVE_TASK.md)、[独立保全](https://docs.google.com/document/d/1F4b89iRj-RsGplZ8uFZdehoAB9K-NFaBqTCw89ZrPOE)。F4 初回Cron集計観測済（個別件数未観測）、再実行・追加診断は別承認。
 - #797 保留、未統合成果は自動取り込みしない。#1172等の既存課題は各Issueから最新方針を照合する。
 - #958 未公開配備の既存記録・#959追加完了は旧索引参照。履歴を再実行しない。
-- 承認範囲: #1267 GEN6 限定補正経路の実装・架空試験・CI・独立評価1回。既存owner/Environment/固定permit/排他/無料枠維持。main統合・実DB読取/書込・付与・本番配備・LINE実通信・不明結果再送禁止。
+- 承認範囲: #1267 GEN7 限定補正実行経路の実装・架空試験・CI・独立評価1回。既存owner/Environment/固定permit/排他/無料枠維持。main統合・実DB読取/書込・付与・本番配備・LINE実通信・不明結果再送禁止。
 
 ## 完了済み
 - #1259/#1201、PR #1260、2026-12-26 V28 検証・本番・実機受入合格、Issueクローズ。 [受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1259#issuecomment-8075274417)、[保全](https://docs.google.com/document/d/1eodnZWkmGc3CX_qA30Bg-hRcjCSrMVJOSDpJhuhMGTo)。個人由来カード過去名を保全しない（現行名のみ）、3導線のカレンダー・会計/監査保護維持。
