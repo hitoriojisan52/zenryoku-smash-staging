@@ -9,7 +9,12 @@ const fail=c=>{throw Error('PROD_REWARD_RECOVERY_'+c)};
 const need=(v,c)=>{if(!v)fail(c)};
 function only(s,from,to){need(s.indexOf(from)>=0&&s.indexOf(from)===s.lastIndexOf(from),'SQL_SCOPE');return s.replace(from,to);}
 const planRows="(SELECT json_group_array(json_array(source_id,kind,entries,delta)) FROM (SELECT * FROM diff LIMIT "+(MAX_PER_MEMBER+1)+"))";
-const planStats="(SELECT json_array(COUNT(*),COALESCE(SUM(CASE WHEN delta>0 THEN delta ELSE 0 END),0),COALESCE(SUM(CASE WHEN delta<0 THEN -delta ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='practice' THEN delta ELSE 0 END),0),COALESCE(MAX(ABS(delta)),0),COALESCE(SUM(typeof(delta)<>'integer' OR source_id IS NULL OR typeof(source_id)<>'text' OR source_id='' OR kind NOT IN ('practice','duty','shuttle','visitor') OR ABS(delta)<>CASE WHEN kind IN ('duty','shuttle') THEN 2 ELSE 3 END),0)) FROM diff)";
+// Canonical visitor source is the exact SQLite json_array(practice_id,
+// participant_id) representation. The old reconciliation CTE intentionally
+// extracts the practice from the first element, so this recovery must
+// separately fail closed on malformed/extended/noncanonical visitor sources.
+const invalidVisitor="(CASE WHEN kind<>'visitor' THEN 0 WHEN json_valid(source_id) THEN CASE WHEN json_type(source_id)='array' AND json_array_length(source_id)=2 AND json_type(source_id,'$[0]')='text' AND json_type(source_id,'$[1]')='text' AND length(json_extract(source_id,'$[0]'))>0 AND length(json_extract(source_id,'$[1]'))>0 AND source_id=json_array(json_extract(source_id,'$[0]'),json_extract(source_id,'$[1]')) THEN 0 ELSE 1 END ELSE 1 END)";
+const planStats="(SELECT json_array(COUNT(*),COALESCE(SUM(CASE WHEN delta>0 THEN delta ELSE 0 END),0),COALESCE(SUM(CASE WHEN delta<0 THEN -delta ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='practice' THEN delta ELSE 0 END),0),COALESCE(MAX(ABS(delta)),0),COALESCE(SUM(typeof(delta)<>'integer' OR source_id IS NULL OR typeof(source_id)<>'text' OR source_id='' OR kind NOT IN ('practice','duty','shuttle','visitor') OR ABS(delta)<>CASE WHEN kind IN ('duty','shuttle') THEN 2 ELSE 3 END OR "+invalidVisitor+"<>0),0)) FROM diff)";
 function writeSource(){
  const captured=mySmashRewardPending({prepare(sql){return{bind(...params){return{sql,params};}};}},'M-FICTIONAL','2026-12-28T00:00:00.000Z');
  const start='WITH params(member_id,at_raw) AS (VALUES(?,?)), ',tail=" SELECT CASE WHEN EXISTS(SELECT 1 FROM states WHERE state='unknown') THEN 2";

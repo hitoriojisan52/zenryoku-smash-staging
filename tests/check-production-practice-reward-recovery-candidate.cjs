@@ -51,6 +51,26 @@ const p=require('../scripts/production-practice-reward-recovery-candidate.cjs');
  d.exec('SAVEPOINT missing');d.exec("DELETE FROM operation_audit WHERE operation_id='CONF-PR-SYN-1'");assert.throws(read);assert.throws(()=>apply(batch));unchanged();d.exec('ROLLBACK TO missing; RELEASE missing');
  d.exec('SAVEPOINT duplicate');d.exec("INSERT INTO operation_audit SELECT 'DUP',operation,actor_member_id,timestamp_raw,target_id,result_json FROM operation_audit WHERE operation_id='CONF-PR-SYN-1'");assert.throws(read);assert.throws(()=>apply(batch));unchanged();d.exec('ROLLBACK TO duplicate; RELEASE duplicate');
  d.exec('SAVEPOINT scope');d.exec("CREATE TABLE zs_app_business_stage_guard(marker)");assert.throws(read);assert.throws(()=>apply(batch));unchanged();d.exec('ROLLBACK TO scope; RELEASE scope');
+ // P2: the canonical CTE extracts only visitor source[0]. Each malformed
+ // representation below must now be rejected by preview + atomic guard;
+ // no journal adjustment is allowed even with a real confirmed practice.
+ for(const source of ['["PR-SYN-1","NOT-A-VISITOR","EXTRA"]','["PR-SYN-1"]','["PR-SYN-1",null]','["PR-SYN-1",17]','["PR-SYN-1",""]','[ "PR-SYN-1", "VISITOR" ]','{"0":"PR-SYN-1","1":"VISITOR"}','["PR-SYN-1","VISITOR"']){
+  d.exec('SAVEPOINT noncanonical');d.prepare("INSERT INTO app_smash_ticket_journal VALUES('VISITOR-BAD','M-D','visitor',?,3,?)").run(source,at);
+  const before=snapshot();assert.throws(read);assert.throws(()=>apply(batch));assert.deepEqual(snapshot(),before);d.exec('ROLLBACK TO noncanonical; RELEASE noncanonical');
+ }
+ // A genuinely canonical two-element historic visitor source may be
+ // corrected if the underlying confirmed practice is still proved.
+ d.exec('SAVEPOINT canonical_visitor');d.prepare("INSERT INTO app_smash_ticket_journal VALUES('VISITOR-OLD','M-D','visitor',json_array('PR-SYN-1','VISITOR'),3,?)").run(at);
+ const visitor=read();assert.equal(visitor.normalRemove,x.normalRemove+3);assert.equal(visitor.correctionEntries,x.correctionEntries+1);
+ const vb=p.correctionPlan({at,operationHash:'b'.repeat(64),expected:visitor});
+ // Same signed totals and count, but invalid shape: the actual transaction
+ // guard (not merely an aggregate change) must stop this candidate.
+ d.exec('ROLLBACK TO canonical_visitor; RELEASE canonical_visitor');
+ d.exec('SAVEPOINT same_totals_bad');d.prepare("INSERT INTO app_smash_ticket_journal VALUES('VISITOR-OLD','M-D','visitor',json_array('PR-SYN-1','VISITOR','EXTRA'),3,?)").run(at);
+ const wrong=snapshot();assert.throws(read);assert.throws(()=>apply(vb));assert.deepEqual(snapshot(),wrong);d.exec('ROLLBACK TO same_totals_bad; RELEASE same_totals_bad');
+ d.exec('SAVEPOINT canonical_visitor');d.prepare("INSERT INTO app_smash_ticket_journal VALUES('VISITOR-OLD','M-D','visitor',json_array('PR-SYN-1','VISITOR'),3,?)").run(at);
+ apply(vb);assert.equal(read().correctionEntries,0);
+ d.exec('ROLLBACK TO canonical_visitor; RELEASE canonical_visitor');unchanged();
  assert.throws(()=>p.classifyPreview({...x,extra:'pii'}));assert.throws(()=>p.classifyPreview({...x,correctionEntries:999}));assert.throws(()=>p.correctionPlan({at,operationHash:'b'.repeat(64),expected:base}));
  // Canonical member settle parity: compare net by member, kind, source and
  // balance after individual settlement on a savepoint, then candidate batch.
