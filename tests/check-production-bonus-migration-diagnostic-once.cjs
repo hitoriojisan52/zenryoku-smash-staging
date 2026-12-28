@@ -99,8 +99,11 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
  for(const name of ['ZS_APP_STAGE_AUTH_ONLY','ZS_APP_STAGE_SETUP_ONLY','ZS_APP_STAGE_CRON_ENABLED','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_NATIVE_SYNTHETIC_ONLY'])assert.throws(()=>p.verifyVersion({...version,resources:{bindings:[...bindings,{name,type:'plain_text',text:'true'}]}},vid),/ACTIVE_VERSION_BINDINGS_ISOLATION/);
  const aliasVersion=withDb({name:'APP_NATIVE_BFF_DB',type:'d1',database_id:apac.database});
  const headers=new Headers({'ratelimit':'"default";r=1000;t=200','ratelimit-policy':'"default";q=1200;w=300'}),json=b=>({ok:true,status:200,redirected:false,headers,json:async()=>({...b,errors:null})}),list=a=>({success:true,result:a,result_info:{page:1,count:a.length,total_count:a.length,total_pages:1}}),calls=[],logs=[];
- let fault='',selects=0,deployReads=0,previewMode=false,executeMode=false;
+ let fault='',selects=0,deployReads=0,previewMode=false,executeMode=false,activationMode=false;
  const writer=require('../scripts/production-practice-reward-recovery-execute-once.cjs'),seed='S'.repeat(43);
+ const activation=require('../scripts/production-bonus-activate-once.cjs');
+ const version31={...version,number:31,resources:{bindings:bindings.map(b=>b.name==='ZS_APP_PRODUCTION_REVISION'?{...b,text:rev}:b)}};
+ const validActivationResult=()=>({success:true,result:Array.from({length:13},(_,i)=>{const writes={1:5,3:5,5:1,8:1,10:1};return {success:true,results:Object.hasOwn(writes,i)?[]:[{authorized:1}],meta:{rows_read:3000,rows_written:writes[i]||0}};})});
  const validBatchResult=()=>({success:true,result:[{success:true,results:[{authorized:1}],meta:{rows_read:36000,rows_written:0}},{success:true,results:[],meta:{rows_read:30000,rows_written:88}},{success:true,results:[{authorized:1}],meta:{rows_read:0,rows_written:0}},{success:true,results:[{authorized:1}],meta:{rows_read:36000,rows_written:0}}]});
  const fetcher=async(url,o)=>{
    calls.push({url,method:o.method});
@@ -108,8 +111,8 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
    if(url.endsWith('workers/workers?page=1&per_page=100'))return json(list([{name:spec.worker,id:worker,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false}]));
    if(url.endsWith('d1/database?page=1&per_page=100'))return json(list([{name:spec.database,uuid:apac.sourceDb},{name:spec.database+'-apac',uuid:apac.database}]));
    if(url.endsWith('/deployments?page=1&per_page=100')){deployReads++;return json(fault==='changed'&&deployReads>1?{success:true,result:{deployments:[]}}:deployments)}
-   if(url.endsWith('/versions/'+vid))return json({success:true,result:fault==='binding'?{...version,resources:{bindings:[]}}:fault==='alias'?aliasVersion:fault==='ambiguous'?withDb({name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.sourceDb}):fault==='stageFlag'?{...version,resources:{bindings:[...bindings,{name:'ZS_APP_STAGE_AUTH_ONLY',type:'plain_text',text:'true'}]}}:version});
-   if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');if(executeMode){assert.deepEqual(JSON.parse(o.body),{batch:writer.executionPlan(at,seed)});if(fault==='network')throw Error('secret');const result=validBatchResult();if(fault==='badguard')result.result[3].results[0].authorized=0;if(fault==='badwrite')result.result[1].meta.rows_written=21;if(fault==='readcap')result.result[0].meta.rows_read=writer.MAX_READ+1;if(fault==='writecap')result.result[1].meta.rows_written=writer.MAX_WRITE+1;if(fault==='partial')result.result.pop();return json(result);}assert.deepEqual(JSON.parse(o.body),{sql:previewMode?previewSql:sql,params:[at]});if(fault==='network')throw Error('secret');const selectedRow=previewMode?previewRow:row;return json({success:true,result:[{success:true,results:[fault==='badreason'?{...selectedRow,reasonMismatch:1}:selectedRow],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
+   if(url.endsWith('/versions/'+vid))return json({success:true,result:fault==='binding'?{...version,resources:{bindings:[]}}:fault==='alias'?aliasVersion:fault==='ambiguous'?withDb({name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.sourceDb}):fault==='stageFlag'?{...version,resources:{bindings:[...bindings,{name:'ZS_APP_STAGE_AUTH_ONLY',type:'plain_text',text:'true'}]}}:activationMode&&fault!=='oldVersion'?version31:version});
+   if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');if(activationMode){assert.deepEqual(JSON.parse(o.body),{batch:activation.executionPlan(at,seed,{permitRecord:permitId,runId})});if(fault==='network')throw Error('secret');const result=validActivationResult();if(fault==='badguard')result.result[12].results[0].authorized=0;if(fault==='badwrite')result.result[3].meta.rows_written=4;if(fault==='readcap')result.result[0].meta.rows_read=activation.MAX_READ+1;if(fault==='writecap')result.result[1].meta.rows_written=activation.MAX_WRITE+1;if(fault==='partial')result.result.pop();return json(result);}if(executeMode){assert.deepEqual(JSON.parse(o.body),{batch:writer.executionPlan(at,seed)});if(fault==='network')throw Error('secret');const result=validBatchResult();if(fault==='badguard')result.result[3].results[0].authorized=0;if(fault==='badwrite')result.result[1].meta.rows_written=21;if(fault==='readcap')result.result[0].meta.rows_read=writer.MAX_READ+1;if(fault==='writecap')result.result[1].meta.rows_written=writer.MAX_WRITE+1;if(fault==='partial')result.result.pop();return json(result);}assert.deepEqual(JSON.parse(o.body),{sql:previewMode?previewSql:sql,params:[at]});if(fault==='network')throw Error('secret');const selectedRow=previewMode?previewRow:row;return json({success:true,result:[{success:true,results:[fault==='badreason'?{...selectedRow,reasonMismatch:1}:selectedRow],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
    throw Error('unexpected endpoint');
  };
  for(const x of ['', 'alias','quota','binding','ambiguous','stageFlag','changed','network','write','readcap','badreason']){
@@ -167,6 +170,35 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
   assert.equal(selects,['quota','writequota','binding','changed'].includes(fault)?0:1);
   assert(calls.every(c=>c.method==='GET'||c.method==='POST'&&(c.url.endsWith('/graphql')||c.url.endsWith('/query'))));
  }
+ const ar=p.ACTIVATE_ROUTE,aEnv={...wEnv,GITHUB_WORKFLOW_REF:p.REPO+'/'+ar.workflow+'@refs/heads/main'},aInput={...authInput,env:aEnv};
+ const time=(ms)=>new Date(clock()-ms).toISOString(),releaseRun=994,releaseRecord=993;
+ const pins={releaseRun,releaseRecord,versionHash:expected.versionHash,deploymentHash:expected.deploymentHash};
+ const releaseProof={kind:'zs-prod-bonus-v31-release-proof-v1',releaseRun,revision:rev,activeVersion:31,versionHash:pins.versionHash,deploymentHash:pins.deploymentHash,compatibleRevision:p.COMPAT_REV,compatibleTree:p.COMPAT_TREE};
+ const activationApproval={kind:'zs-prod-bonus-v31-activation-approval-v1',approval:p.ACTIVATION_APPROVAL_TEXT,revision:rev,recoveryRun:p.RECOVERY_RUN,releaseRun,releaseRecord,versionHash:pins.versionHash,deploymentHash:pins.deploymentHash,eligible:48,creditedMembers:5,bonusAdd:15,bonusRemove:0,compatibleRevision:p.COMPAT_REV,compatibleTree:p.COMPAT_TREE};
+ fixtures['/actions/workflows/'+ar.workflow.split('/').at(-1)]={id:workflowId,path:ar.workflow,state:'active'};
+ fixtures['/actions/runs/'+runId]={...oldWorkflow,path:ar.workflow};
+ fixtures['/actions/runs/'+p.RECOVERY_RUN]={...identity,id:p.RECOVERY_RUN,workflow_id:471144554,run_number:2,head_sha:p.RECOVERY_REV,path:p.EXECUTE_ROUTE.workflow,status:'completed',conclusion:'success',updated_at:time(3900)};
+ fixtures['/issues/comments/'+p.RECOVERY_RECORD]=comment(p.RECOVERY_RECORD,'run52240425960 journalEntries22 normalAdd64 normalRemove0 bonusAdd0 bonusRemove0 negativeBalanceMembers0 postBlocked0 futureMembers5 futureTickets15 futureMax3',time(3800));
+ fixtures['/issues/comments/'+ar.approval]=comment(ar.approval,ar.approvalText,time(3700));
+ fixtures['/actions/runs/'+releaseRun]={...identity,id:releaseRun,workflow_id:442113753,run_number:84,head_sha:rev,status:'completed',conclusion:'success',created_at:time(3600),updated_at:time(3400)};
+ fixtures['/issues/comments/'+releaseRecord]=comment(releaseRecord,JSON.stringify(releaseProof),time(3300));
+ fixtures['/issues/comments/'+execId]=comment(execId,JSON.stringify(activationApproval),time(3200));
+ await assert.rejects(p.authorizationActivate(aInput),/PERMIT_SCOPE/);
+ const aPermit=p.activationPermitFor(rev,workflowId,runNumber,permit.validUntil,execId,pins);
+ fixtures['/issues/comments/'+permitId].body=JSON.stringify(aPermit);
+ for(const [key,patch] of [['/issues/comments/'+execId,{body:JSON.stringify({...activationApproval,bonusAdd:16})}],['/issues/comments/'+releaseRecord,{body:JSON.stringify({...releaseProof,activeVersion:30})}],['/actions/runs/'+releaseRun,{head_sha:p.SOURCE_REV}],['/actions/runs/'+releaseRun,{conclusion:'failure'}],['/actions/runs/'+p.RECOVERY_RUN,{conclusion:'failure'}],['/issues/comments/'+permitId,{body:JSON.stringify({...aPermit,compatibleTree:'b'.repeat(40)})}],['/issues/comments/'+permitId,{body:JSON.stringify({...aPermit,bonusAdd:16})}],['/issues/comments/'+releaseRecord,{updated_at:at}]]){
+ const old=fixtures[key];fixtures[key]={...old,...patch};await assert.rejects(p.authorizationActivate(aInput));fixtures[key]=old;
+ }
+ executeMode=false;activationMode=true;
+ for(const faultCase of ['', 'quota','writequota','binding','oldVersion','changed','network','badguard','badwrite','readcap','writecap','partial']){
+ fault=faultCase;selects=0;deployReads=0;calls.length=0;logs.length=0;
+ const a=await p.authorizationActivate(aInput),opts={env:aEnv,auth:a,clock,fetcher,report:(n,v)=>logs.push([n,v])};
+ if(!fault){const out=await p.runActivateWithPins(opts,expected);assert.equal(out.bonusEvery,3);assert.equal(out.activeVersion,31);assert.equal(out.creditedMembers,5);assert.equal(out.bonusAdd,15);assert.equal(out.batchCalls,1);assert.equal(logs.at(-1)[0],'PROD_BONUS_ACTIVATION_RESULT');assert(!JSON.stringify(logs).includes(seed));await assert.rejects(p.runActivateWithPins(opts,expected));}
+ else{await assert.rejects(p.runActivateWithPins(opts,expected));assert(!logs.some(([n])=>n==='PROD_BONUS_ACTIVATION_RESULT'));}
+ assert.equal(selects,['quota','writequota','binding','oldVersion','changed'].includes(fault)?0:1);
+ assert(calls.every(c=>c.method==='GET'||c.method==='POST'&&(c.url.endsWith('/graphql')||c.url.endsWith('/query'))));
+ }
+ console.log('PASS separate V31 activation: exact successful V30 recovery/V31 release and immutable owner scope, fixed hashes/compatibility tree, one atomic +15, old-version/failed/changed/replayed/unknown fail closed');
  console.log('PASS fixed positive-only production writer: separate owner approval and permit, preview provenance, route isolation, quotas, exact batch 1, no retry on incomplete result');
  console.log('PASS production fixed one SELECT: fictional SQL parity, environment/identity/permit/target/active V30/quota/rate fence, no identities, no writes and no retry');
 })().catch(e=>{console.error(e);process.exitCode=1;});

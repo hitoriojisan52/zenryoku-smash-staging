@@ -5,7 +5,7 @@ const p=require('../scripts/production-practice-reward-recovery-candidate.cjs');
 const w=require('../scripts/production-practice-reward-recovery-execute-once.cjs');
 (async()=>{
  const d=new DatabaseSync(':memory:');d.exec('PRAGMA foreign_keys=ON');
- for(const file of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])d.exec(fs.readFileSync(path.resolve(__dirname,'..',file),'utf8'));
+ for(const file of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql','d1-staging/app-native/my-smash-marks-candidate.sql','d1-staging/app-native/my-smash-catalog-candidate.sql'])d.exec(fs.readFileSync(path.resolve(__dirname,'..',file),'utf8'));
  const now=new Date('2026-12-27T12:00:00.000Z'),at=now.toISOString(),sub='U'+'a'.repeat(32);
  d.exec("CREATE TABLE zs_app_business_production_guard(marker,auth_only); INSERT INTO zs_app_business_production_guard VALUES('ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1',1); UPDATE app_smash_ticket_program SET state='active'; UPDATE app_smash_program_epoch SET activated_at='2026-12-01T00:00:00.000Z'; UPDATE app_smash_publication SET scope='all'; INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-A','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
  const add=(id,ch,admin=0)=>{d.prepare("INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,?)").run(id,'secret-name-'+id,'U'+(ch.length===1?ch.repeat(32):ch.padStart(32,'0')),admin);d.prepare("INSERT INTO app_smash_profiles VALUES(?,'accepted',1,0,'secret-card','S01',1)").run(id);d.prepare("INSERT INTO app_smash_eligibility_events VALUES(?,1,'2026-12-01T00:00:00.000Z',1)").run(id);};
@@ -52,5 +52,32 @@ const w=require('../scripts/production-practice-reward-recovery-execute-once.cjs
  assert.deepEqual(snapshot().filter(r=>!r.operation_id.startsWith('SMASH-RECON-RECOVERY-')),original);assert(snapshot().filter(r=>r.operation_id.startsWith('SMASH-RECON-RECOVERY-')).every(r=>r.delta>0));
  const final=snapshot();assert.throws(()=>apply(plan));assert.deepEqual(snapshot(),final);
  console.log('PASS exact 48-member fictional writer, 18 people/22 journal entries/+64, future +15; existing rows preserved, member parity, atomic drift/duplicate refusal');
+ const activation=require('../scripts/production-bonus-activate-once.cjs');
+ assert.deepEqual(after,activation.EXPECTED);
+ const migration=activation.executionPlan(at,seed,{permitRecord:123,runId:456});
+ const allState=()=>JSON.stringify([snapshot(),d.prepare('SELECT * FROM app_smash_admin_operations ORDER BY operation_id').all(),d.prepare('SELECT * FROM app_smash_admin_control').all()]);
+ const preserved=allState();
+ const activate=batch=>{d.exec('SAVEPOINT activate');try{const result=batch.map(({sql,params})=>{const q=d.prepare(sql);if(q.columns().length)return {success:true,results:q.all(...params),meta:{rows_read:3000,rows_written:0}};const m=q.run(...params);return {success:true,results:[],meta:{rows_read:1000,rows_written:m.changes}}});const summary=activation.resultSummary({success:true,result});d.exec('RELEASE activate');return summary;}catch(e){d.exec('ROLLBACK TO activate; RELEASE activate');throw e}};
+ d.exec('SAVEPOINT drift2');d.exec("UPDATE payments SET completed=0 WHERE participant_id='F-1' AND practice_id='PR-SYN-3'");assert.throws(()=>activate(migration));assert.equal(allState(),preserved);d.exec('ROLLBACK TO drift2; RELEASE drift2');
+ for(const idx of [7,12]){const bad=migration.map((q,i)=>i===idx?{sql:"SELECT json_extract('forced-post-failure','$.ok') AS authorized",params:[]}:q);assert.throws(()=>activate(bad));assert.equal(allState(),preserved);}
+ const migrationResult=activate(migration);assert.equal(migrationResult.bonusAdd,15);assert.equal(migrationResult.creditedMembers,5);assert.equal(migrationResult.bonusEvery,3);
+ const receipts=d.prepare("SELECT * FROM app_smash_admin_operations WHERE kind IN ('practiceBonusV3Member','practiceBonusV3')").all();assert.equal(receipts.length,6);
+ assert.equal(d.prepare("SELECT COUNT(*) AS n FROM app_smash_ticket_journal WHERE operation_id LIKE 'SMASH-PRACTICE-BONUS-V3:%' AND delta=3").get().n,5);
+ assert.deepEqual(snapshot().filter(r=>!r.operation_id.startsWith('SMASH-PRACTICE-BONUS-V3:')),final);
+ const actualWitness=require('../scripts/app-native-business-stage.cjs').smashLiveWitnessSql;
+ assert.equal(d.prepare(actualWitness()).get().bad,0);
+ const activated=allState();assert.throws(()=>activate(migration));assert.equal(allState(),activated);
+ for(let i=1;i<=19;i++)await settle(i);assert.equal(allState(),activated);
+ // Optional pinned V30-compatible checkout: run real reward settlement on
+ // the same migrated database, then prove no history or balance changed.
+ if(process.env.ZS_RECOVERY_OFFLINE_ROOT){
+  const root=process.env.ZS_RECOVERY_OFFLINE_ROOT;
+  const {settleMySmashRewards:recover}=await import(require('node:url').pathToFileURL(path.join(root,'d1-staging/app-native/my-smash-rewards.mjs')).href);
+  for(let i=1;i<=19;i++)await recover({db,session:{source:'liff',memberBinding:'F-'+i,sub:'U'+i.toString(16).padStart(32,'0')},body:{},now});
+  assert.equal(allState(),activated);
+  const recoverWitness=require(path.join(root,'scripts/app-native-business-stage.cjs')).smashLiveWitnessSql;
+  assert.equal(d.prepare(recoverWitness()).get().bad,0);
+ }
+ console.log('PASS production activation exact +15, 5 members, atomic global switch, drift/rollback/replay refusal, current and compatible reward parity');
  d.close();
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -27,8 +27,16 @@ const PREVIEW_ROUTE=Object.freeze({workflow:'.github/workflows/production-practi
 const EXECUTE_ROUTE=Object.freeze({workflow:'.github/workflows/production-practice-reward-recovery-execute-once.yml',approval:8140352725,kind:'zs-prod-practice-reward-recovery-execute-permit-v1',approvalText:'限定補正実行経路の実装・CI・独立レビュー1回',report:'PROD_REWARD_RECOVERY',state:'production-practice-reward-recovery-executed'});
 const PREVIEW_RUN=52231800354,PREVIEW_RECORD=8140317648,PREVIEW_REV='25e9114693a4652ef5848f2860b9710c25ecf751';
 const EXECUTION_APPROVAL_TEXT='通常チケット64枚の本番限定補正を承認する';
-const routeOk=route=>route===REASON_ROUTE||route===PREVIEW_ROUTE||route===EXECUTE_ROUTE;
-const authRoutes=new WeakMap();
+// Separate fixed activation workflow. V31 immutable commitments are not
+// known until a separately approved successful normal deployment. Bind that
+// exact run/revision/hashes and the distinct execution approval to the fresh
+// owner permit; never accept a free-form target or arbitrary code revision.
+const ACTIVATE_ROUTE=Object.freeze({workflow:'.github/workflows/production-bonus-activate-once.yml',approval:8141789875,kind:'zs-prod-bonus-activate-permit-v1',approvalText:'本番移行経路と復旧互換版の整備・CI・独立レビュー1回',report:'PROD_BONUS_ACTIVATION',state:'production-practice-bonus-v3-activated'});
+const RECOVERY_RUN=52240425960,RECOVERY_RECORD=8141724117,RECOVERY_REV='ab76fce1d9c76b21c8befbac2e12ae27419f00e3';
+const COMPAT_REV='56e3f6e87de7834b2b3247b7eb5b9c1a0212f39f',COMPAT_TREE='8a913a27165034b451bca36e5a5558831b59f6c5';
+const ACTIVATION_APPROVAL_TEXT='3回ボーナスへの切替・差額チケット15枚の本番限定付与を承認する';
+const routeOk=route=>route===REASON_ROUTE||route===PREVIEW_ROUTE||route===EXECUTE_ROUTE||route===ACTIVATE_ROUTE;
+const authRoutes=new WeakMap(),activationPins=new WeakMap();
 const fail=c=>{throw Error('PROD_BONUS_DIAG_'+c)},need=(v,c)=>{if(!v)fail(c)};
 const pos=n=>Number.isSafeInteger(n)&&n>0,sha=s=>/^[a-f0-9]{40}$/.test(s||''),uuid=s=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s||'');
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
@@ -74,10 +82,16 @@ function classify(row){
  need(row.reasonMismatch===0&&row.reasonUnion===base.blocked&&row.reasonOverlap<=base.blocked&&reasonKeys.every(k=>row[k]<=base.blocked)&&total>=base.blocked+row.reasonOverlap&&total<=base.blocked+row.reasonOverlap*(reasonKeys.length-1),'REASON_COUNTS');
  return {...base,...Object.fromEntries(extra.map(k=>[k,row[k]]))};
 }
-function permitForRoute(route,revision,workflowId,runNumber,validUntil,executionApprovalRecord){need(routeOk(route),'ROUTE');const base={kind:route.kind,approvalRecord:route.approval,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};return route===EXECUTE_ROUTE?{...base,previewRun:PREVIEW_RUN,previewRecord:PREVIEW_RECORD,normalEntries:22,normalAdd:64,normalRemove:0,bonusAdd:0,bonusRemove:0,executionApprovalRecord}:base;}
+function permitForRoute(route,revision,workflowId,runNumber,validUntil,executionApprovalRecord,pins){
+ need(routeOk(route),'ROUTE');
+ const base={kind:route.kind,approvalRecord:route.approval,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};
+ if(route===ACTIVATE_ROUTE)return {...base,versionHash:pins?.versionHash,deploymentHash:pins?.deploymentHash,recoveryRun:RECOVERY_RUN,recoveryRecord:RECOVERY_RECORD,releaseRun:pins?.releaseRun,releaseRecord:pins?.releaseRecord,compatibleRevision:COMPAT_REV,compatibleTree:COMPAT_TREE,eligible:48,creditedMembers:5,bonusAdd:15,bonusRemove:0,executionApprovalRecord};
+ return route===EXECUTE_ROUTE?{...base,previewRun:PREVIEW_RUN,previewRecord:PREVIEW_RECORD,normalEntries:22,normalAdd:64,normalRemove:0,bonusAdd:0,bonusRemove:0,executionApprovalRecord}:base;
+}
 const permitFor=(...args)=>permitForRoute(REASON_ROUTE,...args);
 const previewPermitFor=(...args)=>permitForRoute(PREVIEW_ROUTE,...args);
 const executePermitFor=(...args)=>permitForRoute(EXECUTE_ROUTE,...args);
+const activationPermitFor=(...args)=>permitForRoute(ACTIVATE_ROUTE,...args);
 function githubGet(token,fetcher=fetch,route=REASON_ROUTE){
  need(routeOk(route),'ROUTE');
  need(/^\S{20,500}$/.test(token||''),'GITHUB_CONFIG');
@@ -101,7 +115,14 @@ async function authorization({env,event,get,proveMain,clock=Date.now},route=REAS
   need(ownerComment(rec,PREVIEW_RECORD)&&rec.body.includes('run52231800354')&&rec.body.includes('normalEntries22')&&rec.body.includes('normalAdd64 normalRemove0 bonusAdd0 bonusRemove0 negativeBalanceMembers0')&&rec.body.includes('sqlCalls1 rowsRead36219 rowsWritten0')&&rec.body.includes('futureMembers5 futureTickets15 futureMax3')&&Date.parse(rec.created_at)>=Date.parse(p.updated_at)&&Date.parse(a.created_at)>=Date.parse(rec.created_at),'PREVIEW_RECORD');
   previewAt=Date.parse(rec.created_at);
  }
- let original,executionOriginal,until,claimed=false,failed=false,checks=0;
+ let recoveryAt=0;
+ if(route===ACTIVATE_ROUTE){
+  const rr=await get('/actions/runs/'+RECOVERY_RUN),rec=await get('/issues/comments/'+RECOVERY_RECORD);
+  need(rr?.id===RECOVERY_RUN&&rr.workflow_id===471144554&&rr.run_number===2&&rr.head_sha===RECOVERY_REV&&[EXECUTE_ROUTE.workflow,EXECUTE_ROUTE.workflow+'@main',EXECUTE_ROUTE.workflow+'@refs/heads/main'].includes(rr.path)&&rr.head_branch==='main'&&rr.event==='workflow_dispatch'&&rr.run_attempt===1&&rr.status==='completed'&&rr.conclusion==='success'&&rr.actor?.id===OWNER_ID&&rr.triggering_actor?.id===OWNER_ID&&rr.repository?.id===REPO_ID&&rr.head_repository?.id===REPO_ID,'RECOVERY_RUN');
+  need(ownerComment(rec,RECOVERY_RECORD)&&rec.body.includes('run52240425960')&&rec.body.includes('journalEntries22 normalAdd64 normalRemove0 bonusAdd0 bonusRemove0 negativeBalanceMembers0 postBlocked0 futureMembers5 futureTickets15 futureMax3')&&Date.parse(rec.created_at)>=Date.parse(rr.updated_at)&&Date.parse(a.created_at)>=Date.parse(rec.created_at),'RECOVERY_RECORD');
+  recoveryAt=Date.parse(rec.created_at);
+ }
+ let original,executionOriginal,releaseOriginal,releasePins,until,claimed=false,failed=false,checks=0;
  const check=async()=>{
   if(failed||++checks>3)fail('AUTH_CONSUMED');
   try{
@@ -110,7 +131,21 @@ async function authorization({env,event,get,proveMain,clock=Date.now},route=REAS
    need(ownerComment(c,id)&&(original===undefined||original===c.body),'PERMIT');
    need(r?.id===run&&r.workflow_id===w.id&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[route.workflow,route.workflow+'@main',route.workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===OWNER_ID&&r.triggering_actor?.id===OWNER_ID&&r.repository?.id===REPO_ID&&r.head_repository?.id===REPO_ID,'RUN');
    let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
-   need(exact(p,permitForRoute(route,rev,w.id,n,p?.validUntil,p?.executionApprovalRecord)),'PERMIT_SCOPE');
+   need(exact(p,permitForRoute(route,rev,w.id,n,p?.validUntil,p?.executionApprovalRecord,p)),'PERMIT_SCOPE');
+   if(route===ACTIVATE_ROUTE){
+    const h=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+    need(h(p.versionHash)&&h(p.deploymentHash)&&p.versionHash!==VERSION_HASH&&p.deploymentHash!==DEPLOYMENT_HASH&&[p.releaseRun,p.releaseRecord,p.executionApprovalRecord].every(pos)&&new Set([id,route.approval,RECOVERY_RECORD,p.releaseRecord,p.executionApprovalRecord]).size===5&&p.releaseRun!==SOURCE_RUN&&p.releaseRun!==RECOVERY_RUN&&p.releaseRun!==run,'ACTIVATION_SCOPE');
+    const release=await get('/actions/runs/'+p.releaseRun),rec=await get('/issues/comments/'+p.releaseRecord),exec=await get('/issues/comments/'+p.executionApprovalRecord);
+    need(release?.id===p.releaseRun&&release.workflow_id===442113753&&release.run_number>83&&release.head_sha===rev&&release.head_branch==='main'&&release.event==='workflow_dispatch'&&release.run_attempt===1&&release.status==='completed'&&release.conclusion==='success'&&release.actor?.id===OWNER_ID&&release.triggering_actor?.id===OWNER_ID&&release.repository?.id===REPO_ID&&release.head_repository?.id===REPO_ID,'V31_RELEASE_RUN');
+    const releaseScope={kind:'zs-prod-bonus-v31-release-proof-v1',releaseRun:p.releaseRun,revision:rev,activeVersion:31,versionHash:p.versionHash,deploymentHash:p.deploymentHash,compatibleRevision:COMPAT_REV,compatibleTree:COMPAT_TREE};
+    let parsed;try{parsed=JSON.parse(rec.body)}catch{fail('V31_RELEASE_RECORD')}
+    need(ownerComment(rec,p.releaseRecord)&&exact(parsed,releaseScope)&&Date.parse(rec.created_at)>=Date.parse(release.updated_at)&&Date.parse(release.created_at)>=Math.max(recoveryAt,Date.parse(a.created_at))&&(releaseOriginal===undefined||releaseOriginal===rec.body),'V31_RELEASE_RECORD');
+    const approvalScope={kind:'zs-prod-bonus-v31-activation-approval-v1',approval:ACTIVATION_APPROVAL_TEXT,revision:rev,recoveryRun:RECOVERY_RUN,releaseRun:p.releaseRun,releaseRecord:p.releaseRecord,versionHash:p.versionHash,deploymentHash:p.deploymentHash,eligible:48,creditedMembers:5,bonusAdd:15,bonusRemove:0,compatibleRevision:COMPAT_REV,compatibleTree:COMPAT_TREE};
+    try{parsed=JSON.parse(exec.body)}catch{fail('ACTIVATION_APPROVAL')}
+    need(ownerComment(exec,p.executionApprovalRecord)&&exact(parsed,approvalScope)&&Date.parse(exec.created_at)>=Date.parse(rec.created_at)&&Date.parse(exec.created_at)<=Date.parse(c.created_at)&&(executionOriginal===undefined||executionOriginal===exec.body),'ACTIVATION_APPROVAL');
+    releaseOriginal=rec.body;executionOriginal=exec.body;
+    releasePins=Object.freeze({sourceRevision:rev,activeVersion:31,versionHash:p.versionHash,deploymentHash:p.deploymentHash,releaseRun:p.releaseRun,releaseRecord:p.releaseRecord,permitRecord:id,runId:run});
+   }
    if(route===EXECUTE_ROUTE){
     const e=p.executionApprovalRecord;
     need(pos(e)&&![id,route.approval,PREVIEW_RECORD].includes(e),'EXECUTION_APPROVAL');
@@ -124,7 +159,7 @@ async function authorization({env,event,get,proveMain,clock=Date.now},route=REAS
   }catch(e){failed=true;throw e}
  };
  await check();
- const result=Object.freeze({claim:()=>{need(!claimed&&!failed&&clock()<until,'AUTH_CONSUMED');claimed=true;return true;},refresh:async()=>{need(claimed,'AUTH_CONSUMED');return check();},assertLocal:()=>{need(claimed&&!failed&&clock()<until,'AUTH_CONSUMED');return true;}});authRoutes.set(result,route);return result;
+ const result=Object.freeze({claim:()=>{need(!claimed&&!failed&&clock()<until,'AUTH_CONSUMED');claimed=true;return true;},refresh:async()=>{need(claimed,'AUTH_CONSUMED');return check();},assertLocal:()=>{need(claimed&&!failed&&clock()<until,'AUTH_CONSUMED');return true;}});authRoutes.set(result,route);if(route===ACTIVATE_ROUTE)activationPins.set(result,releasePins);return result;
 }
 function verifyActive(deployments,expected={versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH}){
  const d=deployments?.result?.deployments?.[0],v=d?.versions?.[0]?.version_id;
@@ -132,9 +167,9 @@ function verifyActive(deployments,expected={versionHash:VERSION_HASH,deploymentH
  verifyStandardDeploymentList({success:true,result:{deployments:[d]}},v);
  return v;
 }
-function verifyVersion(v,id){
+function verifyVersion(v,id,expected={activeVersion:30,sourceRevision:SOURCE_REV}){
  const bindings=v?.resources?.bindings;
- need(v?.id===id&&v.number===30,'ACTIVE_VERSION_BINDINGS_ID');
+ need(v?.id===id&&v.number===expected.activeVersion,'ACTIVE_VERSION_BINDINGS_ID');
  need(Array.isArray(bindings)&&bindings.every(b=>b&&typeof b.name==='string')&&new Set(bindings.map(b=>b.name)).size===bindings.length,'ACTIVE_VERSION_BINDINGS_SHAPE');
  // Reuse the V30 deployment verifier's strict provider normalization. The
  // version endpoint may report id, database_id, or both agreeing; never
@@ -144,7 +179,7 @@ function verifyVersion(v,id){
  try{exactDb=sameNormalizedBindings(dbs,[{name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database}]);}catch{}
  need(exactDb,'ACTIVE_VERSION_BINDINGS_DB');
  const one=(name,value)=>bindings.some(b=>b.name===name&&b.type==='plain_text'&&b.text===value);
- need(one('ZS_APP_PRODUCTION_REVISION',SOURCE_REV),'ACTIVE_VERSION_BINDINGS_REVISION');
+ need(one('ZS_APP_PRODUCTION_REVISION',expected.sourceRevision),'ACTIVE_VERSION_BINDINGS_REVISION');
  need(one('APP_NATIVE_BFF_ORIGIN',spec.origin),'ACTIVE_VERSION_BINDINGS_ORIGIN');
  need(one('APP_NATIVE_BFF_ENABLED','true')&&one('APP_NATIVE_BUSINESS_ENABLED','true'),'ACTIVE_VERSION_BINDINGS_FLAGS');
  need(one('APP_NATIVE_PRACTICE_REWARDS_FROM','2026-12-27T11:00:00.000Z'),'ACTIVE_VERSION_BINDINGS_REWARDS');
@@ -158,7 +193,9 @@ function verifyVersion(v,id){
 }
 async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}},expected,route=REASON_ROUTE){
  need(routeOk(route)&&authRoutes.get(auth)===route,'ROUTE');
- const execute=route===EXECUTE_ROUTE,writer=execute?require('./production-practice-reward-recovery-execute-once.cjs'):null;
+ const activate=route===ACTIVATE_ROUTE,execute=route===EXECUTE_ROUTE||activate,writer=activate?require('./production-bonus-activate-once.cjs'):execute?require('./production-practice-reward-recovery-execute-once.cjs'):null;
+ const pins=activate?activationPins.get(auth):{activeVersion:30,sourceRevision:SOURCE_REV,versionHash:expected.versionHash,deploymentHash:expected.deploymentHash};
+ need(pins&&(!activate||pins.sourceRevision===env.GITHUB_SHA),'ACTIVATION_PINS');
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zone=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  need(env.GITHUB_JOB==='diagnose'&&/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zone,analytics].every(t=>/^\S{20,500}$/.test(t||''))&&new Set([token,zone,analytics]).size===3&&auth.claim()===true,'CONFIG');
  need(execute?/^[A-Za-z0-9_-]{43,128}$/.test(env.ZS_APP_PROD_KEY_SEED||'')&&![token,zone,analytics].includes(env.ZS_APP_PROD_KEY_SEED):!env.ZS_APP_PROD_KEY_SEED,'EXECUTION_SEED');
@@ -169,22 +206,22 @@ async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}
  const rate=createBoundedReadRate();
  const get=createClient({account,token,zoneToken:zone,closureReadOnly:true,boundedReadRate:rate,clock:window,fetcher:(url,o)=>{need(o.method==='GET'&&o.body===undefined&&[wl,'d1/database?page=1&per_page=100',sp+'/deployments?page=1&per_page=100',sp+'/versions/'+versionId].some(p=>url===prefix+p)&&o.headers.authorization==='Bearer '+token,'METADATA_SCOPE');return transport(url,o);}});
  const worker=(b)=>{const w=complete(b,1)[0];need(w?.name===spec.worker&&targetCommitment({accountId:account,workerId:w.id,databaseId:apac.sourceDb})===expected.targetHash&&w.subdomain?.enabled===true&&w.subdomain?.previews_enabled===false&&w.observability?.enabled===false&&w.logpush===false&&(!workerId||w.id===workerId),'TARGET');workerId=w.id;};
- const latest=async()=>verifyActive(await get({path:sp+'/deployments?page=1&per_page=100'}),expected);
- worker(await get({path:wl}));verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));versionId=await latest();verifyVersion((await get({path:sp+'/versions/'+versionId})).result,versionId);
+ const latest=async()=>verifyActive(await get({path:sp+'/deployments?page=1&per_page=100'}),{...expected,versionHash:pins.versionHash,deploymentHash:pins.deploymentHash});
+ worker(await get({path:wl}));verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));versionId=await latest();verifyVersion((await get({path:sp+'/versions/'+versionId})).result,versionId,pins);
  const measure=()=>collectQuota({account,token:analytics,clock:window,fetcher:async(url,o)=>{need(url===root+'graphql'&&o.method==='POST'&&o.headers.authorization==='Bearer '+analytics,'ANALYTICS_SCOPE');rate.before();const r=await transport(url,o);rate.after({headers:r.headers,credential:'analytics',status:r.status});return r;}});
  const q=await measure();verifyCombinedQuota(q,window());need(q.d1.rowsRead+(execute?writer.MAX_READ:MAX_READ)+50000<3500000&&(!execute||q.d1.rowsWritten+writer.MAX_WRITE+2000<70000),'QUOTA_RESERVE');
  need(await auth.refresh()===true&&await latest()===versionId,'SCOPE_CHANGED');
  const fresh=async()=>{rate.before();const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const at=window();rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const b=await r.json();need(b?.success===true&&(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0),'FRESH');worker(b);const sample=rateSample(r.headers,at);requireFresh(sample,window());return sample;};
  const pre=await fresh(),instant=new Date(window()).toISOString();
- // The executor prepares exactly the four guarded statements, as a single
+ // Each executor prepares its fixed guarded statements, as a single
  // D1 atomic batch. No SELECT outside the batch and no individual row output.
- const body=execute?{batch:writer.executionPlan(instant,env.ZS_APP_PROD_KEY_SEED)}:{sql:route===PREVIEW_ROUTE?require('./production-practice-reward-recovery-candidate.cjs').previewSql():guardedSql(),params:[instant]};
- requireFresh(pre,window());auth.assertLocal();need(!querySent,'QUERY_CONSUMED');querySent=true;report(route.report+'_INTENT',execute?{batchCalls:1,sqlStatements:4,expectedJournalEntries:22,normalAdd:64,normalRemove:0,bonusAdd:0,bonusRemove:0}:{sqlCalls:1,rowsWritten:0});
+ const body=execute?{batch:writer.executionPlan(instant,env.ZS_APP_PROD_KEY_SEED,pins)}:{sql:route===PREVIEW_ROUTE?require('./production-practice-reward-recovery-candidate.cjs').previewSql():guardedSql(),params:[instant]};
+ requireFresh(pre,window());auth.assertLocal();need(!querySent,'QUERY_CONSUMED');querySent=true;report(route.report+'_INTENT',activate?{batchCalls:1,sqlStatements:13,creditedMembers:5,bonusAdd:15,bonusRemove:0,normalAdd:0,normalRemove:0}:execute?{batchCalls:1,sqlStatements:4,expectedJournalEntries:22,normalAdd:64,normalRemove:0,bonusAdd:0,bonusRemove:0}:{sqlCalls:1,rowsWritten:0});
  rate.before();const resp=await transport(prefix+queryPath,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(execute?30000:20000)});mutationRate(resp.headers,pre,()=>{},0);rate.afterMutation({headers:resp.headers,status:resp.status,globalName:pre.name});
  const b=await resp.json(),r=b?.result?.[0],m=r?.meta;
  if(execute){
   const counts=writer.resultSummary(b);confirmBracket(pre,await fresh());need(await latest()===versionId,'ACTIVE_CHANGED');const after=await measure();verifyCombinedQuota(after,window());need(await auth.refresh()===true,'AUTH');
-  const result={...counts,state:route.state,revision:env.GITHUB_SHA,sourceRevision:SOURCE_REV,activeVersion:30,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,previewRun:PREVIEW_RUN,observedAt:instant,accountRowsReadBefore:q.d1.rowsRead,accountRowsWrittenBefore:q.d1.rowsWritten,accountRowsReadAfter:after.d1.rowsRead,accountRowsWrittenAfter:after.d1.rowsWritten,batchCalls:1,retryAllowed:false,deploymentAllowed:false,migrationAllowed:false};
+  const result={...counts,state:route.state,revision:env.GITHUB_SHA,sourceRevision:pins.sourceRevision,activeVersion:pins.activeVersion,versionHash:activate?pins.versionHash:VERSION_HASH,deploymentHash:activate?pins.deploymentHash:DEPLOYMENT_HASH,...(activate?{releaseRun:pins.releaseRun,recoveryRun:RECOVERY_RUN}:{previewRun:PREVIEW_RUN}),observedAt:instant,accountRowsReadBefore:q.d1.rowsRead,accountRowsWrittenBefore:q.d1.rowsWritten,accountRowsReadAfter:after.d1.rowsRead,accountRowsWrittenAfter:after.d1.rowsWritten,batchCalls:1,retryAllowed:false,deploymentAllowed:false,migrationAllowed:false};
   report(route.report+'_RESULT',result);return result;
  }
  need(b?.success===true&&(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0)&&b.result?.length===1&&r?.success===true&&r.results?.length===1&&m?.rows_written===0&&pos(m.rows_read)&&m.rows_read<=MAX_READ,'READ_RESULT_NO_RETRY');
@@ -198,13 +235,15 @@ const run=(options,route=REASON_ROUTE)=>runWithPins(options,{targetHash,versionH
 const authorizationPreview=options=>authorization(options,PREVIEW_ROUTE);
 const runPreviewWithPins=(options,pins)=>runWithPins(options,pins,PREVIEW_ROUTE);
 const authorizationExecute=options=>authorization(options,EXECUTE_ROUTE);
+const authorizationActivate=options=>authorization(options,ACTIVATE_ROUTE);
+const runActivateWithPins=(options,pins)=>runWithPins(options,pins,ACTIVATE_ROUTE);
 const runExecuteWithPins=(options,pins)=>runWithPins(options,pins,EXECUTE_ROUTE);
 async function main(){
  const env=process.env;need(env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
- const route=[REASON_ROUTE,PREVIEW_ROUTE,EXECUTE_ROUTE].find(r=>env.GITHUB_WORKFLOW_REF===REPO+'/'+r.workflow+'@refs/heads/main');need(routeOk(route),'ROUTE');
+ const route=[REASON_ROUTE,PREVIEW_ROUTE,EXECUTE_ROUTE,ACTIVATE_ROUTE].find(r=>env.GITHUB_WORKFLOW_REF===REPO+'/'+r.workflow+'@refs/heads/main');need(routeOk(route),'ROUTE');
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),auth=await authorization({env,event,get:githubGet(env.GITHUB_TOKEN,fetch,route),proveMain:createMainProof(execFileSync)},route);
  if(env.GITHUB_JOB==='authorize'){auth.claim();auth.assertLocal();console.log(route.report+'_PREAUTHORIZED');return;}
  await run({env,auth,report:(n,v)=>console.log(n+' '+JSON.stringify(v))},route);
 }
-if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_BONUS_DIAG_|PROD_REWARD_RECOVERY_|ZS_STAGE_BONUS_DIAG_|PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_BONUS_DIAG_STOP_NO_RETRY');process.exitCode=1});
-module.exports={EXECUTE_ROUTE,PREVIEW_RUN,PREVIEW_RECORD,PREVIEW_REV,EXECUTION_APPROVAL_TEXT,executePermitFor,authorizationExecute,runExecuteWithPins,guardedSql,classify,permitFor,previewPermitFor,authorization,authorizationPreview,runPreviewWithPins,PREVIEW_ROUTE,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};
+if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_BONUS_DIAG_|PROD_REWARD_RECOVERY_|PROD_BONUS_ACTIVATION_|ZS_STAGE_BONUS_DIAG_|PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_BONUS_DIAG_STOP_NO_RETRY');process.exitCode=1});
+module.exports={ACTIVATE_ROUTE,RECOVERY_RUN,RECOVERY_RECORD,RECOVERY_REV,COMPAT_REV,COMPAT_TREE,ACTIVATION_APPROVAL_TEXT,activationPermitFor,authorizationActivate,runActivateWithPins,EXECUTE_ROUTE,PREVIEW_RUN,PREVIEW_RECORD,PREVIEW_REV,EXECUTION_APPROVAL_TEXT,executePermitFor,authorizationExecute,runExecuteWithPins,guardedSql,classify,permitFor,previewPermitFor,authorization,authorizationPreview,runPreviewWithPins,PREVIEW_ROUTE,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};

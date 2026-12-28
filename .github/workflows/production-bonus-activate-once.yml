@@ -1,0 +1,127 @@
+name: Production bonus activation - one owner-approved 15-ticket atomic migration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/production-bonus-activate-once.yml'
+      - 'scripts/production-bonus-activate-once.cjs'
+      - 'scripts/production-bonus-migration-diagnostic-once.cjs'
+      - 'scripts/production-practice-reward-recovery-candidate.cjs'
+      - 'scripts/production-practice-reward-recovery-execute-once.cjs'
+      - 'tests/check-production-bonus-migration-diagnostic-once.cjs'
+      - 'tests/check-production-practice-reward-recovery-execute-once.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      permit_record:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          ref: 56e3f6e87de7834b2b3247b7eb5b9c1a0212f39f
+          path: recovery-compat
+          persist-credentials: false
+      - name: Verify immutable V30-compatible recovery tree
+        run: |
+          test "$(git -C recovery-compat rev-parse HEAD)" = 56e3f6e87de7834b2b3247b7eb5b9c1a0212f39f
+          test "$(git -C recovery-compat rev-parse HEAD^{tree})" = 8a913a27165034b451bca36e5a5558831b59f6c5
+      - run: |
+          node tests/check-stage-bonus-migration-diagnostic-once.cjs
+          node tests/check-production-bonus-migration-diagnostic-once.cjs
+          node tests/check-production-practice-reward-recovery-candidate.cjs
+          ZS_RECOVERY_OFFLINE_ROOT="$PWD/recovery-compat" node tests/check-production-practice-reward-recovery-execute-once.cjs
+      - uses: actions/checkout@v4
+        with:
+          ref: fdded946e2b460e18ccfc5411cbea626c7a66460
+          path: recovery-compat/apac-approved-source
+          persist-credentials: false
+      - name: Build and test pinned recovery package without production credentials
+        working-directory: recovery-compat
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nr-art-venv"
+          "$RUNNER_TEMP/nr-art-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps Pillow==12.3.0
+          export ZS_NR_ART_PYTHON="$RUNNER_TEMP/nr-art-venv/bin/python"
+          bash scripts/native-receipt-pdf-fetch.sh
+          export ZS_RECEIPT_PDF_DIST="$RUNNER_TEMP/native-receipt-pdf-6.5.438"
+          npm install --prefix "$RUNNER_TEMP/zs-offline-runtime" --no-audit --no-fund wrangler@4.166.0
+          export ZS_OFFLINE_RUNTIME_DIR="$RUNNER_TEMP/zs-offline-runtime"
+          node tests/check-app-native-production-normal.cjs
+          node tests/check-app-native-production-normal-workerd.cjs
+          node -e 'require("./tests/check-my-smash-live-witness.cjs")().catch(e=>{console.error(e);process.exitCode=1})'
+  authorize:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify immutable owner permit without production secrets
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/production-bonus-migration-diagnostic-once.cjs
+  diagnose:
+    needs: [offline, authorize]
+    if: >-
+      needs.authorize.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    environment: app-native-business-production
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed APAC V31, exact corrected aggregate, one atomic migration batch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_KEY_SEED: ${{ secrets.ZS_APP_PROD_KEY_SEED }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/production-bonus-migration-diagnostic-once.cjs
