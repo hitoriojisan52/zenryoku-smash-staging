@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
-const {classify,MAX_READ}=require('../scripts/stage-bonus-migration-diagnostic-once.cjs');
-const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{guardedSql}=p;
+const {MAX_READ}=require('../scripts/stage-bonus-migration-diagnostic-once.cjs');
+const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{guardedSql,classify}=p;
 (async()=>{
  const d=new DatabaseSync(':memory:');d.exec('PRAGMA foreign_keys=ON');
  for(const file of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql','d1-staging/app-native/my-smash-image-candidate.sql','d1-staging/app-native/my-smash-managed-card-candidate.sql'])d.exec(fs.readFileSync(path.resolve(__dirname,'..',file),'utf8'));
@@ -29,23 +29,31 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
   await settleMySmashRewards({db,session:{source:'liff',memberBinding:id,sub:'U'+ch.repeat(32)},body:{},now});
  }
  d.exec("UPDATE app_smash_profiles SET owner_enabled=0 WHERE member_id='M-C'; INSERT INTO app_smash_eligibility_events VALUES('M-C',2,'2026-12-27T12:00:00.000Z',0)");
- const sql=guardedSql(),snapshot=()=>d.prepare(sql).get(at),row=snapshot(),count=classify(row);
- assert.deepEqual(count,{ready:1,eligible:4,excluded:1,inactiveHistory:0,blocked:0,pending:2,zero:2,eligibleBlocked:0,excludedResidual:1,tickets:6,maxDelta:3});
+ const sql=guardedSql();
+ const historical=require('../scripts/stage-bonus-migration-diagnostic-once.cjs');
+ const priorSql=historical.guardedSql().replace("(SELECT COUNT(*) FROM zs_app_business_stage_guard WHERE marker='ZS_APP_NATIVE_BUSINESS_STAGE_20261124' AND auth_only=1)=1 AND NOT EXISTS(SELECT 1 FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main')","(SELECT COUNT(*) FROM zs_app_business_production_guard WHERE marker='ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1' AND auth_only=1)=1 AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('zs_app_native_integration_guard','zs_app_business_stage_guard'))");
+ const snapshot=()=>{const before=d.prepare(priorSql).get(at),row=d.prepare(sql).get(at);assert.deepEqual(Object.fromEntries(Object.keys(before).map(k=>[k,row[k]])),{...before});return row;};
+ const row=snapshot(),count=classify(row);
+ assert.deepEqual(count,{ready:1,eligible:4,excluded:1,inactiveHistory:0,blocked:0,pending:2,zero:2,eligibleBlocked:0,excludedResidual:1,tickets:6,maxDelta:3,practiceNetInvalid:0,bonusNetInvalid:0,oldBonusMismatch:0,rewardDiff:0,rewardUnknown:0,receiptMissing:0,receiptDuplicate:0,proofOther:0,reasonUnion:0,reasonOverlap:0,reasonMismatch:0});
  const preview=await previewPracticeBonusMigration({db,session:{source:'liff',memberBinding:'M-A',sub},now});
  assert.equal(preview.members.length,count.eligible);assert.equal(preview.members.filter(x=>x.state==='pending').length,count.pending);assert.equal(preview.members.filter(x=>x.state==='pending').reduce((a,x)=>a+x.delta,0),count.tickets);
  assert(!JSON.stringify(count).includes('M-')&&!JSON.stringify(count).includes('secret'));
  const tamper=(fn,check)=>{d.exec('SAVEPOINT t');try{fn();check();}finally{d.exec('ROLLBACK TO t; RELEASE t');}};
  // Missing/duplicate canonical source proof, unsettled source, invalid old
  // net and excluded corruption cannot be read as an executable candidate.
- tamper(()=>d.exec("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) SELECT 'DUP-1',operation,actor_member_id,timestamp_raw,target_id,result_json FROM operation_audit WHERE operation_id='CONF-PR-SYN-1'"),()=>{assert.ok(classify(snapshot()).eligibleBlocked>0);});
- tamper(()=>d.exec("UPDATE payments SET completed=0 WHERE participant_id='M-A' AND practice_id='PR-SYN-1'"),()=>{assert.equal(classify(snapshot()).eligibleBlocked,1);});
- tamper(()=>d.prepare("INSERT INTO app_smash_ticket_journal VALUES('CORRUPT','M-C','practice_adjust','PR-SYN-1',1,?)").run(at),()=>{assert.equal(classify(snapshot()).blocked,1);assert.equal(classify(snapshot()).excludedResidual,0);});
+ tamper(()=>d.exec("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) SELECT 'DUP-1',operation,actor_member_id,timestamp_raw,target_id,result_json FROM operation_audit WHERE operation_id='CONF-PR-SYN-1'"),()=>{const r=classify(snapshot());assert.equal(r.eligibleBlocked,3);assert.equal(r.receiptDuplicate,3);assert.equal(r.receiptMissing,0);assert.equal(r.reasonUnion,3);assert.equal(r.reasonOverlap,0);});
+ tamper(()=>d.exec("DELETE FROM operation_audit WHERE operation_id='CONF-PR-SYN-1'"),()=>{const r=classify(snapshot());assert.equal(r.receiptMissing,3);assert.equal(r.receiptDuplicate,0);assert.equal(r.reasonUnion,3);});
+ tamper(()=>d.exec("UPDATE payments SET completed=0 WHERE participant_id='M-A' AND practice_id='PR-SYN-1'"),()=>{const r=classify(snapshot());assert.equal(r.eligibleBlocked,1);assert.equal(r.rewardDiff,1);assert.equal(r.reasonUnion,1);});
+ tamper(()=>d.prepare("INSERT INTO app_smash_ticket_journal VALUES('CORRUPT','M-C','practice_adjust','PR-SYN-1',1,?)").run(at),()=>{const r=classify(snapshot());assert.equal(r.blocked,1);assert.equal(r.excludedResidual,0);assert.equal(r.practiceNetInvalid,1);assert.equal(r.reasonUnion,1);});
+ tamper(()=>d.exec("DELETE FROM operation_audit WHERE operation_id='CONF-PR-SYN-1'; UPDATE payments SET completed=0 WHERE participant_id='M-A' AND practice_id='PR-SYN-1'"),()=>{const r=classify(snapshot());assert.equal(r.receiptMissing,3);assert.equal(r.rewardDiff,1);assert.equal(r.reasonOverlap,1);assert.equal(r.reasonUnion,3);});
+ tamper(()=>d.prepare("INSERT INTO app_smash_ticket_journal VALUES('UNKNOWN','M-D','practice','PR-NONEXISTENT',3,?)").run(at),()=>{const r=classify(snapshot());assert.equal(r.rewardUnknown,1);assert.equal(r.reasonUnion,1);});
+ tamper(()=>d.prepare("INSERT INTO app_smash_ticket_journal VALUES('BADBONUS','M-D','practice_bonus','SMASH-PRACTICE-BONUS',3,?)").run(at),()=>{const r=classify(snapshot());assert.equal(r.bonusNetInvalid,1);assert.equal(r.oldBonusMismatch,1);assert.equal(r.rewardDiff,1);assert.equal(r.reasonUnion,1);assert.equal(r.reasonOverlap,1);});
  tamper(()=>d.exec("CREATE TABLE zs_app_native_integration_guard(marker)"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
  tamper(()=>d.exec("CREATE TABLE zs_app_business_stage_guard(marker,auth_only)"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
  tamper(()=>d.exec("UPDATE zs_app_business_production_guard SET marker='WRONG'"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
  tamper(()=>d.exec("UPDATE app_smash_ticket_program SET state='retired'"),()=>assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/));
  tamper(()=>{for(let i=0;i<96;i++)add('SYN-'+i.toString().padStart(3,'0'),(i+100).toString(16).padStart(4,'0'));},()=>{const t=performance.now();assert.equal(classify(snapshot()).eligible,100);console.log('Fictional 100-member read-only diagnostic SQLite ms='+Math.round(performance.now()-t));add('SYN-OVER','0fff');assert.throws(()=>classify(snapshot()),/SCOPE_OR_BOUNDS/);});
- assert.throws(()=>classify({...row,private:'secret'}),/SCOPE_OR_BOUNDS/);assert.throws(()=>classify({...row,pending:99}),/COUNTS/);
+ assert.throws(()=>classify({...row,private:'secret'}),/REASON_SHAPE/);assert.throws(()=>classify({...row,receiptMissing:1}),/REASON_COUNTS/);assert.throws(()=>classify({...row,reasonMismatch:1}),/REASON_COUNTS/);assert.throws(()=>classify({...row,pending:99}),/COUNTS/);
  d.close();
  const {targetCommitment}=require('../scripts/app-native-production-initialization-execution.cjs'),{versionHash}=require('../scripts/app-native-production-version-reset.cjs'),{deploymentCommitment}=require('../scripts/app-native-production-initialization-package.cjs'),{pins:apac}=require('../scripts/app-native-production-release-surface.cjs'),{spec}=require('../scripts/app-native-production-target.cjs');
  const rev='a'.repeat(40),account='b'.repeat(32),worker='c'.repeat(32),vid='00000000-0000-0000-0000-000000000001',did='00000000-0000-0000-0000-000000000002',clock=()=>now.getTime(),created=new Date(clock()-1000).toISOString(),earlier=new Date(clock()-3000).toISOString(),permitId=999,runId=998,workflowId=997,runNumber=4;
@@ -57,7 +65,7 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
  const fixtures={};
  fixtures['/actions/workflows/'+p.WORKFLOW.split('/').at(-1)]={id:workflowId,path:p.WORKFLOW,state:'active'};
  fixtures['/actions/runs/'+p.SOURCE_RUN]={...identity,id:p.SOURCE_RUN,workflow_id:442113753,run_number:83,head_sha:p.SOURCE_REV,status:'completed',conclusion:'success',updated_at:new Date(clock()-4000).toISOString()};
- fixtures['/issues/comments/'+p.APPROVAL]=comment(p.APPROVAL,'本番限定診断の整備・CI・独立レビュー1回・条件付き単回読み取り',earlier);
+ fixtures['/issues/comments/'+p.APPROVAL]=comment(p.APPROVAL,'原因分類診断・独立レビュー1回・条件付き統合と単回読取を承認',earlier);
  fixtures['/issues/comments/'+permitId]=comment(permitId,JSON.stringify(permit),created);
  fixtures['/actions/runs/'+runId]={...identity,id:runId,workflow_id:workflowId,run_number:runNumber,head_sha:rev,path:p.WORKFLOW,status:'in_progress',conclusion:null,created_at:at};
  const get=async k=>structuredClone(fixtures[k]),authInput={env,event,get,proveMain:()=>true,clock};
@@ -65,6 +73,7 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
  for(const patch of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_ACTOR_ID:'1'},{GITHUB_JOB:'other'},{ZS_APP_PROD_FREE_CONFIRMED:'false'}])await assert.rejects(p.authorization({...authInput,env:{...env,...patch}}),/AUTH/);
  for(const [key,patch] of [['/issues/comments/'+permitId,{updated_at:at}],['/actions/runs/'+runId,{triggering_actor:{id:1}}],['/actions/runs/'+runId,{run_number:runNumber+1}],['/actions/runs/'+p.SOURCE_RUN,{conclusion:'failure'}]]){const old=fixtures[key];fixtures[key]={...old,...patch};await assert.rejects(p.authorization(authInput));fixtures[key]=old}
  await assert.rejects(p.authorization({...authInput,proveMain:()=>false}),/MAIN_CHANGED/);
+ const originalPermit=fixtures['/issues/comments/'+permitId].body;fixtures['/issues/comments/'+permitId].body=JSON.stringify({...permit,kind:'zs-prod-bonus-diagnosis-permit-v1',approvalRecord:8127112972});await assert.rejects(p.authorization(authInput),/PERMIT_SCOPE/);fixtures['/issues/comments/'+permitId].body=originalPermit;
  // Use actual production package binding generation (fictional input)
  // instead of the incomplete hand-built six-field version response.
  const {publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
@@ -97,10 +106,10 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
    if(url.endsWith('d1/database?page=1&per_page=100'))return json(list([{name:spec.database,uuid:apac.sourceDb},{name:spec.database+'-apac',uuid:apac.database}]));
    if(url.endsWith('/deployments?page=1&per_page=100')){deployReads++;return json(fault==='changed'&&deployReads>1?{success:true,result:{deployments:[]}}:deployments)}
    if(url.endsWith('/versions/'+vid))return json({success:true,result:fault==='binding'?{...version,resources:{bindings:[]}}:fault==='alias'?aliasVersion:fault==='ambiguous'?withDb({name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.sourceDb}):fault==='stageFlag'?{...version,resources:{bindings:[...bindings,{name:'ZS_APP_STAGE_AUTH_ONLY',type:'plain_text',text:'true'}]}}:version});
-   if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),{sql,params:[at]});if(fault==='network')throw Error('secret');return json({success:true,result:[{success:true,results:[row],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
+   if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),{sql,params:[at]});if(fault==='network')throw Error('secret');return json({success:true,result:[{success:true,results:[fault==='badreason'?{...row,reasonMismatch:1}:row],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
    throw Error('unexpected endpoint');
  };
- for(const x of ['', 'alias','quota','binding','ambiguous','stageFlag','changed','network','write','readcap']){
+ for(const x of ['', 'alias','quota','binding','ambiguous','stageFlag','changed','network','write','readcap','badreason']){
    fault=x;selects=0;deployReads=0;calls.length=0;logs.length=0;
    const auth=await p.authorization(authInput),opts={env,auth,clock,fetcher,report:(n,v)=>logs.push([n,v])};
    if(!x||x==='alias'){const out=await p.runWithPins(opts,expected);assert.equal(out.tickets,6);assert.equal(out.rowsWritten,0);assert.equal(out.mutationAllowed,false);assert.equal(logs.at(-1)[0],'PROD_BONUS_DIAG_RESULT');assert(!JSON.stringify(logs).includes('M-A'));}else{await assert.rejects(p.runWithPins(opts,expected));assert(!logs.some(([n])=>n==='PROD_BONUS_DIAG_RESULT'))}

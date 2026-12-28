@@ -17,19 +17,53 @@ const {mutationRate,confirmBracket}=require('./app-native-production-normal-exec
 const {sameNormalizedBindings}=require('./app-native-production-normal-deployment.cjs');
 const REPO='hitoriojisan52/zenryoku-smash-staging',OWNER='hitoriojisan52',OWNER_ID=357278270,REPO_ID=1459765623;
 const WORKFLOW='.github/workflows/production-bonus-migration-diagnostic-once.yml';
-const APPROVAL=8127112972,SOURCE_RUN=52088758577,SOURCE_REV='792a4d4684c682e149c1273c28d5c6773cd05359',VERSION_HASH='5dd1b5748738bd94fc0e89d2e5556ac4ea416cc0ce543835798d23e89bfcae98',DEPLOYMENT_HASH='774f3756c9160d7aa35590e20482fd92c8c96b98049c2367017f7f122ec01a5f',MAX_READ=stage.MAX_READ;
+const APPROVAL=8137022547,SOURCE_RUN=52088758577,SOURCE_REV='792a4d4684c682e149c1273c28d5c6773cd05359',VERSION_HASH='5dd1b5748738bd94fc0e89d2e5556ac4ea416cc0ce543835798d23e89bfcae98',DEPLOYMENT_HASH='774f3756c9160d7aa35590e20482fd92c8c96b98049c2367017f7f122ec01a5f',MAX_READ=stage.MAX_READ;
 const fail=c=>{throw Error('PROD_BONUS_DIAG_'+c)},need=(v,c)=>{if(!v)fail(c)};
 const pos=n=>Number.isSafeInteger(n)&&n>0,sha=s=>/^[a-f0-9]{40}$/.test(s||''),uuid=s=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s||'');
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
+// The production extension preserves the existing cohort, guards and blocked
+// expression. Reason flags are nonexclusive member counts; no identity,
+// date, record value, or per-member amount is returned.
+const baseKeys=['ready','eligible','excluded','inactiveHistory','blocked','pending','zero','eligibleBlocked','excludedResidual','tickets','maxDelta'];
+const reasonPredicates={
+ practiceNetInvalid:"p<0 OR p%3<>0",
+ bonusNetInvalid:"b<0 OR b%3<>0 OR b>(p/9)*3",
+ oldBonusMismatch:"active=1 AND b<>(p/15)*3",
+ rewardDiff:"eligible=1 AND json_extract(proof,'$[0]')=1",
+ rewardUnknown:"eligible=1 AND json_extract(proof,'$[0]')=2",
+ receiptMissing:"eligible=1 AND json_extract(proof,'$[2]')=1",
+ receiptDuplicate:"eligible=1 AND json_extract(proof,'$[3]')=1",
+ proofOther:"eligible=1 AND (json_extract(proof,'$[0]') IS NOT 0 AND json_extract(proof,'$[0]') IS NOT 1 AND json_extract(proof,'$[0]') IS NOT 2 OR json_extract(proof,'$[1]') IS NOT 0 AND json_extract(proof,'$[2]') IS NOT 1 AND json_extract(proof,'$[3]') IS NOT 1)"
+};
+const reasonKeys=Object.keys(reasonPredicates);
+const replaceOnce=(s,from,to)=>{need(s.indexOf(from)>=0&&s.indexOf(from)===s.lastIndexOf(from),'SQL_SCOPE');return s.replace(from,to);};
 function guardedSql(){
  const from="(SELECT COUNT(*) FROM zs_app_business_stage_guard WHERE marker='ZS_APP_NATIVE_BUSINESS_STAGE_20261124' AND auth_only=1)=1 AND NOT EXISTS(SELECT 1 FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main')";
  const to="(SELECT COUNT(*) FROM zs_app_business_production_guard WHERE marker='ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1' AND auth_only=1)=1 AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('zs_app_native_integration_guard','zs_app_business_stage_guard'))";
- const sql=stage.guardedSql();need(sql.indexOf(from)>=0&&sql.indexOf(from)===sql.lastIndexOf(from),'SQL_SCOPE');
- const result=sql.replace(from,to);
+ let result=replaceOnce(stage.guardedSql(),from,to);
+ // Extract the exact existing receipt proof, without a second reward algorithm
+ // or another SQL call. Count absent versus multiple receipts separately.
+ const proof=stage.sourceProbe(),match=proof.match(/(EXISTS\(SELECT 1 FROM states s JOIN practices p .*?COALESCE\(\(SELECT n FROM confirmation_proof c WHERE c.target_id=l.row_id AND c.version=l.version\),0\)<>1\)) AS unproved\)\)$/);
+ need(match?.length===2,'SQL_SCOPE');
+ const missing=replaceOnce(match[1],'<>1','=0'),duplicate=replaceOnce(match[1],'<>1','>1');
+ result=replaceOnce(result,'json_array(pending,unproved)','json_array(pending,unproved,missingReceipt,duplicateReceipt)');
+ result=replaceOnce(result,match[1]+' AS unproved))',match[1]+' AS unproved, '+missing+' AS missingReceipt, '+duplicate+' AS duplicateReceipt))');
+ const flags=reasonKeys.map(k=>"CASE WHEN "+reasonPredicates[k]+" THEN 1 ELSE 0 END AS "+k).join(', ');
+ const sum=reasonKeys.join('+'),outputs=reasonKeys.map(k=>"COALESCE(SUM("+k+"),0) AS "+k).join(', ');
+ result=replaceOnce(result," SELECT (SELECT COUNT(*) FROM ready) AS ready",", reasons AS MATERIALIZED (SELECT *, "+flags+" FROM classified) SELECT (SELECT COUNT(*) FROM ready) AS ready");
+ result=replaceOnce(result,"\n FROM classified)"," , "+outputs+", COALESCE(SUM(("+sum+")>0),0) AS reasonUnion, COALESCE(SUM(("+sum+")>1),0) AS reasonOverlap, COALESCE(SUM(blocked<>(("+sum+")>0)),0) AS reasonMismatch FROM reasons)");
  need(result.startsWith('SELECT ')&&!result.includes(';')&&Buffer.byteLength(result)<=32768&&(result.match(/\?/g)||[]).length===1,'SQL_SCOPE');
  return result;
 }
-function permitFor(revision,workflowId,runNumber,validUntil){return {kind:'zs-prod-bonus-diagnosis-permit-v1',approvalRecord:APPROVAL,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};}
+function classify(row){
+ const extra=[...reasonKeys,'reasonUnion','reasonOverlap','reasonMismatch'];
+ need(row&&Object.keys(row).length===baseKeys.length+extra.length&&[...baseKeys,...extra].every(k=>Number.isSafeInteger(row[k])&&row[k]>=0),'REASON_SHAPE');
+ const base=stage.classify(Object.fromEntries(baseKeys.map(k=>[k,row[k]])));
+ const total=reasonKeys.reduce((n,k)=>n+row[k],0);
+ need(row.reasonMismatch===0&&row.reasonUnion===base.blocked&&row.reasonOverlap<=base.blocked&&reasonKeys.every(k=>row[k]<=base.blocked)&&total>=base.blocked+row.reasonOverlap&&total<=base.blocked+row.reasonOverlap*(reasonKeys.length-1),'REASON_COUNTS');
+ return {...base,...Object.fromEntries(extra.map(k=>[k,row[k]]))};
+}
+function permitFor(revision,workflowId,runNumber,validUntil){return {kind:'zs-prod-bonus-reason-diagnosis-permit-v1',approvalRecord:APPROVAL,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};}
 function githubGet(token,fetcher=fetch){
  need(/^\S{20,500}$/.test(token||''),'GITHUB_CONFIG');
  return async p=>{need(p==='/actions/workflows/'+WORKFLOW.split('/').at(-1)||/^\/(?:issues\/comments|actions\/runs)\/[1-9]\d{0,19}$/.test(p),'GITHUB_SCOPE');
@@ -43,7 +77,7 @@ async function authorization({env,event,get,proveMain,clock=Date.now}){
  const w=await get('/actions/workflows/'+WORKFLOW.split('/').at(-1)),s=await get('/actions/runs/'+SOURCE_RUN),a=await get('/issues/comments/'+APPROVAL);
  need(pos(w?.id)&&w.path===WORKFLOW&&w.state==='active','WORKFLOW');
  need(s?.id===SOURCE_RUN&&s.workflow_id===442113753&&s.run_number===83&&s.head_sha===SOURCE_REV&&s.head_branch==='main'&&s.event==='workflow_dispatch'&&s.run_attempt===1&&s.status==='completed'&&s.conclusion==='success'&&s.actor?.id===OWNER_ID&&s.triggering_actor?.id===OWNER_ID&&s.repository?.id===REPO_ID&&s.head_repository?.id===REPO_ID,'SOURCE_RUN');
- need(ownerComment(a,APPROVAL)&&a.body.includes('本番限定診断の整備・CI・独立レビュー1回・条件付き単回読み取り')&&Date.parse(a.created_at)>=Date.parse(s.updated_at),'APPROVAL');
+ need(ownerComment(a,APPROVAL)&&a.body.includes('原因分類診断・独立レビュー1回・条件付き統合と単回読取を承認')&&Date.parse(a.created_at)>=Date.parse(s.updated_at),'APPROVAL');
  let original,until,claimed=false,failed=false,checks=0;
  const check=async()=>{
   if(failed||++checks>3)fail('AUTH_CONSUMED');
@@ -112,7 +146,7 @@ async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}
  rate.before();const resp=await transport(prefix+queryPath,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({sql,params:[instant]}),signal:AbortSignal.timeout(20000)});mutationRate(resp.headers,pre,()=>{},0);rate.afterMutation({headers:resp.headers,status:resp.status,globalName:pre.name});
  const b=await resp.json(),r=b?.result?.[0],m=r?.meta;
  need(b?.success===true&&(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0)&&b.result?.length===1&&r?.success===true&&r.results?.length===1&&m?.rows_written===0&&pos(m.rows_read)&&m.rows_read<=MAX_READ,'READ_RESULT_NO_RETRY');
- const counts=stage.classify(r.results[0]);confirmBracket(pre,await fresh());need(await latest()===versionId,'ACTIVE_CHANGED');const after=await measure();verifyCombinedQuota(after,window());need(await auth.refresh()===true,'AUTH');
+ const counts=classify(r.results[0]);confirmBracket(pre,await fresh());need(await latest()===versionId,'ACTIVE_CHANGED');const after=await measure();verifyCombinedQuota(after,window());need(await auth.refresh()===true,'AUTH');
  const result={...counts,state:'production-bonus-read-only-verified',revision:env.GITHUB_SHA,sourceRevision:SOURCE_REV,activeVersion:30,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,observedAt:instant,rowsRead:m.rows_read,rowsWritten:0,accountRowsReadBefore:q.d1.rowsRead,accountRowsWrittenBefore:q.d1.rowsWritten,accountRowsReadAfter:after.d1.rowsRead,accountRowsWrittenAfter:after.d1.rowsWritten,sqlCalls:1,retryAllowed:false,mutationAllowed:false,deploymentAllowed:false};
  report('PROD_BONUS_DIAG_RESULT',result);return result;
 }
@@ -126,4 +160,4 @@ async function main(){
  await run({env,auth,report:(n,v)=>console.log(n+' '+JSON.stringify(v))});
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_BONUS_DIAG_|ZS_STAGE_BONUS_DIAG_|PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_BONUS_DIAG_STOP_NO_RETRY');process.exitCode=1});
-module.exports={guardedSql,permitFor,authorization,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};
+module.exports={guardedSql,classify,permitFor,authorization,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};
