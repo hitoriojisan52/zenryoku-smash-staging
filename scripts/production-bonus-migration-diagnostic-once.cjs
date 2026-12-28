@@ -18,6 +18,10 @@ const {sameNormalizedBindings}=require('./app-native-production-normal-deploymen
 const REPO='hitoriojisan52/zenryoku-smash-staging',OWNER='hitoriojisan52',OWNER_ID=357278270,REPO_ID=1459765623;
 const WORKFLOW='.github/workflows/production-bonus-migration-diagnostic-once.yml';
 const APPROVAL=8137022547,SOURCE_RUN=52088758577,SOURCE_REV='792a4d4684c682e149c1273c28d5c6773cd05359',VERSION_HASH='5dd1b5748738bd94fc0e89d2e5556ac4ea416cc0ce543835798d23e89bfcae98',DEPLOYMENT_HASH='774f3756c9160d7aa35590e20482fd92c8c96b98049c2367017f7f122ec01a5f',MAX_READ=stage.MAX_READ;
+// Fixed routes, never an environment-supplied SQL/function or permission.
+const REASON_ROUTE=Object.freeze({workflow:WORKFLOW,approval:APPROVAL,kind:'zs-prod-bonus-reason-diagnosis-permit-v1',approvalText:'原因分類診断・独立レビュー1回・条件付き統合と単回読取を承認',report:'PROD_BONUS_DIAG',state:'production-bonus-read-only-verified'});
+const PREVIEW_ROUTE=Object.freeze({workflow:'.github/workflows/production-practice-reward-recovery-preview-once.yml',approval:8139068399,kind:'zs-prod-practice-reward-recovery-preview-permit-v1',approvalText:'限定補正経路の実装・CI・独立レビュー1回を承認する',report:'PROD_REWARD_PREVIEW',state:'production-practice-reward-recovery-read-only-preview'});
+const routeOk=route=>route===REASON_ROUTE||route===PREVIEW_ROUTE;
 const fail=c=>{throw Error('PROD_BONUS_DIAG_'+c)},need=(v,c)=>{if(!v)fail(c)};
 const pos=n=>Number.isSafeInteger(n)&&n>0,sha=s=>/^[a-f0-9]{40}$/.test(s||''),uuid=s=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s||'');
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
@@ -63,21 +67,25 @@ function classify(row){
  need(row.reasonMismatch===0&&row.reasonUnion===base.blocked&&row.reasonOverlap<=base.blocked&&reasonKeys.every(k=>row[k]<=base.blocked)&&total>=base.blocked+row.reasonOverlap&&total<=base.blocked+row.reasonOverlap*(reasonKeys.length-1),'REASON_COUNTS');
  return {...base,...Object.fromEntries(extra.map(k=>[k,row[k]]))};
 }
-function permitFor(revision,workflowId,runNumber,validUntil){return {kind:'zs-prod-bonus-reason-diagnosis-permit-v1',approvalRecord:APPROVAL,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};}
-function githubGet(token,fetcher=fetch){
+function permitForRoute(route,revision,workflowId,runNumber,validUntil){need(routeOk(route),'ROUTE');return {kind:route.kind,approvalRecord:route.approval,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};}
+const permitFor=(...args)=>permitForRoute(REASON_ROUTE,...args);
+const previewPermitFor=(...args)=>permitForRoute(PREVIEW_ROUTE,...args);
+function githubGet(token,fetcher=fetch,route=REASON_ROUTE){
+ need(routeOk(route),'ROUTE');
  need(/^\S{20,500}$/.test(token||''),'GITHUB_CONFIG');
- return async p=>{need(p==='/actions/workflows/'+WORKFLOW.split('/').at(-1)||/^\/(?:issues\/comments|actions\/runs)\/[1-9]\d{0,19}$/.test(p),'GITHUB_SCOPE');
+ return async p=>{need(p==='/actions/workflows/'+route.workflow.split('/').at(-1)||/^\/(?:issues\/comments|actions\/runs)\/[1-9]\d{0,19}$/.test(p),'GITHUB_SCOPE');
   const r=await fetcher('https://api.github.com/repos/'+REPO+p,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
   need(r?.ok===true&&r.redirected===false&&r.headers?.get('retry-after')==null,'GITHUB_READ');return r.json();};
 }
-async function authorization({env,event,get,proveMain,clock=Date.now}){
+async function authorization({env,event,get,proveMain,clock=Date.now},route=REASON_ROUTE){
+ need(routeOk(route),'ROUTE');
  const rev=env.GITHUB_SHA,run=Number(env.GITHUB_RUN_ID),n=Number(env.GITHUB_RUN_NUMBER),id=Number(event?.inputs?.permit_record);
- need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===REPO&&env.GITHUB_REPOSITORY_ID===String(REPO_ID)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&['authorize','diagnose'].includes(env.GITHUB_JOB)&&env.GITHUB_ACTOR===OWNER&&env.GITHUB_ACTOR_ID===String(OWNER_ID)&&env.GITHUB_WORKFLOW_REF===REPO+'/'+WORKFLOW+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&sha(rev)&&event?.repository?.id===REPO_ID&&event.repository.full_name===REPO&&event.sender?.id===OWNER_ID&&event.sender.login===OWNER&&event.inputs?.expected_sha===rev&&String(id)===event.inputs.permit_record&&['main','refs/heads/main'].includes(event.ref)&&[run,n,id].every(pos)&&id!==APPROVAL&&typeof get==='function'&&typeof proveMain==='function'&&(env.GITHUB_JOB==='authorize'||['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')),'AUTH');
+ need(env.GITHUB_ACTIONS==='true'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_REPOSITORY===REPO&&env.GITHUB_REPOSITORY_ID===String(REPO_ID)&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_RUN_ATTEMPT==='1'&&['authorize','diagnose'].includes(env.GITHUB_JOB)&&env.GITHUB_ACTOR===OWNER&&env.GITHUB_ACTOR_ID===String(OWNER_ID)&&env.GITHUB_WORKFLOW_REF===REPO+'/'+route.workflow+'@refs/heads/main'&&env.GITHUB_WORKFLOW_SHA===rev&&sha(rev)&&event?.repository?.id===REPO_ID&&event.repository.full_name===REPO&&event.sender?.id===OWNER_ID&&event.sender.login===OWNER&&event.inputs?.expected_sha===rev&&String(id)===event.inputs.permit_record&&['main','refs/heads/main'].includes(event.ref)&&[run,n,id].every(pos)&&id!==route.approval&&typeof get==='function'&&typeof proveMain==='function'&&(env.GITHUB_JOB==='authorize'||['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')),'AUTH');
  const ownerComment=(c,i)=>c?.id===i&&c.issue_url==='https://api.github.com/repos/'+REPO+'/issues/1267'&&c.author_association==='OWNER'&&c.user?.id===OWNER_ID&&c.user.login===OWNER&&c.user.type==='User'&&c.created_at===c.updated_at&&c.minimized!==true&&typeof c.body==='string'&&c.body.length<=4096;
- const w=await get('/actions/workflows/'+WORKFLOW.split('/').at(-1)),s=await get('/actions/runs/'+SOURCE_RUN),a=await get('/issues/comments/'+APPROVAL);
- need(pos(w?.id)&&w.path===WORKFLOW&&w.state==='active','WORKFLOW');
+ const w=await get('/actions/workflows/'+route.workflow.split('/').at(-1)),s=await get('/actions/runs/'+SOURCE_RUN),a=await get('/issues/comments/'+route.approval);
+ need(pos(w?.id)&&w.path===route.workflow&&w.state==='active','WORKFLOW');
  need(s?.id===SOURCE_RUN&&s.workflow_id===442113753&&s.run_number===83&&s.head_sha===SOURCE_REV&&s.head_branch==='main'&&s.event==='workflow_dispatch'&&s.run_attempt===1&&s.status==='completed'&&s.conclusion==='success'&&s.actor?.id===OWNER_ID&&s.triggering_actor?.id===OWNER_ID&&s.repository?.id===REPO_ID&&s.head_repository?.id===REPO_ID,'SOURCE_RUN');
- need(ownerComment(a,APPROVAL)&&a.body.includes('原因分類診断・独立レビュー1回・条件付き統合と単回読取を承認')&&Date.parse(a.created_at)>=Date.parse(s.updated_at),'APPROVAL');
+ need(ownerComment(a,route.approval)&&a.body.includes(route.approvalText)&&Date.parse(a.created_at)>=Date.parse(s.updated_at),'APPROVAL');
  let original,until,claimed=false,failed=false,checks=0;
  const check=async()=>{
   if(failed||++checks>3)fail('AUTH_CONSUMED');
@@ -85,9 +93,9 @@ async function authorization({env,event,get,proveMain,clock=Date.now}){
    need(await proveMain(rev)===true,'MAIN_CHANGED');
    const c=await get('/issues/comments/'+id),r=await get('/actions/runs/'+run);
    need(ownerComment(c,id)&&(original===undefined||original===c.body),'PERMIT');
-   need(r?.id===run&&r.workflow_id===w.id&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[WORKFLOW,WORKFLOW+'@main',WORKFLOW+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===OWNER_ID&&r.triggering_actor?.id===OWNER_ID&&r.repository?.id===REPO_ID&&r.head_repository?.id===REPO_ID,'RUN');
+   need(r?.id===run&&r.workflow_id===w.id&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[route.workflow,route.workflow+'@main',route.workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===OWNER_ID&&r.triggering_actor?.id===OWNER_ID&&r.repository?.id===REPO_ID&&r.head_repository?.id===REPO_ID,'RUN');
    let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
-   need(exact(p,permitFor(rev,w.id,n,p?.validUntil)),'PERMIT_SCOPE');
+   need(exact(p,permitForRoute(route,rev,w.id,n,p?.validUntil)),'PERMIT_SCOPE');
    const now=clock(),created=Date.parse(c.created_at),started=Date.parse(r.created_at),approved=Date.parse(a.created_at),expires=Date.parse(p.validUntil);
    need([now,created,started,approved,expires].every(Number.isFinite)&&new Date(expires).toISOString()===p.validUntil&&created>=approved&&created<=started&&started<=now&&expires>now&&expires-created<=3600000,'WINDOW');
    original=c.body;until=expires;need(await proveMain(rev)===true&&clock()<until,'MAIN_CHANGED');return true;
@@ -126,7 +134,8 @@ function verifyVersion(v,id){
  try{exactRetained=sameNormalizedBindings(bindings.filter(b=>b.name.startsWith('ZS_APP_STAGE_')),retainedFlags);}catch{}
  need(exactRetained&&!bindings.some(b=>b.name==='APP_NATIVE_DB'||b.name==='ZS_APP_NATIVE_SYNTHETIC_ONLY'),'ACTIVE_VERSION_BINDINGS_ISOLATION');
 }
-async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}},expected){
+async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}},expected,route=REASON_ROUTE){
+ need(routeOk(route),'ROUTE');
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zone=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  need(env.GITHUB_JOB==='diagnose'&&/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zone,analytics].every(t=>/^\S{20,500}$/.test(t||''))&&new Set([token,zone,analytics]).size===3&&auth.claim()===true,'CONFIG');
  const start=clock(),day=new Date(start).toISOString().slice(0,10),window=()=>{const n=clock();need(Number.isFinite(n)&&n>=start&&n-start<300000&&new Date(n).toISOString().slice(0,10)===day&&auth.assertLocal()===true,'WINDOW');return n;};
@@ -142,22 +151,25 @@ async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}
  const q=await measure();verifyCombinedQuota(q,window());need(q.d1.rowsRead+MAX_READ+50000<3500000,'QUOTA_RESERVE');
  need(await auth.refresh()===true&&await latest()===versionId,'SCOPE_CHANGED');
  const fresh=async()=>{rate.before();const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const at=window();rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const b=await r.json();need(b?.success===true&&(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0),'FRESH');worker(b);const sample=rateSample(r.headers,at);requireFresh(sample,window());return sample;};
- const pre=await fresh(),instant=new Date(window()).toISOString(),sql=guardedSql();requireFresh(pre,window());auth.assertLocal();need(!querySent,'QUERY_CONSUMED');querySent=true;report('PROD_BONUS_DIAG_INTENT',{sqlCalls:1,rowsWritten:0});
+ const pre=await fresh(),instant=new Date(window()).toISOString(),sql=route===PREVIEW_ROUTE?require('./production-practice-reward-recovery-candidate.cjs').previewSql():guardedSql();requireFresh(pre,window());auth.assertLocal();need(!querySent,'QUERY_CONSUMED');querySent=true;report(route.report+'_INTENT',{sqlCalls:1,rowsWritten:0});
  rate.before();const resp=await transport(prefix+queryPath,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({sql,params:[instant]}),signal:AbortSignal.timeout(20000)});mutationRate(resp.headers,pre,()=>{},0);rate.afterMutation({headers:resp.headers,status:resp.status,globalName:pre.name});
  const b=await resp.json(),r=b?.result?.[0],m=r?.meta;
  need(b?.success===true&&(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0)&&b.result?.length===1&&r?.success===true&&r.results?.length===1&&m?.rows_written===0&&pos(m.rows_read)&&m.rows_read<=MAX_READ,'READ_RESULT_NO_RETRY');
- const counts=classify(r.results[0]);confirmBracket(pre,await fresh());need(await latest()===versionId,'ACTIVE_CHANGED');const after=await measure();verifyCombinedQuota(after,window());need(await auth.refresh()===true,'AUTH');
- const result={...counts,state:'production-bonus-read-only-verified',revision:env.GITHUB_SHA,sourceRevision:SOURCE_REV,activeVersion:30,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,observedAt:instant,rowsRead:m.rows_read,rowsWritten:0,accountRowsReadBefore:q.d1.rowsRead,accountRowsWrittenBefore:q.d1.rowsWritten,accountRowsReadAfter:after.d1.rowsRead,accountRowsWrittenAfter:after.d1.rowsWritten,sqlCalls:1,retryAllowed:false,mutationAllowed:false,deploymentAllowed:false};
- report('PROD_BONUS_DIAG_RESULT',result);return result;
+ const counts=route===PREVIEW_ROUTE?require('./production-practice-reward-recovery-candidate.cjs').classifyPreview(r.results[0]):classify(r.results[0]);confirmBracket(pre,await fresh());need(await latest()===versionId,'ACTIVE_CHANGED');const after=await measure();verifyCombinedQuota(after,window());need(await auth.refresh()===true,'AUTH');
+ const result={...counts,state:route.state,revision:env.GITHUB_SHA,sourceRevision:SOURCE_REV,activeVersion:30,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,observedAt:instant,rowsRead:m.rows_read,rowsWritten:0,accountRowsReadBefore:q.d1.rowsRead,accountRowsWrittenBefore:q.d1.rowsWritten,accountRowsReadAfter:after.d1.rowsRead,accountRowsWrittenAfter:after.d1.rowsWritten,sqlCalls:1,retryAllowed:false,mutationAllowed:false,deploymentAllowed:false};
+ report(route.report+'_RESULT',result);return result;
 }
 // Production CLI always fixes the approved immutable commitments. The separate
 // harness is exported solely for fully offline fictional transport tests.
-const run=options=>runWithPins(options,{targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH});
+const run=(options,route=REASON_ROUTE)=>runWithPins(options,{targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH},route);
+const authorizationPreview=options=>authorization(options,PREVIEW_ROUTE);
+const runPreviewWithPins=(options,pins)=>runWithPins(options,pins,PREVIEW_ROUTE);
 async function main(){
  const env=process.env;need(env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
- const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),auth=await authorization({env,event,get:githubGet(env.GITHUB_TOKEN),proveMain:createMainProof(execFileSync)});
- if(env.GITHUB_JOB==='authorize'){auth.claim();auth.assertLocal();console.log('PROD_BONUS_DIAG_PREAUTHORIZED');return;}
- await run({env,auth,report:(n,v)=>console.log(n+' '+JSON.stringify(v))});
+ const route=[REASON_ROUTE,PREVIEW_ROUTE].find(r=>env.GITHUB_WORKFLOW_REF===REPO+'/'+r.workflow+'@refs/heads/main');need(routeOk(route),'ROUTE');
+ const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),auth=await authorization({env,event,get:githubGet(env.GITHUB_TOKEN,fetch,route),proveMain:createMainProof(execFileSync)},route);
+ if(env.GITHUB_JOB==='authorize'){auth.claim();auth.assertLocal();console.log(route.report+'_PREAUTHORIZED');return;}
+ await run({env,auth,report:(n,v)=>console.log(n+' '+JSON.stringify(v))},route);
 }
-if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_BONUS_DIAG_|ZS_STAGE_BONUS_DIAG_|PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_BONUS_DIAG_STOP_NO_RETRY');process.exitCode=1});
-module.exports={guardedSql,classify,permitFor,authorization,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};
+if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_BONUS_DIAG_|PROD_REWARD_RECOVERY_|ZS_STAGE_BONUS_DIAG_|PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_BONUS_DIAG_STOP_NO_RETRY');process.exitCode=1});
+module.exports={guardedSql,classify,permitFor,previewPermitFor,authorization,authorizationPreview,runPreviewWithPins,PREVIEW_ROUTE,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};

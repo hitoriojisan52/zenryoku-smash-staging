@@ -1,0 +1,96 @@
+name: Production practice reward recovery - one read-only aggregate preview
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/production-practice-reward-recovery-preview-once.yml'
+      - 'scripts/production-practice-reward-recovery-candidate.cjs'
+      - 'tests/check-production-practice-reward-recovery-candidate.cjs'
+      - 'scripts/production-bonus-migration-diagnostic-once.cjs'
+      - 'tests/check-production-bonus-migration-diagnostic-once.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      permit_record:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tests/check-stage-bonus-migration-diagnostic-once.cjs
+          node tests/check-production-bonus-migration-diagnostic-once.cjs
+          node tests/check-production-practice-reward-recovery-candidate.cjs
+  authorize:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify immutable owner permit without production secrets
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/production-bonus-migration-diagnostic-once.cjs
+  diagnose:
+    needs: [offline, authorize]
+    if: >-
+      needs.authorize.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    environment: app-native-business-production
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed APAC V30 active target, fresh quotas and one aggregate preview SELECT
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ZONE_READ_TOKEN: ${{ secrets.ZS_APP_PROD_ZONE_READ_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/production-bonus-migration-diagnostic-once.cjs
