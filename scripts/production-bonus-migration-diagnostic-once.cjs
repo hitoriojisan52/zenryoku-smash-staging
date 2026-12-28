@@ -1,5 +1,5 @@
 'use strict';
-// #1267: production-only one aggregate SELECT. No deployment or writer.
+// #1267: fixed production-only one SELECT or separately authorized atomic recovery batch. No deployment.
 const fs=require('node:fs'),{execFileSync}=require('node:child_process');
 const stage=require('./stage-bonus-migration-diagnostic-once.cjs');
 const {spec}=require('./app-native-production-target.cjs');
@@ -21,7 +21,14 @@ const APPROVAL=8137022547,SOURCE_RUN=52088758577,SOURCE_REV='792a4d4684c682e149c
 // Fixed routes, never an environment-supplied SQL/function or permission.
 const REASON_ROUTE=Object.freeze({workflow:WORKFLOW,approval:APPROVAL,kind:'zs-prod-bonus-reason-diagnosis-permit-v1',approvalText:'原因分類診断・独立レビュー1回・条件付き統合と単回読取を承認',report:'PROD_BONUS_DIAG',state:'production-bonus-read-only-verified'});
 const PREVIEW_ROUTE=Object.freeze({workflow:'.github/workflows/production-practice-reward-recovery-preview-once.yml',approval:8139068399,kind:'zs-prod-practice-reward-recovery-preview-permit-v1',approvalText:'限定補正経路の実装・CI・独立レビュー1回を承認する',report:'PROD_REWARD_PREVIEW',state:'production-practice-reward-recovery-read-only-preview'});
-const routeOk=route=>route===REASON_ROUTE||route===PREVIEW_ROUTE;
+// The writer is an independent owner-permitted route for the one observed
+// positive-only recovery plan. It accepts neither old read permits nor a
+// caller-supplied SQL/batch or expected counts.
+const EXECUTE_ROUTE=Object.freeze({workflow:'.github/workflows/production-practice-reward-recovery-execute-once.yml',approval:8140352725,kind:'zs-prod-practice-reward-recovery-execute-permit-v1',approvalText:'限定補正実行経路の実装・CI・独立レビュー1回',report:'PROD_REWARD_RECOVERY',state:'production-practice-reward-recovery-executed'});
+const PREVIEW_RUN=52231800354,PREVIEW_RECORD=8140317648,PREVIEW_REV='25e9114693a4652ef5848f2860b9710c25ecf751';
+const EXECUTION_APPROVAL_TEXT='通常チケット64枚の本番限定補正を承認する';
+const routeOk=route=>route===REASON_ROUTE||route===PREVIEW_ROUTE||route===EXECUTE_ROUTE;
+const authRoutes=new WeakMap();
 const fail=c=>{throw Error('PROD_BONUS_DIAG_'+c)},need=(v,c)=>{if(!v)fail(c)};
 const pos=n=>Number.isSafeInteger(n)&&n>0,sha=s=>/^[a-f0-9]{40}$/.test(s||''),uuid=s=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s||'');
 const exact=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>a[k]===v);
@@ -67,9 +74,10 @@ function classify(row){
  need(row.reasonMismatch===0&&row.reasonUnion===base.blocked&&row.reasonOverlap<=base.blocked&&reasonKeys.every(k=>row[k]<=base.blocked)&&total>=base.blocked+row.reasonOverlap&&total<=base.blocked+row.reasonOverlap*(reasonKeys.length-1),'REASON_COUNTS');
  return {...base,...Object.fromEntries(extra.map(k=>[k,row[k]]))};
 }
-function permitForRoute(route,revision,workflowId,runNumber,validUntil){need(routeOk(route),'ROUTE');return {kind:route.kind,approvalRecord:route.approval,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};}
+function permitForRoute(route,revision,workflowId,runNumber,validUntil,executionApprovalRecord){need(routeOk(route),'ROUTE');const base={kind:route.kind,approvalRecord:route.approval,sourceRun:SOURCE_RUN,revision,workflowId,runNumber,targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,validUntil};return route===EXECUTE_ROUTE?{...base,previewRun:PREVIEW_RUN,previewRecord:PREVIEW_RECORD,normalEntries:22,normalAdd:64,normalRemove:0,bonusAdd:0,bonusRemove:0,executionApprovalRecord}:base;}
 const permitFor=(...args)=>permitForRoute(REASON_ROUTE,...args);
 const previewPermitFor=(...args)=>permitForRoute(PREVIEW_ROUTE,...args);
+const executePermitFor=(...args)=>permitForRoute(EXECUTE_ROUTE,...args);
 function githubGet(token,fetcher=fetch,route=REASON_ROUTE){
  need(routeOk(route),'ROUTE');
  need(/^\S{20,500}$/.test(token||''),'GITHUB_CONFIG');
@@ -86,7 +94,14 @@ async function authorization({env,event,get,proveMain,clock=Date.now},route=REAS
  need(pos(w?.id)&&w.path===route.workflow&&w.state==='active','WORKFLOW');
  need(s?.id===SOURCE_RUN&&s.workflow_id===442113753&&s.run_number===83&&s.head_sha===SOURCE_REV&&s.head_branch==='main'&&s.event==='workflow_dispatch'&&s.run_attempt===1&&s.status==='completed'&&s.conclusion==='success'&&s.actor?.id===OWNER_ID&&s.triggering_actor?.id===OWNER_ID&&s.repository?.id===REPO_ID&&s.head_repository?.id===REPO_ID,'SOURCE_RUN');
  need(ownerComment(a,route.approval)&&a.body.includes(route.approvalText)&&Date.parse(a.created_at)>=Date.parse(s.updated_at),'APPROVAL');
- let original,until,claimed=false,failed=false,checks=0;
+ let previewAt=0;
+ if(route===EXECUTE_ROUTE){
+  const p=await get('/actions/runs/'+PREVIEW_RUN),rec=await get('/issues/comments/'+PREVIEW_RECORD);
+  need(p?.id===PREVIEW_RUN&&p.workflow_id===471099321&&p.run_number===3&&p.head_sha===PREVIEW_REV&&[PREVIEW_ROUTE.workflow,PREVIEW_ROUTE.workflow+'@main',PREVIEW_ROUTE.workflow+'@refs/heads/main'].includes(p.path)&&p.head_branch==='main'&&p.event==='workflow_dispatch'&&p.run_attempt===1&&p.status==='completed'&&p.conclusion==='success'&&p.actor?.id===OWNER_ID&&p.triggering_actor?.id===OWNER_ID&&p.repository?.id===REPO_ID&&p.head_repository?.id===REPO_ID,'PREVIEW_RUN');
+  need(ownerComment(rec,PREVIEW_RECORD)&&rec.body.includes('run52231800354')&&rec.body.includes('normalEntries22')&&rec.body.includes('normalAdd64 normalRemove0 bonusAdd0 bonusRemove0 negativeBalanceMembers0')&&rec.body.includes('sqlCalls1 rowsRead36219 rowsWritten0')&&rec.body.includes('futureMembers5 futureTickets15 futureMax3')&&Date.parse(rec.created_at)>=Date.parse(p.updated_at)&&Date.parse(a.created_at)>=Date.parse(rec.created_at),'PREVIEW_RECORD');
+  previewAt=Date.parse(rec.created_at);
+ }
+ let original,executionOriginal,until,claimed=false,failed=false,checks=0;
  const check=async()=>{
   if(failed||++checks>3)fail('AUTH_CONSUMED');
   try{
@@ -95,14 +110,21 @@ async function authorization({env,event,get,proveMain,clock=Date.now},route=REAS
    need(ownerComment(c,id)&&(original===undefined||original===c.body),'PERMIT');
    need(r?.id===run&&r.workflow_id===w.id&&r.run_number===n&&r.run_attempt===1&&r.head_sha===rev&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&[route.workflow,route.workflow+'@main',route.workflow+'@refs/heads/main'].includes(r.path)&&r.status==='in_progress'&&r.conclusion===null&&r.actor?.id===OWNER_ID&&r.triggering_actor?.id===OWNER_ID&&r.repository?.id===REPO_ID&&r.head_repository?.id===REPO_ID,'RUN');
    let p;try{p=JSON.parse(c.body)}catch{fail('PERMIT')}
-   need(exact(p,permitForRoute(route,rev,w.id,n,p?.validUntil)),'PERMIT_SCOPE');
+   need(exact(p,permitForRoute(route,rev,w.id,n,p?.validUntil,p?.executionApprovalRecord)),'PERMIT_SCOPE');
+   if(route===EXECUTE_ROUTE){
+    const e=p.executionApprovalRecord;
+    need(pos(e)&&![id,route.approval,PREVIEW_RECORD].includes(e),'EXECUTION_APPROVAL');
+    const c2=await get('/issues/comments/'+e);
+    need(ownerComment(c2,e)&&c2.body.includes(EXECUTION_APPROVAL_TEXT)&&c2.body.includes('previewRun52231800354')&&c2.body.includes('revision'+rev)&&Date.parse(c2.created_at)>=Math.max(previewAt,Date.parse(a.created_at))&&Date.parse(c2.created_at)<=Date.parse(c.created_at)&&(executionOriginal===undefined||executionOriginal===c2.body),'EXECUTION_APPROVAL');
+    executionOriginal=c2.body;
+   }
    const now=clock(),created=Date.parse(c.created_at),started=Date.parse(r.created_at),approved=Date.parse(a.created_at),expires=Date.parse(p.validUntil);
    need([now,created,started,approved,expires].every(Number.isFinite)&&new Date(expires).toISOString()===p.validUntil&&created>=approved&&created<=started&&started<=now&&expires>now&&expires-created<=3600000,'WINDOW');
    original=c.body;until=expires;need(await proveMain(rev)===true&&clock()<until,'MAIN_CHANGED');return true;
   }catch(e){failed=true;throw e}
  };
  await check();
- return Object.freeze({claim:()=>{need(!claimed&&!failed&&clock()<until,'AUTH_CONSUMED');claimed=true;return true;},refresh:async()=>{need(claimed,'AUTH_CONSUMED');return check();},assertLocal:()=>{need(claimed&&!failed&&clock()<until,'AUTH_CONSUMED');return true;}});
+ const result=Object.freeze({claim:()=>{need(!claimed&&!failed&&clock()<until,'AUTH_CONSUMED');claimed=true;return true;},refresh:async()=>{need(claimed,'AUTH_CONSUMED');return check();},assertLocal:()=>{need(claimed&&!failed&&clock()<until,'AUTH_CONSUMED');return true;}});authRoutes.set(result,route);return result;
 }
 function verifyActive(deployments,expected={versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH}){
  const d=deployments?.result?.deployments?.[0],v=d?.versions?.[0]?.version_id;
@@ -135,9 +157,11 @@ function verifyVersion(v,id){
  need(exactRetained&&!bindings.some(b=>b.name==='APP_NATIVE_DB'||b.name==='ZS_APP_NATIVE_SYNTHETIC_ONLY'),'ACTIVE_VERSION_BINDINGS_ISOLATION');
 }
 async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}},expected,route=REASON_ROUTE){
- need(routeOk(route),'ROUTE');
+ need(routeOk(route)&&authRoutes.get(auth)===route,'ROUTE');
+ const execute=route===EXECUTE_ROUTE,writer=execute?require('./production-practice-reward-recovery-execute-once.cjs'):null;
  const account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zone=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  need(env.GITHUB_JOB==='diagnose'&&/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,zone,analytics].every(t=>/^\S{20,500}$/.test(t||''))&&new Set([token,zone,analytics]).size===3&&auth.claim()===true,'CONFIG');
+ need(execute?/^[A-Za-z0-9_-]{43,128}$/.test(env.ZS_APP_PROD_KEY_SEED||'')&&![token,zone,analytics].includes(env.ZS_APP_PROD_KEY_SEED):!env.ZS_APP_PROD_KEY_SEED,'EXECUTION_SEED');
  const start=clock(),day=new Date(start).toISOString().slice(0,10),window=()=>{const n=clock();need(Number.isFinite(n)&&n>=start&&n-start<300000&&new Date(n).toISOString().slice(0,10)===day&&auth.assertLocal()===true,'WINDOW');return n;};
  const root='https://api.cloudflare.com/client/v4/',prefix=root+'accounts/'+account+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,queryPath='d1/database/'+apac.database+'/query';
  let calls=0,querySent=false,workerId,versionId;
@@ -148,12 +172,21 @@ async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}
  const latest=async()=>verifyActive(await get({path:sp+'/deployments?page=1&per_page=100'}),expected);
  worker(await get({path:wl}));verifyDatabases(await get({path:'d1/database?page=1&per_page=100'}));versionId=await latest();verifyVersion((await get({path:sp+'/versions/'+versionId})).result,versionId);
  const measure=()=>collectQuota({account,token:analytics,clock:window,fetcher:async(url,o)=>{need(url===root+'graphql'&&o.method==='POST'&&o.headers.authorization==='Bearer '+analytics,'ANALYTICS_SCOPE');rate.before();const r=await transport(url,o);rate.after({headers:r.headers,credential:'analytics',status:r.status});return r;}});
- const q=await measure();verifyCombinedQuota(q,window());need(q.d1.rowsRead+MAX_READ+50000<3500000,'QUOTA_RESERVE');
+ const q=await measure();verifyCombinedQuota(q,window());need(q.d1.rowsRead+(execute?writer.MAX_READ:MAX_READ)+50000<3500000&&(!execute||q.d1.rowsWritten+writer.MAX_WRITE+2000<70000),'QUOTA_RESERVE');
  need(await auth.refresh()===true&&await latest()===versionId,'SCOPE_CHANGED');
  const fresh=async()=>{rate.before();const r=await transport(prefix+wl,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});const at=window();rate.after({headers:r.headers,credential:'bootstrap',status:r.status});const b=await r.json();need(b?.success===true&&(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0),'FRESH');worker(b);const sample=rateSample(r.headers,at);requireFresh(sample,window());return sample;};
- const pre=await fresh(),instant=new Date(window()).toISOString(),sql=route===PREVIEW_ROUTE?require('./production-practice-reward-recovery-candidate.cjs').previewSql():guardedSql();requireFresh(pre,window());auth.assertLocal();need(!querySent,'QUERY_CONSUMED');querySent=true;report(route.report+'_INTENT',{sqlCalls:1,rowsWritten:0});
- rate.before();const resp=await transport(prefix+queryPath,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({sql,params:[instant]}),signal:AbortSignal.timeout(20000)});mutationRate(resp.headers,pre,()=>{},0);rate.afterMutation({headers:resp.headers,status:resp.status,globalName:pre.name});
+ const pre=await fresh(),instant=new Date(window()).toISOString();
+ // The executor prepares exactly the four guarded statements, as a single
+ // D1 atomic batch. No SELECT outside the batch and no individual row output.
+ const body=execute?{batch:writer.executionPlan(instant,env.ZS_APP_PROD_KEY_SEED)}:{sql:route===PREVIEW_ROUTE?require('./production-practice-reward-recovery-candidate.cjs').previewSql():guardedSql(),params:[instant]};
+ requireFresh(pre,window());auth.assertLocal();need(!querySent,'QUERY_CONSUMED');querySent=true;report(route.report+'_INTENT',execute?{batchCalls:1,sqlStatements:4,expectedJournalEntries:22,normalAdd:64,normalRemove:0,bonusAdd:0,bonusRemove:0}:{sqlCalls:1,rowsWritten:0});
+ rate.before();const resp=await transport(prefix+queryPath,{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(execute?30000:20000)});mutationRate(resp.headers,pre,()=>{},0);rate.afterMutation({headers:resp.headers,status:resp.status,globalName:pre.name});
  const b=await resp.json(),r=b?.result?.[0],m=r?.meta;
+ if(execute){
+  const counts=writer.resultSummary(b);confirmBracket(pre,await fresh());need(await latest()===versionId,'ACTIVE_CHANGED');const after=await measure();verifyCombinedQuota(after,window());need(await auth.refresh()===true,'AUTH');
+  const result={...counts,state:route.state,revision:env.GITHUB_SHA,sourceRevision:SOURCE_REV,activeVersion:30,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,previewRun:PREVIEW_RUN,observedAt:instant,accountRowsReadBefore:q.d1.rowsRead,accountRowsWrittenBefore:q.d1.rowsWritten,accountRowsReadAfter:after.d1.rowsRead,accountRowsWrittenAfter:after.d1.rowsWritten,batchCalls:1,retryAllowed:false,deploymentAllowed:false,migrationAllowed:false};
+  report(route.report+'_RESULT',result);return result;
+ }
  need(b?.success===true&&(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0)&&b.result?.length===1&&r?.success===true&&r.results?.length===1&&m?.rows_written===0&&pos(m.rows_read)&&m.rows_read<=MAX_READ,'READ_RESULT_NO_RETRY');
  const counts=route===PREVIEW_ROUTE?require('./production-practice-reward-recovery-candidate.cjs').classifyPreview(r.results[0]):classify(r.results[0]);confirmBracket(pre,await fresh());need(await latest()===versionId,'ACTIVE_CHANGED');const after=await measure();verifyCombinedQuota(after,window());need(await auth.refresh()===true,'AUTH');
  const result={...counts,state:route.state,revision:env.GITHUB_SHA,sourceRevision:SOURCE_REV,activeVersion:30,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH,observedAt:instant,rowsRead:m.rows_read,rowsWritten:0,accountRowsReadBefore:q.d1.rowsRead,accountRowsWrittenBefore:q.d1.rowsWritten,accountRowsReadAfter:after.d1.rowsRead,accountRowsWrittenAfter:after.d1.rowsWritten,sqlCalls:1,retryAllowed:false,mutationAllowed:false,deploymentAllowed:false};
@@ -164,12 +197,14 @@ async function runWithPins({env,auth,fetcher=fetch,clock=Date.now,report=()=>{}}
 const run=(options,route=REASON_ROUTE)=>runWithPins(options,{targetHash,versionHash:VERSION_HASH,deploymentHash:DEPLOYMENT_HASH},route);
 const authorizationPreview=options=>authorization(options,PREVIEW_ROUTE);
 const runPreviewWithPins=(options,pins)=>runWithPins(options,pins,PREVIEW_ROUTE);
+const authorizationExecute=options=>authorization(options,EXECUTE_ROUTE);
+const runExecuteWithPins=(options,pins)=>runWithPins(options,pins,EXECUTE_ROUTE);
 async function main(){
  const env=process.env;need(env.GITHUB_EVENT_PATH&&fs.statSync(env.GITHUB_EVENT_PATH).size<=1048576,'EVENT');
- const route=[REASON_ROUTE,PREVIEW_ROUTE].find(r=>env.GITHUB_WORKFLOW_REF===REPO+'/'+r.workflow+'@refs/heads/main');need(routeOk(route),'ROUTE');
+ const route=[REASON_ROUTE,PREVIEW_ROUTE,EXECUTE_ROUTE].find(r=>env.GITHUB_WORKFLOW_REF===REPO+'/'+r.workflow+'@refs/heads/main');need(routeOk(route),'ROUTE');
  const event=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')),auth=await authorization({env,event,get:githubGet(env.GITHUB_TOKEN,fetch,route),proveMain:createMainProof(execFileSync)},route);
  if(env.GITHUB_JOB==='authorize'){auth.claim();auth.assertLocal();console.log(route.report+'_PREAUTHORIZED');return;}
  await run({env,auth,report:(n,v)=>console.log(n+' '+JSON.stringify(v))},route);
 }
 if(require.main===module)main().catch(e=>{console.error(/^(?:PROD_BONUS_DIAG_|PROD_REWARD_RECOVERY_|ZS_STAGE_BONUS_DIAG_|PRODUCTION_[A-Z_]+_NO_GO_|ZS_APP_STAGE_QUOTA_PREFLIGHT_)[A-Z0-9_]+$/.test(e?.message||'')?e.message:'PROD_BONUS_DIAG_STOP_NO_RETRY');process.exitCode=1});
-module.exports={guardedSql,classify,permitFor,previewPermitFor,authorization,authorizationPreview,runPreviewWithPins,PREVIEW_ROUTE,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};
+module.exports={EXECUTE_ROUTE,PREVIEW_RUN,PREVIEW_RECORD,PREVIEW_REV,EXECUTION_APPROVAL_TEXT,executePermitFor,authorizationExecute,runExecuteWithPins,guardedSql,classify,permitFor,previewPermitFor,authorization,authorizationPreview,runPreviewWithPins,PREVIEW_ROUTE,verifyActive,verifyVersion,run,runWithPins,REPO,OWNER,OWNER_ID,REPO_ID,WORKFLOW,APPROVAL,SOURCE_RUN,SOURCE_REV,VERSION_HASH,DEPLOYMENT_HASH};

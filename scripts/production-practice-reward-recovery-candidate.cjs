@@ -1,7 +1,7 @@
 'use strict';
-// Offline plan builder for #1267, old five-practice rule. Only the aggregate
-// SELECT is wired to a separately owner-permitted read-only workflow.
-// The candidate write batch has NO CLI, runtime adapter, or workflow.
+// Shared plan builder for #1267, old five-practice rule. The aggregate
+// SELECT remains a distinct read-only route. The fixed positive-only writer
+// can call correctionPlan only via its separately owner-permitted workflow.
 const reason=require('./production-bonus-migration-diagnostic-once.cjs');
 const {mySmashRewardPending}=require('../d1-staging/app-native/my-smash-rewards.mjs');
 const MAX_ENTRIES=1000,MAX_NORMAL_ABS=3,MAX_BONUS_ABS=24,MAX_PER_MEMBER=40;
@@ -66,10 +66,10 @@ function classifyPreview(row){
  need(x.correctionEntries===x.normalEntries+x.bonusEntries&&x.correctionEntries<=MAX_ENTRIES&&base.rewardDiff<=x.normalEntries&&x.normalEntries<=base.rewardDiff*MAX_PER_MEMBER&&x.bonusEntries<=base.rewardDiff&&x.negativeBalanceMembers<=base.rewardDiff&&x.normalAdd+x.normalRemove>=x.normalEntries&&x.normalAdd+x.normalRemove<=x.normalEntries*MAX_NORMAL_ABS&&x.bonusAdd+x.bonusRemove>=x.bonusEntries&&x.bonusAdd+x.bonusRemove<=x.bonusEntries*MAX_BONUS_ABS&&x.bonusAdd%3===0&&x.bonusRemove%3===0&&x.futureMembers<=base.eligible&&x.futureTickets%3===0&&x.futureTickets<=30000&&x.futureMax%3===0&&x.futureTickets>=x.futureMembers*3&&x.futureMax<=x.futureTickets&&x.futureTickets<=x.futureMax*x.futureMembers,'COUNTS');
  return {...base,...x};
 }
-// Future executor must independently authorize a fresh aggregate preview,
+// The separate executor must independently authorize the recorded aggregate preview,
 // exact totals, source/version, a unique fixed permit-derived operation hash,
 // quota, shared exclusion, one atomic D1 batch and no replay. This function is
-// deliberately offline-only; the read path cannot call it.
+// transport-free; the read path cannot call it.
 function correctionPlan({at,operationHash,expected}){
  need(typeof at==='string'&&Number.isFinite(Date.parse(at))&&new Date(at).toISOString()===at&&/^[a-f0-9]{64}$/.test(operationHash||''),'PLAN');
  const x=classifyPreview(expected);need(x.correctionEntries>0,'NO_CHANGES');

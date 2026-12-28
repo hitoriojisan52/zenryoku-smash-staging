@@ -17,3 +17,10 @@
 
 ### 13:44 JST 独立レビュー是正
 固定HEAD 2fb2486… はCI 4/4合格、独立評価 P2 1件（summary 8139307598 / 指摘 5070411101）：visitor source の先頭練習IDが正規でも、3要素JSON等の非正規形が補正可能になっていた。既存 source CTE はそのまま、事前集計・原子的batch共通の source 差分検査で厳密な2要素JSON配列・両方非空文字列・SQLite json_array の完全一致を必須とした。形式不正8種、同じ人数/金額/件数での事前取得後の不正化、原子的guard拒否/台帳不変、正規2要素旧visitor sourceの通常取消を架空SQLiteで再現・回帰。いずれも実DB操作なし。修正版CI・再独立評価の結果はPRに記録する。
+
+## GEN7 — 実行経路の限定整備（14:32 JST 承認）
+- #1275 の独立再評価指摘0、CI4/4、診断専用統合 main 25e9114693a4652ef5848f2860b9710c25ecf751。 [単回読取 #3](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52231800354) の確定記録 [8140317648](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8140317648)：V30、48名/18名通常差分・22源泉 +64 枚、取消0、旧5回bonus差0、負残高0、他原因0。通常補正後3回式の予測 +15枚/5名、最大3。SELECT1、36,219 rowsRead/0 rowsWritten。前回の書込候補「未接続」の記載はGEN6時点。
+- [PO実装承認8140352725](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8140352725)。別の手動 workflow `production-practice-reward-recovery-execute-once.yml` は既存固定V30・本番Environment・owner/attempt1・main/実行番号/専用種別/未編集期限付きpermit・REST/無料枠/共有排他を流用し、固定成功preview run/記録の出所も照合する。**実行は未承認**。統合後も本人による別承認記録（「通常チケット64枚の本番限定補正を承認する」、previewRun52231800354、revision固定）と新本人permit、dispatch、Environment承認が揃う場合のみ。旧read許可・開発承認だけ・新規任意集計・実行番号の再利用不可。
+- 実際の対象V30で固定集計全項目を同一 atomic D1 batch 内で再評価し、変化があれば全体を拒否する。22行の正数のみのjournal追加、直後件数照合、補正後全対象の旧式正常・15枚予測一致を4 statement / 1 POSTで強制。HMAC復旧操作IDは固定preview run・記録・SHA・集計に結び、同previewで新許可が発行されても重複を防止。既存journalや会計、ユーザー情報、アプリ、LINE、3回式切替には変更なし。個別値は出さない。失敗/結果不明時は再送禁止。通常ユーザー画面の本人精算や日次正数処理は変更しない。集計が変化していれば実行せず新方針と承認を検討する。
+- 三つの既存500,000行読み取り相当を保守的上限1,500,000、物理書込上限1,000（論理追加22固定、索引計上含む）として、最新実測・50,000 read/2,000 write reserveを送信前に確認し、応答でも上限と厳密なガード結果を照合。個数は本番予測や架空D1消費実測ではない。既存rate・version・target・authの送信前後照合、INTENT後不明は非再送。
+- 回帰：48名の架空SQLiteで**同一集計を再現する架空データのみ**、18名22件64枚/後15枚、旧台帳保全、本人精算とのnet同値、並行済み精算/参加状況変化の原子的拒否、同計画の二重実行拒否。固定経路のmock: 旧許可/別実行承認欠落/異なるrevision/改変/preview失敗/合計違い/未許可seed/無料枠/対象変更/通信不明・部分応答/guard不合格/物理行上限拒否、exact batch 1、read経路はSELECTのまま。成功・不明を区別し、再読取も行わない。

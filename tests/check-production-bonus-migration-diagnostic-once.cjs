@@ -99,15 +99,17 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
  for(const name of ['ZS_APP_STAGE_AUTH_ONLY','ZS_APP_STAGE_SETUP_ONLY','ZS_APP_STAGE_CRON_ENABLED','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_NATIVE_SYNTHETIC_ONLY'])assert.throws(()=>p.verifyVersion({...version,resources:{bindings:[...bindings,{name,type:'plain_text',text:'true'}]}},vid),/ACTIVE_VERSION_BINDINGS_ISOLATION/);
  const aliasVersion=withDb({name:'APP_NATIVE_BFF_DB',type:'d1',database_id:apac.database});
  const headers=new Headers({'ratelimit':'"default";r=1000;t=200','ratelimit-policy':'"default";q=1200;w=300'}),json=b=>({ok:true,status:200,redirected:false,headers,json:async()=>({...b,errors:null})}),list=a=>({success:true,result:a,result_info:{page:1,count:a.length,total_count:a.length,total_pages:1}}),calls=[],logs=[];
- let fault='',selects=0,deployReads=0,previewMode=false;
+ let fault='',selects=0,deployReads=0,previewMode=false,executeMode=false;
+ const writer=require('../scripts/production-practice-reward-recovery-execute-once.cjs'),seed='S'.repeat(43);
+ const validBatchResult=()=>({success:true,result:[{success:true,results:[{authorized:1}],meta:{rows_read:36000,rows_written:0}},{success:true,results:[],meta:{rows_read:30000,rows_written:88}},{success:true,results:[{authorized:1}],meta:{rows_read:0,rows_written:0}},{success:true,results:[{authorized:1}],meta:{rows_read:36000,rows_written:0}}]});
  const fetcher=async(url,o)=>{
    calls.push({url,method:o.method});
-   if(url.endsWith('/graphql')){const body=JSON.parse(o.body);return json(body.query.includes('ProductionWorkerQuota')?{data:{viewer:{accounts:[{workersInvocationsAdaptive:[{sum:{requests:1000}}]}]}}}:{data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:at.slice(0,10)},sum:{rowsRead:fault==='quota'?3200000:10000,rowsWritten:0}}]}]}}})}
+   if(url.endsWith('/graphql')){const body=JSON.parse(o.body);return json(body.query.includes('ProductionWorkerQuota')?{data:{viewer:{accounts:[{workersInvocationsAdaptive:[{sum:{requests:1000}}]}]}}}:{data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:at.slice(0,10)},sum:{rowsRead:fault==='quota'?3200000:10000,rowsWritten:fault==='writequota'?69900:0}}]}]}}})}
    if(url.endsWith('workers/workers?page=1&per_page=100'))return json(list([{name:spec.worker,id:worker,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false}]));
    if(url.endsWith('d1/database?page=1&per_page=100'))return json(list([{name:spec.database,uuid:apac.sourceDb},{name:spec.database+'-apac',uuid:apac.database}]));
    if(url.endsWith('/deployments?page=1&per_page=100')){deployReads++;return json(fault==='changed'&&deployReads>1?{success:true,result:{deployments:[]}}:deployments)}
    if(url.endsWith('/versions/'+vid))return json({success:true,result:fault==='binding'?{...version,resources:{bindings:[]}}:fault==='alias'?aliasVersion:fault==='ambiguous'?withDb({name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.sourceDb}):fault==='stageFlag'?{...version,resources:{bindings:[...bindings,{name:'ZS_APP_STAGE_AUTH_ONLY',type:'plain_text',text:'true'}]}}:version});
-   if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),{sql:previewMode?previewSql:sql,params:[at]});if(fault==='network')throw Error('secret');const selectedRow=previewMode?previewRow:row;return json({success:true,result:[{success:true,results:[fault==='badreason'?{...selectedRow,reasonMismatch:1}:selectedRow],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
+   if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');if(executeMode){assert.deepEqual(JSON.parse(o.body),{batch:writer.executionPlan(at,seed)});if(fault==='network')throw Error('secret');const result=validBatchResult();if(fault==='badguard')result.result[3].results[0].authorized=0;if(fault==='badwrite')result.result[1].meta.rows_written=21;if(fault==='readcap')result.result[0].meta.rows_read=writer.MAX_READ+1;if(fault==='writecap')result.result[1].meta.rows_written=writer.MAX_WRITE+1;if(fault==='partial')result.result.pop();return json(result);}assert.deepEqual(JSON.parse(o.body),{sql:previewMode?previewSql:sql,params:[at]});if(fault==='network')throw Error('secret');const selectedRow=previewMode?previewRow:row;return json({success:true,result:[{success:true,results:[fault==='badreason'?{...selectedRow,reasonMismatch:1}:selectedRow],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
    throw Error('unexpected endpoint');
  };
  for(const x of ['', 'alias','quota','binding','ambiguous','stageFlag','changed','network','write','readcap','badreason']){
@@ -136,5 +138,35 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
   else{await assert.rejects(p.runPreviewWithPins(opts,expected));assert(!logs.some(([n])=>n==='PROD_REWARD_PREVIEW_RESULT'));}
   assert.equal(selects,['quota','binding','changed'].includes(fault)?0:1);
  }
+ // Fixed writer: the previous owner read authorization cannot authorize
+ // even one write, and a new permit is insufficient without separate actual
+ // execution approval explicitly tied to the revision and successful preview.
+ const wRoute=p.EXECUTE_ROUTE,wEnv={...env,GITHUB_WORKFLOW_REF:p.REPO+'/'+wRoute.workflow+'@refs/heads/main',ZS_APP_PROD_KEY_SEED:seed},wInput={...authInput,env:wEnv};
+ const execId=996,execApproveTime=new Date(clock()-2000).toISOString(),previewRecorded=new Date(clock()-3500).toISOString();
+ fixtures['/actions/workflows/'+wRoute.workflow.split('/').at(-1)]={id:workflowId,path:wRoute.workflow,state:'active'};
+ fixtures['/actions/runs/'+p.PREVIEW_RUN]={...identity,id:p.PREVIEW_RUN,workflow_id:471099321,run_number:3,head_sha:p.PREVIEW_REV,path:p.PREVIEW_ROUTE.workflow,status:'completed',conclusion:'success',updated_at:new Date(clock()-3800).toISOString()};
+ fixtures['/issues/comments/'+p.PREVIEW_RECORD]=comment(p.PREVIEW_RECORD,'run52231800354 normalEntries22 normalAdd64 normalRemove0 bonusAdd0 bonusRemove0 negativeBalanceMembers0 sqlCalls1 rowsRead36219 rowsWritten0 futureMembers5 futureTickets15 futureMax3',previewRecorded);
+ fixtures['/issues/comments/'+wRoute.approval]=comment(wRoute.approval,wRoute.approvalText,earlier);
+ fixtures['/issues/comments/'+execId]=comment(execId,p.EXECUTION_APPROVAL_TEXT+' previewRun52231800354 revision'+rev,execApproveTime);
+ fixtures['/actions/runs/'+runId]={...oldWorkflow,path:wRoute.workflow};
+ await assert.rejects(p.authorizationExecute(wInput),/PERMIT_SCOPE/);
+ const wPermit=p.executePermitFor(rev,workflowId,runNumber,permit.validUntil,execId);
+ fixtures['/issues/comments/'+permitId].body=JSON.stringify(wPermit);
+ for(const [key,patch] of [['/issues/comments/'+execId,{body:'missing approval'}],['/issues/comments/'+execId,{body:p.EXECUTION_APPROVAL_TEXT+' previewRun52231800354 revision'+'b'.repeat(40)}],['/issues/comments/'+execId,{updated_at:at}],['/actions/runs/'+p.PREVIEW_RUN,{conclusion:'failure'}],['/issues/comments/'+p.PREVIEW_RECORD,{body:'wrong totals'}],['/issues/comments/'+permitId,{body:JSON.stringify({...wPermit,normalAdd:65})}],['/issues/comments/'+permitId,{body:JSON.stringify({...wPermit,executionApprovalRecord:wRoute.approval})}]]){
+   const old=fixtures[key];fixtures[key]={...old,...patch};await assert.rejects(p.authorizationExecute(wInput));fixtures[key]=old;
+ }
+ await assert.rejects(p.authorizationExecute({...wInput,env:{...wEnv,GITHUB_RUN_ATTEMPT:'2'}}),/AUTH/);
+ await assert.rejects(p.runExecuteWithPins({env:wEnv,auth,clock,fetcher},expected),/ROUTE/);
+ const noSeed=await p.authorizationExecute(wInput);await assert.rejects(p.runExecuteWithPins({env:{...wEnv,ZS_APP_PROD_KEY_SEED:''},auth:noSeed,clock,fetcher},expected),/EXECUTION_SEED/);
+ executeMode=true;
+ for(const faultCase of ['', 'quota','writequota','binding','changed','network','badguard','badwrite','readcap','writecap','partial']){
+  fault=faultCase;selects=0;deployReads=0;calls.length=0;logs.length=0;
+  const a=await p.authorizationExecute(wInput),opts={env:wEnv,auth:a,clock,fetcher,report:(n,v)=>logs.push([n,v])};
+  if(!fault){const out=await p.runExecuteWithPins(opts,expected);assert.equal(out.normalAdd,64);assert.equal(out.journalEntries,22);assert.equal(out.rowsWritten,88);assert.equal(out.futureTickets,15);assert.equal(out.batchCalls,1);assert.equal(out.migrationAllowed,false);assert.equal(logs.at(-1)[0],'PROD_REWARD_RECOVERY_RESULT');assert(!JSON.stringify(logs).includes(seed));await assert.rejects(p.runExecuteWithPins(opts,expected));}
+  else{await assert.rejects(p.runExecuteWithPins(opts,expected));assert(!logs.some(([n])=>n==='PROD_REWARD_RECOVERY_RESULT'));}
+  assert.equal(selects,['quota','writequota','binding','changed'].includes(fault)?0:1);
+  assert(calls.every(c=>c.method==='GET'||c.method==='POST'&&(c.url.endsWith('/graphql')||c.url.endsWith('/query'))));
+ }
+ console.log('PASS fixed positive-only production writer: separate owner approval and permit, preview provenance, route isolation, quotas, exact batch 1, no retry on incomplete result');
  console.log('PASS production fixed one SELECT: fictional SQL parity, environment/identity/permit/target/active V30/quota/rate fence, no identities, no writes and no retry');
 })().catch(e=>{console.error(e);process.exitCode=1;});
