@@ -1,0 +1,16 @@
+# #1267 GEN6 — 通常報酬の限定精算準備（2026-12-28 JST）
+
+## 根拠・承認
+- [実測 #9](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52222914668) V30 固定・SELECT1・rowsRead21893/rowsWritten0。48名中 18名が通常 source 差分のみ。旧5回ボーナス不整合・未知源泉・正規会計確定証跡欠落/重複・その他 0。以前の3回差額3枚は通過1名分に限る。18名分の方向・枚数は未測定。
+- [実ソース照合・方針](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8139033802)、[13:25 PO承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8139068399)：実装・架空試験・CI・独立品質評価1回まで。**main統合、検証/本番配備、実DB読取・書込・付与は別承認。** #9 permit消費済、再利用不可。
+
+## 実装候補
+- 既存の `mySmashRewardPending` / `settleMySmashRewards` の同一 source-based CTE（practice/duty/shuttle/visitor、正規確定/削除、会計・対象資格）を再利用。対応していない source・会計証跡・旧ボーナス・非整数/異常な source net を拒否。1人40 source、全補正1000 journal行、通常は既存の ±3/±2 のみ、旧5回ボーナスは補正後の正味練習数から更新（最大絶対24）。既存受領証/台帳を改変しない。
+- 本番**読み取りのみ**新規 workflow `production-practice-reward-recovery-preview-once.yml` は固定V30（#83）、既存 production metadata/owner/Environment/REST/排他/無料枠/単回POST SELECT の transport をそのまま再利用。専用種別 `zs-prod-practice-reward-recovery-preview-permit-v1`、開発承認記録8139068399、新規本人permit/dispatch/Environment承認で初めて読取可。旧診断permitは受け付けない。実行前にDotで別承認を確認し、対象と期限を固定する。
+- 集計は対象人数、源泉別通常補正の追加・取消合計/件数、旧5回ボーナス補正の追加・取消合計/件数、補正後負残高人数、補正後3回差額予測（人数/総枚数/最大枚数）。個別名・ID・日程・個人値を出力しない。SQL内一時JSONのみ。3回切替・実付与は行わない。
+- 書込候補 `correctionPlan` は実行経路を持たない。別途承認後の実行候補は、独立評価済みの固定本番版・本人許可・最新プレビュー・HMACを用いた許可固有の復旧操作ID・排他/無料枠を条件とする。**現時点ではネットワーク接続・CLI・書込workflowなし。** 原子的D1 batchの1)同一集計再評価と旧式・異常・再利用拒否、2)同一before-imageで通常明細と旧式ボーナスを追加journalのみで反映、3)総書込み件数照合、4)再集計で旧式全件整合、対象/除外/将来差額一致を強制。結果不明時は再送しない。実行前に集計を本人に提示し、取消・負残高影響も明示する。補正後の3回式差額は改めて厳密に照合し、既存 #1268 migration writer／互換復旧版を再利用する。
+- 00:00 JST通常自動補正、通常本人精算・確定/削除時精算は変更しない。日次補正は直近2日・正数のみのため過去の全件一致は保証しない。会計、利用者情報、カード、LINE、アプリ本体のコード/設定不変。適合しない源泉は推測で変更しない。
+
+## オフライン試験
+- SQLite実DDL：通常の両符号・旧5回の閾値をまたぐ増減、除外対象不変、通常精算との源泉別net/残高同値、過去journal全件不変、全件原子、同じ許可/計画の再実行拒否、集計変化・対象環境誤り・正規証跡欠落/重複・未知源泉・異常netでロールバック、40/41境界、100/101人境界、厳密な出力形状。架空例の補正 +17/-3、旧ボーナス +3/-3、3回差額9枚は**架空値**。
+- 既存本番 mock transport で新旧permit分離、固定V30 target/version/DB/4既存フラグ、quota、REST、通信不明/不正集計/rowsWritten>0/読取上限、SELECT1のみ、書込経路未接続を検証。実D1の消費量・実補正結果は未測定。CI・独立評価はGitHub PRを参照。
