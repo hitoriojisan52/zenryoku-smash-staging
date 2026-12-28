@@ -65,13 +65,28 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
  for(const patch of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_ACTOR_ID:'1'},{GITHUB_JOB:'other'},{ZS_APP_PROD_FREE_CONFIRMED:'false'}])await assert.rejects(p.authorization({...authInput,env:{...env,...patch}}),/AUTH/);
  for(const [key,patch] of [['/issues/comments/'+permitId,{updated_at:at}],['/actions/runs/'+runId,{triggering_actor:{id:1}}],['/actions/runs/'+runId,{run_number:runNumber+1}],['/actions/runs/'+p.SOURCE_RUN,{conclusion:'failure'}]]){const old=fixtures[key];fixtures[key]={...old,...patch};await assert.rejects(p.authorization(authInput));fixtures[key]=old}
  await assert.rejects(p.authorization({...authInput,proveMain:()=>false}),/MAIN_CHANGED/);
- const plist=(name,type,value,key='text')=>({name,type,[key]:value}),bindings=[plist('APP_NATIVE_BFF_DB','d1',apac.database,'id'),plist('ZS_APP_PRODUCTION_REVISION','plain_text',p.SOURCE_REV),plist('APP_NATIVE_BFF_ORIGIN','plain_text',spec.origin),plist('APP_NATIVE_BFF_ENABLED','plain_text','true'),plist('APP_NATIVE_BUSINESS_ENABLED','plain_text','true'),plist('APP_NATIVE_PRACTICE_REWARDS_FROM','plain_text','2026-12-27T11:00:00.000Z')],version={id:vid,number:30,resources:{bindings}},deployments={success:true,result:{deployments:[{id:did,strategy:'percentage',versions:[{version_id:vid,percentage:100}],created_on:earlier}]}};
+ // Use actual production package binding generation (fictional input)
+ // instead of the incomplete hand-built six-field version response.
+ const {publicBindingPlan}=require('../scripts/app-native-production-normal-package.cjs');
+ const fakeTarget={revision:p.SOURCE_REV,accountId:account,databaseId:apac.database,origin:spec.origin,loginChannelId:'9000000001',messagingChannelId:'9000000002',fullLiffId:'9000000001-AbCd1234',receiptDeploymentId:'fictional-production-gas-deployment',receiptFolderId:'fictional-production-folder',protected:{accountIds:['c'.repeat(32)],databaseIds:[apac.sourceDb],origins:['https://fictional-stage.invalid'],channelIds:['2012602642','2012771887','2012782629','2012596717'],liffIds:['2012771887-50YzlwL5'],receiptDeploymentIds:['fictional-protected-gas-deployment'],receiptFolderIds:['fictional-protected-folder']}};
+ const bindings=publicBindingPlan(fakeTarget,{lastAccessSchemaVerified:true}).bindings.map(b=>b.name==='ZS_APP_PRODUCTION_RELEASE_ENABLED'?{...b,text:'true'}:b).concat({name:'APP_NATIVE_PRACTICE_REWARDS_FROM',type:'plain_text',text:'2026-12-27T11:00:00.000Z'});
+ const version={id:vid,number:30,resources:{bindings}},deployments={success:true,result:{deployments:[{id:did,strategy:'percentage',versions:[{version_id:vid,percentage:100}],created_on:earlier}]}};
+ const legacy=bindings.filter(b=>b.name.startsWith('ZS_APP_STAGE_'));
+ assert.deepEqual(legacy.map(b=>b.name).sort(),['ZS_APP_STAGE_MEMBER_ENABLED','ZS_APP_STAGE_DELETE_ENABLED','ZS_APP_STAGE_GUEST_ENABLED','ZS_APP_STAGE_RECEIPT_ENABLED'].sort());
  const expected={targetHash:targetCommitment({accountId:account,workerId:worker,databaseId:apac.sourceDb}),versionHash:versionHash(vid),deploymentHash:deploymentCommitment(did)};
  p.verifyVersion(version,vid);assert.equal(p.verifyActive(deployments,expected),vid);assert.throws(()=>p.verifyActive(deployments),/ACTIVE_DEPLOYMENT/);assert.throws(()=>p.verifyVersion({...version,resources:{bindings:bindings.map(x=>x.name==='APP_NATIVE_BFF_DB'?{...x,id:apac.sourceDb}:x)}},vid),/ACTIVE_VERSION_BINDINGS/);
  const withDb=db=>({...version,resources:{bindings:[db,...bindings.slice(1)]}});
  for(const db of [{name:'APP_NATIVE_BFF_DB',type:'d1',database_id:apac.database},{name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.database}])p.verifyVersion(withDb(db),vid);
  for(const db of [{name:'APP_NATIVE_BFF_DB',type:'d1',database_id:apac.sourceDb},{name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.sourceDb},{name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.sourceDb,database_id:apac.database},{name:'APP_NATIVE_BFF_DB',type:'d1',id:null,database_id:apac.database},{name:'APP_NATIVE_BFF_DB',type:'plain_text',text:apac.database}])assert.throws(()=>p.verifyVersion(withDb(db),vid),/ACTIVE_VERSION_BINDINGS_DB/);
  for(const extra of [{name:'OTHER_DB',type:'d1',database_id:apac.sourceDb},{name:'APP_NATIVE_DB',type:'plain_text',text:'x'},{name:'ZS_APP_STAGE_GUARD',type:'plain_text',text:'x'},bindings[0]])assert.throws(()=>p.verifyVersion({...version,resources:{bindings:[...bindings,extra]}},vid),/ACTIVE_VERSION_BINDINGS/);
+ // Every approved legacy flag is required with exact plain_text true.
+ for(const flag of legacy){
+  for(const replacement of [null,{...flag,text:'false'},{...flag,text:'https://fictional-stage.invalid'},{...flag,type:'secret_text'}]){
+   const modified=bindings.flatMap(b=>b.name===flag.name?(replacement?[replacement]:[]):[b]);
+   assert.throws(()=>p.verifyVersion({...version,resources:{bindings:modified}},vid),/ACTIVE_VERSION_BINDINGS_ISOLATION/);
+  }
+ }
+ for(const name of ['ZS_APP_STAGE_AUTH_ONLY','ZS_APP_STAGE_SETUP_ONLY','ZS_APP_STAGE_CRON_ENABLED','ZS_APP_STAGE_ACCOUNT_ID','ZS_APP_NATIVE_SYNTHETIC_ONLY'])assert.throws(()=>p.verifyVersion({...version,resources:{bindings:[...bindings,{name,type:'plain_text',text:'true'}]}},vid),/ACTIVE_VERSION_BINDINGS_ISOLATION/);
  const aliasVersion=withDb({name:'APP_NATIVE_BFF_DB',type:'d1',database_id:apac.database});
  const headers=new Headers({'ratelimit':'"default";r=1000;t=200','ratelimit-policy':'"default";q=1200;w=300'}),json=b=>({ok:true,status:200,redirected:false,headers,json:async()=>({...b,errors:null})}),list=a=>({success:true,result:a,result_info:{page:1,count:a.length,total_count:a.length,total_pages:1}}),calls=[],logs=[];
  let fault='',selects=0,deployReads=0;
@@ -81,15 +96,15 @@ const p=require('../scripts/production-bonus-migration-diagnostic-once.cjs'),{gu
    if(url.endsWith('workers/workers?page=1&per_page=100'))return json(list([{name:spec.worker,id:worker,subdomain:{enabled:true,previews_enabled:false},observability:{enabled:false},logpush:false}]));
    if(url.endsWith('d1/database?page=1&per_page=100'))return json(list([{name:spec.database,uuid:apac.sourceDb},{name:spec.database+'-apac',uuid:apac.database}]));
    if(url.endsWith('/deployments?page=1&per_page=100')){deployReads++;return json(fault==='changed'&&deployReads>1?{success:true,result:{deployments:[]}}:deployments)}
-   if(url.endsWith('/versions/'+vid))return json({success:true,result:fault==='binding'?{...version,resources:{bindings:[]}}:fault==='alias'?aliasVersion:fault==='ambiguous'?withDb({name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.sourceDb}):version});
+   if(url.endsWith('/versions/'+vid))return json({success:true,result:fault==='binding'?{...version,resources:{bindings:[]}}:fault==='alias'?aliasVersion:fault==='ambiguous'?withDb({name:'APP_NATIVE_BFF_DB',type:'d1',id:apac.database,database_id:apac.sourceDb}):fault==='stageFlag'?{...version,resources:{bindings:[...bindings,{name:'ZS_APP_STAGE_AUTH_ONLY',type:'plain_text',text:'true'}]}}:version});
    if(url.endsWith('/query')){selects++;assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+apac.database+'/query');assert.equal(o.method,'POST');assert.deepEqual(JSON.parse(o.body),{sql,params:[at]});if(fault==='network')throw Error('secret');return json({success:true,result:[{success:true,results:[row],meta:{rows_read:fault==='readcap'?MAX_READ+1:100,rows_written:fault==='write'?1:0}}]});}
    throw Error('unexpected endpoint');
  };
- for(const x of ['', 'alias','quota','binding','ambiguous','changed','network','write','readcap']){
+ for(const x of ['', 'alias','quota','binding','ambiguous','stageFlag','changed','network','write','readcap']){
    fault=x;selects=0;deployReads=0;calls.length=0;logs.length=0;
    const auth=await p.authorization(authInput),opts={env,auth,clock,fetcher,report:(n,v)=>logs.push([n,v])};
    if(!x||x==='alias'){const out=await p.runWithPins(opts,expected);assert.equal(out.tickets,6);assert.equal(out.rowsWritten,0);assert.equal(out.mutationAllowed,false);assert.equal(logs.at(-1)[0],'PROD_BONUS_DIAG_RESULT');assert(!JSON.stringify(logs).includes('M-A'));}else{await assert.rejects(p.runWithPins(opts,expected));assert(!logs.some(([n])=>n==='PROD_BONUS_DIAG_RESULT'))}
-   assert.equal(selects,['quota','binding','ambiguous','changed'].includes(x)?0:1);
+   assert.equal(selects,['quota','binding','ambiguous','stageFlag','changed'].includes(x)?0:1);
    assert(calls.every(c=>c.method==='GET'||c.method==='POST'&&(c.url.endsWith('/graphql')||c.url.endsWith('/query'))));
  }
  console.log('PASS production fixed one SELECT: fictional SQL parity, environment/identity/permit/target/active V30/quota/rate fence, no identities, no writes and no retry');
