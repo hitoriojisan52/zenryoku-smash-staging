@@ -7,7 +7,8 @@
  * manual schedule.confirm. Practice + zero-yen ledger + audit must commit in
  * one D1.batch(). One failed practice must not stop the remaining candidates.
  */
-import {CONFIRM_LEDGER_SQL, CONFIRM_PRACTICE_SQL} from './schedule-confirm.mjs';
+import {CONFIRM_LEDGER_SQL, CONFIRM_PRACTICE_SQL,certifiedPublicationSql,publicationPostFence} from './schedule-confirm.mjs';
+import {ledgerEpoch,epochFence,certifyLedger} from './ledger-integrity.mjs';
 import {appNativeHashRequest} from './schedule-add.mjs';
 const deny = code => { throw new Error('schedule_auto_'+code); };
 const validDate = v => typeof v==='string' &&
@@ -104,13 +105,14 @@ async function commitOne(db,candidate,key,now,window) {
   const record=JSON.stringify({requestHash,expectedVersion:ver,
     windowStart:window.start,windowEnd:window.end,response});
   try {
-    const batch=await db.batch([
-      db.prepare(AUTO_LEDGER_SQL).bind(opId,id,ver,window.start,window.end),
+    const epoch=await ledgerEpoch(db),before=epochFence(db,epoch),after=epoch===null?[]:[publicationPostFence(db,id,opId,null),...certifyLedger(db,epoch,1)];
+    const batch=await db.batch([...before,
+      db.prepare(epoch===null?AUTO_LEDGER_SQL:certifiedPublicationSql(AUTO_LEDGER_SQL)).bind(opId,id,ver,window.start,window.end),
       db.prepare(AUTO_PRACTICE_SQL).bind(opId,id,ver,opId),
-      db.prepare(AUTO_AUDIT_SQL).bind(opId,now.toISOString(),id,record)
+      db.prepare(AUTO_AUDIT_SQL).bind(opId,now.toISOString(),id,record),...after
     ]);
-    if(Array.isArray(batch)&&batch.length===3 &&
-      batch.every(x=>x?.success===true && x.meta?.changes===1))
+    if(Array.isArray(batch)&&batch.length===before.length+3+after.length &&
+      batch.every(x=>x?.success===true)&&batch.slice(before.length,before.length+3).every(x=>x.meta?.changes===1))
       return 'committed';
   } catch {/* Includes CAS race, audit abort and lost ACK. */}
   // Read ONLY. A missing witness is always unknown; never write a second time.

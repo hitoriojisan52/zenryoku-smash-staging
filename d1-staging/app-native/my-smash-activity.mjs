@@ -1,3 +1,4 @@
+import {ledgerReadFence} from './ledger-integrity.mjs';
 /** My Smash own activity source. Read-only, never mounts on the legacy API.
  * The BFF must supply the verified LINE subject and session-fenced D1 adapter.
  * Access scope/LIFF are separate integration gates; this is not a public route. */
@@ -48,7 +49,7 @@ export async function readMyActivity({db,verifiedLineSubject:sub,body:b,now=new 
  q(db,"SELECT COUNT(*) AS tournaments FROM app_tournament_assignments a JOIN app_tournament_events e ON e.event_id=a.event_id WHERE a.member_id=? AND e.deleted=0 AND e.event_date BETWEEN ? AND ? AND e.event_date<=?",id,lower,upper,today),
  q(db,"SELECT p.practice_date AS date,p.place,p.start_time AS startTime,p.end_time AS endTime,p.hours,a.category"+activityFrom+" AND (? IS NULL OR p.practice_date<?) ORDER BY p.practice_date DESC LIMIT 31",...args,b.before,b.before)];
  if(extras){statements.push(q(db,nextSql,id,today,at));if(storeEnabled)statements.push(q(db,'SELECT COALESCE(SUM(delta),0) AS balance FROM app_smash_ticket_journal WHERE member_id=?',id));if(entryEnabled)statements.push(tournamentStatement(db,id,lower,upper,today,null));}
- const [summary,months,visitors,tournaments,history,...extraRows]=await readBatch(db,statements);
+ const [summary,months,visitors,tournaments,history,...extraRows]=await readBatch(db,[...statements,...await ledgerReadFence(db)]);
  const totals={...summary[0],...visitors[0],...tournaments[0]};
  if(Object.keys(totals).length!==7||Object.values(totals).some(n=>!integer(n))||months.some(x=>!/^\d{4}-\d{2}$/.test(x.month)||!integer(x.practices)||!integer(x.hours))||history.some(x=>!dateOk(x.date)||!integer(x.hours)))fail('unavailable');
  const data={year:b.year,totals,months,history:history.slice(0,30),nextBefore:history.length>30?history[29].date:null};

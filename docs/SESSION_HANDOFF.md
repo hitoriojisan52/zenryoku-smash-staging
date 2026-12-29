@@ -1,5 +1,9 @@
 # 全力☆スマッシュ — 開発継続・現行仕様保護（SESSION_HANDOFF）
 
+## 最新 Q29-S01-A01（2026/12/30）
+- [ACTIVE_TASK](ACTIVE_TASK.md)と[#1261設計・証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261#issuecomment-8190984204)を優先。最後の本番受入V31、[#1267完了](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8144040850)。直下のGEN1は当時の履歴。GEN8完了、旧許可再使用・旧V30直接切戻し禁止。
+- S01/A01は正式実装と架空試験・ドラフトPR/必要CIまで承認。既存環境変更、独立AIレビュー利用枠、main統合・DDL・検証/本番配備は別承認。詳細 [Q29-S01-A01.md](Q29-S01-A01.md)。
+
 ## #1267 GEN1（2026/12/27 23:39 JST承認）
 - [Issue確定仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267)／[実装・架空試験・復旧互換の記録](ISSUE_1267_IMPLEMENTATION.md)。V30稼働・実機合格済。限定実行経路は未接続、main/検証配備/本番/実DB/差額実行/LINE通信は別承認。CI・独立評価・復旧候補の完了を確認後、ユーザー判断へ進む。#1262初回観測予約と独立。
 

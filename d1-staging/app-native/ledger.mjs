@@ -3,6 +3,7 @@ import {effectiveDutySql} from './effective-role.mjs';
  * Reuses the existing schema; no Drive or schema changes. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {ledgerColumns,ledgerSnapshotSql,unpaidPracticeSql} from './participation-ledger.mjs';
+import {ledgerEpoch,epochFence,certifyLedger,ledgerRange,ledgerRangeProof,ledgerByIdSql,ledgerFirstOpenSql,ledgerLastConfirmedSql,ledgerMonthsSql,ledgerReverse,validateLedgerSegment,fencedLedgerRead,ledgerChunks,dayAfter} from './ledger-integrity.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 import {receiptRecoveryTerminalSql} from './receipt-recovery-policy.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
@@ -37,17 +38,33 @@ function validate(rows){
  }
 }
 function parseSnapshot(s){if(typeof s!=='string'||new TextEncoder().encode(s).length>512000)fail('conflict','LEDGER_STATE');let rows;try{rows=JSON.parse(s);}catch{fail('conflict','LEDGER_STATE');}validate(rows);return rows;}
-function annotated(rows,today,admin){
- let pending=false;const last=rows.findLast(x=>x.kind!=='opening'&&x.status==='confirmed')?.row_id;
- return rows.map(x=>{const canConfirm=x.kind!=='opening'&&x.status==='open'&&x.ledger_date<=today&&!pending;if(x.kind!=='opening'&&x.status==='open')pending=true;
+function annotated(rows,today,admin,global=null){
+ let pending=false;const last=global?global.last:rows.findLast(x=>x.kind!=='opening'&&x.status==='confirmed')?.row_id;
+ return rows.map(x=>{const canConfirm=x.kind!=='opening'&&x.status==='open'&&x.ledger_date<=today&&(global?x.row_id===global.first:!pending);if(x.kind!=='opening'&&x.status==='open')pending=true;
  return {rowId:x.row_id,date:x.ledger_date,label:x.label,income:x.income_yen,expense:x.expense_yen,balance:x.balance_yen,confirmedBy:x.confirmed_by,kind:x.kind,practiceId:x.practice_id||'',status:x.status,version:x.version,adjustment:x.adjustment_yen,item:x.item,payee:x.payee,receiptFileId:x.receipt_file_id?'attached':'',createdBy:x.created_by_member_id||'',canConfirm,canUnlock:admin&&x.row_id===last&&x.ledger_date<=today};});
 }
 export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
  exact(b,['month']);if(typeof b.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month))fail('invalid_input');
- const m=await actor(db,sub),today=appNativeNowJst(now),[_,a,practices]=await batch(db,[auth(db,sub,m),q(db,ledgerSnapshotSql),q(db,"SELECT p.practice_id,p.practice_date,p.place,p.start_time,p.end_time,p.hours FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.kind='practice' WHERE substr(l.ledger_date,1,7)=?",b.month)]);
- const rows=annotated(parseSnapshot(a[0]?.payload),today,m.is_admin===1),maxMonth=rows.reduce((v,x)=>x.date.slice(0,7)>v?x.date.slice(0,7):v,today.slice(0,7));
+ const m=await actor(db,sub),today=appNativeNowJst(now),epoch=await ledgerEpoch(db);
+ const practiceSql="SELECT p.practice_id,p.practice_date,p.place,p.start_time,p.end_time,p.hours FROM practices p JOIN ledger_rows l ON l.practice_id=p.practice_id AND l.kind='practice' WHERE ";
+ let practices,maxMonth,carried,within,availableMonths;
+ if(epoch===null){
+  const [_,a,p]=await batch(db,[auth(db,sub,m),q(db,ledgerSnapshotSql),q(db,practiceSql+"substr(l.ledger_date,1,7)=?",b.month)]);
+  practices=p;const rows=annotated(parseSnapshot(a[0]?.payload),today,m.is_admin===1);
+  maxMonth=rows.reduce((v,x)=>x.date.slice(0,7)>v?x.date.slice(0,7):v,today.slice(0,7));
+  carried=rows.filter(x=>x.date<b.month+'-01').at(-1)?.balance??0;within=rows.filter(x=>x.date.slice(0,7)===b.month);
+  availableMonths=[...new Set(rows.filter(x=>x.kind!=='opening').map(x=>x.date.slice(0,7)))].sort();
+ }else{
+  const start=b.month+'-01',next=new Date(start+'T00:00:00Z');next.setUTCMonth(next.getUTCMonth()+1);
+  const end=next.toISOString().slice(0,10);if(!dateOk(start)||!dateOk(end))fail('invalid_input');
+  const range=await ledgerRange(db,epoch,start,end);
+  const [_,first,last,months,latest,p]=await fencedLedgerRead(db,epoch,[auth(db,sub,m),q(db,ledgerFirstOpenSql),q(db,ledgerLastConfirmedSql),q(db,ledgerMonthsSql),q(db,"SELECT ledger_date FROM ledger_rows ORDER BY "+ledgerReverse+" LIMIT 1"),q(db,practiceSql+"l.ledger_date>=? AND l.ledger_date<?",start,end)]);
+  if(latest.length!==1||!dateOk(latest[0].ledger_date))fail('conflict','LEDGER_STATE');
+  practices=p;maxMonth=[today.slice(0,7),latest[0].ledger_date.slice(0,7)].sort().at(-1);
+  availableMonths=months.map(x=>x.m);carried=range.predecessor?.balance_yen??0;
+  within=annotated(range.rows,today,m.is_admin===1,{first:first[0]?.row_id,last:last[0]?.row_id});
+ }
  if(b.month>maxMonth)fail('invalid_input');
- const carried=rows.filter(x=>x.date<b.month+'-01').at(-1)?.balance??0,within=rows.filter(x=>x.date.slice(0,7)===b.month);
  // Display metadata only. Read it in the same batch as the ledger snapshot;
  // never modify the stored label, receipt, balances or confirmation rules.
  const byPractice=new Map(practices.map(p=>[p.practice_id,p]));
@@ -57,7 +74,6 @@ export async function readLedger({db,verifiedLineSubject:sub,body:b,now}={}){
   if(!p||p.practice_date!==row.date||typeof p.place!=='string'||!p.place.trim()||!/^\d{2}:\d{2}$/.test(p.start_time)||!/^\d{2}:\d{2}$/.test(p.end_time)||![2,3,4].includes(p.hours))fail('conflict','LEDGER_STATE');
   row.practice={date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours};
  }
- const availableMonths=[...new Set(rows.filter(x=>x.kind!=='opening').map(x=>x.date.slice(0,7)))].sort();
  return done({month:b.month,carried,rows:within,maxMonth,availableMonths,closingBalance:within.at(-1)?.balance??carried,deletedPracticeIds:[],role:m.is_admin===1?'admin':'duty'});
 }
 function cleanText(x,max,normalize=false){if(typeof x!=='string')fail('invalid_input','LEDGER_LABEL');x=normalize?x.normalize('NFKC').replace(/[\s\u00a0\u3000]+/g,''):x.trim();if(!x||x.length>max||/[\u0000-\u001f]/.test(x))fail('invalid_input','LEDGER_LABEL');return x;}
@@ -82,18 +98,30 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  const hash=await appNativeHashRequest(auditHmacKey,['ledger.change',m.member_id,b.action,b.rowId,b.expectedVersion??null,b.kind??null,f,...(unpaidProvided?[b.unpaid.count,b.unpaid.amount]:[])]);
  const prior=await appNativeLookupOperation(db,b.operationId);
  if(prior){const a=receipt(prior,m,b);if(!a||a.requestHash!==hash)fail('conflict','LEDGER_STATE');return done(a.response);}
- const raw=(await q(db,ledgerSnapshotSql).first())?.payload,old=parseSnapshot(raw),original=old.find(x=>x.row_id===b.rowId),rows=old.map(x=>({...x}));
+ const epoch=await ledgerEpoch(db);
+ let raw,old,range=null,globalFirst=null,globalLast=null;
+ if(epoch===null){raw=(await q(db,ledgerSnapshotSql).first())?.payload;old=parseSnapshot(raw);}
+ else{
+  const [target,first,last]=await fencedLedgerRead(db,epoch,[q(db,ledgerByIdSql,b.rowId),q(db,ledgerFirstOpenSql),q(db,ledgerLastConfirmedSql)]);
+  globalFirst=first[0];globalLast=last[0];
+  if(adding&&target.length)fail('conflict','LEDGER_STATE');if(!adding&&target.length!==1)fail('not_found');
+  const dates=[target[0]?.ledger_date,f?.ledger_date].filter(Boolean).sort(),start=dates[0];
+  const prev=target[0],net=x=>x?BigInt(x.income_yen)-BigInt(x.expense_yen):0n;
+  const closes=adding?net(f)===0n:b.action==='delete'?net(prev)===0n:editing?net(f)===net(prev):true;
+  range=await ledgerRange(db,epoch,start,closes?dayAfter(dates.at(-1)):null);old=range.rows;
+ }
+ const original=old.find(x=>x.row_id===b.rowId),rows=old.map(x=>({...x})),beforeById=new Map(old.map(x=>[x.row_id,x]));
  // Classify known refusal before writing. Existing triggers and CAS remain.
  const checkPending=async ids=>{
   if(!receiptRecoveryV2||!ids.length)return;
-  const x=await q(db,"SELECT c.target_id FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE "+receiptRecoveryTerminalSql+") LIMIT 1",JSON.stringify(ids)).first();
-  if(x)fail('conflict','LEDGER_RECEIPT_PENDING');
+  for(const idsPart of epoch===null?[ids]:ledgerChunks(ids)){const x=await q(db,"SELECT c.target_id FROM operation_audit c WHERE c.operation='receipt.claim' AND c.target_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS(SELECT 1 FROM operation_audit a WHERE "+receiptRecoveryTerminalSql+") LIMIT 1",JSON.stringify(idsPart)).first();
+  if(x)fail('conflict','LEDGER_RECEIPT_PENDING');}
  };
  let custody=null;
  if(adding){
   if(original||!new RegExp('^'+(b.kind==='reimbursement'?'R':'O')+'-[A-Za-z0-9_-]{8,96}$').test(b.rowId))fail('conflict','LEDGER_STATE');
   if(await q(db,"SELECT operation_id FROM operation_audit WHERE operation='ledger.change' AND target_id=? LIMIT 1",b.rowId).first())fail('conflict','LEDGER_STATE');
-  if(b.kind==='reimbursement'&&old.some(x=>x.kind!=='opening'&&x.status==='confirmed'&&x.ledger_date>b.date))fail('conflict','LEDGER_CONFIRMED_BALANCE');
+  if(b.kind==='reimbursement'&&(epoch===null?old.some(x=>x.kind!=='opening'&&x.status==='confirmed'&&x.ledger_date>b.date):globalLast?.ledger_date>b.date))fail('conflict','LEDGER_CONFIRMED_BALANCE');
   rows.push({row_id:b.rowId,...f,balance_yen:0,confirmed_by:'',kind:b.kind,practice_id:null,status:'open',version:1,adjustment_yen:0,receipt_file_id:'',created_by_member_id:m.member_id,publish_operation_id:null});
  }else{
   if(!original)fail('not_found');
@@ -101,10 +129,10 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
   await checkPending([b.rowId]);
   if(b.action==='delete'||original.receipt_file_id)custody=await verifyReceiptCustody(db,original,{store,auditHmacKey,external:b.action==='delete'});
   const x=rows.find(x=>x.row_id===b.rowId);
-  if(b.action==='unlock'){if(x.status!=='confirmed'||old.some(y=>y.status==='confirmed'&&cmp(y,x)>0))fail('conflict','LEDGER_UNLOCK_ORDER');x.status='open';x.confirmed_by='';x.version++;}
+  if(b.action==='unlock'){if(x.status!=='confirmed'||(epoch===null?old.some(y=>y.status==='confirmed'&&cmp(y,x)>0):globalLast?.row_id!==x.row_id))fail('conflict','LEDGER_UNLOCK_ORDER');x.status='open';x.confirmed_by='';x.version++;}
   else{
    if(x.status!=='open')fail('conflict','LEDGER_LOCKED');
-   if(b.action==='confirm'){if(old.some(y=>y.kind!=='opening'&&y.status==='open'&&cmp(y,x)<0))fail('conflict','LEDGER_CONFIRM_ORDER');x.status='confirmed';x.confirmed_by=m.display_name;x.version++;}
+   if(b.action==='confirm'){if(epoch===null?old.some(y=>y.kind!=='opening'&&y.status==='open'&&cmp(y,x)<0):globalFirst?.row_id!==x.row_id)fail('conflict','LEDGER_CONFIRM_ORDER');x.status='confirmed';x.confirmed_by=m.display_name;x.version++;}
    else{
     if(!['reimbursement','other'].includes(x.kind))fail('forbidden');
     if(editing){if(b.kind!==x.kind)fail('invalid_input');Object.assign(x,f);x.version++;}
@@ -112,19 +140,19 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
    }
   }
  }
- rows.sort(cmp);let balance=null;
+ rows.sort(cmp);let balance=range?.predecessor?BigInt(range.predecessor.balance_yen):null;
  for(const x of rows){
   if(x.kind==='opening'){if(balance!==null)fail('conflict','LEDGER_STATE');balance=BigInt(x.balance_yen);continue;}
   if(balance===null)fail('conflict','LEDGER_OPENING_DATE');
   balance+=BigInt(x.income_yen)-BigInt(x.expense_yen);const n=Number(balance);if(!Number.isSafeInteger(n)||BigInt(n)!==balance)fail('conflict','LEDGER_STATE');
-  const was=old.find(y=>y.row_id===x.row_id);
+  const was=beforeById.get(x.row_id);
   if(was?.status==='confirmed'&&x.status==='confirmed'&&was.balance_yen!==n)fail('conflict','LEDGER_CONFIRMED_BALANCE');
   if(x.balance_yen!==n){x.balance_yen=n;if(was&&x.version===was.version)x.version++;}
  }
- validate(rows);
- const target=rows.find(x=>x.row_id===b.rowId),changed=rows.filter(x=>{const y=old.find(z=>z.row_id===x.row_id);return y&&JSON.stringify(y)!==JSON.stringify(x);});
+ if(range)validateLedgerSegment(rows,range.predecessor);else validate(rows);
+ const target=rows.find(x=>x.row_id===b.rowId),changed=rows.filter(x=>{const y=beforeById.get(x.row_id);return y&&JSON.stringify(y)!==JSON.stringify(x);});
  await checkPending(changed.map(x=>x.row_id).filter(x=>x!==b.rowId));
- const stmts=[auth(db,sub,m,b.action==='unlock'),guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=? AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",raw,b.operationId)];
+ const stmts=[auth(db,sub,m,b.action==='unlock'),...(epoch===null?[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",raw)]:epochFence(db,epoch)),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId)];
  if(unpaidProvided){
   if(original?.kind!=='practice'||!original.practice_id)fail('invalid_input','LEDGER_FIELDS');
   const fixedSql="SELECT json_object('count',count,'amount',amount,'invalid',invalid) FROM ("+unpaidPracticeSql("p.practice_id","p.hours")+")";
@@ -140,12 +168,14 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  if(adding){stmts.push(guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation='ledger.change' AND target_id=?)",b.rowId),q(db,"INSERT INTO ledger_rows("+ledgerColumns.join(',')+") VALUES("+ledgerColumns.map(()=>'?').join(',')+")",...ledgerColumns.map(k=>target[k])));one();}
  if(b.action==='delete'){stmts.push(q(db,"DELETE FROM ledger_rows WHERE row_id=? AND version=? AND status='open' AND receipt_file_id=? AND kind IN ('reimbursement','other')",b.rowId,original.version,original.receipt_file_id));one();}
  if(changed.length){
-  const columns=['ledger_date','label','income_yen','expense_yen','balance_yen','confirmed_by','status','version','item','payee'],plan=JSON.stringify(changed.map(x=>({...Object.fromEntries(columns.map(k=>[k,x[k]])),row_id:x.row_id,before:old.find(y=>y.row_id===x.row_id).version})));
+  const columns=['ledger_date','label','income_yen','expense_yen','balance_yen','confirmed_by','status','version','item','payee'],plans=changed.map(x=>({...Object.fromEntries(columns.map(k=>[k,x[k]])),row_id:x.row_id,before:beforeById.get(x.row_id).version}));
+  for(const part of epoch===null?[plans]:ledgerChunks(plans)){const plan=JSON.stringify(part);
   if(new TextEncoder().encode(plan).length>512000)fail('conflict','LEDGER_STATE');
-  stmts.push(q(db,"WITH changeset AS (SELECT value FROM json_each(?)) UPDATE ledger_rows SET "+columns.map(k=>k+"=(SELECT json_extract(value,'$."+k+"') FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id)").join(',')+" WHERE EXISTS(SELECT 1 FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id AND json_extract(value,'$.before')=ledger_rows.version)",plan),guard(db,'changes()=?',changed.length));
+  stmts.push(q(db,"WITH changeset AS (SELECT value FROM json_each(?)) UPDATE ledger_rows SET "+columns.map(k=>k+"=(SELECT json_extract(value,'$."+k+"') FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id)").join(',')+" WHERE EXISTS(SELECT 1 FROM changeset WHERE json_extract(value,'$.row_id')=ledger_rows.row_id AND json_extract(value,'$.before')=ledger_rows.version)",plan),guard(db,'changes()=?',part.length));}
  }
  const response={operationId:b.operationId,rowId:b.rowId,action:b.action,version:target?.version??original.version+1};
  stmts.push(q(db,"INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'ledger.change',?,?,?,?)",b.operationId,m.member_id,at,b.rowId,JSON.stringify({requestHash:hash,before:original||null,after:target||null,response,...(b.action==='delete'&&custody?.files.length?{receiptManifest:custody.files}:{})})));one();
  if(mySmashMutationsEnabled&&b.action==='confirm'&&target?.kind==='practice')stmts.push(...practiceRewardEventStatements(db,{practiceId:target.practice_id,at,operationId:b.operationId,mode:'confirm'}));
+ if(range)stmts.push(...ledgerRangeProof(db,range,rows),...certifyLedger(db,epoch,changed.length+(adding||b.action==='delete'?1:0)));
  await batch(db,stmts,true);return done(response);
 }

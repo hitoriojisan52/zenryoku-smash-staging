@@ -1,17 +1,16 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2026-12-28 JST / 担当: Dot / 作業世代: #1267 GEN8
-本番 V30 ／ `792a4d4684c682e149c1273c28d5c6773cd05359` ／ [#83 自動稼働照合合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52088758577) ／ [実機受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)。F4 00:00 JST有効、[初回Cron集計観測](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8123652108)済（個別補正件数未観測）。production旧管理refは稼働根拠でない。
+確認日: 2026-12-30 JST / 担当: Dot / 作業ID: Q29-S01-A01
+最後の本番稼働証跡 V31・app revision `d470ac9b3bf29b6bfc5169a12ac5d7225de92cf3`・[配備#84](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52249746445)・[#1267実機受入/完了](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8144040850)。versionHash `c8b8a7bab1b98f7d6aee088a9f719f7a7887fbefbf3eb5ff552443832be46598`。通常64枚＋差額15枚・取消0・[3回式移行成功](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52252495848)。F4 00:00 JSTを維持。production旧管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は稼働根拠でない。最新実環境の追加読取は未実施。
 
 ## 未完了
-- #1267 GEN8：#1276 [本番通常補正](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52240425960) 成功。22件+64枚、取消/旧5回bonus変更0、残不一致0、3回式予測5名15枚、read89212/write88、[記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8141724117)。owner permit8141577223消費済・再利用不可。#1277 [本番移行経路・復旧互換版整備](ISSUE_1267_PRODUCTION_BONUS_ACTIVATION.md) [PO承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8141789875)、架空48名+15/原子性/双方の復旧互換整合合格、CI/独立評価待ち。main統合、V31配備、3回式実付与は別承認。
-- [#1267 機能一括改修](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267)：#1268 検証配備・#1269 単回診断・#1270 3回式切替成功（main 78a22f23…、対象14・差額0、[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8126845995)）、[実機合格](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8126941912)。PO 03:10 JST [本番限定診断承認](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8127112972)。[固定対象・単回許可・診断設計](ISSUE_1267_PRODUCTION_BONUS_DIAGNOSTIC.md)。本番V30不変。実付与/配備/LINE実通信禁止。
-- #1261/#1262：V29をV30が置換、CI/評価・本番・実機受入済み。Issue実状態 #1261 open、#1262 closed。旧V29停止、#80 NO-GO、#82期限切れは再利用しない。[最新受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1262#issuecomment-8118474442)、[旧固定正本](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/792a4d4684c682e149c1273c28d5c6773cd05359/docs/ACTIVE_TASK.md)、[独立保全](https://docs.google.com/document/d/1F4b89iRj-RsGplZ8uFZdehoAB9K-NFaBqTCw89ZrPOE)。F4 初回Cron集計観測済（個別件数未観測）、再実行・追加診断は別承認。
-- #797 保留、未統合成果は自動取り込みしない。#1172等の既存課題は各Issueから最新方針を照合する。
-- #958 未公開配備の既存記録・#959追加完了は旧索引参照。履歴を再実行しない。
-- 承認範囲: #1267 GEN8 本番移行経路と復旧互換版の整備・架空試験・CI・独立レビュー1回。既存owner/Environment/固定permit/排他/無料枠維持。main統合・追加実DB読取/書込・付与・本番配備・LINE実通信・不明結果再送禁止。
+- [#1261 Q29 S01/A01](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261#issuecomment-8190984204)：2026-12-30 00:45 JST PO正式実装・架空回帰・ドラフトPR・必要CI承認。固定main d470ac9b。月別/影響区間・台帳世代候補を実装し、必須独立評価、検証DB適用、main統合、配備は別承認。活性化・実DB・LINE・設定/費用変更なし。詳細 [Q29-S01-A01.md](Q29-S01-A01.md)。
+- #1261はopen、#1262・#1267は受入済。#797保留、旧PRの無断統合禁止。#731 T01別件、#1172等は各Issueの最新承認を参照。旧#958/#959等は下記固定索引から追跡。
+- 承認済み作業は自律継続するが、旧GEN8その他の消費済許可や旧ワークフローを再実行しない。既存owner/Environment/固定permit/排他/無料枠維持。結果不明の再送禁止。
 
 ## 完了済み
+- #1267 GEN8：PR #1277統合、V31実稼働・3回式移行・実機受入・Issue完了。旧V30直接切戻し不可。互換復旧候補56e3f6e87de7834b2b3247b7eb5b9c1a0212f39fは別承認。64枚/15枚の証跡、旧許可消費、[独立保全](https://docs.google.com/document/d/1SCv5GZmZuw6ttPH3dYm1b44IuhkmP0L0w3Aqd9lRooU)に保存。旧未完記録は[固定旧索引](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/d470ac9b3bf29b6bfc5169a12ac5d7225de92cf3/docs/ACTIVE_TASK.md)参照。
+- #1261/#1262：V30実機受入、後続V31に置換済。F4初回Cron集計観測済（個別補正件数未観測）、再実行禁止。
 - #1259/#1201、PR #1260、2026-12-26 V28 検証・本番・実機受入合格、Issueクローズ。 [受入](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1259#issuecomment-8075274417)、[保全](https://docs.google.com/document/d/1eodnZWkmGc3CX_qA30Bg-hRcjCSrMVJOSDpJhuhMGTo)。個人由来カード過去名を保全しない（現行名のみ）、3導線のカレンダー・会計/監査保護維持。
 - #1249 V27、#1221 V25/V26、#1170/#1172 V8/V24等の完了・例外は固定索引および該当Issueを参照。A48段階同期は全員の割当未確認。旧実行許可の再利用禁止。
 - 初期登録独立照合 #517 7439324403。下記の旧索引に証跡所在地を保持。

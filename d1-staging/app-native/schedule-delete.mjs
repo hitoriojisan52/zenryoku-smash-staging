@@ -9,6 +9,7 @@ import {ScheduleWriteError,appNativeCurrentAdmin as requireAdmin,
 import {parkingArchiveWitness} from './parking-audit-witness.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
+import {ledgerEpoch,epochFence,certifyLedger,ledgerRange,ledgerRangeProof,ledgerChunks} from './ledger-integrity.mjs';
 const deny=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
@@ -40,9 +41,9 @@ const specs=[
  table('guest_links','token_hash practice_id expires_at_raw revoked_at_raw issued_by_member_id created_at_raw','token_hash','閲覧リンク'),
  table('visitor_requests','request_id practice_id participant_id name name_kana memo requested_by_member_id status version requested_at_raw reviewed_at_raw reviewed_by_member_id last_operation_id','request_id','ビジター申請')
 ];
-const sqlFor=t=>"SELECT json_group_array(json_object("+t.cols.map(c=>"'"+c+"',"+c).join(',')+
- ")) AS payload FROM (SELECT "+t.cols.join(',')+" FROM "+t.name+(t.all?'':' WHERE practice_id=?')+" ORDER BY "+t.order+")";
-const paramsFor=(t,id)=>t.all?[]:[id];
+const sqlFor=(t,scoped=false)=>"SELECT json_group_array(json_object("+t.cols.map(c=>"'"+c+"',"+c).join(',')+
+ ")) AS payload FROM (SELECT "+t.cols.join(',')+" FROM "+t.name+(t.all?(scoped?" WHERE practice_id=? OR row_id='P-'||?":''):' WHERE practice_id=?')+" ORDER BY "+t.order+")";
+const paramsFor=(t,id,scoped=false)=>t.all?(scoped?[id,id]:[]):[id];
 function input(b,mode){
  const expected=mode==='preview'?['practiceId','expectedVersion']:mode==='lookup'?['practiceId','expectedVersion','operationId']:['practiceId','expectedVersion','operationId','previewToken'];
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==expected.length||
@@ -57,9 +58,9 @@ function validData(v){
  return !!v&&typeof v==='object'&&Object.values(v).every(validData);
 }
 const dateOk=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
-function balances(rows,removed){
- if(!rows.length||rows.length>5000||rows.filter(x=>x.kind==='opening').length!==1)deny('conflict');
- let old=null,next=null;const updates=[];
+function balances(rows,removed,range=null){
+ if(!range&&(!rows.length||rows.length>5000||rows.filter(x=>x.kind==='opening').length!==1))deny('conflict');
+ let old=range?.predecessor?BigInt(range.predecessor.balance_yen):null,next=old;const updates=[];
  for(const l of rows){
   if(!dateOk(l.ledger_date)||!Number.isSafeInteger(l.version)||l.version<0||
      !Number.isSafeInteger(l.balance_yen)||!Number.isSafeInteger(l.income_yen)||!Number.isSafeInteger(l.expense_yen)||
@@ -119,12 +120,12 @@ async function parkingDeleteSnapshot(db,id){
  return {state,raw,rows,hasLock:Object.hasOwn(p,'participation_locked')};
 }
 async function snapshot(db,actor,sub,b,key,store){
- let results;
+ const epoch=await ledgerEpoch(db),scoped=epoch!==null,fence=epochFence(db,epoch);let results;
  try{results=await db.batch([
   db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,sub,b.practiceId,b.practiceId,b.practiceId),
-  ...specs.map(t=>db.prepare(sqlFor(t)).bind(...paramsFor(t,b.practiceId)))
+  ...specs.map(t=>db.prepare(sqlFor(t,scoped)).bind(...paramsFor(t,b.practiceId,scoped))),...fence
  ]);}catch{deny('unavailable');}
- if(!Array.isArray(results)||results.length!==specs.length+1||results.some(x=>x?.success!==true)||results[0]?.results?.[0]?.checked!==1)deny('unavailable');
+ if(!Array.isArray(results)||results.length!==specs.length+1+fence.length||results.some(x=>x?.success!==true)||results[0]?.results?.[0]?.checked!==1)deny('unavailable');
  const raw={},rows={};let size=0;
  for(let i=0;i<specs.length;i++){
   const t=specs[i],s=results[i+1]?.results?.[0]?.payload;
@@ -137,6 +138,15 @@ async function snapshot(db,actor,sub,b,key,store){
  if(rows.practices.length!==1||p?.practice_id!==id||p.version!==b.expectedVersion)deny('conflict','VERSION_CHANGED');
  if(!dateOk(p.practice_date)||![0,1].includes(p.enabled))deny('conflict');
  const removed=rows.ledger_rows.filter(l=>l.practice_id===id||l.row_id==='P-'+id);
+ let range=null;
+ if(scoped){
+  range=await ledgerRange(db,epoch,p.practice_date);
+  const found=range.rows.filter(l=>l.practice_id===id||l.row_id==='P-'+id);
+  if(JSON.stringify(found)!==JSON.stringify(removed))deny('conflict');
+  // Only the practice rows are in raw.ledger_rows. The whole affected suffix
+  // is fenced by the certified revision, and exact result proof in the batch.
+  raw.ledger_epoch=epoch;raw.ledger_start=range.start;raw.ledger_count=range.rows.length;
+ }
  if(removed.some(l=>l.kind==='opening'||l.status==='confirmed'))deny('conflict','SCHEDULE_DELETE_LOCKED');
  const receiptChecks=[];
  for(const l of removed){const c=await verifyReceiptCustody(db,l,{store,auditHmacKey:key,external:true});receiptChecks.push({rowId:l.row_id,...c});}
@@ -149,7 +159,7 @@ async function snapshot(db,actor,sub,b,key,store){
  // External receipt custody and incomplete match upload are not yet connected.
  // Never lose a file reference or partial revision by guessing their state.
  await validateMatch(rows);
- const updates=balances(rows.ledger_rows,new Set(removed.map(l=>l.row_id)));
+ const updates=balances(range?range.rows:rows.ledger_rows,new Set(removed.map(l=>l.row_id)),range);
  const counts=Object.fromEntries(specs.filter(t=>t.label).map(t=>[t.label,t.all?removed.length:rows[t.name].length]));
  const preimage=JSON.stringify({schema:1,practiceId:id,version:p.version,practice:p,
   ledgerRemoved:removed,ledgerChanged:updates.map(x=>({rowId:x.rowId,beforeBalance:x.beforeBalance,beforeVersion:x.version,afterBalance:x.balance,afterVersion:x.version+1})),
@@ -157,7 +167,7 @@ async function snapshot(db,actor,sub,b,key,store){
  if(bytes(preimage)>MAX_BYTES)deny('conflict');
  const parking=await parkingDeleteSnapshot(db,id);
  const previewToken=await hmac(key,['schedule.delete.preview',sub,id,b.expectedVersion,await digest(JSON.stringify({raw,receiptChecks,...(parking?{parking:{state:parking.state,rows:parking.raw}}:{})}))]);
- return {raw,rows,counts,updates,preimage,previewToken,receiptChecks,parking};
+ return {raw,rows,counts,updates,preimage,previewToken,receiptChecks,parking,epoch,range};
 }
 export async function previewAppNativeScheduleDelete({db,verifiedLineSubject,body,auditHmacKey,store}={}){
  const b=input(body,'preview'),actor=await requireAdmin(db,verifiedLineSubject);
@@ -210,7 +220,7 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
  const parkingWitness=p.parking?await parkingArchiveWitness(auditHmacKey,{practiceId:b.practiceId,operationId:b.operationId,actor,at:now.toISOString(),requestHash,archiveSha256,state:p.parking.state,rows:p.parking.rows}):null;
  const record=JSON.stringify({requestHash,expectedVersion:b.expectedVersion,archiveSha256,response,...(parkingWitness?{parkingArchiveWitness:parkingWitness}:{})});
  const work=[db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,verifiedLineSubject,b.practiceId,b.practiceId,b.practiceId),
-  ...specs.map(t=>db.prepare(guardSql('('+sqlFor(t)+')=?')).bind(...paramsFor(t,b.practiceId),p.raw[t.name])),
+  ...epochFence(db,p.epoch),...specs.map(t=>db.prepare(guardSql('('+sqlFor(t,p.epoch!==null)+')=?')).bind(...paramsFor(t,b.practiceId,p.epoch!==null),p.raw[t.name])),
   ...p.receiptChecks.map(c=>db.prepare(guardSql('('+receiptCustodySql.replace(' AS payload','')+')=?')).bind(c.rowId,c.raw))];
  if(p.parking){
   const [enabled,open,confirmed,revision,locked]=p.parking.state;
@@ -227,13 +237,14 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
   write('DELETE FROM '+name+' WHERE practice_id=?',[b.practiceId],p.rows[name].length);
  write("DELETE FROM ledger_rows WHERE practice_id=? OR row_id=?",[b.practiceId,'P-'+b.practiceId],p.counts['全体収支管理表']);
  if(p.updates.length){
-  const data=JSON.stringify(p.updates.map(x=>({rowId:x.rowId,balance:x.balance,version:x.version})));
-  write("UPDATE ledger_rows SET balance_yen=(SELECT json_extract(value,'$.balance') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id),version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",[data,data],p.updates.length);
+  for(const part of p.range?ledgerChunks(p.updates):[p.updates]){const data=JSON.stringify(part.map(x=>({rowId:x.rowId,balance:x.balance,version:x.version})));
+  write("UPDATE ledger_rows SET balance_yen=(SELECT json_extract(value,'$.balance') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id),version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",[data,data],part.length);}
  }
  write("DELETE FROM practices WHERE practice_id=? AND version=?",[b.practiceId,b.expectedVersion],1);
  if(p.parking)work.push(db.prepare(guardSql('NOT EXISTS(SELECT 1 FROM practice_parking_requests WHERE practice_id=?)')).bind(b.practiceId));
  write("INSERT INTO operation_audit(operation_id,operation,actor_member_id,timestamp_raw,target_id,result_json) VALUES(?,'schedule.delete',?,?,?,?)",[b.operationId,actor,now.toISOString(),b.practiceId,record],1);
  if(mySmashMutationsEnabled)work.push(...practiceRewardEventStatements(db,{practiceId:b.practiceId,at:now.toISOString(),operationId:b.operationId,mode:'delete'}));
+ if(p.range){const removed=new Set(p.rows.ledger_rows.map(x=>x.row_id)),updates=new Map(p.updates.map(x=>[x.rowId,x]));const after=p.range.rows.filter(x=>!removed.has(x.row_id)).map(x=>updates.has(x.row_id)?{...x,balance_yen:updates.get(x.row_id).balance,version:x.version+1}:x);work.push(...ledgerRangeProof(db,p.range,after),...certifyLedger(db,p.epoch,removed.size+p.updates.length));}
  let result;try{result=await db.batch(work);}catch{deny('result_unknown');}
  if(!Array.isArray(result)||result.length!==work.length||result.some(x=>x?.success!==true))deny('result_unknown');
  return {ok:true,data:response};

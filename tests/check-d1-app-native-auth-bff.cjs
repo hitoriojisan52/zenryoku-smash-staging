@@ -16,6 +16,8 @@ const os=require('node:os');
  await require('./check-my-smash-live-witness.cjs')();
  await require('./check-my-smash-admin.cjs')();
  await require('./check-1267-batch-enhancements.cjs')();
+ await require('./check-q29-ledger-integrity.cjs')();
+ await require('./check-q29-ledger-matrix.cjs')();
  await require('./check-my-smash-managed-card.cjs')();
  await require('./check-my-smash-member-init.cjs')();
  await require('./check-my-smash-image.cjs')();

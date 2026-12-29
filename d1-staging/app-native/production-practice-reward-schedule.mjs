@@ -22,7 +22,7 @@ export async function runProductionPracticeRewardTick(controller,env,{clock=()=>
   if(row?.marker!==marker)return {skipped:true};
   const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
   if(ready?.generation!==2)return {skipped:true};
-  const result=await settle(db,{now,...window,notBefore:start});
+  const result=await settle(env.APP_NATIVE_LEDGER_INTEGRITY_V1==='true'?{ledgerIntegrityV1:true,prepare:s=>db.prepare(s),batch:s=>db.batch(s)}:db,{now,...window,notBefore:start});
   if(['checked','settled','already','missingProof'].every(k=>Number.isSafeInteger(result?.[k])&&result[k]>=0))console.info('ZS_APP_PRODUCTION_PRACTICE_REWARD_COUNTS',JSON.stringify({checked:result.checked,settled:result.settled,already:result.already,missingProof:result.missingProof}));
   return result;
  }catch{console.warn('ZS_APP_PRODUCTION_PRACTICE_REWARD_UNKNOWN');return {unknown:true};}

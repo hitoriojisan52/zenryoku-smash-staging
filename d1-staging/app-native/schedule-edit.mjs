@@ -4,6 +4,7 @@
  */
 import {ScheduleWriteError,appNativeNormalizeSchedule,appNativeHashRequest,
  appNativeCurrentAdmin,appNativeNowJst,appNativeLookupOperation} from './schedule-add.mjs';
+import {ledgerReadFence,ledgerMetadataPlan} from './ledger-integrity.mjs';
 const deny=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validVersion=v=>Number.isSafeInteger(v)&&v>=1&&v<Number.MAX_SAFE_INTEGER;
 const validId=x=>typeof x==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(x);
@@ -72,6 +73,7 @@ async function confirmedEdit(db,n,expectedVersion,today,now,memberId,sub,key,has
  try{eligible=await db.prepare('SELECT CASE WHEN '+publishedGuard+' THEN 1 ELSE 0 END AS eligible').bind(...args).first();}catch{deny('unavailable');}
  if(eligible?.eligible!==1)deny('conflict','SCHEDULE_EDIT_ACCOUNTING_OR_VERSION');
  const response={practiceId:n.practiceId,action:'edit',version:expectedVersion+1};
+ const ledgerProof=n.place!==before.place?await ledgerMetadataPlan(db,'P-'+n.practiceId,{label:n.place}):{before:await ledgerReadFence(db),after:[]};
  const statements=[checked(db,publishedGuard).bind(...args),scheduleUpdate(db,editPublished,n,expectedVersion),checked(db,'changes()=1')];
  if(n.place!==before.place){
   statements.push(db.prepare("UPDATE ledger_rows SET label=?,version=version+1 WHERE row_id='P-'||? AND practice_id=? AND publish_operation_id=? AND status='open' AND label=?")
@@ -80,7 +82,7 @@ async function confirmedEdit(db,n,expectedVersion,today,now,memberId,sub,key,has
  statements.push(db.prepare(audit).bind(n.operationId,memberId,now.toISOString(),n.practiceId,
   JSON.stringify({requestHash:hash,expectedVersion,response,editWitness:{confirmedOperationId,before,after,hash:witnessHash}})),checked(db,'changes()=1'));
  let results;
- try{results=await db.batch(statements);}catch{deny('result_unknown');}
+ try{const all=await db.batch([...ledgerProof.before,...statements,...ledgerProof.after]);if(!Array.isArray(all)||all.length!==ledgerProof.before.length+statements.length+ledgerProof.after.length||all.some(r=>r?.success!==true))deny('result_unknown');results=all.slice(ledgerProof.before.length,ledgerProof.before.length+statements.length);}catch{deny('result_unknown');}
  if(!Array.isArray(results)||results.length!==statements.length||results.some((r,i)=>!r?.success||
     (i%2===0&&i<results.length-2&&r.results?.[0]?.eligible!==1))||
     results.at(-1)?.results?.[0]?.eligible!==1)deny('result_unknown');

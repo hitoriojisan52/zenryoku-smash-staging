@@ -4,6 +4,7 @@ import {receiptRecoveryPendingFree,receiptRecoveryTerminalSql,receiptRecoverySch
  * No routes mounted; no external write until D1 claim commits.
  */
 import {ScheduleWriteError,appNativeHashRequest} from './schedule-add.mjs';
+import {ledgerEpoch,ledgerReadFence,ledgerMetadataPlan} from './ledger-integrity.mjs';
 const fail=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
 const receiptReason=e=>['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.receiptReason)?e.receiptReason:undefined;
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
@@ -146,6 +147,7 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  if(!allowedRow(r))fail('conflict','RECEIPT_ROW');
  if(r.status!=='open')fail('conflict','FINANCE_CONFIRMED');
  if(r.version!==b.expectedVersion)fail('conflict','VERSION_CHANGED');
+ await ledgerEpoch(db);
  const claim={...(v2?{protocol:2}:{}),requestHash:hash,marker,terminalId,meta,version:r.version,oldFileId:r.receipt_file_id};
  let history=null;
  if(v2){
@@ -156,18 +158,19 @@ export async function uploadReceipt({db,verifiedLineSubject:sub,body:b,now,audit
  }
  // Commit exactly one claim before any external upload. Unknown claim result
  // never authorizes a remote request. A pending row blocks a fresh operation.
- await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId,b.operationId,terminalId),
+ await batch(db,[auth(db,sub,member),...await ledgerReadFence(db),guard(db,"EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+receiptPendingFree+" AND "+trashPendingFree+" AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?))",b.rowId,r.version,r.receipt_file_id,b.rowId,b.rowId,b.operationId,terminalId),
   ...(history?[custodyGuard(db,b.rowId,history.raw)]:[]),writeAudit(db,b.operationId,'receipt.claim',member,now,b.rowId,claim),guard(db,'changes()=1')],true);
  let result;try{result=v2?await store.createV2({marker,requestHash:hash,...meta,base64:b.base64}):await store.create({marker,...meta,base64:b.base64});}catch(e){fail('result_unknown',receiptReason(e));}
  if(v2&&result?.status==='not_saved')return done(await finishNoSave({db,sub,member,now,key:auditHmacKey,store,a:{operation_id:b.operationId,operation:'receipt.claim',actor_member_id:member,target_id:b.rowId,result_json:JSON.stringify(claim),timestamp_raw:now.toISOString()},c:claim,proof:result}));
  const f=await verifyFile(store,claim,result?.fileId,result?.verifiedFile);
  if(f.fileId===r.receipt_file_id)fail('result_unknown');
  const response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
+ let ledgerProof;try{ledgerProof=await ledgerMetadataPlan(db,b.rowId,{receipt_file_id:f.fileId});}catch{fail('result_unknown');}
  // Recheck live session, role, exact row version and previous reference. Preserve
  // old file ID in immutable evidence. Never delete an external file on failure.
- await batch(db,[auth(db,sub,member),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?))",b.operationId,member,b.rowId,JSON.stringify(claim),terminalId,f.fileId),
+ await batch(db,[auth(db,sub,member),...ledgerProof.before,guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?))",b.operationId,member,b.rowId,JSON.stringify(claim),terminalId,f.fileId),
   writeAudit(db,terminalId,'receipt.attach',member,now,b.rowId,{claimId:b.operationId,requestHash:hash,meta,fileId:f.fileId,oldFileId:r.receipt_file_id,response}),guard(db,'changes()=1'),
-  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,b.rowId,r.version,r.receipt_file_id),guard(db,'changes()=1')],true);
+  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,b.rowId,r.version,r.receipt_file_id),guard(db,'changes()=1'),...ledgerProof.after],true);
  return done(response);
 }
 export async function readReceipt({db,verifiedLineSubject:sub,body:b,store}={}){
@@ -244,9 +247,10 @@ async function finishStored({db,sub,member,now,key,store,a,c,proof}){
  const history=await verifyReceiptCustody(db,r,{auditHmacKey:key,pendingClaim:a});
  if(history.disposals.some(x=>x.status==='pending'))fail('result_unknown');
  const response={rowId:a.target_id,version:c.version+1,receiptAttached:true,replaced:!!c.oldFileId};
- await batch(db,[auth(db,sub,member),custodyGuard(db,a.target_id,history.raw),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?) AND EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+trashPendingFree,a.operation_id,member,a.target_id,a.result_json,c.terminalId,f.fileId,f.fileId,a.target_id,c.version,c.oldFileId,a.target_id),
+ let ledgerProof;try{ledgerProof=await ledgerMetadataPlan(db,a.target_id,{receipt_file_id:f.fileId});}catch{fail('result_unknown');}
+ await batch(db,[auth(db,sub,member),...ledgerProof.before,custodyGuard(db,a.target_id,history.raw),guard(db,"EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? AND operation='receipt.claim' AND actor_member_id=? AND target_id=? AND result_json=?) AND NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=? OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?) AND EXISTS(SELECT 1 FROM ledger_rows WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?) AND "+trashPendingFree,a.operation_id,member,a.target_id,a.result_json,c.terminalId,f.fileId,f.fileId,a.target_id,c.version,c.oldFileId,a.target_id),
   writeAudit(db,c.terminalId,'receipt.attach',member,now,a.target_id,{claimId:a.operation_id,requestHash:c.requestHash,meta:c.meta,fileId:f.fileId,oldFileId:c.oldFileId,response}),guard(db,'changes()=1'),
-  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,a.target_id,c.version,c.oldFileId),guard(db,'changes()=1')],true);
+  q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",f.fileId,a.target_id,c.version,c.oldFileId),guard(db,'changes()=1'),...ledgerProof.after],true);
  return response;
 }
  export async function lookupReceipt({db,verifiedLineSubject:sub,body:b,auditHmacKey,store,now,receiptRecoveryV2=false}={}){
@@ -594,7 +598,7 @@ export async function stageOptionalReceipt({db,verifiedLineSubject:sub,body:b,au
   if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
   // No external create unless the non-locking reservation was acknowledged.
   // An uncertain reservation remains inert, never replayed.
-  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalFree(db,keys),optionalDeadline(db,stage),writeAudit(db,ids.stage,'receipt.optional.stage',member,new Date(start),r.row_id,stage),guard(db,'changes()=1')],true);
+  await batch(db,[auth(db,sub,member),...await ledgerReadFence(db),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),optionalFree(db,keys),optionalDeadline(db,stage),writeAudit(db,ids.stage,'receipt.optional.stage',member,new Date(start),r.row_id,stage),guard(db,'changes()=1')],true);
  }catch(e){return optionalSkipped(optionalReason(e,'RECEIPT_OPTIONAL_RESERVATION'));}
  if(optionalClock(clock)>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
  try{
@@ -626,13 +630,14 @@ export async function attachOptionalReceipt({db,verifiedLineSubject:sub,body:b,a
  const at=optionalClock(clock);if(at>=stage.expiresAt)return optionalSkipped('RECEIPT_OPTIONAL_EXPIRED');
  const now=new Date(at),response={rowId:b.rowId,version:r.version+1,receiptAttached:true,replaced:!!r.receipt_file_id};
  try{
-  await batch(db,[auth(db,sub,member),optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),
+  const ledgerProof=await ledgerMetadataPlan(db,r.row_id,{receipt_file_id:ready.fileId});
+  await batch(db,[auth(db,sub,member),...ledgerProof.before,optionalRowGuard(db,r),custodyGuard(db,r.row_id,history.raw),
    optionalExactAudit(db,ids.stage,a.operation,member,r.row_id,a.result_json),optionalExactAudit(db,ids.ready,v.operation,member,r.row_id,v.result_json),optionalDeadline(db,stage),
    guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id IN (?,?) OR (operation='receipt.attach' AND json_extract(result_json,'$.fileId')=?)) AND NOT EXISTS(SELECT 1 FROM ledger_rows WHERE receipt_file_id=?)",b.operationId,c.terminalId,ready.fileId,ready.fileId),
    // Terminal-first; both records and pointer still commit in one batch.
    writeAudit(db,c.terminalId,'receipt.attach',member,now,r.row_id,{claimId:b.operationId,requestHash:c.requestHash,meta:c.meta,fileId:ready.fileId,oldFileId:c.oldFileId,response}),guard(db,'changes()=1'),
    writeAudit(db,b.operationId,'receipt.claim',member,now,r.row_id,c),guard(db,'changes()=1'),
-   q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",ready.fileId,r.row_id,r.version,r.receipt_file_id),guard(db,'changes()=1')],true);
+   q(db,"UPDATE ledger_rows SET receipt_file_id=?,version=version+1 WHERE row_id=? AND kind IN ('practice','reimbursement') AND status='open' AND version=? AND receipt_file_id=?",ready.fileId,r.row_id,r.version,r.receipt_file_id),guard(db,'changes()=1'),...ledgerProof.after],true);
  }catch{
   // The final database response can be lost after commit. Never assert
   // "not attached", never retry. The ordinary ledger read shows actual state.
