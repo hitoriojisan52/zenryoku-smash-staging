@@ -614,6 +614,7 @@ function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared
   const plan=require('./app-native-production-parking-release-catalog.cjs').selectProductionParkingReleaseCatalog({participationLockSchemaDigest,parkingSchemaDigest,allowLedgerOverlay:!!parkingSchemaDigest});
   const actual=plan.verify(x.schema).catalogDigest;
   if(actual!==(parkingSchemaDigest??participationLockSchemaDigest)&&!(parkingSchemaDigest&&actual===require('./q29-production-ledger-catalog.cjs').catalogPlan().afterDigest))fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
+  if(parkingSchemaDigest&&actual!==parkingSchemaDigest)require('./q29-production-ledger-catalog.cjs').verifyCertifiedState(x.schema.ledgerState);
   return actual;
  }
  return (entrySchemaPrepared?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema(x.schema):require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema(x.schema)).catalogDigest;

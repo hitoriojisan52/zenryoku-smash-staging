@@ -667,13 +667,14 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  // catalog and refuse a legacy predecessor or rollback candidate, not merely
  // the standalone catalog helper.
  const q29Catalog=require('../scripts/q29-production-ledger-catalog.cjs'),q29Plan=q29Catalog.catalogPlan();
- const q29Schema={success:true,result:[{success:true,results:q29Plan.after,meta:{rows_read:337,rows_written:0}}]};
+ const q29Schema={success:true,result:[{success:true,results:q29Plan.after,meta:{rows_read:337,rows_written:0}}],ledgerState:{success:true,result:[{success:true,results:[{revision:2,certified_revision:2,write_open:0}],meta:{rows_read:1,rows_written:0}}]}};
  const q29Mark='\n// '+q29Catalog.bridgeMarker+' x-zs-q29-ledger-mode x-zs-q29-source-revision';
  const q29OldCode=v4PriorCode+q29Mark,q29NextCode=v4Next+q29Mark,q29OldDigest=hash(q29OldCode);
  const q29Old={...v4Old,annotations:{'workers/tag':'zs-entry-offline-'+hash(q29OldDigest+'\n'+v4Pack.pdf.digest+'\n'+hash(JSON.stringify(canonical(miniBindings)))).slice(0,40)},modules:v4Old.modules.map(m=>({...m,content_base64:Buffer.from(q29OldCode).toString('base64')}))};
  const q29Pack={...v4Pack,modules:{[module1121]:q29NextCode},bytes:Buffer.byteLength(q29NextCode),digest:hash(q29NextCode)};
  const q29Args={...v4Args,before:{...v4Before,schema:q29Schema,version:q29Old,activeVersion:q29Old},pins:{...v4Args.pins,packageDigest:q29OldDigest},pack:q29Pack};
  assert.equal(pub.prepareOffline1121RetainPreflight(q29Args).schemaDigest,q29Plan.afterDigest);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...q29Args,before:{...q29Args.before,schema:{...q29Schema,ledgerState:undefined}}}),/Q29_PRODUCTION_CATALOG/);
  assert.throws(()=>pub.prepareOffline1121RetainPreflight({...v4Args,before:{...v4Before,schema:q29Schema},pack:q29Pack}),/Q29_PRODUCTION_CATALOG/);
  assert.throws(()=>pub.prepareOffline1121RetainPreflight({...q29Args,pack:v4Pack}),/Q29_PRODUCTION_CATALOG/);
  assert.throws(()=>pub.prepareOffline1121RetainPreflight({...q29Args,before:{...q29Args.before,schema:{success:true,result:[{success:true,results:q29Plan.after.slice(1),meta:{rows_read:337,rows_written:0}}]}}}),/CATALOG/);

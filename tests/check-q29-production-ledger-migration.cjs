@@ -93,6 +93,8 @@ async function main(){
  const cat=require('../scripts/q29-production-ledger-catalog.cjs'),p=cat.catalogPlan(),envl=rows=>({success:true,result:[{success:true,results:rows,meta:{rows_read:rows.length,rows_written:0}}]});
  assert.equal(cat.verifyCatalog(envl(p.before)).mode,'legacy');
  assert.equal(cat.verifyCatalog(envl(p.after)).catalogDigest,p.afterDigest);
+ assert.equal(cat.verifyCertifiedState(envl([{revision:3,certified_revision:3,write_open:0}])),1);
+ assert.throws(()=>cat.verifyCertifiedState(envl([{revision:3,certified_revision:2,write_open:0}])));
  assert.throws(()=>cat.verifyCatalog(envl(p.after.slice(1))));
  const bridge=cat.bridgeMarker+' x-zs-q29-ledger-mode x-zs-q29-source-revision';
  assert.ok(cat.verifyCompatibleTransition('certified',bridge,bridge));

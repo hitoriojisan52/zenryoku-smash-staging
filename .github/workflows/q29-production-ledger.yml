@@ -7,6 +7,7 @@ on:
       - 'scripts/q29-production-ledger-migration.cjs'
       - 'scripts/q29-production-ledger-catalog.cjs'
       - 'scripts/app-native-production-normal-deployment.cjs'
+      - 'scripts/app-native-production-normal-execution.cjs'
       - 'scripts/app-native-production-parking-release-catalog.cjs'
       - 'scripts/q29-stage-ledger-migration.cjs'
       - 'scripts/app-native-production-normal-package.cjs'

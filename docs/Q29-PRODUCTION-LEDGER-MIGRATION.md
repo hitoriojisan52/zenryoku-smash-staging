@@ -9,7 +9,7 @@
 4. 固定クエリで既存本番parking catalog全262定義を厳密に検証し、stageで成功済みの同一128行keyset読み取り、既存残高・会計/集金監査・関連日程を検証する。読取結果に個人識別子や実値を出力しない。D1のEXPLAINでUPDATE FROMが行ID索引探索であることを確認。大規模未確定残高区間の既存アーカイブ上限を緩和しないため、初回移行には未確定行のJSON総量256KB以内の保守的な余裕（既存512KBアーカイブの半分）を要求する。これは全台帳/日常登録の限界ではない。超過時は原因と該当処理の互換設計を別途検討し、削除・署名改変・上限緩和はしない。
 5. 固定時刻Time Travel復旧点を二度取得し同一bookmark digestを確認（復元は行わない）。最新無料枠・実稼働対象・permit・mainを再確認。旧定義完全一致と未確定区間条件をもう一度同一batchに入れ、既存台帳全列/行数/残高/日程/監査と集金を照合、7個の既存承認済み定義だけ追加し初回世代を認証。前後の定義全件一致も同一batchに含める。既存業務行の更新削除0、部分commit不可、DBバックアップ全体の自動復元なし。
 6. 成功後は正規APAC/同一稼働版・厳密な全269定義・認証済み世代/関連照合/health certified と無料枠を再確認。結果不明は同一許可や同一SHAを再送しない。別owner許可のinspect（同じrevisionの初回install結果照合に限り一回、SELECTのみ）で absent+legacy=UNCHANGED_LEGACY_NO_RETRY、exact+certified=CERTIFIED_RETAIN_COMPATIBLE_VERSION、その他STOP。部分定義の場合に書込み・再認証・復元を行わない。
-7. 互換復旧: 認証前の正規旧版への切戻しは既存別承認経路のみ。認証後は通常のparking schema verifierを「完全な従来262定義」または「同じ262定義＋厳密なQ29 7定義」のみ受理するよう拡張。従来の承認済みparking digestに偽装せず全catalog digestを返し前後完全一致を要求。認証後の普通更新/復旧は、固定実ソース・package digest・version履歴の既存証明に加え、前版も候補版もQ29実装を持つことを確認する。従来版V31への直接切戻しは拒否。最初の認証済み版を保持し、必要に応じて固定互換版の前方修正を優先する。旧実行器は新catalog不一致で停止。復旧配備は別承認。現行V31を無条件に戻すこと・台帳を旧形式に戻すことは禁止。
+7. 互換復旧: 認証前の正規旧版への切戻しは既存別承認経路のみ。認証後は通常のparking schema verifierを「完全な従来262定義」または「同じ262定義＋厳密なQ29 7定義」のみ受理するよう拡張。従来の承認済みparking digestに偽装せず全catalog digestを返し前後完全一致を要求。認証済み世代の一致・write_open=0も通常配備の前後に独立確認する。認証後の普通更新/復旧は、固定実ソース・package digest・version履歴の既存証明に加え、前版も候補版もQ29実装を持つことを確認する。従来版V31への直接切戻しは拒否。最初の認証済み版を保持し、必要に応じて固定互換版の前方修正を優先する。旧実行器は新catalog不一致で停止。復旧配備は別承認。現行V31を無条件に戻すこと・台帳を旧形式に戻すことは禁止。
 
 ## 実行入口（準備のみ）
 q29-production-ledger.yml のPRはsecret-free架空SQLite/HTTPのみ。手動main dispatch mode, expected_sha, release_run, active_version, version_hash, deployment_hash, permit_record。本人コメントの厳密本文（実値は実際の成功証跡から確定して提示）:
