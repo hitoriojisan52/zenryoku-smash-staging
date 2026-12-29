@@ -7,6 +7,7 @@ import {assertMySmashAccess,scopedMySmashDb} from './my-smash-read.mjs';
 import {validSample,sampleSelectionFence} from './my-smash-samples.mjs';
 import {nrCatalogVersionSql,nrExpected} from './my-smash-nr-catalog-state.mjs';
 import {mySmashRewardPending,mySmashRewardFence} from './my-smash-rewards.mjs';
+import {ledgerReadFence} from './ledger-integrity.mjs';
 import {cardEligible,firstCardReward,chooseGachaCard,duplicateExchangeReward,validateDrawPools,RARITIES} from './my-smash-gacha-policy.mjs';
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('SMASH_ATOMIC_GUARD','$.ok') END AS authorized",...v);
@@ -166,13 +167,13 @@ export async function saveMySmashProfile(args){
 function poolsFrom(rows){const pools=Object.fromEntries(RARITIES.map(r=>[r,[]]));for(const row of rows){if(!Object.hasOwn(pools,row.rarity))fail('invalid_state');pools[row.rarity].push({cardId:row.card_id,rarity:row.rarity,...(row.rarity==='LR'?{weight:row.weight??0}:{})});}return pools;}
 export async function drawMySmash(args){
  exact(args.body,['operationId']);const c=await context(args,'draw',[]);if(c.previous)return c.previous;
- const {db,id}=c;
- const [states,rows,rewards]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,'+mySmashManagedUrConfigured+' AS managedUrConfigured,'+nrCatalogVersionSql+' AS nrVersion,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery),mySmashRewardPending(db,id,c.at)]);
+ const {db,id}=c,ledgerFence=await ledgerReadFence(db);
+ const [states,rows,rewards]=await batch(db,[q(db,'SELECT '+program+' AS program,'+balance+' AS balance,'+eligible+' AS eligible,'+epoch+' AS started,'+adminCount+' AS admins,'+formalCount+' AS formalAdmins,'+mySmashManagedUrConfigured+' AS managedUrConfigured,'+nrCatalogVersionSql+' AS nrVersion,state,version FROM app_smash_draw_control WHERE singleton_key=\'smash\'',id,id,c.at),q(db,poolQuery),mySmashRewardPending(db,id,c.at),...ledgerFence]);
  const s=states[0];if(!s||!Number.isSafeInteger(s.balance)||rows.length>1000||!nrExpected(s.nrVersion))fail('unavailable');
  if(s.program!=='active'||s.eligible!==1||s.started!==1)fail('forbidden');
  if(s.state!=='running')fail('gacha_stopped');
  const pools=poolsFrom(rows),pool=JSON.stringify(rows.map(x=>[x.card_id,x.rarity,x.weight]));
- const fences=[activeFence(c),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,nrCatalogVersionSql+'=?',s.nrVersion),guard(db,mySmashManagedUrConfigured+'=? AND '+poolJSON+'=?'+(s.managedUrConfigured===1?'':' AND '+adminCount+'=? AND '+formalCount+'=?'),s.managedUrConfigured,pool,...(s.managedUrConfigured===1?[]:[s.admins,s.formalAdmins]))];
+ const fences=[...ledgerFence,activeFence(c),guard(db,"EXISTS(SELECT 1 FROM app_smash_draw_control WHERE singleton_key='smash' AND state='running' AND version=?)",s.version),guard(db,nrCatalogVersionSql+'=?',s.nrVersion),guard(db,mySmashManagedUrConfigured+'=? AND '+poolJSON+'=?'+(s.managedUrConfigured===1?'':' AND '+adminCount+'=? AND '+formalCount+'=?'),s.managedUrConfigured,pool,...(s.managedUrConfigured===1?[]:[s.admins,s.formalAdmins]))];
  let reason=s.managedUrConfigured!==1&&(s.admins===0||s.formalAdmins===0)?'no_admin':null;
  if(!reason){try{validateDrawPools(pools,s.nrVersion);}catch(e){reason=e.code==='gacha_pool_empty'?'pool_empty':'invalid_pool';}}
  if(reason){

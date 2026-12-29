@@ -7,6 +7,7 @@ import {ScheduleWriteError,appNativeHashRequest as hmac,
  appNativeCurrentAdmin as requireAdmin,appNativeNowJst as todayJst,
  appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
 import {archivedScheduleConfirmWitness} from './schedule-delete.mjs';
+import {ledgerEpoch,epochFence,beginLedgerMutation,certifyLedger,ledgerGuard} from './ledger-integrity.mjs';
 const deny=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
@@ -61,6 +62,16 @@ AND NOT EXISTS(SELECT 1 FROM ledger_rows
  WHERE row_id='P-'||p.practice_id OR practice_id=p.practice_id)
 AND NOT EXISTS(SELECT 1 FROM ledger_rows
  WHERE kind='practice' AND ledger_date=p.practice_date)`;
+// The certified path preserves every publication guard except the full
+// ledger scan/count, which is replaced by the verified transactional epoch.
+export function certifiedPublicationSql(sql){
+ const start=sql.indexOf('INSERT INTO ledger_rows'),from=sql.indexOf('AND (SELECT COUNT(*) FROM ledger_rows)<5000'),to=sql.indexOf("AND NOT EXISTS(SELECT 1 FROM ledger_rows\n WHERE kind<>'opening' AND status='confirmed' AND ledger_date>p.practice_date)");
+ if(start<0||from<start||to<from)throw Error('LEDGER_PUBLICATION_CONTRACT');
+ return sql.slice(start,from)+sql.slice(to);
+}
+export function publicationPostFence(db,id,opId,actor){
+ return ledgerGuard(db,"EXISTS(SELECT 1 FROM ledger_rows l JOIN practices p ON p.practice_id=l.practice_id WHERE l.row_id='P-'||? AND l.practice_id=? AND p.enabled=1 AND p.confirm_operation_id=? AND l.publish_operation_id=? AND l.ledger_date=p.practice_date AND l.kind='practice' AND l.status='open' AND l.created_by_member_id IS ? AND l.version=1 AND l.income_yen=0 AND l.expense_yen=0 AND l.adjustment_yen=0 AND l.receipt_file_id='' AND l.label=p.place AND l.confirmed_by='' AND l.item='' AND l.payee='' AND l.balance_yen=(SELECT prior.balance_yen FROM ledger_rows prior WHERE prior.ledger_date<l.ledger_date OR (prior.ledger_date=l.ledger_date AND prior.kind='opening') ORDER BY prior.ledger_date DESC,CASE prior.kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END DESC,prior.row_id DESC LIMIT 1))",id,id,opId,opId,actor);
+}
 export const CONFIRM_PRACTICE_SQL=`
 UPDATE practices SET enabled=1,version=version+1,confirm_operation_id=?
 WHERE practice_id=? AND enabled=0 AND version=? AND confirm_operation_id IS NULL
@@ -128,18 +139,18 @@ export async function confirmAppNativeSchedule({db,verifiedLineSubject,body,
   version:b.expectedVersion+1,ledgerCreated:true};
  const record=JSON.stringify({requestHash:hash,
   expectedVersion:b.expectedVersion,response});
+ const epoch=await ledgerEpoch(db),before=beginLedgerMutation(db,epoch),after=epoch===null?[]:[publicationPostFence(db,b.practiceId,b.operationId,actor),...certifyLedger(db,epoch,1)];
  let res;try{
-  res=await db.batch([
-   db.prepare(CONFIRM_LEDGER_SQL).bind(actor,b.operationId,actor,
+  res=await db.batch([...before,
+   db.prepare(epoch===null?CONFIRM_LEDGER_SQL:certifiedPublicationSql(CONFIRM_LEDGER_SQL)).bind(actor,b.operationId,actor,
     verifiedLineSubject,b.practiceId,b.expectedVersion,today),
    db.prepare(CONFIRM_PRACTICE_SQL).bind(b.operationId,b.practiceId,
     b.expectedVersion,actor,verifiedLineSubject,b.operationId),
-   db.prepare(CONFIRM_AUDIT_SQL).bind(b.operationId,actor,
-    now.toISOString(),b.practiceId,record)
+   db.prepare(CONFIRM_AUDIT_SQL).bind(b.operationId,actor,now.toISOString(),b.practiceId,record),...after
   ]);
  }catch{deny('result_unknown');}
- if(!Array.isArray(res)||res.length!==3||
-   res.some(x=>x?.success!==true||x.meta?.changes!==1))
+ if(!Array.isArray(res)||res.length!==before.length+3+after.length||
+   res.some(x=>x?.success!==true)||res.slice(before.length,before.length+3).some(x=>x.meta?.changes!==1))
    deny('result_unknown');
  return {ok:true,data:response};
 }

@@ -183,7 +183,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
   // A delayed prior-day event or obsolete 15-minute event must not publish.
   // Accept the scheduled midnight minute, not only its first millisecond.
   schedule=controller.cron===BUSINESS_STAGE_CRON&&Number.isSafeInteger(controller.scheduledTime)&&controller.scheduledTime>=slot&&controller.scheduledTime<slot+60000&&now.getTime()>=controller.scheduledTime&&window.start.endsWith('-25')
-   ?await runAppNativeScheduleAuto({db,auditHmacKey,now})
+   ?await runAppNativeScheduleAuto({db:env.APP_NATIVE_LEDGER_INTEGRITY_V1==='true'?{ledgerIntegrityV1:true,prepare:s=>db.prepare(s),batch:s=>db.batch(s)}:db,auditHmacKey,now})
    :{ok:true,window,checked:0,committed:0,already:0,unknown:0,monthlySkipped:true};
  }catch{failed=true;}
  if(env.ZS_APP_STAGE_MEMBER_ENABLED==='true'){try{absence=await runAttendanceAutoAbsent({db,auditHmacKey,now});}catch{failed=true;}}

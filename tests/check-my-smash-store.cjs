@@ -11,8 +11,9 @@ module.exports=async function(){
  for(const p of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/my-smash-candidate.sql','d1-staging/app-native/developer-candidate.sql','d1-staging/app-native/my-smash-publication-candidate.sql','d1-staging/app-native/my-smash-store-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',p),'utf8'));
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
  for(const [id,s] of [['M-A',sub],['M-B',other]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,id,s);
- let failWrite=false,lostReply=false,failImage=false;
+ let failWrite=false,lostReply=false,failImage=false,raceDraw=false;
  const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){
+  if(raceDraw&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_inventory'))){raceDraw=false;sql.exec("UPDATE app_native_ledger_integrity SET revision=revision+1");}
   sql.exec('BEGIN');let out;
   try{out=ss.map(({s,v})=>{if(failWrite&&s.startsWith('INSERT INTO app_smash_inventory')||failImage&&s.startsWith('INSERT INTO app_smash_profile_images'))throw Error('fixture rollback');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}
   if(lostReply&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_operations'))){lostReply=false;throw Error('lost response');}
@@ -41,6 +42,10 @@ module.exports=async function(){
  let wallet=await readMySmashWallet(ctx({offset:0}));assert.match(wallet.viewerKey,/^[a-f0-9]{64}$/);assert.equal(wallet.balance,5);assert.equal(wallet.profile.name,'架空本人');assert.equal(wallet.profile.effect,'glow');assert.equal(wallet.profile.creatorKana,'カクウホンニン');assert.equal(wallet.profile.creatorVisible,true);assert.equal(wallet.cards.length,36);assert.equal(wallet.catalogOwned,0);assert.equal(wallet.history[0].kind,'first_card');
  const cancelled={operationId:randomUUID()};
  assert.equal((await cancelMySmashOperation(ctx({...cancelled,kind:'draw'}))).result.cancelled,true);await assert.rejects(drawMySmash(ctx(cancelled)),/conflict/);assert.equal(count(),5);
+ const {ledgerIntegrityCandidateSql,prepareInitialLedgerCertification}=await import('../d1-staging/app-native/ledger-integrity.mjs');
+ sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-A','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
+ sql.exec(ledgerIntegrityCandidateSql);db.ledgerIntegrityV1=true;
+ await db.batch((await prepareInitialLedgerCertification(db)).statements);
  const draw={operationId:randomUUID()};
  failWrite=true;await assert.rejects(drawMySmash(ctx(draw)),/result_unknown/);failWrite=false;
  assert.equal(count(),5);assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM app_smash_inventory').get().n,0);
@@ -49,6 +54,14 @@ module.exports=async function(){
  assert.equal((await lookupMySmashOperation(ctx(draw))).found,true);
  assert.deepEqual((await cancelMySmashOperation(ctx({...draw,kind:'draw'}))).result,won);assert.equal(count(),4);
  assert.equal((await lookupMySmashOperation(ctx(draw,otherSess))).found,false);
+ const invalidated={operationId:randomUUID()};
+ raceDraw=true;await assert.rejects(drawMySmash(ctx(invalidated)),/result_unknown/);
+ assert.equal((await lookupMySmashOperation(ctx(invalidated))).found,false);assert.equal(count(),4);
+ await assert.rejects(drawMySmash(ctx({operationId:randomUUID()})),/conflict/);assert.equal(count(),4);
+ // Prior successful receipts remain queryable after an integrity failure.
+ assert.deepEqual(await drawMySmash(ctx(draw)),won);
+ // Resume the existing default-off legacy fixture only, not a deployed rollback.
+ db.ledgerIntegrityV1=false;
  const sr=sql.prepare("SELECT card_id FROM app_smash_cards WHERE owner_member_id='M-A' AND rarity='SR'").get().card_id;
  sql.prepare("INSERT INTO app_smash_inventory VALUES('M-B',?,1)").run(sr);
  const peer=await readMySmashWallet(ctx({offset:0},otherSess));assert.notEqual(peer.viewerKey,wallet.viewerKey);assert.equal(peer.cards.find(x=>x.cardId===sr).name,'架空本人');assert.equal(peer.cards.find(x=>x.cardId===sr).effect,'glow');assert.equal(peer.cards.find(x=>x.cardId===sr).creatorKana,'カクウホンニン');assert.doesNotMatch(JSON.stringify(peer),/M-A|line_user_id/);

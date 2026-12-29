@@ -38,7 +38,7 @@ export async function mayDiscoverMySmash(db,sub,memberPublic=false){
  }catch{return false;}
 }
 export function scopedMySmashDb(db,s){
- return {prepare:sql=>db.prepare(sql),async batch(statements){
+ return {ledgerIntegrityV1:db.ledgerIntegrityV1===true,prepare:sql=>db.prepare(sql),async batch(statements){
   const r=await db.batch([gate(db,s,true),...statements]);
   if(!Array.isArray(r)||r.length!==statements.length+1||!resultOk(r[0]))fail('unavailable');
   return r.slice(1);

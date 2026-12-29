@@ -1,3 +1,4 @@
+import {ledgerReadFence} from './ledger-integrity.mjs';
 /** Source-based reward reconciliation, bounded and atomic. Existing journal
  * entries stay immutable. Open accounts retain prior awards; a confirmed
  * replacement or completed, audited schedule deletion is required to correct.
@@ -39,8 +40,8 @@ export async function settleMySmashRewards({db:raw,session:s,body,now=new Date()
  await assertMySmashAccess(raw,s);const db=scopedMySmashDb(raw,s),id=s.memberBinding,at=now.toISOString(),op='SMASH-RECON-'+crypto.randomUUID();
  const setup=q(db,"SELECT CASE WHEN EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2) THEN 1 ELSE json_extract('SMASH_REWARD_GUARD','$.ok') END AS authorized");
  const integrity=q(db,cte+"SELECT CASE WHEN NOT "+unknown+" THEN 1 ELSE json_extract('SMASH_REWARD_SOURCE_UNKNOWN','$.ok') END AS authorized",id,at);
- let r;try{r=await db.batch([setup,integrity,q(db,insertRewards,id,at,op),q(db,'SELECT changes() AS n'),q(db,insertBonus,id,at,op),q(db,'SELECT changes() AS n'),mySmashRewardPending(db,id,at),q(db,"SELECT COALESCE(SUM(delta),0) AS balance,"+mySmashEligibleCountSql+" AS eligiblePractices FROM app_smash_ticket_journal WHERE member_id=?",id)]);}catch{fail('result_unknown');}
- if(!Array.isArray(r)||r.length!==8||r.some(x=>x?.success!==true)||r[0].results?.[0]?.authorized!==1||r[1].results?.[0]?.authorized!==1)fail('result_unknown');
+ const ledgerFence=await ledgerReadFence(db);let r;try{r=await db.batch([setup,integrity,q(db,insertRewards,id,at,op),q(db,'SELECT changes() AS n'),q(db,insertBonus,id,at,op),q(db,'SELECT changes() AS n'),mySmashRewardPending(db,id,at),q(db,"SELECT COALESCE(SUM(delta),0) AS balance,"+mySmashEligibleCountSql+" AS eligiblePractices FROM app_smash_ticket_journal WHERE member_id=?",id),...ledgerFence]);}catch{fail('result_unknown');}
+ if(!Array.isArray(r)||r.length!==8+ledgerFence.length||r.some(x=>x?.success!==true)||r[0].results?.[0]?.authorized!==1||r[1].results?.[0]?.authorized!==1)fail('result_unknown');
  const entries=r[3].results?.[0]?.n,bonus=r[5].results?.[0]?.n,pending=r[6].results?.[0]?.pending,total=r[7].results?.[0];
  if(!Number.isSafeInteger(entries)||entries<0||!Number.isSafeInteger(bonus)||bonus<0||bonus>1||![0,1].includes(pending)||!Number.isSafeInteger(total?.balance)||!Number.isSafeInteger(total?.eligiblePractices)||total.eligiblePractices<0)fail('result_unknown');
  return {balance:total.balance,eligiblePractices:total.eligiblePractices,journalEntries:entries+bonus,mayHaveMore:pending===1};
@@ -115,6 +116,7 @@ export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,
  if(!iso(fromDate)||!iso(throughDate)||throughDate<fromDate||Date.parse(throughDate)-Date.parse(fromDate)>6*86400000)fail('invalid_input');
  const instant=now.toISOString(),jst=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
  if(throughDate>jst||notBefore!==null&&(typeof notBefore!=='string'||!Number.isFinite(Date.parse(notBefore))||new Date(notBefore).toISOString()!==notBefore||notBefore>instant))fail('invalid_input');
+ const ledgerFence=await ledgerReadFence(db);
  const lookup=q(db,candidateLookupSql,fromDate,throughDate,instant,notBefore,notBefore);
  const found=await lookup.all();
  if(found?.success!==true||!Array.isArray(found.results)||found.results.length>16)fail('unavailable');
@@ -136,9 +138,9 @@ export async function settleDeferredPracticeRewards(db,{now=new Date(),fromDate,
   const onset=notBefore===null?[]:[q(db,"SELECT CASE WHEN EXISTS(SELECT 1 FROM practices p WHERE p.practice_id=? AND "+end+">=?) THEN 1 ELSE json_extract('SMASH_DEFERRED_ONSET','$.ok') END AS authorized",practiceId,notBefore)];
   let result;
   try{
-   result=await db.batch([...onset,proof,q(db,eventInsert,...args),q(db,'SELECT changes() AS n'),q(db,eventBonus,...args),q(db,'SELECT changes() AS n')]);
+   result=await db.batch([...onset,proof,q(db,eventInsert,...args),q(db,'SELECT changes() AS n'),q(db,eventBonus,...args),q(db,'SELECT changes() AS n'),...ledgerFence]);
   }catch{fail('result_unknown');}
-  if(!Array.isArray(result)||result.length!==5+onset.length||result.some(x=>x?.success!==true)||result[0].results?.[0]?.authorized!==1||result[onset.length].results?.[0]?.authorized!==1)fail('result_unknown');
+  if(!Array.isArray(result)||result.length!==5+onset.length+ledgerFence.length||result.some(x=>x?.success!==true)||result[0].results?.[0]?.authorized!==1||result[onset.length].results?.[0]?.authorized!==1)fail('result_unknown');
   const changes=result[2+onset.length].results?.[0]?.n;
   const bonusChanges=result[4+onset.length].results?.[0]?.n;
   if(!Number.isSafeInteger(changes)||changes<0||!Number.isSafeInteger(bonusChanges)||bonusChanges<0)fail('result_unknown');

@@ -1,9 +1,9 @@
 /** Shared native participation/collection ledger delta. Immutable confirmed
  * balances and exact preimage checked within the caller's D1 batch. */
 import {ScheduleWriteError} from './schedule-add.mjs';
+import {ledgerColumns,ledgerOrder,ledgerEpoch,epochFence,beginLedgerMutation,certifyLedger,ledgerRange,ledgerRangeProof,ledgerChunks,dayAfter,ledgerByIdSql,fencedLedgerRead} from './ledger-integrity.mjs';
+export {ledgerColumns,ledgerOrder};
 const fail=()=>{throw new ScheduleWriteError('conflict');};
-export const ledgerColumns='row_id ledger_date label income_yen expense_yen balance_yen confirmed_by kind practice_id status version adjustment_yen item payee receipt_file_id created_by_member_id publish_operation_id'.split(' ');
-export const ledgerOrder="ledger_date, CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id";
 export const ledgerSnapshotSql="SELECT json_group_array(json_object("+ledgerColumns.map(c=>"'"+c+"',"+c).join(',')+")) AS payload FROM (SELECT "+ledgerColumns.join(',')+" FROM ledger_rows ORDER BY "+ledgerOrder+")";
 const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const guard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_CHANGED','$.ok') END AS authorized",...v);
@@ -20,14 +20,23 @@ export function unpaidPracticeSql(practiceIdSql,hoursSql){
 }
 export async function planLedgerDelta(db,p,delta,options={}){
  if(!Number.isSafeInteger(delta))fail();
- if(delta===0&&!options.force)return {before:null,changes:[],statements:[]};
- const snapshot=(await q(db,ledgerSnapshotSql).first())?.payload;
- if(typeof snapshot!=='string'||new TextEncoder().encode(snapshot).length>512000)fail();
- let list;try{list=JSON.parse(snapshot);}catch{fail();}
- if(!Array.isArray(list)||list.length>5000||list.filter(x=>x.kind==='opening').length!==1)fail();
+ const epoch=await ledgerEpoch(db);
+ if(delta===0&&!options.force)return {before:null,changes:[],statements:epochFence(db,epoch)};
+ let snapshot,list,range=null;
+ if(epoch===null){
+  snapshot=(await q(db,ledgerSnapshotSql).first())?.payload;
+  if(typeof snapshot!=='string'||new TextEncoder().encode(snapshot).length>512000)fail();
+  try{list=JSON.parse(snapshot);}catch{fail();}
+  if(!Array.isArray(list)||list.length>5000||list.filter(x=>x.kind==='opening').length!==1)fail();
+ }else{
+  const [target]=await fencedLedgerRead(db,epoch,[q(db,ledgerByIdSql,'P-'+p.practice_id)]);
+  if(target.length!==1)fail();
+  const netUnchanged=BigInt(delta)===BigInt(options.expense??target[0].expense_yen)-BigInt(target[0].expense_yen);
+  range=await ledgerRange(db,epoch,p.practice_date,netUnchanged?dayAfter(p.practice_date):null);list=range.rows;
+ }
  const target=list.filter(x=>x.row_id==='P-'+p.practice_id&&x.practice_id===p.practice_id&&x.kind==='practice'&&x.status==='open'&&x.ledger_date===p.practice_date&&x.publish_operation_id===p.confirm_operation_id);
  if(target.length!==1)fail();
- const before=target[0],changes=[];if(options.expectedVersion!==undefined&&before.version!==options.expectedVersion)fail();let balance=null,old=null;
+ const before=target[0],changes=[];if(options.expectedVersion!==undefined&&before.version!==options.expectedVersion)fail();let balance=range?.predecessor?BigInt(range.predecessor.balance_yen):null,old=balance;
  for(const l of list){
   if(typeof l.row_id!=='string'||!/^\d{4}-\d\d-\d\d$/.test(l.ledger_date)||!['opening','practice','reimbursement','other'].includes(l.kind)||!['open','confirmed'].includes(l.status)||![l.income_yen,l.expense_yen,l.balance_yen,l.version].every(Number.isSafeInteger)||(l.kind!=='practice'&&l.income_yen<0)||l.expense_yen<0||l.version<0)fail();
   if(l.kind==='opening'){if(old!==null||l.status!=='confirmed'||l.income_yen!==0||l.expense_yen!==0)fail();balance=old=BigInt(l.balance_yen);continue;}
@@ -45,10 +54,14 @@ export async function planLedgerDelta(db,p,delta,options={}){
   }
  }
  if(!changes.length)fail();
- const plan=JSON.stringify(changes),lookup=(key)=>"(SELECT json_extract(value,'$."+key+"') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id)";
- const statements=[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",snapshot),
-  q(db,"UPDATE ledger_rows SET income_yen="+lookup('income')+",expense_yen="+lookup('expense')+",adjustment_yen="+lookup('adjustment')+",balance_yen="+lookup('balance')+",version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",plan,plan,plan,plan,plan),
-  guard(db,'changes()=?',changes.length)];
+ const lookup=(key)=>"(SELECT json_extract(value,'$."+key+"') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id)";
+ const statements=epoch===null?[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",snapshot)]:beginLedgerMutation(db,epoch);
+ for(const part of epoch===null?[changes]:ledgerChunks(changes)){const plan=JSON.stringify(part);
+  const update=epoch===null?q(db,"UPDATE ledger_rows SET income_yen="+lookup('income')+",expense_yen="+lookup('expense')+",adjustment_yen="+lookup('adjustment')+",balance_yen="+lookup('balance')+",version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",plan,plan,plan,plan,plan):
+   q(db,"WITH changeset AS MATERIALIZED (SELECT "+['rowId','version','income','expense','adjustment','balance'].map(k=>"json_extract(value,'$."+k+"') AS "+k).join(',')+" FROM json_each(?)) UPDATE ledger_rows SET income_yen=c.income,expense_yen=c.expense,adjustment_yen=c.adjustment,balance_yen=c.balance,version=ledger_rows.version+1 FROM changeset c WHERE ledger_rows.status='open' AND ledger_rows.row_id=c.rowId AND ledger_rows.version=c.version",plan);
+  statements.push(update,guard(db,'changes()=?',part.length));
+ }
+ if(range){const byId=new Map(changes.map(x=>[x.rowId,x]));const after=list.map(r=>{const x=byId.get(r.row_id);return x?{...r,income_yen:x.income,expense_yen:x.expense,adjustment_yen:x.adjustment,balance_yen:x.balance,version:x.version+1}:r;});statements.push(...ledgerRangeProof(db,range,after),...certifyLedger(db,epoch,changes.length));}
  return {before,changes,statements};
 }
 

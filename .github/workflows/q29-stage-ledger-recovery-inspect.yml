@@ -1,0 +1,67 @@
+name: Q29 verification-only ledger recovery inspection
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed main revision (same compatible validation Worker)
+        required: true
+      stage_run_id:
+        description: Prior successful stage deployment run for the exact revision
+        required: true
+      expected_deployment:
+        description: Exact active stage deployment UUID
+        required: true
+      expected_version:
+        description: Exact active stage Worker version UUID
+        required: true
+      permit_record:
+        description: One-use owner recovery inspection approval comment ID from issue 1261
+        required: true
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fictional SQLite, fixed authorization, failed transaction and compatible recovery
+        run: node tests/check-q29-stage-ledger-migration.cjs
+  apply:
+    needs: offline
+    # No push event or PR can perform migration. Separate future explicit approval.
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == 1 && inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed offline proof
+        run: node tests/check-q29-stage-ledger-migration.cjs
+      - name: Inspect uncertain migration result on exact verified stage target without writes
+        run: node scripts/q29-stage-ledger-migration.cjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
