@@ -155,7 +155,7 @@ function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,
  const childOverrides=projected&&Object.fromEntries(Object.entries(projected).filter(([name,v])=>assets[name]!==v));
  const pdf=pdfPlan(loadPdfAssets(pdfDist));
  const entry=path.join(sourceRoot,'entry.mjs');
- fs.writeFileSync(entry,renderWorkerEntry({initialRelease,miniappConnection,ledgerBridge:miniappRetain&&v4Ordinary,menuAssets,childOverrides,assets,initialOverrides:nr.initialOverrides,tags,t,builtAt,pdf}));
+ fs.writeFileSync(entry,renderWorkerEntry({initialRelease,miniappConnection,ledgerBridge:v4Candidate!==null,menuAssets,childOverrides,assets,initialOverrides:nr.initialOverrides,tags,t,builtAt,pdf}));
  const conf=path.join(dir,'wrangler.json');
  fs.writeFileSync(conf,JSON.stringify({name:t.workerName,main:entry,compatibility_date:'2026-11-24',workers_dev:false}));
  const cli=path.join(runtimeDir,'node_modules','.bin','wrangler');fs.accessSync(cli,fs.constants.X_OK);
