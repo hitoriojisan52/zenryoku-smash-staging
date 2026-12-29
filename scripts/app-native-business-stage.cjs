@@ -261,12 +261,13 @@ function config(c,dir,assets,initialOverrides){
  const miniAppWorker=path.join(ROOT,'d1-staging/app-native/miniapp-proof-stage.mjs');
  const miniMenuWorker=path.join(ROOT,'d1-staging/app-native/miniapp-menu.mjs');
  const rewardSchedule=path.join(ROOT,'d1-staging/app-native/stage-practice-reward-schedule.mjs');
+ const ledgerRollout=path.join(ROOT,'d1-staging/app-native/stage-ledger-rollout.mjs');
  const miniMenuStage=require('./app-native-miniapp-menu-stage.cjs');
  const miniMenuAssets=miniMenuStage.stageLinkOnlyMenuAssets(ROOT);
  const nrImageEtags=require('./my-smash-nr-delivery.cjs').nrDeliveryEtags(assets);
  const revision=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?process.env.GITHUB_SHA:null;
  const buildInfo=revision?{revision,builtAt:new Date().toISOString()}:null;
- fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nimport {probeStageRequest} from '+JSON.stringify(miniAppWorker)+';\nimport * as stageMiniMenu from '+JSON.stringify(miniMenuWorker)+';\nimport {runStagePracticeRewardTick} from '+JSON.stringify(rewardSchedule)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(assets,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>handleBusinessStage(req,env,{miniAppProof:probeStageRequest,miniMenu:{...stageMiniMenu,assets:'+JSON.stringify(miniMenuAssets)+'},legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true,waitUntil:ctx.waitUntil.bind(ctx)}),scheduled:async(controller,env)=>{try{await handleBusinessStageScheduled(controller,env,{entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true});}finally{await runStagePracticeRewardTick(controller,env);}}};\n');
+ fs.writeFileSync(entry,'import {handleBusinessStage,handleBusinessStageScheduled} from '+JSON.stringify(worker)+';\nimport {probeStageRequest} from '+JSON.stringify(miniAppWorker)+';\nimport * as stageMiniMenu from '+JSON.stringify(miniMenuWorker)+';\nimport {runStagePracticeRewardTick} from '+JSON.stringify(rewardSchedule)+';\nimport {stageLedgerFetch,stageLedgerScheduled} from '+JSON.stringify(ledgerRollout)+';\n'+require('./app-native-build-assets.cjs').buildAssetDeclarations(assets,initialOverrides,nrImageEtags,buildInfo)+'export default {fetch:(req,env,ctx)=>stageLedgerFetch(req,env,(req,e)=>handleBusinessStage(req,e,{miniAppProof:probeStageRequest,miniMenu:{...stageMiniMenu,assets:'+JSON.stringify(miniMenuAssets)+'},legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true,waitUntil:ctx.waitUntil.bind(ctx)}),buildInfo),scheduled:async(controller,env)=>stageLedgerScheduled(controller,env,async(controller,e)=>{try{await handleBusinessStageScheduled(controller,e,{entryStageValidation:'+ENTRY_STAGE_VALIDATION+',entryStageMenuValidation:true,entryStageBenefitsValidation:true});}finally{await runStagePracticeRewardTick(controller,e);}})};\n');
  fs.writeFileSync(p,JSON.stringify({name:NAME,main:entry,
   compatibility_date:'2026-11-24',workers_dev:true,d1_databases:[{binding:'APP_NATIVE_BFF_DB',database_name:DBNAME,database_id:c.id}]}));
  return p;
@@ -338,6 +339,15 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  if(lastAccessState){if(!lastAccessDeploy.schemaState(query(c,conf,lastAccessDeploy.namespaceSql)))stop('LAST_ACCESS_SCHEMA_MISSING');schema.tables.push(lastAccessDeploy.table);schema.tables.sort();}
  const receiptOverlay=receiptState?receiptGuardState(c,conf):{installed:false,extraNames:[]};
  const actualTriggers=objects(c,conf,'trigger');
+ const {inspectLedgerOverlay,ledgerNamespaceSql}=require('../d1-staging/app-native/stage-ledger-rollout.mjs');
+ const ledgerOverlay=inspectLedgerOverlay(query(c,conf,ledgerNamespaceSql));
+ const ledgerDefs=ledgerOverlay?require('../d1-staging/app-native/ledger-integrity.mjs').ledgerIntegrityDefinitions:[];
+ if(ledgerOverlay){
+  if(initial||!scheduleState||!memberState)stop('LEDGER_OVERLAY_SCOPE');
+  const certified=query(c,conf,"SELECT revision,certified_revision FROM app_native_ledger_integrity WHERE singleton=1");
+  if(certified.length!==1||!Number.isSafeInteger(certified[0].revision)||certified[0].revision<0||certified[0].revision!==certified[0].certified_revision)stop('LEDGER_OVERLAY_UNCERTIFIED');
+ }
+
  const parkingOverlay=require('./stage-parking-schema-shape.cjs');
  const parking=parkingOverlay.inspectParkingSchema(query(c,conf,parkingOverlay.namespaceSql));
  if(parking.present&&(!scheduleState||!memberState))stop('PARKING_SCHEMA_SCOPE');
@@ -347,7 +357,7 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  if(financeOverlay.installed&&(!receiptOverlay.closeInstalled||!memberState||!developerState))stop('FINANCE_RECOVERY_SCHEMA_SCOPE');
  if(optionalOverlay.installed&&!financeOverlay.installed)stop('OPTIONAL_RECEIPT_SCHEMA_SCOPE');
  for(const type of ['table','trigger']){
-  const actual=type==='trigger'?actualTriggers:objects(c,conf,type),expected=type==='table'?schema.tables:schema.triggers.concat(receiptOverlay.extraNames,financeOverlay.extraNames,optionalOverlay.extraNames,parking.triggers).sort();
+  const actual=type==='trigger'?actualTriggers:objects(c,conf,type),expected=type==='table'?schema.tables.concat(ledgerDefs.filter(x=>x[0]==='app_native_ledger_integrity').map(x=>x[0])).sort():schema.triggers.concat(receiptOverlay.extraNames,financeOverlay.extraNames,optionalOverlay.extraNames,parking.triggers,ledgerDefs.filter(x=>x[0].startsWith('tr_')).map(x=>x[0])).sort();
   if(JSON.stringify(actual)!==JSON.stringify(expected))stop('SCHEMA_'+type.toUpperCase()+'_MISMATCH');
  }
  if(tournamentState)entryDeployment.inspectEntryDeployment(sql=>query(c,conf,sql),{expect:entryState?'ready':'absent',version:entryVersion});

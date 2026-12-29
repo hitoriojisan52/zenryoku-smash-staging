@@ -12,7 +12,8 @@ export const ledgerIntegrityDefinitions=[
  [table,"CREATE TABLE "+table+"(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 0 AND 9007199254740991),certified_revision INTEGER NOT NULL CHECK(typeof(certified_revision)='integer' AND certified_revision BETWEEN -1 AND revision))"],
  ...['INSERT','UPDATE','DELETE'].map(v=>['tr_native_ledger_epoch_'+v.toLowerCase(),"CREATE TRIGGER tr_native_ledger_epoch_"+v.toLowerCase()+" AFTER "+v+" ON ledger_rows BEGIN UPDATE "+table+" SET revision=revision+1 WHERE singleton=1 AND revision<9007199254740991; SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'LEDGER_EPOCH') END; END"]),
  ['ix_native_ledger_first_open',"CREATE INDEX ix_native_ledger_first_open ON ledger_rows("+ledgerOrder+") WHERE status='open' AND kind<>'opening'"],
- ['ix_native_ledger_last_confirmed',"CREATE INDEX ix_native_ledger_last_confirmed ON ledger_rows("+ledgerOrder+") WHERE status='confirmed' AND kind<>'opening'"]
+ ['ix_native_ledger_last_confirmed',"CREATE INDEX ix_native_ledger_last_confirmed ON ledger_rows("+ledgerOrder+") WHERE status='confirmed' AND kind<>'opening'"],
+ ['ix_native_ledger_audit_lookup',"CREATE INDEX ix_native_ledger_audit_lookup ON operation_audit(operation,target_id,actor_member_id)"]
 ];
 export const ledgerIntegrityCandidateSql=ledgerIntegrityDefinitions.map(x=>x[1]+';').join('\n')+'\nINSERT INTO '+table+' VALUES(1,0,-1);\n';
 const schemaCondition=ledgerIntegrityDefinitions.map(()=>"(name=? AND sql=?)").join(' OR ');
@@ -127,6 +128,7 @@ export async function ledgerMetadataPlan(db,rowId,changes){
  return {before:[...epochFence(db,epoch),...ledgerRowsProof(db,[old])],after:[...ledgerRowsProof(db,[after]),...certifyLedger(db,epoch,1)],old};
 }
 
+export const ledgerInitialRelationships="EXISTS(SELECT 1 FROM app_setup_state s JOIN ledger_rows l ON l.row_id=s.opening_row_id WHERE s.singleton_key='app' AND s.state='ready' AND s.generation>=2 AND l.kind='opening') AND NOT EXISTS(SELECT 1 FROM ledger_rows l LEFT JOIN practices p ON p.practice_id=l.practice_id WHERE l.kind='practice' AND (p.practice_id IS NULL OR p.enabled<>1 OR l.row_id<>'P-'||p.practice_id OR l.ledger_date<>p.practice_date OR l.publish_operation_id IS NULL OR l.publish_operation_id IS NOT p.confirm_operation_id)) AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.enabled=1 AND NOT EXISTS(SELECT 1 FROM ledger_rows l WHERE l.kind='practice' AND l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.publish_operation_id=p.confirm_operation_id AND l.ledger_date=p.practice_date))";
 // Preparation only; no HTTP or cron route and no automatic certification.
 // The caller must additionally pass the existing environment/owner/free-tier,
 // schedule/receipt/deletion/reward/backup witnesses before executing this
@@ -138,7 +140,7 @@ export async function prepareInitialLedgerCertification(db){
   if(!Array.isArray(a)||a.length!==ss.length+1||a[0]?.results?.[0]?.authorized!==1||a.some(x=>x?.success!==true||!Array.isArray(x.results)))fail();
   return a.slice(1).map(x=>x.results);
  };
- const relationships="EXISTS(SELECT 1 FROM app_setup_state s JOIN ledger_rows l ON l.row_id=s.opening_row_id WHERE s.singleton_key='app' AND s.state='ready' AND s.generation>=2 AND l.kind='opening') AND NOT EXISTS(SELECT 1 FROM ledger_rows l LEFT JOIN practices p ON p.practice_id=l.practice_id WHERE l.kind='practice' AND (p.practice_id IS NULL OR p.enabled<>1 OR l.row_id<>'P-'||p.practice_id OR l.ledger_date<>p.practice_date OR l.publish_operation_id IS NULL OR l.publish_operation_id IS NOT p.confirm_operation_id)) AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.enabled=1 AND NOT EXISTS(SELECT 1 FROM ledger_rows l WHERE l.kind='practice' AND l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.publish_operation_id=p.confirm_operation_id AND l.ledger_date=p.practice_date))";
+ const relationships=ledgerInitialRelationships;
  const [count]=await read([q(db,'SELECT COUNT(*) AS n FROM ledger_rows'),ledgerGuard(db,relationships)]);
  if(count.length!==1||!Number.isSafeInteger(count[0].n)||count[0].n<1)fail();
  let cursor=null,n=0;const statements=[proof(),ledgerGuard(db,relationships)];

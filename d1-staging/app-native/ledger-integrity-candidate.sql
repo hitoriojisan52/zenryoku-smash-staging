@@ -5,4 +5,5 @@ CREATE TRIGGER tr_native_ledger_epoch_update AFTER UPDATE ON ledger_rows BEGIN U
 CREATE TRIGGER tr_native_ledger_epoch_delete AFTER DELETE ON ledger_rows BEGIN UPDATE app_native_ledger_integrity SET revision=revision+1 WHERE singleton=1 AND revision<9007199254740991; SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'LEDGER_EPOCH') END; END;
 CREATE INDEX ix_native_ledger_first_open ON ledger_rows(ledger_date, CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id) WHERE status='open' AND kind<>'opening';
 CREATE INDEX ix_native_ledger_last_confirmed ON ledger_rows(ledger_date, CASE kind WHEN 'opening' THEN 0 WHEN 'practice' THEN 1 WHEN 'reimbursement' THEN 2 WHEN 'other' THEN 3 ELSE 5 END, row_id) WHERE status='confirmed' AND kind<>'opening';
+CREATE INDEX ix_native_ledger_audit_lookup ON operation_audit(operation,target_id,actor_member_id);
 INSERT INTO app_native_ledger_integrity VALUES(1,0,-1);
