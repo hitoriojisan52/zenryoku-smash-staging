@@ -112,11 +112,11 @@ function materializeProductionA48CandidateBundle(options,activationAt,active){
  const pack=buildBundle(options,true,true,activationAt,true,true,active?'a48-active':'a48-v4');
  return Object.freeze({...pack,activationAt,a48Active:active,publicationAllowed:false});
 }
-function renderWorkerEntry({initialRelease,miniappConnection=false,menuAssets,childOverrides,assets,initialOverrides,tags,t,builtAt,pdf}){
+function renderWorkerEntry({initialRelease,miniappConnection=false,ledgerBridge=false,menuAssets,childOverrides,assets,initialOverrides,tags,t,builtAt,pdf}){
  // In nonpublic form even a direct request is closed before DB/LINE access.
  // No release flag is ever supplied by the current workflow.
  const imports=initialRelease?"handleProductionBusiness,handleProductionScheduledCandidate,initialReleaseReady":"handleProductionBusiness";
- return "import {"+imports+"} from './d1-staging/app-native/production-normal.generated.mjs';\n"+
+ const original="import {"+imports+"} from './d1-staging/app-native/production-normal.generated.mjs';\n"+
   (initialRelease?"import {runProductionPracticeRewardTick} from './d1-staging/app-native/production-practice-reward-schedule.mjs';\n":'')+
   (miniappConnection?"import {publicMenuEnabled,PUBLIC_MENU_CHANNEL} from './d1-staging/app-native/miniapp-public-surface.generated.mjs';\n"+
     "import {PRODUCTION_NORMAL_RUNTIME} from './d1-staging/app-native/runtime-identity.mjs';\n"+
@@ -128,6 +128,15 @@ function renderWorkerEntry({initialRelease,miniappConnection=false,menuAssets,ch
   'const pdfPaths=new Set('+JSON.stringify(Object.keys(pdf.manifest).sort())+');\n'+
   'const target='+JSON.stringify({origin:t.origin,revision:t.revision,login:t.loginChannelId})+';\n'+
   "export default {async fetch(req,env,ctx){if(env?.ZS_APP_PRODUCTION_RELEASE_ENABLED!=='true')return closed();const u=new URL(req.url);if(u.origin!==target.origin||env.APP_NATIVE_BFF_ORIGIN!==target.origin||env.ZS_APP_PRODUCTION_REVISION!==target.revision||env.LINE_LOGIN_CHANNEL_ID!==target.login||env.APP_NATIVE_SETUP_ENABLED!=='false')return closed();"+(initialRelease?"if(!initialReleaseReady(env))return closed();":"")+"if(pdfPaths.has(u.pathname)){if(!['GET','HEAD'].includes(req.method)||u.search||!env.APP_NATIVE_PDF_ASSETS?.fetch)return closed();return env.APP_NATIVE_PDF_ASSETS.fetch(req);}"+(miniappConnection?"const miniappActive=publicMenuEnabled(env,u.origin,{production:PRODUCTION_NORMAL_RUNTIME,releaseReady:true});if(miniappActive)return handleProductionBusiness(req,env,{legacyAssets:{...legacyAssets,...miniappChildOverrides},miniMenu:{...menu,MENU_CHANNEL:PUBLIC_MENU_CHANNEL,publicReleaseReady:true,assets:menuAssets},nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)});":"")+"return handleProductionBusiness(req,env,{legacyAssets,nrInitialAssetOverrides,nrImageEtags,buildInfo,waitUntil:ctx.waitUntil.bind(ctx)});},scheduled:"+(initialRelease?"async(controller,env)=>{if(!initialReleaseReady(env))throw Error('PRODUCTION_NOT_APPROVED');try{await runProductionPracticeRewardTick(controller,env);}catch{console.warn('ZS_APP_PRODUCTION_PRACTICE_REWARD_UNKNOWN');}return handleProductionScheduledCandidate(controller,env);}":"()=>{throw Error('PRODUCTION_NOT_APPROVED')}")+"};\n";
+ if(!ledgerBridge)return original;
+ if(!initialRelease||!miniappConnection)fail('LEDGER_BRIDGE_SCOPE');
+ const old='export default {async fetch';
+ if(original.split(old).length!==2)fail('LEDGER_BRIDGE_SOURCE_DRIFT');
+ // Preserve the existing complete production fetch/Cron and readiness gates.
+ // The outer bridge repeats the production identity gate before its DB lookup.
+ return "import {productionLedgerFetch,productionLedgerScheduled} from './d1-staging/app-native/production-ledger-rollout.mjs';\n"+
+ original.replace(old,'const originalEntry={async fetch')+
+ "export default {async fetch(req,env,ctx){if(!initialReleaseReady(env)||new URL(req.url).origin!==target.origin||env.ZS_APP_PRODUCTION_REVISION!==target.revision)return closed();if(pdfPaths.has(new URL(req.url).pathname))return originalEntry.fetch(req,env,ctx);return productionLedgerFetch(req,env,(r,e)=>originalEntry.fetch(r,e,ctx),target.revision);},async scheduled(controller,env){if(!initialReleaseReady(env))throw Error('PRODUCTION_NOT_APPROVED');return productionLedgerScheduled(controller,env,(c,e)=>originalEntry.scheduled(c,e),target.revision);}};\n";
 }
 function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,entryRelease=false,activationAt=null,miniappConnection=false,miniappRetain=false,v4Candidate=null,v4Ordinary=false){
  if(!path.isAbsolute(root)||!path.isAbsolute(dir)||!path.isAbsolute(runtimeDir)||!Number.isFinite(Date.parse(builtAt))||new Date(builtAt).toISOString()!==builtAt)fail('BUILD_CONFIG');
@@ -146,7 +155,7 @@ function buildBundle({input,root,dir,runtimeDir,builtAt,pdfDist},initialRelease,
  const childOverrides=projected&&Object.fromEntries(Object.entries(projected).filter(([name,v])=>assets[name]!==v));
  const pdf=pdfPlan(loadPdfAssets(pdfDist));
  const entry=path.join(sourceRoot,'entry.mjs');
- fs.writeFileSync(entry,renderWorkerEntry({initialRelease,miniappConnection,menuAssets,childOverrides,assets,initialOverrides:nr.initialOverrides,tags,t,builtAt,pdf}));
+ fs.writeFileSync(entry,renderWorkerEntry({initialRelease,miniappConnection,ledgerBridge:miniappRetain&&v4Ordinary,menuAssets,childOverrides,assets,initialOverrides:nr.initialOverrides,tags,t,builtAt,pdf}));
  const conf=path.join(dir,'wrangler.json');
  fs.writeFileSync(conf,JSON.stringify({name:t.workerName,main:entry,compatibility_date:'2026-11-24',workers_dev:false}));
  const cli=path.join(runtimeDir,'node_modules','.bin','wrangler');fs.accessSync(cli,fs.constants.X_OK);

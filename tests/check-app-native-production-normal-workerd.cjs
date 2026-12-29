@@ -199,6 +199,29 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
    assert.doesNotMatch(jsContent,/2013279510|2013279511/);
    assert.match(jsContent,/ZENRYOKU SMASH/);
    console.log('#1170 scoped V16 publication module identical to tested offline bytes, fixed Published link and header PASS');
+   // Q29 exact current A48 ordinary production build, not just the shared
+   // bridge module. No real provider credentials or calls.
+   const prodInput={...input,loginChannelId:'2012934945',messagingChannelId:'2012596717',fullLiffId:'2012934945-MPGHJQwN',legacyLine:{messagingChannelId:'2012596717',providerId:'2005805063',botBasicId:'@983lkprz',source:'confirmed-old-gas-official-account',approval:'20261202-legacy-official-account-only'}};
+   const q29Dir=path.join(tmp,'q29-a48');fs.mkdirSync(q29Dir);
+   const q29=entryTools.materializeMiniappRetainBundle({input:prodInput,root,dir:q29Dir,runtimeDir:deps,builtAt:'2026-12-30T00:00:00.000Z',pdfDist:process.env.ZS_RECEIPT_PDF_DIST},boundary1121,'retain-a48');
+   assert.ok(require('../scripts/q29-production-ledger-catalog.cjs').bridgeCode(q29.modules[q29.main]));
+   assert.equal(q29.main,pack1121.main);assert.equal(q29.pdf.digest,pack1121.pdf.digest);assert.equal(q29.deploymentAllowed,false);
+   const q29File=path.join(q29Dir,q29.main);fs.mkdirSync(path.dirname(q29File),{recursive:true});fs.writeFileSync(q29File,q29.modules[q29.main]);
+   const q29Actual=(await import(require('node:url').pathToFileURL(q29File).href)).default;
+   const f=require('./check-q29-stage-ledger-migration.cjs').fixture({productionCatalog:true});
+   try{
+    const env={...enabled,LINE_LOGIN_CHANNEL_ID:prodInput.loginChannelId,APP_NATIVE_LIFF_ID:prodInput.fullLiffId,APP_NATIVE_MESSAGING_CHANNEL_ID:prodInput.messagingChannelId,APP_NATIVE_BFF_DB:f.db};
+    const health=new Request(prodInput.origin+'/d1-app/v1/health');
+    const first=await q29Actual.fetch(health,env,ctx);
+    assert.equal(first.status,200);assert.equal(first.headers.get('x-zs-q29-ledger-mode'),'legacy');
+    f.execute((await require('../scripts/q29-stage-ledger-migration.cjs').prepareProductionInstallation(f.read)).plan);
+    const second=await q29Actual.fetch(health,env,ctx);
+    assert.equal(second.status,200);assert.equal(second.headers.get('x-zs-q29-ledger-mode'),'certified');
+    assert.equal(second.headers.get('x-zs-q29-source-revision'),prodInput.revision);
+    assert.equal((await q29Actual.fetch(health,{...env,[closedFlag]:'false'},ctx)).status,503);
+   }finally{f.close();}
+   console.log('Q29 actual A48 ordinary build: exact legacy-to-certified health and existing release fence PASS');
+
 
 
   }

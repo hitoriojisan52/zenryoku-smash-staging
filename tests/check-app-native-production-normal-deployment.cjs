@@ -663,6 +663,22 @@ const token='fixture.session.token',seed='s'.repeat(64),lineSecret='l'.repeat(32
  const v4Off=v4Next.replace(v4Policy.activeMarker,v4Policy.legacyMarker);
  assert.deepEqual(pub.prepareOffline1121RetainPreflight({...v4Args,pack:{...v4Pack,miniappLinkTransition:'retain-v4-legacy',modules:{[module1121]:v4Off},bytes:Buffer.byteLength(v4Off),digest:hash(v4Off)},pins:{...v4Args.pins,miniappLinkTransition:'retain-v4-legacy'}}).changedBindingNames,['ZS_APP_PRODUCTION_REVISION']);
  console.log('#1221 V4 retained deployment preflight/upload and explicit rollback package, silent downgrade rejected PASS');
+ // Q29: the real ordinary release preflight must observe the full additive
+ // catalog and refuse a legacy predecessor or rollback candidate, not merely
+ // the standalone catalog helper.
+ const q29Catalog=require('../scripts/q29-production-ledger-catalog.cjs'),q29Plan=q29Catalog.catalogPlan();
+ const q29Schema={success:true,result:[{success:true,results:q29Plan.after,meta:{rows_read:337,rows_written:0}}]};
+ const q29Mark='\n// '+q29Catalog.bridgeMarker+' x-zs-q29-ledger-mode x-zs-q29-source-revision';
+ const q29OldCode=v4PriorCode+q29Mark,q29NextCode=v4Next+q29Mark,q29OldDigest=hash(q29OldCode);
+ const q29Old={...v4Old,annotations:{'workers/tag':'zs-entry-offline-'+hash(q29OldDigest+'\n'+v4Pack.pdf.digest+'\n'+hash(JSON.stringify(canonical(miniBindings)))).slice(0,40)},modules:v4Old.modules.map(m=>({...m,content_base64:Buffer.from(q29OldCode).toString('base64')}))};
+ const q29Pack={...v4Pack,modules:{[module1121]:q29NextCode},bytes:Buffer.byteLength(q29NextCode),digest:hash(q29NextCode)};
+ const q29Args={...v4Args,before:{...v4Before,schema:q29Schema,version:q29Old,activeVersion:q29Old},pins:{...v4Args.pins,packageDigest:q29OldDigest},pack:q29Pack};
+ assert.equal(pub.prepareOffline1121RetainPreflight(q29Args).schemaDigest,q29Plan.afterDigest);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...v4Args,before:{...v4Before,schema:q29Schema},pack:q29Pack}),/Q29_PRODUCTION_CATALOG/);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...q29Args,pack:v4Pack}),/Q29_PRODUCTION_CATALOG/);
+ assert.throws(()=>pub.prepareOffline1121RetainPreflight({...q29Args,before:{...q29Args.before,schema:{success:true,result:[{success:true,results:q29Plan.after.slice(1),meta:{rows_read:337,rows_written:0}}]}}}),/CATALOG/);
+ console.log('Q29 production certified catalog preflight: compatible upgrade only, legacy/partial rejected PASS');
+
  // #1262: create only the optional reward start binding by explicit scope;
  // retain its exact date later, restore the unmodified predecessor on rollback.
  const rewardPolicy=require('../scripts/app-native-production-practice-reward-policy.cjs');
