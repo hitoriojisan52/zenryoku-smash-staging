@@ -1,67 +1,60 @@
-name: Q29 verification-only ledger recovery inspection
+name: Q29 isolated branch - verification deployment metadata only
 on:
   workflow_dispatch:
     inputs:
       expected_sha:
-        description: Exact reviewed main revision (same compatible validation Worker)
+        description: Fixed deployed main SHA
         required: true
       stage_run_id:
-        description: Prior successful stage deployment run for the exact revision
+        description: Successful stage run ID
         required: true
       expected_deployment:
-        description: Exact active stage deployment UUID
+        description: METADATA_ONLY literal (not an install or recovery dispatch)
         required: true
       expected_version:
-        description: Exact active stage Worker version UUID
+        description: Fixed observed stage Worker version UUID
         required: true
       permit_record:
-        description: One-use owner recovery inspection approval comment ID from issue 1261
+        description: Single owner comment ID for metadata only
         required: true
 permissions:
   contents: read
   actions: read
   issues: read
 jobs:
-  offline:
+  metadata:
+    if: github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/diag/q29-stage-deployment-id' && github.event_name == 'workflow_dispatch' && github.actor_id == '357278270' && github.run_attempt == 1 && inputs.expected_deployment == 'METADATA_ONLY'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Fictional SQLite, fixed authorization, failed transaction and compatible recovery
-        run: node tests/check-q29-stage-ledger-migration.cjs
-  apply:
-    needs: offline
-    # No push event or PR can perform migration. Separate future explicit approval.
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == 1 && inputs.expected_sha == github.sha
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 3
     environment: app-native-business-stage
     concurrency:
       group: app-native-business-stage
       cancel-in-progress: false
+      queue: max
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fixed offline proof
-        run: node tests/check-q29-stage-ledger-migration.cjs
-      - name: Inspect uncertain migration result on exact verified stage target without writes
-        run: node scripts/q29-stage-ledger-migration.cjs
+      - name: One fixed verification deployment metadata GET
         env:
           GH_TOKEN: ${{ github.token }}
           ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
-          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
-          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
           ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
-          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
           ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
-          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+        run: |
+          cat > "$RUNNER_TEMP/q29-deployment-metadata.cjs" <<'NODE'
+          'use strict';
+          const fs=require('node:fs');
+          const REPO='hitoriojisan52/zenryoku-smash-staging', OWNER=357278270, BRANCH='diag/q29-stage-deployment-id', MAIN='e3ef5c6b80e59e6e525850a899afe80881872fcc', STAGE=52604508772, VERSION='52418ce6-d768-43cf-b59a-79e659880989', ACCOUNT='5817f07a73dbb56011012074ce1b11c5', WORKER='zenryoku-smash-app-native-business-stage', FILE='.github/workflows/q29-stage-ledger-recovery-inspect.yml';
+          const num=x=>typeof x==='string'&&/^[1-9][0-9]{0,15}$/.test(x)&&Number.isSafeInteger(Number(x));
+          const sha=x=>typeof x==='string'&&/^[0-9a-f]{40}$/.test(x); const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+          const stop=x=>{throw Error(x)};
+          const permitText=`Q29-STAGE-DEPLOYMENT-METADATA-V1 main=${MAIN} stageRun=${STAGE} version=${VERSION} branch=${BRANCH}`;
+          function authorize(e,env){const i=e?.inputs??{};if(env.GITHUB_REPOSITORY!==REPO||env.GITHUB_REF!==`refs/heads/${BRANCH}`||env.GITHUB_WORKFLOW_REF!==`${REPO}/${FILE}@refs/heads/${BRANCH}`||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_ACTOR_ID!==String(OWNER)||env.GITHUB_RUN_ATTEMPT!=='1'||!sha(env.GITHUB_SHA)||!num(env.GITHUB_RUN_ID)||e?.repository?.full_name!==REPO||e?.sender?.id!==OWNER||![BRANCH,`refs/heads/${BRANCH}`].includes(e?.ref)||Object.keys(i).sort().join()!=='expected_deployment,expected_sha,expected_version,permit_record,stage_run_id'||i.expected_sha!==MAIN||i.stage_run_id!==String(STAGE)||i.expected_version!==VERSION||i.expected_deployment!=='METADATA_ONLY'||!num(i.permit_record)||env.ZS_APP_STAGE_ACCOUNT_ID!==ACCOUNT||env.ZS_APP_STAGE_READY!=='true'||!env.GH_TOKEN||!env.ZS_APP_STAGE_WORKER_TOKEN||env.GH_TOKEN===env.ZS_APP_STAGE_WORKER_TOKEN)stop('SCOPE');return i;}
+          function verify(c,env,now,comment,main,branch,stage,jobs,run,prior){const at=Date.parse(comment?.created_at);if(comment?.id!==Number(c.permit_record)||comment?.user?.id!==OWNER||comment?.issue_url!==`https://api.github.com/repos/${REPO}/issues/1261`||comment?.body!==permitText||!Number.isFinite(at)||at>now||now-at>1800000||comment.updated_at!==comment.created_at)stop('PERMIT');if(main?.object?.sha!==MAIN||branch?.object?.sha!==env.GITHUB_SHA)stop('REF');if(stage?.id!==STAGE||stage?.repository?.full_name!==REPO||stage.head_sha!==MAIN||stage.head_branch!=='main'||stage.path!=='.github/workflows/app-native-business-stage.yml'||stage.status!=='completed'||stage.conclusion!=='success'||stage.run_attempt!==1||!Array.isArray(jobs?.jobs)||jobs.total_count!==jobs.jobs.length||jobs.jobs.filter(j=>j.name==='manual-new-business-stage-only'&&j.status==='completed'&&j.conclusion==='success'&&j.steps?.some(s=>s.name==='Dedicated approved stage action'&&s.conclusion==='success')).length!==1)stop('STAGE');if(run?.id!==Number(env.GITHUB_RUN_ID)||run?.repository?.full_name!==REPO||run?.head_sha!==env.GITHUB_SHA||run?.head_branch!==BRANCH||run?.path!==FILE||run?.event!=='workflow_dispatch'||run?.run_attempt!==1||run?.actor?.id!==OWNER||run?.triggering_actor?.id!==OWNER||prior?.total_count!==1||prior?.workflow_runs?.length!==1||prior.workflow_runs[0].id!==run.id)stop('RUN');}
+          function parse(result){const d=result?.deployments?.[0];if(!Array.isArray(result?.deployments)||!uuid(d?.id)||!Array.isArray(d.versions)||d.versions.length!==1||d.versions[0].percentage!==100||d.versions[0].version_id!==VERSION)stop('ACTIVE_MISMATCH');return {main:MAIN,stageRun:STAGE,version:VERSION,deployment:d.id,traffic:100,metadataGets:1,sqlCalls:0,writes:0};}
+          async function run(e,env,fetcher=fetch,clock=Date.now){const i=authorize(e,env); const gh=async p=>{const r=await fetcher(`https://api.github.com/repos/${REPO}/${p}`,{method:'GET',redirect:'error',headers:{Authorization:`Bearer ${env.GH_TOKEN}`,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});if(r.status!==200)stop('GITHUB_HTTP');return r.json()};const comment=await gh(`issues/comments/${i.permit_record}`),main=await gh('git/ref/heads/main'),branch=await gh(`git/ref/heads/${BRANCH}`),stage=await gh(`actions/runs/${STAGE}`),jobs=await gh(`actions/runs/${STAGE}/jobs?filter=latest&per_page=100`),current=await gh(`actions/runs/${env.GITHUB_RUN_ID}`),prior=await gh(`actions/workflows/${FILE.split('/').at(-1)}/runs?branch=${encodeURIComponent(BRANCH)}&event=workflow_dispatch&per_page=100`);verify(i,env,clock(),comment,main,branch,stage,jobs,current,prior);const r=await fetcher(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${WORKER}/deployments`,{method:'GET',redirect:'error',headers:{Authorization:`Bearer ${env.ZS_APP_STAGE_WORKER_TOKEN}`,Accept:'application/json'}});if(r.status!==200)stop('CLOUDFLARE_HTTP');const text=await r.text();if(Buffer.byteLength(text)>2097152)stop('RESPONSE_LIMIT');const payload=JSON.parse(text);if(payload.success!==true)stop('CLOUDFLARE_RESULT');return parse(payload.result);}
+          module.exports={authorize,verify,parse,run,permitText,REPO,OWNER,BRANCH,MAIN,STAGE,VERSION,ACCOUNT,WORKER,FILE};
+          if(require.main===module)run(JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),process.env).then(x=>console.log('Q29_STAGE_DEPLOYMENT_METADATA: '+JSON.stringify(x))).catch(()=>{console.error('Q29_STAGE_DEPLOYMENT_METADATA_STOP_NO_RETRY');process.exitCode=1});
+          NODE
+          node "$RUNNER_TEMP/q29-deployment-metadata.cjs"
