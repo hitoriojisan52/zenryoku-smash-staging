@@ -9,7 +9,7 @@ import {ScheduleWriteError,appNativeCurrentAdmin as requireAdmin,
 import {parkingArchiveWitness} from './parking-audit-witness.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
-import {ledgerEpoch,epochFence,certifyLedger,ledgerRange,ledgerRangeProof,ledgerChunks} from './ledger-integrity.mjs';
+import {ledgerEpoch,epochFence,beginLedgerMutation,certifyLedger,ledgerRange,ledgerRangeProof,ledgerChunks} from './ledger-integrity.mjs';
 const deny=(c,detail)=>{throw new ScheduleWriteError(c,detail);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
@@ -220,7 +220,7 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
  const parkingWitness=p.parking?await parkingArchiveWitness(auditHmacKey,{practiceId:b.practiceId,operationId:b.operationId,actor,at:now.toISOString(),requestHash,archiveSha256,state:p.parking.state,rows:p.parking.rows}):null;
  const record=JSON.stringify({requestHash,expectedVersion:b.expectedVersion,archiveSha256,response,...(parkingWitness?{parkingArchiveWitness:parkingWitness}:{})});
  const work=[db.prepare(guardSql(AUTH_GUARD+' AND '+NO_ARCHIVE)).bind(actor,verifiedLineSubject,b.practiceId,b.practiceId,b.practiceId),
-  ...epochFence(db,p.epoch),...specs.map(t=>db.prepare(guardSql('('+sqlFor(t,p.epoch!==null)+')=?')).bind(...paramsFor(t,b.practiceId,p.epoch!==null),p.raw[t.name])),
+  ...(p.range?beginLedgerMutation(db,p.epoch):epochFence(db,p.epoch)),...specs.map(t=>db.prepare(guardSql('('+sqlFor(t,p.epoch!==null)+')=?')).bind(...paramsFor(t,b.practiceId,p.epoch!==null),p.raw[t.name])),
   ...p.receiptChecks.map(c=>db.prepare(guardSql('('+receiptCustodySql.replace(' AS payload','')+')=?')).bind(c.rowId,c.raw))];
  if(p.parking){
   const [enabled,open,confirmed,revision,locked]=p.parking.state;

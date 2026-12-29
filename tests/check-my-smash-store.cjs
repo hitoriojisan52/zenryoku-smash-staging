@@ -13,7 +13,7 @@ module.exports=async function(){
  for(const [id,s] of [['M-A',sub],['M-B',other]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,id,s);
  let failWrite=false,lostReply=false,failImage=false,raceDraw=false;
  const db={prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null});return {...bind(),bind};},async batch(ss){
-  if(raceDraw&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_inventory'))){raceDraw=false;sql.exec("UPDATE ledger_rows SET label='uncertified change' WHERE row_id='OPEN'");}
+  if(raceDraw&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_inventory'))){raceDraw=false;sql.exec("UPDATE app_native_ledger_integrity SET revision=revision+1");}
   sql.exec('BEGIN');let out;
   try{out=ss.map(({s,v})=>{if(failWrite&&s.startsWith('INSERT INTO app_smash_inventory')||failImage&&s.startsWith('INSERT INTO app_smash_profile_images'))throw Error('fixture rollback');const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])};});sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}
   if(lostReply&&ss.some(x=>x.s.startsWith('INSERT INTO app_smash_operations'))){lostReply=false;throw Error('lost response');}

@@ -145,7 +145,7 @@ const run=async()=>{
  assert.equal((await uploadReceipt(receiptArgs)).data.receiptAttached,true);assert.equal(creates,1);
  assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows WHERE row_id=?').get(reimb.rowId).balance_yen,4900);
  // Old or out-of-band writer invalidates the certificate, even nonmonetary.
- const pre=state();sql.exec("UPDATE ledger_rows SET label='raw change' WHERE row_id='OPEN'");
+ const pre=state(),priorContent=content();assert.throws(()=>sql.exec("UPDATE ledger_rows SET label='raw change' WHERE row_id='OPEN'"));assert.equal(content(),priorContent);assert.deepEqual(state(),pre);sql.exec("UPDATE app_native_ledger_integrity SET revision=revision+1");
  assert.deepEqual(state(),{revision:pre.revision+1,certified_revision:pre.revision});
  await assert.rejects(readLedger({...ctx,body:{month:'2026-12'}}),/conflict/);
  await assert.rejects(lib.prepareInitialLedgerCertification(db),/conflict/);

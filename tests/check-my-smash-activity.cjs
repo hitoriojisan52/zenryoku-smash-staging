@@ -56,7 +56,7 @@ module.exports=async function(){
  sql.exec(ledgerIntegrityCandidateSql);db.ledgerIntegrityV1=true;
  await db.batch((await prepareInitialLedgerCertification(db)).statements);
  assert.deepEqual(await readActivityTitleRows(ctx({})),all);
- sql.exec("UPDATE ledger_rows SET status='confirmed' WHERE practice_id='PR-open'");
+ assert.throws(()=>sql.exec("UPDATE ledger_rows SET status='confirmed' WHERE practice_id='PR-open'"));sql.exec("UPDATE app_native_ledger_integrity SET revision=revision+1");
  await assert.rejects(readActivityTitleRows(ctx({})),/conflict/);
  await assert.rejects(readMyActivity(ctx({year:null,before:null})),/conflict/);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-A'");

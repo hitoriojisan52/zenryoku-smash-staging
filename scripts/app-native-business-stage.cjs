@@ -344,8 +344,8 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
  const ledgerDefs=ledgerOverlay?require('../d1-staging/app-native/ledger-integrity.mjs').ledgerIntegrityDefinitions:[];
  if(ledgerOverlay){
   if(initial||!scheduleState||!memberState)stop('LEDGER_OVERLAY_SCOPE');
-  const certified=query(c,conf,"SELECT revision,certified_revision FROM app_native_ledger_integrity WHERE singleton=1");
-  if(certified.length!==1||!Number.isSafeInteger(certified[0].revision)||certified[0].revision<0||certified[0].revision!==certified[0].certified_revision)stop('LEDGER_OVERLAY_UNCERTIFIED');
+  const certified=query(c,conf,"SELECT revision,certified_revision,write_open FROM app_native_ledger_integrity WHERE singleton=1");
+  if(certified.length!==1||!Number.isSafeInteger(certified[0].revision)||certified[0].revision<0||certified[0].revision!==certified[0].certified_revision||certified[0].write_open!==0)stop('LEDGER_OVERLAY_UNCERTIFIED');
  }
 
  const parkingOverlay=require('./stage-parking-schema-shape.cjs');

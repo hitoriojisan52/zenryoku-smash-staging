@@ -9,11 +9,11 @@ const NAME='zenryoku-smash-app-native-business-stage',DBNAME=NAME+'-d1',WORKFLOW
 const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124',MAX_READ=1000000,MAX_WRITE=25000,MAX_BATCH_BYTES=4*1024*1024,MAX_STATEMENTS=200,MAX_ROWS=10000;
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x),uid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x),numid=x=>typeof x==='string'&&/^[1-9][0-9]{0,14}$/.test(x),token=x=>typeof x==='string'&&/^\S{20,500}$/.test(x);
 const fail=code=>{throw Error('Q29_STAGE_'+code);};
-const q=(sql,...params)=>({sql,params});
+const q=(sql,...params)=>({sql,params:params.map(v=>typeof v==='string'?v:Number.isSafeInteger(v)?String(v):fail('PARAM_TYPE'))});
 const adapter={prepare(sql){return {bind(...params){return q(sql,...params);}};}};
 const g=(condition,...params)=>ledgerGuard(adapter,condition,...params);
 const stageAnchor="(SELECT COUNT(*) FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1)=1 AND NOT EXISTS(SELECT 1 FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main') AND (SELECT COUNT(*) FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2)=1";
-const stateSql='SELECT revision,certified_revision FROM app_native_ledger_integrity WHERE singleton=1';
+const stateSql='SELECT revision,certified_revision,write_open FROM app_native_ledger_integrity WHERE singleton=1';
 const schemaPredicate=ledgerIntegrityDefinitions.map(()=>"(name=? AND sql=?)").join(' OR ');
 const schemaArgs=ledgerIntegrityDefinitions.flat();
 const schemaProof="(SELECT COUNT(*) FROM sqlite_master WHERE "+schemaPredicate+")="+ledgerIntegrityDefinitions.length;
@@ -26,7 +26,7 @@ function verifyPlan(rows){
 const rank={opening:0,practice:1,reimbursement:2,other:3};
 const key=r=>[r.ledger_date,rank[r.kind],r.row_id];
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const shape=r=>r&&Object.keys(r).length===2&&Number.isSafeInteger(r.revision)&&r.revision>=0&&r.revision===r.certified_revision;
+const shape=r=>r&&Object.keys(r).length===3&&r.write_open===0&&Number.isSafeInteger(r.revision)&&r.revision>=0&&r.revision===r.certified_revision;
 // One bounded SELECT before the existing witness SQL. Work estimate is
 // deliberately conservative; actual D1 metrics are checked too.
 const cap=(table,n,where='')=>"(SELECT COUNT(*) FROM (SELECT 1 FROM "+table+where+" LIMIT "+(n+1)+"))";
@@ -56,19 +56,19 @@ async function prepareInstallation(read,{guardBusiness=sourceGuards,maxRows=MAX_
  const sizeRow=before[1][0],{rows:n,audits}=boundedWork(sizeRow);if(!Number.isSafeInteger(n)||n<1||n>maxRows)fail('RUN_CAPACITY');
  const rows=[];let cursor=null;
  while(rows.length<n){
-  const results=await read([g(stageAnchor+' AND '+ledgerAbsentSql),q(snapshotSql+(cursor?' WHERE (ledger_date, '+ledgerRank+', row_id)>(?,?,?)':'')+' ORDER BY '+ledgerOrder+' LIMIT 128',...(cursor?key(cursor):[]))]);
+  const results=await read([g(stageAnchor+' AND '+ledgerAbsentSql),q(snapshotSql+(cursor?' WHERE (ledger_date, '+ledgerRank+', row_id)>(?,CAST(? AS INTEGER),?)':'')+' ORDER BY '+ledgerOrder+' LIMIT 128',...(cursor?key(cursor):[]))]);
   if(results.length!==2||results[0]?.[0]?.authorized!==1||!Array.isArray(results[1])||!results[1].length||results[1].length>128||rows.length+results[1].length>n)fail('PAGE');
   validateLedgerSegment(results[1],cursor,{requireOpening:!cursor});rows.push(...results[1]);cursor=rows.at(-1);
  }
- const fixedProof=[...ledgerRowsProof(adapter,rows),g('(SELECT COUNT(*) FROM ledger_rows)=?',n),g(ledgerInitialRelationships)];
+ const fixedProof=[...ledgerRowsProof(adapter,rows),g('(SELECT COUNT(*) FROM ledger_rows)=CAST(? AS INTEGER)',n),g(ledgerInitialRelationships)];
  // The DDL only creates objects and one state row. Compare every
  // original business row after DDL, before certification; the final UPDATE
  // affects only the singleton, so a second full JSON copy is unnecessary.
- const plan=[g(stageAnchor+' AND '+ledgerAbsentSql+' AND '+ledgerInitialRelationships),g('EXISTS(SELECT 1 FROM ('+sizeSql+') s WHERE '+caps.map(([k])=>'s.'+k+'=?').join(' AND ')+')',...caps.map(([k])=>sizeRow[k])),
-  ...ledgerIntegrityDefinitions.map(x=>q(x[1])),q('INSERT INTO app_native_ledger_integrity VALUES(1,0,-1)'),...fixedProof,guardBusiness(),
-  g(schemaProof,...schemaArgs),g("EXISTS(SELECT 1 FROM app_native_ledger_integrity WHERE singleton=1 AND revision=0 AND certified_revision=-1)"),
-  q("UPDATE app_native_ledger_integrity SET certified_revision=0 WHERE singleton=1 AND revision=0 AND certified_revision=-1"),
-  g("changes()=1 AND EXISTS(SELECT 1 FROM app_native_ledger_integrity WHERE singleton=1 AND revision=0 AND certified_revision=0)")];
+ const plan=[g(stageAnchor+' AND '+ledgerAbsentSql+' AND '+ledgerInitialRelationships),g('EXISTS(SELECT 1 FROM ('+sizeSql+') s WHERE '+caps.map(([k])=>'s.'+k+'=CAST(? AS INTEGER)').join(' AND ')+')',...caps.map(([k])=>sizeRow[k])),
+  ...ledgerIntegrityDefinitions.map(x=>q(x[1])),q('INSERT INTO app_native_ledger_integrity VALUES(1,0,-1,0)'),...fixedProof,guardBusiness(),
+  g(schemaProof,...schemaArgs),g("EXISTS(SELECT 1 FROM app_native_ledger_integrity WHERE singleton=1 AND revision=0 AND certified_revision=-1 AND write_open=0)"),
+  q("UPDATE app_native_ledger_integrity SET certified_revision=0 WHERE singleton=1 AND revision=0 AND certified_revision=-1 AND write_open=0"),
+  g("changes()=1 AND EXISTS(SELECT 1 FROM app_native_ledger_integrity WHERE singleton=1 AND revision=0 AND certified_revision=0 AND write_open=0)")];
  // These are single migration-run bounds, not business ledger limits. Refuse
  // before dispatch instead of partial commits or dropping any old data.
  const bytes=Buffer.byteLength(JSON.stringify({batch:plan}));
@@ -150,8 +150,13 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,quota=require('
  if(!Number.isFinite(completed)||now-completed<120000||Date.parse(initialPermit.created_at)<completed)fail('STAGE_SETTLE');
  const named=await cf(rest,c.d1Token);if(named?.name!==DBNAME||named.uuid!==c.id)fail('DB_NAME');
  const live=await surface(c.mode==='install'?'legacy':null);
- const reserved=await quota({account:c.account,token:c.analytics,fetcher},report);
- const day=clock().toISOString().slice(0,10);if(!reserved?.withinReserve||reserved.day!==day||!Number.isSafeInteger(reserved.rowsRead)||!Number.isSafeInteger(reserved.rowsWritten)||reserved.rowsRead+MAX_READ>=3500000||reserved.rowsWritten+MAX_WRITE>=70000)fail('QUOTA');
+ const day=clock().toISOString().slice(0,10);
+ function assertFreshQuota(r){
+  const age=clock().getTime()-Date.parse(r?.observedAt);
+  if(!r?.withinReserve||r.day!==day||clock().toISOString().slice(0,10)!==day||!Number.isFinite(age)||age<0||age>60000||!Number.isSafeInteger(r.rowsRead)||r.rowsRead<0||!Number.isSafeInteger(r.rowsWritten)||r.rowsWritten<0||r.rowsRead+MAX_READ>=3500000||r.rowsWritten+MAX_WRITE>=70000)fail('QUOTA');
+ }
+ async function freshQuota(){const r=await quota({account:c.account,token:c.analytics,fetcher,now:clock().getTime()},report);assertFreshQuota(r);return r;}
+ const reserved=await freshQuota();
  if(c.mode==='inspect'){
   // No backup request, write SQL, deployment or retry in the recovery path.
   const [inventory,anchor]=await read([q(ledgerNamespaceSql),g(stageAnchor)]);
@@ -167,10 +172,13 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,quota=require('
  const prepared=await prepareInstallation(read);
  const estimatedIndexWrites=prepared.rows*2+prepared.audits+10;
  if(estimatedIndexWrites>MAX_WRITE||reserved.rowsWritten+estimatedIndexWrites>=70000)fail('WRITE_RESERVE');
- const point=await cf(rest+'/time_travel/bookmark',c.d1Token);if(typeof point?.bookmark!=='string'||!/^[-A-Za-z0-9_]{10,200}$/.test(point.bookmark))fail('RECOVERY_POINT');
- report('Q29_STAGE_RESTORE_POINT '+JSON.stringify({at:clock().toISOString(),digest:crypto.createHash('sha256').update(point.bookmark).digest('hex')}));
+ const recoveryAt=clock().toISOString(),pointPath=rest+'/time_travel/bookmark?timestamp='+encodeURIComponent(recoveryAt);
+ const point=await cf(pointPath,c.d1Token),repeatPoint=await cf(pointPath,c.d1Token);
+ if(typeof point?.bookmark!=='string'||!/^[-A-Za-z0-9_]{10,200}$/.test(point.bookmark)||repeatPoint?.bookmark!==point.bookmark)fail('RECOVERY_POINT');
+ report('Q29_STAGE_RESTORE_POINT '+JSON.stringify({at:recoveryAt,digest:crypto.createHash('sha256').update(point.bookmark).digest('hex')}));
  assertMain(i.expected_sha);verifyPermit(c,await gh('issues/comments/'+i.permit_record),clock().getTime());await surface('legacy');
- if(clock().toISOString().slice(0,10)!==day||usedRead>=MAX_READ/2)fail('QUOTA_DAY_OR_HEADROOM');
+ const dispatchQuota=await freshQuota();assertMain(i.expected_sha);assertFreshQuota(dispatchQuota);
+ if(usedRead>=MAX_READ/2)fail('QUOTA_DAY_OR_HEADROOM');
  report('Q29_STAGE_INSTALL_INTENT_ONCE '+JSON.stringify({rows:prepared.rows,bytes:prepared.bytes,statements:prepared.statementCount}));
  await batch(prepared.plan,true);
  // No mutating retry. Exact row count and certified schema from the committed

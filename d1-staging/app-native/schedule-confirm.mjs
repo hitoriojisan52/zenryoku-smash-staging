@@ -7,7 +7,7 @@ import {ScheduleWriteError,appNativeHashRequest as hmac,
  appNativeCurrentAdmin as requireAdmin,appNativeNowJst as todayJst,
  appNativeLookupOperation as lookupAudit} from './schedule-add.mjs';
 import {archivedScheduleConfirmWitness} from './schedule-delete.mjs';
-import {ledgerEpoch,epochFence,certifyLedger,ledgerGuard} from './ledger-integrity.mjs';
+import {ledgerEpoch,epochFence,beginLedgerMutation,certifyLedger,ledgerGuard} from './ledger-integrity.mjs';
 const deny=(code,detail)=>{throw new ScheduleWriteError(code,detail);};
 const validId=v=>typeof v==='string'&&/^PR-[A-Za-z0-9_-]{8,96}$/.test(v);
 const validOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,80}$/.test(v);
@@ -139,7 +139,7 @@ export async function confirmAppNativeSchedule({db,verifiedLineSubject,body,
   version:b.expectedVersion+1,ledgerCreated:true};
  const record=JSON.stringify({requestHash:hash,
   expectedVersion:b.expectedVersion,response});
- const epoch=await ledgerEpoch(db),before=epochFence(db,epoch),after=epoch===null?[]:[publicationPostFence(db,b.practiceId,b.operationId,actor),...certifyLedger(db,epoch,1)];
+ const epoch=await ledgerEpoch(db),before=beginLedgerMutation(db,epoch),after=epoch===null?[]:[publicationPostFence(db,b.practiceId,b.operationId,actor),...certifyLedger(db,epoch,1)];
  let res;try{
   res=await db.batch([...before,
    db.prepare(epoch===null?CONFIRM_LEDGER_SQL:certifiedPublicationSql(CONFIRM_LEDGER_SQL)).bind(actor,b.operationId,actor,

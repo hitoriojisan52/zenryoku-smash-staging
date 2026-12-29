@@ -3,7 +3,7 @@ import {effectiveDutySql} from './effective-role.mjs';
  * Reuses the existing schema; no Drive or schema changes. */
 import {ScheduleWriteError,appNativeNowJst,appNativeHashRequest,appNativeLookupOperation} from './schedule-add.mjs';
 import {ledgerColumns,ledgerSnapshotSql,unpaidPracticeSql} from './participation-ledger.mjs';
-import {ledgerEpoch,epochFence,certifyLedger,ledgerRange,ledgerRangeProof,ledgerByIdSql,ledgerFirstOpenSql,ledgerLastConfirmedSql,ledgerMonthsSql,ledgerReverse,validateLedgerSegment,fencedLedgerRead,ledgerChunks,dayAfter} from './ledger-integrity.mjs';
+import {ledgerEpoch,epochFence,beginLedgerMutation,certifyLedger,ledgerRange,ledgerRangeProof,ledgerByIdSql,ledgerFirstOpenSql,ledgerLastConfirmedSql,ledgerMonthsSql,ledgerReverse,validateLedgerSegment,fencedLedgerRead,ledgerChunks,dayAfter} from './ledger-integrity.mjs';
 import {verifyReceiptCustody,receiptCustodySql} from './receipt.mjs';
 import {receiptRecoveryTerminalSql} from './receipt-recovery-policy.mjs';
 import {practiceRewardEventStatements} from './my-smash-rewards.mjs';
@@ -152,7 +152,7 @@ export async function changeLedger({db,verifiedLineSubject:sub,body:b,now,auditH
  if(range)validateLedgerSegment(rows,range.predecessor);else validate(rows);
  const target=rows.find(x=>x.row_id===b.rowId),changed=rows.filter(x=>{const y=beforeById.get(x.row_id);return y&&JSON.stringify(y)!==JSON.stringify(x);});
  await checkPending(changed.map(x=>x.row_id).filter(x=>x!==b.rowId));
- const stmts=[auth(db,sub,m,b.action==='unlock'),...(epoch===null?[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",raw)]:epochFence(db,epoch)),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId)];
+ const stmts=[auth(db,sub,m,b.action==='unlock'),...(epoch===null?[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",raw)]:beginLedgerMutation(db,epoch)),guard(db,"NOT EXISTS(SELECT 1 FROM operation_audit WHERE operation_id=?)",b.operationId)];
  if(unpaidProvided){
   if(original?.kind!=='practice'||!original.practice_id)fail('invalid_input','LEDGER_FIELDS');
   const fixedSql="SELECT json_object('count',count,'amount',amount,'invalid',invalid) FROM ("+unpaidPracticeSql("p.practice_id","p.hours")+")";

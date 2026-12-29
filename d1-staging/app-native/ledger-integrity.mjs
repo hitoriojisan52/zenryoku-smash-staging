@@ -1,6 +1,6 @@
 /** Q29 S01: candidate opt-in ledger integrity. No runtime activation here.
  * ledger_rows remains the sole monetary record. Each write invalidates the
- * previous certificate; only a proven transaction may certify its new epoch.
+ * previous certificate; only an admitted and proven transaction may certify its new epoch.
  */
 import {ScheduleWriteError} from './schedule-add.mjs';
 export const ledgerColumns='row_id ledger_date label income_yen expense_yen balance_yen confirmed_by kind practice_id status version adjustment_yen item payee receipt_file_id created_by_member_id publish_operation_id'.split(' ');
@@ -9,13 +9,13 @@ export const ledgerOrder='ledger_date, '+ledgerRank+', row_id';
 export const ledgerReverse='ledger_date DESC, '+ledgerRank+' DESC, row_id DESC';
 const table='app_native_ledger_integrity',max=Number.MAX_SAFE_INTEGER;
 export const ledgerIntegrityDefinitions=[
- [table,"CREATE TABLE "+table+"(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 0 AND 9007199254740991),certified_revision INTEGER NOT NULL CHECK(typeof(certified_revision)='integer' AND certified_revision BETWEEN -1 AND revision))"],
- ...['INSERT','UPDATE','DELETE'].map(v=>['tr_native_ledger_epoch_'+v.toLowerCase(),"CREATE TRIGGER tr_native_ledger_epoch_"+v.toLowerCase()+" AFTER "+v+" ON ledger_rows BEGIN UPDATE "+table+" SET revision=revision+1 WHERE singleton=1 AND revision<9007199254740991; SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'LEDGER_EPOCH') END; END"]),
+ [table,"CREATE TABLE "+table+"(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 0 AND 9007199254740991),certified_revision INTEGER NOT NULL CHECK(typeof(certified_revision)='integer' AND certified_revision BETWEEN -1 AND revision),write_open INTEGER NOT NULL CHECK(typeof(write_open)='integer' AND write_open IN(0,1)))"],
+ ...['INSERT','UPDATE','DELETE'].map(v=>['tr_native_ledger_epoch_'+v.toLowerCase(),"CREATE TRIGGER tr_native_ledger_epoch_"+v.toLowerCase()+" AFTER "+v+" ON ledger_rows BEGIN UPDATE "+table+" SET revision=revision+1 WHERE singleton=1 AND revision<9007199254740991 AND write_open=1; SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'LEDGER_EPOCH') END; END"]),
  ['ix_native_ledger_first_open',"CREATE INDEX ix_native_ledger_first_open ON ledger_rows("+ledgerOrder+") WHERE status='open' AND kind<>'opening'"],
  ['ix_native_ledger_last_confirmed',"CREATE INDEX ix_native_ledger_last_confirmed ON ledger_rows("+ledgerOrder+") WHERE status='confirmed' AND kind<>'opening'"],
  ['ix_native_ledger_audit_lookup',"CREATE INDEX ix_native_ledger_audit_lookup ON operation_audit(operation,target_id,actor_member_id)"]
 ];
-export const ledgerIntegrityCandidateSql=ledgerIntegrityDefinitions.map(x=>x[1]+';').join('\n')+'\nINSERT INTO '+table+' VALUES(1,0,-1);\n';
+export const ledgerIntegrityCandidateSql=ledgerIntegrityDefinitions.map(x=>x[1]+';').join('\n')+'\nINSERT INTO '+table+' VALUES(1,0,-1,0);\n';
 const schemaCondition=ledgerIntegrityDefinitions.map(()=>"(name=? AND sql=?)").join(' OR ');
 const schemaProof="(SELECT COUNT(*) FROM sqlite_master WHERE "+schemaCondition+")="+ledgerIntegrityDefinitions.length;
 const schemaArgs=ledgerIntegrityDefinitions.flat();
@@ -23,11 +23,12 @@ const q=(db,s,...v)=>db.prepare(s).bind(...v);
 const fail=()=>{const e=new ScheduleWriteError('conflict');e.detail='LEDGER_STATE';throw e;};
 export const ledgerV2Enabled=db=>db.ledgerIntegrityV1===true;
 export const ledgerGuard=(db,s,...v)=>q(db,"SELECT CASE WHEN ("+s+") THEN 1 ELSE json_extract('LEDGER_GUARD_FAILED','$.ok') END AS authorized",...v);
-const statePredicate="EXISTS(SELECT 1 FROM "+table+" WHERE singleton=1 AND revision=? AND certified_revision=?)";
+const statePredicate="EXISTS(SELECT 1 FROM "+table+" WHERE singleton=1 AND revision=? AND certified_revision=? AND write_open=0)";
+const openPredicate=statePredicate.replace("write_open=0","write_open=1");
 export async function ledgerEpoch(db){
  if(!ledgerV2Enabled(db))return null;
- let r;try{r=await q(db,"SELECT revision,certified_revision,("+schemaProof+") AS schema_ok FROM "+table+" WHERE singleton=1",...schemaArgs).first();}catch{fail();}
- if(!r||r.schema_ok!==1||!Number.isSafeInteger(r.revision)||r.revision<0||r.revision!==r.certified_revision)fail();
+ let r;try{r=await q(db,"SELECT revision,certified_revision,write_open,("+schemaProof+") AS schema_ok FROM "+table+" WHERE singleton=1",...schemaArgs).first();}catch{fail();}
+ if(!r||r.schema_ok!==1||!Number.isSafeInteger(r.revision)||r.revision<0||r.revision!==r.certified_revision||r.write_open!==0)fail();
  return r.revision;
 }
 export function epochFence(db,epoch){
@@ -36,11 +37,18 @@ export function epochFence(db,epoch){
  return [ledgerGuard(db,schemaProof+" AND "+statePredicate,...schemaArgs,epoch,epoch)];
 }
 export async function ledgerReadFence(db){return epochFence(db,await ledgerEpoch(db));}
+// Admission exists only inside the same atomic batch as the mutation and certificate.
+export function beginLedgerMutation(db,epoch){
+ if(epoch===null)return [];
+ return [...epochFence(db,epoch),
+  q(db,"UPDATE "+table+" SET write_open=1 WHERE singleton=1 AND revision=? AND certified_revision=? AND write_open=0",epoch,epoch),
+  ledgerGuard(db,"changes()=1 AND "+openPredicate,epoch,epoch)];
+}
 export function certifyLedger(db,epoch,writes){
  if(epoch===null)return [];
  if(!Number.isSafeInteger(writes)||writes<0||!Number.isSafeInteger(epoch+writes)||epoch+writes>max)fail();
- return [ledgerGuard(db,schemaProof+" AND "+statePredicate,...schemaArgs,epoch+writes,epoch),
-  q(db,"UPDATE "+table+" SET certified_revision=revision WHERE singleton=1 AND revision=? AND certified_revision=?",epoch+writes,epoch),
+ return [ledgerGuard(db,schemaProof+" AND "+openPredicate,...schemaArgs,epoch+writes,epoch),
+  q(db,"UPDATE "+table+" SET certified_revision=revision,write_open=0 WHERE singleton=1 AND revision=? AND certified_revision=? AND write_open=1",epoch+writes,epoch),
   ledgerGuard(db,"changes()=1 AND "+statePredicate,epoch+writes,epoch+writes)];
 }
 const dateOk=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
@@ -125,7 +133,7 @@ export async function ledgerMetadataPlan(db,rowId,changes){
  if(r.length!==1)fail();const old=r[0];validateRow(old);
  if(old.status!=='open'||old.version>=max-1)fail();
  const after={...old,...changes,version:old.version+1};validateRow(after);
- return {before:[...epochFence(db,epoch),...ledgerRowsProof(db,[old])],after:[...ledgerRowsProof(db,[after]),...certifyLedger(db,epoch,1)],old};
+ return {before:[...beginLedgerMutation(db,epoch),...ledgerRowsProof(db,[old])],after:[...ledgerRowsProof(db,[after]),...certifyLedger(db,epoch,1)],old};
 }
 
 export const ledgerInitialRelationships="EXISTS(SELECT 1 FROM app_setup_state s JOIN ledger_rows l ON l.row_id=s.opening_row_id WHERE s.singleton_key='app' AND s.state='ready' AND s.generation>=2 AND l.kind='opening') AND NOT EXISTS(SELECT 1 FROM ledger_rows l LEFT JOIN practices p ON p.practice_id=l.practice_id WHERE l.kind='practice' AND (p.practice_id IS NULL OR p.enabled<>1 OR l.row_id<>'P-'||p.practice_id OR l.ledger_date<>p.practice_date OR l.publish_operation_id IS NULL OR l.publish_operation_id IS NOT p.confirm_operation_id)) AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.enabled=1 AND NOT EXISTS(SELECT 1 FROM ledger_rows l WHERE l.kind='practice' AND l.practice_id=p.practice_id AND l.row_id='P-'||p.practice_id AND l.publish_operation_id=p.confirm_operation_id AND l.ledger_date=p.practice_date))";

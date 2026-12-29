@@ -1,7 +1,7 @@
 /** Shared native participation/collection ledger delta. Immutable confirmed
  * balances and exact preimage checked within the caller's D1 batch. */
 import {ScheduleWriteError} from './schedule-add.mjs';
-import {ledgerColumns,ledgerOrder,ledgerEpoch,epochFence,certifyLedger,ledgerRange,ledgerRangeProof,ledgerChunks,dayAfter,ledgerByIdSql,fencedLedgerRead} from './ledger-integrity.mjs';
+import {ledgerColumns,ledgerOrder,ledgerEpoch,epochFence,beginLedgerMutation,certifyLedger,ledgerRange,ledgerRangeProof,ledgerChunks,dayAfter,ledgerByIdSql,fencedLedgerRead} from './ledger-integrity.mjs';
 export {ledgerColumns,ledgerOrder};
 const fail=()=>{throw new ScheduleWriteError('conflict');};
 export const ledgerSnapshotSql="SELECT json_group_array(json_object("+ledgerColumns.map(c=>"'"+c+"',"+c).join(',')+")) AS payload FROM (SELECT "+ledgerColumns.join(',')+" FROM ledger_rows ORDER BY "+ledgerOrder+")";
@@ -55,7 +55,7 @@ export async function planLedgerDelta(db,p,delta,options={}){
  }
  if(!changes.length)fail();
  const lookup=(key)=>"(SELECT json_extract(value,'$."+key+"') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id)";
- const statements=epoch===null?[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",snapshot)]:epochFence(db,epoch);
+ const statements=epoch===null?[guard(db,"("+ledgerSnapshotSql.replace(" AS payload","")+")=?",snapshot)]:beginLedgerMutation(db,epoch);
  for(const part of epoch===null?[changes]:ledgerChunks(changes)){const plan=JSON.stringify(part);
   const update=epoch===null?q(db,"UPDATE ledger_rows SET income_yen="+lookup('income')+",expense_yen="+lookup('expense')+",adjustment_yen="+lookup('adjustment')+",balance_yen="+lookup('balance')+",version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",plan,plan,plan,plan,plan):
    q(db,"WITH changeset AS MATERIALIZED (SELECT "+['rowId','version','income','expense','adjustment','balance'].map(k=>"json_extract(value,'$."+k+"') AS "+k).join(',')+" FROM json_each(?)) UPDATE ledger_rows SET income_yen=c.income,expense_yen=c.expense,adjustment_yen=c.adjustment,balance_yen=c.balance,version=ledger_rows.version+1 FROM changeset c WHERE ledger_rows.status='open' AND ledger_rows.row_id=c.rowId AND ledger_rows.version=c.version",plan);

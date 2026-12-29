@@ -8,7 +8,7 @@
  * one D1.batch(). One failed practice must not stop the remaining candidates.
  */
 import {CONFIRM_LEDGER_SQL, CONFIRM_PRACTICE_SQL,certifiedPublicationSql,publicationPostFence} from './schedule-confirm.mjs';
-import {ledgerEpoch,epochFence,certifyLedger} from './ledger-integrity.mjs';
+import {ledgerEpoch,epochFence,beginLedgerMutation,certifyLedger} from './ledger-integrity.mjs';
 import {appNativeHashRequest} from './schedule-add.mjs';
 const deny = code => { throw new Error('schedule_auto_'+code); };
 const validDate = v => typeof v==='string' &&
@@ -105,7 +105,7 @@ async function commitOne(db,candidate,key,now,window) {
   const record=JSON.stringify({requestHash,expectedVersion:ver,
     windowStart:window.start,windowEnd:window.end,response});
   try {
-    const epoch=await ledgerEpoch(db),before=epochFence(db,epoch),after=epoch===null?[]:[publicationPostFence(db,id,opId,null),...certifyLedger(db,epoch,1)];
+    const epoch=await ledgerEpoch(db),before=beginLedgerMutation(db,epoch),after=epoch===null?[]:[publicationPostFence(db,id,opId,null),...certifyLedger(db,epoch,1)];
     const batch=await db.batch([...before,
       db.prepare(epoch===null?AUTO_LEDGER_SQL:certifiedPublicationSql(AUTO_LEDGER_SQL)).bind(opId,id,ver,window.start,window.end),
       db.prepare(AUTO_PRACTICE_SQL).bind(opId,id,ver,opId),
