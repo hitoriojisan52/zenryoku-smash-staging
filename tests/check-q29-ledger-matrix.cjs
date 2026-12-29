@@ -53,6 +53,23 @@ async function run(){
   assert.equal(next.availableMonths.length,years*12);
   observations.push({members,years,rows:i+1,fullBytes:full,monthBytes:Buffer.byteLength(JSON.stringify(next)),oldReadOk:!!old,oldMs:+oldMs.toFixed(3),newMs:+newMs.toFixed(3)});sql.close();
  }
+ // Worst-case long unconfirmed suffix: the same real API must update every
+ // affected balance in one atomic batch, with no history deletion.
+ const extreme=fixture(),e=extreme.sql;
+ e.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2010-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','MEM-0','OPEN',2,'OP-SYN-opening','2010-01-01T00:00:00Z')");
+ const ins=e.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,balance_yen,kind,status,version) VALUES(?,?,?,1,?,'other','open',1)");
+ e.exec('BEGIN');for(let i=1;i<=5000;i++)ins.run('O-'+String(i).padStart(10,'0'),new Date(Date.UTC(2010,0,i+1)).toISOString().slice(0,10),'架空'+'備'.repeat(100),i);e.exec('COMMIT');
+ await activate(e,extreme.db);const t=performance.now();
+ const early={operationId:'OP-Q29-EARLY-000001',action:'add',rowId:'O-Q29-EARLY-0001',date:'2010-01-02',kind:'other',label:'架空追加',income:100,expense:0};
+ await changeLedger({...extreme.ctx,body:early});
+ const elapsed=performance.now()-t;
+ assert.equal(e.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n,5002);
+ assert.equal(e.prepare('SELECT balance_yen FROM ledger_rows ORDER BY '+lib.ledgerReverse+' LIMIT 1').get().balance_yen,5100);
+ assert.deepEqual({...e.prepare('SELECT revision,certified_revision FROM app_native_ledger_integrity').get()},{revision:5000,certified_revision:5000});
+ await changeLedger({...extreme.ctx,body:{operationId:'OP-Q29-EARLY-DEL01',action:'delete',rowId:early.rowId,expectedVersion:1}});
+ assert.equal(e.prepare('SELECT COUNT(*) AS n FROM ledger_rows').get().n,5001);
+ assert.equal(e.prepare('SELECT balance_yen FROM ledger_rows ORDER BY '+lib.ledgerReverse+' LIMIT 1').get().balance_yen,5000);
+ e.close();console.log('Q29 5,001 rows, old open suffix single-batch add/delete PASS; add local ms='+elapsed.toFixed(3));
  console.log('Q29 actual boundary recovery 511999/512000/512001, 12 matrix scenarios PASS',JSON.stringify(observations));
 }
 module.exports=run;if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

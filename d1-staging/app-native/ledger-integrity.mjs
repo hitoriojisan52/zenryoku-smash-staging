@@ -91,10 +91,13 @@ export async function ledgerRange(db,epoch,start,end=null){
  return {start,end,predecessor,successor,rows,epoch};
 }
 const bytes=x=>new TextEncoder().encode(x).length;
-export function ledgerChunks(rows,toJson=x=>JSON.stringify(x)){
- const out=[];let chunk=[];
- for(const r of rows){const next=[...chunk,r];if(chunk.length&&(next.length>100||bytes(toJson(next))>120000)){out.push(chunk);chunk=[];}
-  chunk.push(r);if(bytes(toJson(chunk))>120000)fail();}
+export function ledgerChunks(rows){
+ const out=[];let chunk=[],size=2;
+ // Serialize each JSON array element once; account for the two brackets and
+ // one comma between elements. This is exact even for multibyte/escaped text.
+ for(const r of rows){const n=bytes(JSON.stringify(r)??'null');if(n+2>120000)fail();
+  if(chunk.length&&(chunk.length>=100||size+1+n>120000)){out.push(chunk);chunk=[];size=2;}
+  size+=n+(chunk.length?1:0);chunk.push(r);}
  if(chunk.length)out.push(chunk);
  return out;
 }

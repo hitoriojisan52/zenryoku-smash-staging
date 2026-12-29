@@ -9,7 +9,7 @@ module.exports=async function(){
  const sub='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
  for(const [id,s] of [['M-A',sub],['M-B',other]])sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run(id,id,s);
  sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','opening',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-A','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
- const db={prepare(s){const bound=(...v)=>({first:async()=>sql.prepare(s).get(...v)||null,all:async()=>({success:true,results:sql.prepare(s).all(...v)})});return {...bound(),bind:bound};},async batch(stmts){return Promise.all(stmts.map(s=>s.all()));}};
+ const db={prepare(s){const bound=(...v)=>({first:async()=>sql.prepare(s).get(...v)||null,all:async()=>{const st=sql.prepare(s);return {success:true,results:st.columns().length?st.all(...v):(st.run(...v),[])}}});return {...bound(),bind:bound};},async batch(stmts){return Promise.all(stmts.map(s=>s.all()));}};
  const insertPractice=(id,date,category,paid=1,attending=1,confirmed=true,person='M-A',place='架空会場')=>{
   const op='OP-'+id;
   sql.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,?,?,'09:00','11:00',2,0,0)").run(id,date,place);
@@ -52,6 +52,13 @@ module.exports=async function(){
  assert.equal((await readMyActivity(ctx({year:2026,before:'2026-11-02'}))).history.length,1);
  await assert.rejects(readMyActivity(ctx({...year,memberId:'M-B'})),/invalid_input/);
  await assert.rejects(readMyActivity(ctx(year,'U'+'c'.repeat(32))),/forbidden/);
+ const {ledgerIntegrityCandidateSql,prepareInitialLedgerCertification}=await import('../d1-staging/app-native/ledger-integrity.mjs');
+ sql.exec(ledgerIntegrityCandidateSql);db.ledgerIntegrityV1=true;
+ await db.batch((await prepareInitialLedgerCertification(db)).statements);
+ assert.deepEqual(await readActivityTitleRows(ctx({})),all);
+ sql.exec("UPDATE ledger_rows SET status='confirmed' WHERE practice_id='PR-open'");
+ await assert.rejects(readActivityTitleRows(ctx({})),/conflict/);
+ await assert.rejects(readMyActivity(ctx({year:null,before:null})),/conflict/);
  sql.exec("UPDATE members SET active=0 WHERE member_id='M-A'");
  await assert.rejects(readMyActivity(ctx(year)),/forbidden/);
  console.log('My Smash own activity: actual ended/paid/confirmed, year/all, contribution and visitor counts, no cross-member read PASS (SQLite only)');

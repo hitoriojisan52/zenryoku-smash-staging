@@ -20,10 +20,17 @@ const run=async()=>{
  sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2010-01-01','開始',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','M-A','OPEN',2,'OP-SYN-opening','2010-01-01T00:00:00Z')");
  const insert=sql.prepare("INSERT INTO ledger_rows(row_id,ledger_date,label,income_yen,balance_yen,kind,status,version) VALUES(?,?,?,1,?,'other','confirmed',1)");
  sql.exec('BEGIN');for(let i=1;i<=5000;i++){const d=new Date(Date.UTC(2010,0,i+1)).toISOString().slice(0,10);insert.run('O-'+String(i).padStart(10,'0'),d,'架空収支'+'備'.repeat(100),i);}sql.exec('COMMIT');
- let failMatch=null,lose=false,race=null;
+ let failMatch=null,lose=false,race=null;const indexedUpdates=new Set();
  const db={ledgerIntegrityV1:false,prepare(s){const bind=(...v)=>({s,v,first:async()=>sql.prepare(s).get(...v)||null,all:async()=>({success:true,results:sql.prepare(s).all(...v)})});return {...bind(),bind};},async batch(ss){
   if(race&&ss.some(x=>x.s.startsWith('INSERT INTO ledger_rows'))){const f=race;race=null;f();}
-  sql.exec('BEGIN IMMEDIATE');try{const out=ss.map(({s,v})=>{if(failMatch&&s.includes(failMatch))throw Error('fictional injected failure');const st=sql.prepare(s);const r=st.columns().length?st.all(...v):(st.run(...v),[]);return {success:true,results:r,meta:{changes:sql.prepare('SELECT changes() n').get().n}};});sql.exec('COMMIT');if(lose&&ss.some(x=>x.s.startsWith('INSERT INTO operation_audit'))){lose=false;throw Error('fictional lost ack');}return out;}catch(e){if(sql.isTransaction)sql.exec('ROLLBACK');throw e;}
+  sql.exec('BEGIN IMMEDIATE');try{const out=ss.map(({s,v})=>{if(failMatch&&s.includes(failMatch))throw Error('fictional injected failure');if(db.ledgerIntegrityV1&&s.includes('UPDATE ledger_rows SET')&&s.includes('json_each(')){
+    assert.match(s,/FROM changeset c WHERE/);
+    const plan=sql.prepare('EXPLAIN QUERY PLAN '+s).all(...v).map(x=>x.detail).join('\n');
+    assert.match(plan,/SEARCH ledger_rows USING INDEX .*row_id=\?/);
+    assert.doesNotMatch(plan,/(^|\n)SCAN ledger_rows(?:\s|$)/);
+    indexedUpdates.add(s.includes('SET ledger_date=')?'ledger':s.includes('SET income_yen=')?'delta':'delete');
+   }
+   const st=sql.prepare(s);const r=st.columns().length?st.all(...v):(st.run(...v),[]);return {success:true,results:r,meta:{changes:sql.prepare('SELECT changes() n').get().n}};});sql.exec('COMMIT');if(lose&&ss.some(x=>x.s.startsWith('INSERT INTO operation_audit'))){lose=false;throw Error('fictional lost ack');}return out;}catch(e){if(sql.isTransaction)sql.exec('ROLLBACK');throw e;}
  }};
  const ctx={db,verifiedLineSubject:sub,now:new Date('2026-12-30T09:00:00Z'),auditHmacKey:key};
  const state=()=>({...sql.prepare('SELECT revision,certified_revision FROM app_native_ledger_integrity').get()});
@@ -60,10 +67,19 @@ const run=async()=>{
  const unlock={...confirm,action:'unlock',operationId:'OP-Q29-UNLOCK-0001',expectedVersion:3};await changeLedger({...ctx,body:unlock});assert.equal(state().revision,4);
  const deleteInput={...confirm,action:'delete',operationId:'OP-Q29-DELETE-0001',expectedVersion:4};await changeLedger({...ctx,body:deleteInput});assert.equal(state().revision,5);
  assert.equal(content(),original);
+ // Same net income moved across month/year: predecessor, suffix and carry remain exact.
+ const cross={...input,operationId:'OP-Q29-YEAR-ADD01',rowId:'O-Q29-YEAR-0001',date:'2026-12-31'};
+ const newYear={...ctx,now:new Date('2027-01-02T10:00:00Z')};
+ await changeLedger({...newYear,body:cross});
+ await changeLedger({...newYear,body:{...cross,action:'edit',operationId:'OP-Q29-YEAR-EDIT1',expectedVersion:1,date:'2027-01-01'}});
+ const dec=(await readLedger({...newYear,body:{month:'2026-12'}})).data,jan=(await readLedger({...newYear,body:{month:'2027-01'}})).data;
+ assert.equal(dec.closingBalance,5000);assert.equal(jan.carried,5000);assert.equal(jan.closingBalance,5100);
+ await changeLedger({...newYear,body:{action:'delete',operationId:'OP-Q29-YEAR-DEL01',rowId:cross.rowId,expectedVersion:2}});assert.equal(content(),original);
+ const afterCross=state().revision;
  // Lost ACK: new row committed exactly once, lookup acknowledges it, no extra cert/audit.
  lose=true;const lost={...input,operationId:'OP-Q29-LOST-00001',rowId:'O-Q29-LOST-0001'};
- await assert.rejects(changeLedger({...ctx,body:lost}),/result_unknown/);assert.equal(state().revision,6);
- assert.equal((await lookupLedger({...ctx,body:{operationId:lost.operationId,rowId:lost.rowId}})).data.status,'committed');await changeLedger({...ctx,body:lost});assert.equal(state().revision,6);
+ await assert.rejects(changeLedger({...ctx,body:lost}),/result_unknown/);assert.equal(state().revision,afterCross+1);
+ assert.equal((await lookupLedger({...ctx,body:{operationId:lost.operationId,rowId:lost.rowId}})).data.status,'committed');await changeLedger({...ctx,body:lost});assert.equal(state().revision,afterCross+1);
  await changeLedger({...ctx,body:{action:'delete',operationId:'OP-Q29-DEL-LOST-1',rowId:lost.rowId,expectedVersion:1}});assert.equal(content(),original);
  // Legitimate future schedule publication despite >5000 historical rows.
  const pid='PR-Q29-SCHED001',pub='OP-Q29-PUBLISH001';
@@ -102,11 +118,20 @@ const run=async()=>{
  await changeLedger({...collect,body:{...pconfirm,operationId:'OP-Q29-PRACT-CONF02',unpaid:{count:0,amount:0}}});
  await changeLedger({...collect,body:{operationId:'OP-Q29-PRACT-UNLOCK1',rowId:'P-'+pid,action:'unlock',expectedVersion:rowVersion()}});
  // Schedule deletion archives target/changed rows and certifies exact suffix.
+ const tail={...input,operationId:'OP-Q29-SUFFIX-ADD01',rowId:'O-Q29-SUFFIX-001',date:'2026-12-31',income:100,expense:0};
+ await changeLedger({...collect,body:tail});
  const dp={practiceId:pid,expectedVersion:3};const preview=(await previewAppNativeScheduleDelete({...ctx,body:dp})).data;
  const del={...dp,operationId:'OP-Q29-SCHEDDELETE01',previewToken:preview.previewToken};
- await deleteAppNativeSchedule({...ctx,body:del});assert.equal(content(),original);
+ await deleteAppNativeSchedule({...ctx,body:del});assert.equal(sql.prepare('SELECT balance_yen FROM ledger_rows WHERE row_id=?').get(tail.rowId).balance_yen,5100);
  const dReceipt=await lookupAppNativeScheduleDelete({...ctx,body:{practiceId:pid,expectedVersion:3,operationId:del.operationId}});
  assert.equal(dReceipt.data.status,'committed');await deleteAppNativeSchedule({...ctx,body:del});
+ await changeLedger({...collect,body:{action:'delete',rowId:tail.rowId,operationId:'OP-Q29-SUFFIX-DEL01',expectedVersion:2}});assert.equal(content(),original);
+ assert.deepEqual([...indexedUpdates].sort(),['delete','delta','ledger']);
+ // Linear, exact UTF-8 chunk limits including escaped JSON and multibyte strings.
+ const chunks=lib.ledgerChunks(Array.from({length:211},(_,i)=>({i,label:'備"\\'.repeat(200)})));
+ assert.equal(chunks.flat().length,211);assert.ok(chunks.every(x=>x.length<=100&&Buffer.byteLength(JSON.stringify(x))<=120000));
+ assert.equal(lib.ledgerChunks(['a'.repeat(119996)]).length,1);
+ assert.throws(()=>lib.ledgerChunks(['a'.repeat(119997)]),/conflict/);
  // Automatic publication through actual scheduler, also beyond 5000 rows.
  const aid='PR-Q29-AUTO-001';sql.prepare("INSERT INTO practices(practice_id,practice_date,place,start_time,end_time,hours,enabled,version) VALUES(?,'2026-12-27','架空自動','18:00','20:00',2,0,1)").run(aid);
  const automatic=await runAppNativeScheduleAuto({db,auditHmacKey:key,now:new Date('2026-12-24T15:00:00Z')});assert.equal(automatic.committed,1);

@@ -238,7 +238,8 @@ export async function deleteAppNativeSchedule({db,verifiedLineSubject,body,audit
  write("DELETE FROM ledger_rows WHERE practice_id=? OR row_id=?",[b.practiceId,'P-'+b.practiceId],p.counts['全体収支管理表']);
  if(p.updates.length){
   for(const part of p.range?ledgerChunks(p.updates):[p.updates]){const data=JSON.stringify(part.map(x=>({rowId:x.rowId,balance:x.balance,version:x.version})));
-  write("UPDATE ledger_rows SET balance_yen=(SELECT json_extract(value,'$.balance') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id),version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",[data,data],part.length);}
+  if(p.range)write("WITH changeset AS MATERIALIZED (SELECT "+['rowId','version','balance'].map(k=>"json_extract(value,'$."+k+"') AS "+k).join(',')+" FROM json_each(?)) UPDATE ledger_rows SET balance_yen=c.balance,version=ledger_rows.version+1 FROM changeset c WHERE ledger_rows.status='open' AND ledger_rows.row_id=c.rowId AND ledger_rows.version=c.version",[data],part.length);
+  else write("UPDATE ledger_rows SET balance_yen=(SELECT json_extract(value,'$.balance') FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id),version=version+1 WHERE status='open' AND EXISTS(SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.rowId')=ledger_rows.row_id AND json_extract(value,'$.version')=ledger_rows.version)",[data,data],part.length);}
  }
  write("DELETE FROM practices WHERE practice_id=? AND version=?",[b.practiceId,b.expectedVersion],1);
  if(p.parking)work.push(db.prepare(guardSql('NOT EXISTS(SELECT 1 FROM practice_parking_requests WHERE practice_id=?)')).bind(b.practiceId));
