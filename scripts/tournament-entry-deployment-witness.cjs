@@ -3,6 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 const schemaFile=path.resolve(__dirname,'../d1-staging/app-native/tournament-entry-schema-candidate.sql');
 const migrationFiles=Object.freeze(['category-claims','schedules','document','guidance-notice'].map(x=>path.join(path.dirname(schemaFile),'tournament-entry-'+x+'-migration-candidate.sql')));
+const capacityMigrationFile=path.join(path.dirname(schemaFile),'tournament-entry-capacity-migration-candidate.sql');
 const migrationSql=()=>migrationFiles.map(f=>fs.readFileSync(f,'utf8')).join('\n');
 const namespaceSql="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB 'app_entry_*' AND type IN ('table','index','trigger','view') ORDER BY type,name";
 const fail=reason=>{throw Error('ENTRY_DEPLOYMENT_'+reason);};
@@ -13,9 +14,9 @@ function definitions(rows){
  return rows.map(x=>[x.type,x.name,x.tbl_name,x.sql.trim().replace(/;$/,'')]).sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
 }
 function expectedEntrySchema(version='legacy'){
- if(!['legacy','current'].includes(version))fail('VERSION');
+ if(!['legacy','current','capacity'].includes(version))fail('VERSION');
  const db=new DatabaseSync(':memory:');
- try{db.exec('CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER)');db.exec(fs.readFileSync(schemaFile,'utf8'));if(version==='current'){db.exec('PRAGMA foreign_keys=ON');db.exec('BEGIN');db.exec(migrationSql());db.exec('COMMIT');}return definitions(db.prepare(namespaceSql).all());}finally{db.close();}
+ try{db.exec('CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER)');db.exec(fs.readFileSync(schemaFile,'utf8'));if(version!=='legacy'){db.exec('PRAGMA foreign_keys=ON');db.exec('BEGIN');db.exec(migrationSql());if(version==='capacity')db.exec(fs.readFileSync(capacityMigrationFile,'utf8'));db.exec('COMMIT');}return definitions(db.prepare(namespaceSql).all());}finally{db.close();}
 }
 const rewardMismatchSql="SELECT (SELECT COUNT(*) FROM app_entry_reward_receipts r WHERE NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.kind='tournament_entry' AND j.member_id=r.member_id AND j.source_id=r.tournament_id AND j.operation_id='SMASH-ENTRY:'||r.tournament_id AND j.delta=5 AND j.at_raw=r.awarded_at))+(SELECT COUNT(*) FROM app_smash_ticket_journal j WHERE j.kind='tournament_entry' AND NOT EXISTS(SELECT 1 FROM app_entry_reward_receipts r WHERE r.member_id=j.member_id AND r.tournament_id=j.source_id AND j.operation_id='SMASH-ENTRY:'||r.tournament_id AND j.delta=5 AND j.at_raw=r.awarded_at)) AS bad";
 const absentRewardSql="SELECT COUNT(*) AS bad FROM app_smash_ticket_journal WHERE kind='tournament_entry'";
@@ -31,6 +32,7 @@ function entrySchemaState(read){
  const actual=definitions(read(namespaceSql));if(!actual.length)return 'absent';
  if(JSON.stringify(actual)===JSON.stringify(expectedEntrySchema('legacy')))return 'legacy';
  if(JSON.stringify(actual)===JSON.stringify(expectedEntrySchema('current')))return 'current';
+ if(JSON.stringify(actual)===JSON.stringify(expectedEntrySchema('capacity')))return 'capacity';
  fail('SCHEMA_MISMATCH');
 }
 const seedSql="SELECT COUNT(*) AS n,COALESCE(SUM(singleton_key='entry' AND generation=1 AND desired=0 AND lease_id IS NULL AND lease_until_ms=0 AND blocked_until_ms=0),0) AS initial FROM app_entry_menu_sync";
@@ -43,8 +45,9 @@ function inspectEntryDeployment(read,{expect='absent',version='legacy'}={}){
  if(JSON.stringify(actual)!==JSON.stringify(expected))fail('SCHEMA_MISMATCH');
  if(expect==='absent')fail('ALREADY_PRESENT');
  const seed=one(read,seedSql);if(seed.n!==1)fail('MENU_SINGLETON');
- zero(read,rewardMismatchSql,'REWARD_MISMATCH');zero(read,version==='current'?currentClaimsMismatchSql:claimsMismatchSql,'CLAIM_MISMATCH');
- if(version==='current')zero(read,scheduleMismatchSql,'SCHEDULE_MISMATCH');
+ zero(read,rewardMismatchSql,'REWARD_MISMATCH');zero(read,version!=='legacy'?currentClaimsMismatchSql:claimsMismatchSql,'CLAIM_MISMATCH');
+ if(version!=='legacy')zero(read,scheduleMismatchSql,'SCHEDULE_MISMATCH');
+ if(version==='capacity')zero(read,"SELECT COUNT(*) AS bad FROM app_entry_capacity_versions v WHERE (SELECT COUNT(*) FROM app_entry_capacity_parts p WHERE p.operation_id=v.operation_id)<>v.part_count",'CAPACITY_PARTS');
  if(expect==='fresh'){
   if(seed.initial!==1)fail('NOT_FRESH');
   const tables=expected.filter(x=>x[0]==='table'&&x[1]!=='app_entry_menu_sync').map(x=>x[1]);
@@ -183,4 +186,4 @@ function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,capacityMigrationFile,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};

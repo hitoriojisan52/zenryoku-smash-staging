@@ -336,4 +336,5 @@ console.log('PASS developer personal API: redacted normal projection, denied adm
  assert.equal(db0.prepare('SELECT COUNT(*) n FROM app_entry_reward_receipts WHERE tournament_id=?').get(otherTid).n,1);
  console.log('PASS REV4 preview-bound related delete: permissions, stale related state, elapsed/awarded protection, atomic tombstone, replay, hidden data, immutable evidence');
 }
+const capacityTest=require('node:child_process').spawnSync(process.execPath,[path.join(__dirname,'check-tournament-entry-capacity.cjs')],{stdio:'inherit'});assert.equal(capacityTest.status,0,'T01 capacity regression');
 })().catch(e=>{console.error(e);process.exitCode=1;});

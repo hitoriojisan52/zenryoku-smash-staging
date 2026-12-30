@@ -1,11 +1,25 @@
 // Original-file validation shared by registration and the administrator archive.
 const fail=code=>{throw Object.assign(Error(code),{code});};
+// Native byte codecs avoid allocating millions of boxed JS numbers. Legacy
+// runtimes retain the original canonical decoder. Split text transport avoids
+// converting large files into boxed byte arrays in either runtime.
+const b64Alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function decodeCanonical(raw){
+ try{
+  if(!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))fail('invalid_input');
+  // Canonical pad bits, equivalent to re-encoding and comparing every byte.
+  // Avoid a second full-size encoded string allocation in the Worker.
+  const n=raw.length;if(raw.endsWith('==')&&(b64Alphabet.indexOf(raw[n-3])&15)||raw.endsWith('=')&&!raw.endsWith('==')&&(b64Alphabet.indexOf(raw[n-2])&3))fail('invalid_input');
+  if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(raw,{lastChunkHandling:'strict'});
+  const b=atob(raw),bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);return bytes;
+ }catch{fail('invalid_input')}
+}
 // The actual template parser runs in the administrator browser. For storage,
 // additionally bound ZIP32 directory structure; forbid known active/external
 // content paths. This is not a malware scan or proof of the workbook contents.
 function archiveBytes(raw){
- if(typeof raw!=='string'||raw.length>699052||!raw.length||raw.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))fail('invalid_input');let bytes;try{const b=atob(raw);if(btoa(b)!==raw)fail('invalid_input');bytes=Uint8Array.from(b,c=>c.charCodeAt(0));}catch{fail('invalid_input')}
- if(bytes.length<22||bytes.length>524288)fail('invalid_input');return bytes;
+ if(typeof raw!=='string'||raw.length>1398104||!raw.length||raw.length%4)fail('invalid_input');let bytes=decodeCanonical(raw);
+ if(bytes.length<22||bytes.length>1048576)fail('invalid_input');return bytes;
 }
 function zipPackage(bytes,strict=false){
  const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),u16=p=>d.getUint16(p,true),u32=p=>d.getUint32(p,true);let end=bytes.length-22;for(;end>=Math.max(0,bytes.length-65557);end--)if(u32(end)===0x06054b50&&end+22+u16(end+20)===bytes.length)break;
@@ -31,9 +45,8 @@ export function preparedSubmissionBytes(raw,splitCount=null){
 // Preserve PDF bytes; never render/execute active content in the Worker or
 // embed it in a page. Signature/EOF checks are not a malware scan.
 export function guidanceBytes(raw){
- if(typeof raw!=='string'||raw.length>1398104||!raw.length||raw.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))fail('invalid_input');let bytes;
- try{const b=atob(raw);if(btoa(b)!==raw)fail('invalid_input');bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);}catch{fail('invalid_input')}
- const dec=new TextDecoder();if(bytes.length<14||bytes.length>1048576||!/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(dec.decode(bytes.subarray(0,16)))||! /%%EOF[\x00\t\n\f\r ]*$/.test(dec.decode(bytes.subarray(Math.max(0,bytes.length-1024)))))fail('invalid_input');return bytes;
+ if(typeof raw!=='string'||raw.length>2796204||!raw.length||raw.length%4)fail('invalid_input');let bytes=decodeCanonical(raw);
+ const dec=new TextDecoder();if(bytes.length<14||bytes.length>2097152||!/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(dec.decode(bytes.subarray(0,16)))||! /%%EOF[\x00\t\n\f\r ]*$/.test(dec.decode(bytes.subarray(Math.max(0,bytes.length-1024)))))fail('invalid_input');return bytes;
 }
 
 // Worker-side independent, bounded OOXML anchor validation. No DOM, network,
@@ -103,4 +116,79 @@ export async function validateRegistrationWorkbook(raw,layout){
    }
   }
  }catch{layoutFail();}
+}
+
+// T01 compatibility reader: absent schema is legacy, partial/altered schema
+// fails closed. Only the separately approved atomic migration enables writes.
+const capacityTables={
+ app_entry_originals:'app_entry_capacity_originals',
+ app_entry_guidance_originals:'app_entry_capacity_guidance',
+ app_entry_submission_copies:'app_entry_capacity_copies',
+ app_entry_copy_originals:'app_entry_capacity_links',
+ app_entry_submission_marks:'app_entry_capacity_marks'
+};
+const schemaSql="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*' ORDER BY name";
+const capacitySignature='b3cd0b4f40ecad618af2f38d4ac458449ecdda91962c3eecfbaf135ae03b6d82';
+const digestHex=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+export async function capacityDb(db){
+ if(Object.hasOwn(db,'entryCapacity'))return db;
+ const r=await db.batch([db.prepare(schemaSql).bind()]);
+ if(r?.length!==1||r[0]?.success!==true||!Array.isArray(r[0].results))fail('unavailable');
+ const rows=r[0].results,on=rows.length!==0;
+ if(on&&(rows.length!==27||await digestHex(new TextEncoder().encode(JSON.stringify(rows.map(x=>[x.type,x.name,x.tbl_name,x.sql]))))!==capacitySignature))fail('unavailable');
+ return {entryCapacity:on,prepare(sql){
+   // Rewrite only internal, static read/guard FROM/JOIN table references.
+   // Writes are explicit; never rewrite INSERT/UPDATE target identifiers.
+   if(on&&/^\s*(?:SELECT|WITH)\b/i.test(sql))sql=sql.replace(/\b(FROM|JOIN)\s+(app_entry_(?:guidance_originals|originals|submission_copies|copy_originals|submission_marks))\b/gi,(_,cl,t)=>cl+' '+capacityTables[t]);
+   return db.prepare(sql);
+  },async batch(ss){
+   // A request that straddles the approved schema cutover must restart by
+   // ordinary user navigation, never commit a stale legacy decision.
+   const fence=db.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*')=? THEN 1 ELSE json_extract('ENTRY_CAPACITY_SCHEMA_CHANGED','$.ok') END AS capacity_guard").bind(on?27:0);
+   const r=await db.batch([fence,...ss]);if(r?.length!==ss.length+1||r[0]?.success!==true||r[0].results?.[0]?.capacity_guard!==1)fail('unavailable');return r.slice(1);
+  }};
+}
+export const entryCapacityTotal=3145728;
+export function assertCapacityBytes(db,kind,n){
+ const limit=kind==='guidance'?1048576:524288;
+ if(!db.entryCapacity&&n>limit)fail('invalid_input');
+}
+export function capacityInserts(db,{kind,tournamentId,version,operationId,contentHash,raw,bytes,associationYear=null,snapshotHash=null,applicationCount=null}){
+ const q=(sql,...v)=>db.prepare(sql).bind(...v),n=bytes.length;
+ assertCapacityBytes(db,kind,n);
+ if(!db.entryCapacity){
+  if(kind==='copy')return [q('INSERT INTO app_entry_submission_copies VALUES(?,?,?,?,?,?,?,?,?)',tournamentId,version,operationId,associationYear,snapshotHash,contentHash,raw,n,applicationCount)];
+  return [q('INSERT INTO '+(kind==='guidance'?'app_entry_guidance_originals':'app_entry_originals')+' VALUES(?,?,?,?,?,?)',tournamentId,version,operationId,contentHash,raw,n)];
+ }
+ const count=Math.ceil(n/262143),ss=[q('INSERT INTO app_entry_capacity_versions VALUES(?,?,?,?,?,?,?,?,?,?)',kind,tournamentId,version,operationId,contentHash,n,count,associationYear,snapshotHash,applicationCount)];
+ for(let i=0;i<count;i++){const p=raw.slice(i*349524,(i+1)*349524);ss.push(q('INSERT INTO app_entry_capacity_parts VALUES(?,?,?)',operationId,i,p));}
+ ss.push(q("SELECT CASE WHEN COUNT(*)=? AND SUM(length(data))=? THEN 1 ELSE json_extract('ENTRY_CAPACITY_INCOMPLETE','$.ok') END AS complete FROM app_entry_capacity_parts WHERE operation_id=?",count,raw.length,operationId));
+ return ss;
+}
+export const capacityLinkTable=db=>db.entryCapacity?'app_entry_capacity_copy_links':'app_entry_copy_originals';
+export const capacityMarkTable=db=>db.entryCapacity?'app_entry_capacity_mark_rows':'app_entry_submission_marks';
+// File reads select only one version. Joining on the operation key does not
+// serialize the complete archive or any unrelated binary data.
+export const capacityFileColumns=db=>db.entryCapacity?',c.part_count AS partCount,p.part_no AS partNo,p.data AS partData':'';
+export const capacityFileJoin=db=>db.entryCapacity?' LEFT JOIN app_entry_capacity_parts p ON c.operation_id=p.operation_id':'';
+export const capacityFileOrder=db=>db.entryCapacity?' ORDER BY p.part_no':'';
+
+export async function capacityFile(rows,kind){
+ if(!rows.length)fail('not_found');const v=rows[0],count=v.partCount??0;
+ let raw=v.fileBase64;
+ if(count===0){if(rows.length!==1||typeof raw!=='string'||v.partNo!=null||v.partData!=null)fail('unavailable');}
+ else{
+  const max=kind==='guidance'?2097152:1048576;
+  if(raw!==null||!Number.isSafeInteger(v.sizeBytes)||v.sizeBytes<1||v.sizeBytes>max||count!==Math.ceil(v.sizeBytes/262143)||rows.length!==count)fail('unavailable');
+  const parts=[];
+  for(const [i,r] of rows.entries()){
+   const p=r.partData,expected=Math.ceil(Math.min(262143,v.sizeBytes-i*262143)/3)*4;
+   if(typeof p!=='string'||p.length!==expected||i<count-1&&p.includes('=')||r.partNo!==i||r.partCount!==count||r.sizeBytes!==v.sizeBytes||r.contentHash!==v.contentHash||r.fileBase64!==null||r.splitCount!==v.splitCount)fail('unavailable');
+   parts.push(p);
+  }
+  raw=parts.join('');
+ }
+ let bytes;try{bytes=(kind==='guidance'?guidanceBytes:kind==='copy'?x=>preparedSubmissionBytes(x,v.splitCount??null):submissionBytes)(raw);}catch{fail('unavailable');}
+ if(bytes.length!==v.sizeBytes||await digestHex(bytes)!==v.contentHash)fail('unavailable');
+ return {fileBase64:raw,contentHash:v.contentHash,sizeBytes:v.sizeBytes,...(v.splitCount!=null?{splitCount:v.splitCount}:{})};
 }
