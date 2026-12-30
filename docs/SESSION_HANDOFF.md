@@ -2968,3 +2968,8 @@
 ### #731 / #1286 T01 隔離転送PDF実測準備（2026-12-31 04:34 JST）
 - アプリ #1282 draft固定 e8e419abfb54be42266e30ce125ed74f5e2da5ee はCI8/8・独立差分指摘0。本体main統合・共有検証・本番は禁止のまま。旧隔離実測run52810044389のauth7ms・最大PDF75ms失敗と旧資源を保全、再送しない。
 - provider-only #1297: 固定82回の最大PDF専用閉鎖架空隔離経路。架空統合・実ローカルworkerd relay・容量/結果不明拒否試験合格、独立評価P2 2件是正後P0/P1/P2=0。固定実測証跡や無料枠集計は未取得。CI初回はprovider offline成功、継続規約CIが同一PRの引継ぎ更新不足で失敗したため本欄を追加。再CIを確認し、合格時に実行経路のみ統合して単回Dot代理起動へ進む。実際のprovider性能・D1集計は別判定。詳細 [Q29-T01-ISOLATED-PROVIDER.md](Q29-T01-ISOLATED-PROVIDER.md)。
+
+
+### #731 / #1286 retained PDF smoke（2026-12-31 04:57 JST）
+- 前回新隔離run52824955939 は新閉鎖先初期化・配備・HTTP200の初回認証まで、CPU8msで厳密基準不合格停止。既存隔離・通常検証・本番変更なし、PDF未実行。旧許可8232385562の再送禁止。
+- #1282 修正draft76118c2a9cff408437cfa30baf576fcc5221c991（fixture/既存Guardを同一SELECT化、転送7APIの限定parse、凍結source生成アンカー復元）実ローカルBFF全82/SHA・旧通常guard合格、独立評価0。8CIの完了待ち。経路だけ別PRのversion-only案、旧版期限切れと過去のauth唯一の実証跡、DB marker・65表・旧auth行を固定確認し、以前の架空DBは書込み・再初期化しない。新sourceだけ一回登録するためのmock・安全試験合格。独立評価・CI・固定対象証明後に条件成立時のみ実行。通常検証/本番/app mainは全21実測合格まで変更なし。詳細Q29-T01-ISOLATED-PROVIDER.md。
