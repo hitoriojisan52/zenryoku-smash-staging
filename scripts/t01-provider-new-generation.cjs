@@ -28,16 +28,19 @@ function verifyGate(c,{main,current,workflow,runs,comment,inspection,jobs},now){
  if(comment.id!==Number(c.permit)||comment.user?.id!==p.OWNER||comment.author_association!=='OWNER'||comment.issue_url!==gb+'issues/'+p.ISSUE||comment.body!==command(c.main)||comment.created_at!==c.created||comment.updated_at!==c.created||comment.minimized===true||now<Date.parse(c.created)||now-Date.parse(c.created)>1800000||!Array.isArray(runs.workflow_runs)||runs.total_count!==runs.workflow_runs.length||runs.total_count>100||new Set(runs.workflow_runs.map(x=>x.id)).size!==runs.workflow_runs.length||runs.workflow_runs.some(x=>x.event!=='issue_comment'||x.workflow_id!==workflow.id||!sha(x.head_sha))||runs.workflow_runs.filter(x=>x.display_title?.startsWith('T01 new isolated generation ')).length!==1||!runs.workflow_runs.some(x=>x.id===Number(c.runId)&&x.display_title===title(c.permit)))fail('SINGLE_USE');
 }
 function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post){
- const third=post!==undefined,prior=third?require('./t01-post403-proof.cjs'):i;
+ const third=post!==undefined,firstPost=third?require('./t01-post403-proof.cjs'):null;
+ const guard=third&&post!==firstPost,prior=guard?require('./t01-third-guard-proof.cjs'):third?firstPost:i;
  if(third&&post!==prior)fail('TRANSPORT_PROFILE');
+ const guardDigest='8d6c3a226c00a46b6bbaa6108e723b1a1b6d9398356cdcf4dd31c4a8dc5295e4';
  const obs=cont.observationRouter(c,fetcher,clock),ro=d.readTransport(c,fetcher,clock),gpaths=new Set(['git/ref/heads/main','actions/runs/'+c.runId,'actions/runs/'+INSPECT_RUN,workflowPath,runsPath,'issues/comments/'+c.permit,jobPath(INSPECT_RUN)]);
  const reads=new Set([cb+'/workers/workers?page=1&per_page=100',cb+'/d1/database?page=1&per_page=100',cb+wu,cb+du,cb+wu+'/versions/'+i.V+'?include=modules',cb+wu+'/versions?page=1&per_page=100',cb+'/workers/scripts/'+p.NAME+'/deployments',cb+'/workers/scripts/'+p.NAME+'/schedules',cb+'/workers/domains?service='+p.NAME,cb+'/workers/scripts/'+p.NAME+'/subdomain']);
  if(third){
   gpaths.add('actions/runs/'+prior.RUN);gpaths.add(jobPath(prior.RUN));
   gpaths.add('actions/workflows/t01-provider-post403.yml');gpaths.add('actions/workflows/t01-provider-post403.yml/runs?event=issue_comment&per_page=100');
   reads.add(cb+wu+'/versions/'+prior.V+'?include=modules');
+  if(guard){gpaths.add('actions/workflows/t01-provider-guard-diagnostic.yml');gpaths.add('actions/workflows/t01-provider-guard-diagnostic.yml/runs?event=issue_comment&per_page=100');}
  }
- let uploads=0,newVersion=null,readCalls=0,oldReads=0;
+ let uploads=0,newVersion=null,readCalls=0,oldReads=0,guardReads=0;
  const planKey=x=>JSON.stringify(x.map(v=>({sql:v.sql,params:v.params.map(String)})));
  const fixed=[i.plan,[{sql:"SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND name<>'_cf_KV' AND sql IS NOT NULL ORDER BY type,name",params:[]},{sql:"SELECT (SELECT COUNT(*) FROM members) members,(SELECT COUNT(*) FROM app_entry_tournaments) tournaments,(SELECT COUNT(*) FROM ledger_rows) ledger,(SELECT COUNT(*) FROM operation_audit) audit",params:[]},{sql:"SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1",params:[]}],runner.snapshotPlan(p.fixtureId),[...runner.snapshotPlan(p.fixtureId),runner.racePartPlan(p.fixtureId)]].map(planKey);
  const api=async(url,opt)=>{
@@ -49,20 +52,29 @@ function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post){
    if(++oldReads!==1||clock()<prior.window.timeframe.to)fail('OLD_TELEMETRY_SCOPE');
    return fetcher(url,{...opt,headers:{...opt.headers,authorization:'Bearer '+c.ro}});
   }
+  if(guard&&newVersion&&url===cb+'/workers/observability/telemetry/query'&&opt.method==='POST'){
+   let q;try{q=JSON.parse(opt.body)}catch{fail('GUARD_LOG_SCOPE');}
+   if(q?.parameters?.filters?.length===1){
+    const a=q.timeframe?.from,b=q.timeframe?.to,expected=p.telemetryQuery(a,b);
+    expected.parameters.filters=expected.parameters.filters.filter(x=>x.key!=='$metadata.type');
+    if(++guardReads>4||b>clock()+1000||b<clock()-30000||b-a>900000||!same(q,expected))fail('GUARD_LOG_SCOPE');
+    return fetcher(url,{...opt,headers:{...opt.headers,authorization:'Bearer '+c.ro}});
+   }
+  }
   if(obs.scope(url))return obs.read(url,opt);
   if(opt.method==='GET'&&opt.body===undefined&&(reads.has(url)||(newVersion&&url===cb+wu+'/versions/'+newVersion+'?include=modules')))return fetcher(url,opt);
   if(opt.method!=='POST'||typeof opt.body!=='string')fail('MUTATION_REFUSED');
   let b;try{b=JSON.parse(opt.body);}catch{fail('BODY');}
   if(url===cb+du+'/query'){
-   if(++readCalls>100||!Array.isArray(b.batch)||Object.keys(b).join()!=='batch'||b.batch.some(x=>!/^SELECT /.test(x.sql)||!Array.isArray(x.params)||x.params.some(v=>typeof v!=='string')||Object.keys(x).sort().join()!=='params,sql')||!fixed.includes(planKey(b.batch)))fail('SQL_SCOPE');
+   if(++readCalls>(guard?3:100)||!Array.isArray(b.batch)||Object.keys(b).join()!=='batch'||b.batch.some(x=>!/^SELECT /.test(x.sql)||!Array.isArray(x.params)||x.params.some(v=>typeof v!=='string')||Object.keys(x).sort().join()!=='params,sql')||!(guard?planKey(b.batch)===fixed[[0,1,0][readCalls-1]]:fixed.includes(planKey(b.batch))))fail('SQL_SCOPE');
    return fetcher(url,opt);
   }
   if(url!==cb+wu+'/versions?deploy=true'||uploads++!==0)fail('MUTATION_REFUSED');
   const exp=b.bindings?.find(x=>x.name==='T01_EXPIRES')?.text;
-  if(b.main_module!=='worker.mjs'||b.compatibility_date!=='2026-11-24'||!Array.isArray(b.modules)||b.modules.length!==1||b.modules[0]?.name!=='worker.mjs'||b.modules[0]?.content_type!=='application/javascript+module'||hash(Buffer.from(b.modules[0]?.content_base64??'','base64'))!==i.BUNDLE||artifact.bundleDigest!==i.BUNDLE||!/^\d{13}$/.test(exp??'')||Number(exp)<clock()+800000||Number(exp)>clock()+900000||!Array.isArray(b.bindings)||b.bindings.length!==7||Object.keys(b).sort().join()!=='annotations,bindings,compatibility_date,main_module,modules')fail('UPLOAD_SCOPE');
+  if(b.main_module!=='worker.mjs'||b.compatibility_date!=='2026-11-24'||!Array.isArray(b.modules)||b.modules.length!==1||b.modules[0]?.name!=='worker.mjs'||b.modules[0]?.content_type!=='application/javascript+module'||hash(Buffer.from(b.modules[0]?.content_base64??'','base64'))!==(guard?guardDigest:i.BUNDLE)||artifact.bundleDigest!==i.BUNDLE||!/^\d{13}$/.test(exp??'')||Number(exp)<clock()+800000||Number(exp)>clock()+900000||!Array.isArray(b.bindings)||b.bindings.length!==7||Object.keys(b).sort().join()!=='annotations,bindings,compatibility_date,main_module,modules')fail('UPLOAD_SCOPE');
   const keyNames=['T01_GATE','T01_AUTH','T01_AUDIT'],secrets=Object.fromEntries(keyNames.map(k=>[k,b.bindings.find(x=>x.name===k)?.text]));
   if(Object.values(secrets).some(x=>! /^[a-f0-9]{64}$/.test(x??''))||new Set(Object.values(secrets)).size!==3||!same(b.bindings,p.bindings(i.DB,secrets,Number(exp))))fail('UPLOAD_BINDINGS');
-  if(!same(b.annotations,{'workers/tag':'zs-t01-capacity-isolated-v1','workers/message':'T01 fictional capacity validation '+p.CANDIDATE}))fail('UPLOAD_TAG');
+  if(!same(b.annotations,{'workers/tag':'zs-t01-capacity-isolated-v1','workers/message':guard?'T01 diagnostic-only guard classification':'T01 fictional capacity validation '+p.CANDIDATE}))fail('UPLOAD_TAG');
   const r=await fetcher(url,opt);
   if(r?.ok===true&&r.redirected===false){const j=await r.clone().json();if(j.success===true&&uuid(j.result?.id)&&j.result.id!==i.V&&j.result.id!==prior.V)newVersion=j.result.id;}
   return r;
