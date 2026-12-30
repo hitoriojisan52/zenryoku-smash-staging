@@ -38,7 +38,7 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  await assert.rejects(runner.runIsolated({scope:{fixtureId:id,year:2027,isolated:true,noOutboundLine:true},pins,gate:env.T01_GATE,fixtures,proveTarget:async()=>({account:cfg.ACCOUNT,worker:NAME,workersDev:true}),getPlatformProxy:async()=>{throw Error('must not open proxy');},readFixed:async()=>{throw Error('must not read DB');},traceOf:async()=>{throw Error('must not read trace');}}),/T01_ISOLATED_TARGET/);
  assert.equal(load.invocationEvidence({event:{request:{headers:{'cf-ray':'0123456789abcdef'}}}},{ray:'0123456789abcdef',version:uuid,route:'tournament'}),null);
 
- let raceReads=0;const execute=async tamper=>runner.runIsolated({scope:{fixtureId:id,year:2027,isolated:true,noOutboundLine:true},pins,gate:env.T01_GATE,fixtures,
+ let raceReads=0;const execute=async tamper=>runner.runIsolated({traceSource:'cloudflare-workers-invocation-log',scope:{fixtureId:id,year:2027,isolated:true,noOutboundLine:true},pins,gate:env.T01_GATE,fixtures,
   proveTarget:async()=>({account:cfg.ACCOUNT,worker:NAME,database:NAME+'-d1',databaseId:uuid,revision,version:uuid,deployment:uuid,workersDev:false,previewUrls:false,routes:0,crons:0,outboundBindings:0,exclusive:true,quota:true,sampled:false,firstUse:true}),
   getPlatformProxy:async opts=>{assert.equal(opts.remoteBindings,true);assert.equal(opts.persist,false);return {env:{T01_TARGET:{fetch:async(url,opt)=>{dispatch++;const req=new Request(url,opt),r=await isolatedFetch(req,env,{clock:()=>now});traces.set(req.headers.get('x-zs-t01-trace'),{scriptName:NAME,scriptVersion:{id:uuid},outcome:'ok',cpuTimeMs:3,wallTimeMs:10,event:{request:{url,method:opt.method,headers:{'x-zs-t01-trace':req.headers.get('x-zs-t01-trace')}},response:{status:r.status}}});return r;}}},dispose:async()=>{disposed++;}};},
   readFixed:async plan=>{proofReads++;if(plan.some(x=>x.name==='racePart')){
@@ -52,7 +52,7 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
    }
    if(tamper==='receipt')sql.prepare("UPDATE app_entry_tournament_operations SET response_json=json_set(response_json,'$.version',999) WHERE tournament_id=?").run(id+'-race');
   }return Object.fromEntries(plan.map(({name,sql:q,params})=>[name,sql.prepare(q).all(...params)]));},
-  traceOf:async id=>traces.get(id)});
+  traceOf:async id=>tamper==='canary'?null:traces.get(id)});
  const result=await execute(null);assert.equal(raceReads,1);assert.equal(result.cases,21);assert.equal(disposed,1);assert.equal(dispatch,33);assert.ok(proofReads>2);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_tournament_operations WHERE tournament_id=?').get(id+'-race').n,1);
  for(const tamper of ['bytes','receipt']){
@@ -60,6 +60,9 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
   const start=dispatch,beforeProof=raceReads,beforeDispose=disposed;
   await assert.rejects(execute(tamper),/T01_PEAK_CONCURRENT_WITNESS/);assert.equal(dispatch-start,33);assert.equal(raceReads-beforeProof,1);assert.equal(disposed-beforeDispose,1);
  }
+ sql.close();sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(cfg.fixtureSql(id,revision));
+ const start=dispatch,prior=raceReads;
+ await assert.rejects(execute('canary'),/T01_ISOLATED_TELEMETRY_CANARY/);assert.equal(dispatch-start,1);assert.equal(raceReads,prior);assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_tournaments').get().n,0);
  console.log('PASS same-length actual file alteration and committed response alteration rejected; one bounded race read only');
  console.log('PASS isolated real BFF, fictional LIFF+roles+CSRF, 21 boundary/race actions; fake telemetry only, no network or real D1');
  sql.close();

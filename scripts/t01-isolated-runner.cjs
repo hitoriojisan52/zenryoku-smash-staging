@@ -69,8 +69,8 @@ function compareRace(before,after,{fixtureId,operations,statuses,winnerData},pla
  const winnerHashMatched=!!bytes&&bytes.length===512&&bytes.toString('base64')===actualParts[0].data&&hash(bytes)===contentHash&&actualParts[0].operation_id===file?.operation_id&&actualParts[0].part_no===0&&file?.content_hash===contentHash&&file?.size_bytes===512&&file?.version===1&&doc?.operationId===file?.operation_id&&doc?.contentHash===contentHash&&doc?.sizeBytes===512&&doc?.version===1&&manifestMatched;
  return {fixtureId,beforeVersion:before.tournaments.some(x=>x.tournament_id===fixtureId)?-1:0,afterVersion:t[0]?.version,tournamentCount:t.length,attachmentCount:versions.length,receiptCount:ops.length,inFlight:false,samePair:true,noResend:true,unrelatedUnchanged:stable(other(before))===stable(other(after)),receiptOperation:ops[0]?.operation_id,loserReceiptAbsent:!after.operations.some(r=>r.operation_id===loser),winnerHashMatched,winnerReceiptMatched,loserArchiveAbsent:archiveDocs.length===1&&guidance.length===1&&layouts.length===0&&versions.length===1&&after.parts.filter(r=>r.operation_id===versions[0].operation_id).length===versions[0].part_count,loserOperation:loser};
 }
-async function runIsolated({scope,pins,gate,getPlatformProxy,proveTarget,readFixed,traceOf,fixtures=load.fixture()}){
- if(!scope||!/^t01-fiction-[a-z0-9]{12}$/.test(scope.fixtureId)||scope.isolated!==true||scope.noOutboundLine!==true||pins?.origin!==load.ORIGIN||pins.worker!==load.NAME||!/^[a-f0-9]{40}$/.test(pins.revision??'')||![pins.database,pins.deployment,pins.version].every(v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v))||!(/^[a-f0-9]{64}$/.test(gate??''))||[getPlatformProxy,proveTarget,readFixed,traceOf].some(x=>typeof x!=='function'))fail('SCOPE');
+async function runIsolated({scope,pins,gate,getPlatformProxy,proveTarget,readFixed,traceOf,fixtures=load.fixture(),traceSource='cloudflare-real-time-invocation'}){
+ if(!['cloudflare-real-time-invocation','cloudflare-workers-invocation-log'].includes(traceSource)||!scope||!/^t01-fiction-[a-z0-9]{12}$/.test(scope.fixtureId)||scope.isolated!==true||scope.noOutboundLine!==true||pins?.origin!==load.ORIGIN||pins.worker!==load.NAME||!/^[a-f0-9]{40}$/.test(pins.revision??'')||![pins.database,pins.deployment,pins.version].every(v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v))||!(/^[a-f0-9]{64}$/.test(gate??''))||[getPlatformProxy,proveTarget,readFixed,traceOf].some(x=>typeof x!=='function'))fail('SCOPE');
  const expected=cfg.workerConfig(pins.database),id=scope.fixtureId,plan=load.peakPlan({...scope,pins},fixtures);
  const check=async()=>{
   const p=await bounded(()=>proveTarget(pins));
@@ -97,7 +97,8 @@ async function runIsolated({scope,pins,gate,getPlatformProxy,proveTarget,readFix
     if(response.headers.get('x-zs-t01-trace')!==traceId||response.status<200||response.status>=300&&response.status<400)fail('RESPONSE');
     const j=await bounded(()=>readBody(response));
     if(!peak&&response.status!==200)fail('SETUP');
-    return {status:response.status,data:j.data,code:j.error,ray:traceId,...(peak?{trace:await bounded(()=>traceOf(traceId))}:{cookies:response.headers.getSetCookie()})};
+    if(calls===1&&traceSource==='cloudflare-workers-invocation-log'){const t=await bounded(()=>traceOf(traceId),75000);if(t?.scriptName!==load.NAME||t.scriptVersion?.id!==pins.version||t.outcome!=='ok'||t.event?.request?.url!==load.ORIGIN+path||t.event?.request?.method!==method||t.event?.request?.headers?.['x-zs-t01-trace']!==traceId||t.event?.response?.status!==200||!Number.isFinite(t.cpuTimeMs)||t.cpuTimeMs<0||t.cpuTimeMs>=8||!Number.isFinite(t.wallTimeMs)||t.wallTimeMs>15000||t.wallTimeMs<0)fail('TELEMETRY_CANARY');}
+    return {status:response.status,data:j.data,code:j.error,ray:traceId,...(peak?{trace:await bounded(()=>traceOf(traceId),traceSource==='cloudflare-workers-invocation-log'?75000:15000)}:{cookies:response.headers.getSetCookie()})};
    }catch(e){stopped=true;throw e;}finally{inflight--;}
   };
   const getCookie=(r,n)=>{const v=r.cookies?.find(v=>v.startsWith(n+'='));if(!v)fail('COOKIE');return v.split(';')[0];};
@@ -121,7 +122,7 @@ async function runIsolated({scope,pins,gate,getPlatformProxy,proveTarget,readFix
   const splitProof={tournamentId:splitId,fictional:true,splitCount:2,originalVersion:original.version,registrationVersion:1,originalHash:original.contentHash,snapshotHash:await entrySnapshotHash(snap)};
   if(snap.applications?.length!==2)fail('SPLIT');
   last=await take();if(last.tournaments.length!==1||last.tournaments[0].tournament_id!==splitId)fail('SEED');
-  const result=await load.runPeak({scope,pins,fixtures,splitProof,
+  const result=await load.runPeak({scope,pins,fixtures,splitProof,traceSource,
     verifyIsolation:async()=>{await check();return {verified:true,origin:pins.origin,version:pins.version,deployment:pins.deployment,noOutboundLine:true,newFixtureIds:true,quota:true,memberSessionVerified:true,adminSessionVerified:true,publicationIsolated:true};},
     invoke:async a=>({...await request('tournament-entry/'+a.route,a.body,auth[a.role],true),verifiedRole:a.role}),
     readback:async(a,data)=>{const next=await take(),ok=data?receipt(next,a,data):stable(last)===stable(next);last=next;return ok;},

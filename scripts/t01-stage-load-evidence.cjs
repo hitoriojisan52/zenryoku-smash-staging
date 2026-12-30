@@ -100,7 +100,7 @@ function validateCase(x,pins,hashes,seen){
  seen.add(canonicalRay(x.ray));return true;
 }
 function verifyPeakEvidence(e,pins,f=fixture()){
- if(!e||!pins||pins.origin!==ORIGIN||pins.worker!==NAME||e.origin!==ORIGIN||e.worker!==NAME||e.revision!==pins.revision||!/^[0-9a-f]{40}$/.test(pins.revision??'')||e.deployment!==pins.deployment||e.version!==pins.version||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.deployment??'')||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.version??'')||e.provider!=='cloudflare-real-time-invocation'||e.sampled!==false||e.noLine!==true||e.noProduction!==true||e.noRealPersonalData!==true||e.preservation!==true||e.quotaBefore!==true||e.quotaAfter!==true||e.concurrentDistinctOps!==true||e.concurrentSameVersion!==true||e.raceSingleCommit!==true||!Array.isArray(e.cases)||e.cases.length!==CASES.length)fail('SCOPE');
+ if(!e||!pins||pins.origin!==ORIGIN||pins.worker!==NAME||e.origin!==ORIGIN||e.worker!==NAME||e.revision!==pins.revision||!/^[0-9a-f]{40}$/.test(pins.revision??'')||e.deployment!==pins.deployment||e.version!==pins.version||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.deployment??'')||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.version??'')||!['cloudflare-real-time-invocation','cloudflare-workers-invocation-log'].includes(e.provider)||e.sampled!==false||e.noLine!==true||e.noProduction!==true||e.noRealPersonalData!==true||e.preservation!==true||e.quotaBefore!==true||e.quotaAfter!==true||e.concurrentDistinctOps!==true||e.concurrentSameVersion!==true||e.raceSingleCommit!==true||!Array.isArray(e.cases)||e.cases.length!==CASES.length)fail('SCOPE');
  const seen=new Set(),hashes=expectedHashes(f);let max=0;
  for(const [name] of CASES){const rows=e.cases.filter(x=>x.name===name);if(rows.length!==1)fail('CASE');validateCase(rows[0],pins,hashes,seen);max=Math.max(max,rows[0].cpuTimeMs);}
  return {cases:seen.size,maxCpuMs:max,realWorkerEvidence:true,retryAllowed:false};
@@ -119,8 +119,8 @@ function classifyRace({fixtureId,operations,statuses,proof}){
 // approval must independently prove isolation and existing authenticated
 // admin/member sessions. Session role is corroborated by transport, not a
 // caller-provided request header or new authorization bypass.
-async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,readback,raceReadback,fixtures=fixture()}){
- if(!pinsValid(pins)||typeof invoke!=='function'||typeof verifyIsolation!=='function'||typeof finish!=='function'||typeof readback!=='function'||typeof raceReadback!=='function'||scope?.isolated!==true||scope?.noOutboundLine!==true)fail('TRANSPORT');
+async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,readback,raceReadback,fixtures=fixture(),traceSource='cloudflare-real-time-invocation'}){
+ if(!['cloudflare-real-time-invocation','cloudflare-workers-invocation-log'].includes(traceSource)||!pinsValid(pins)||typeof invoke!=='function'||typeof verifyIsolation!=='function'||typeof finish!=='function'||typeof readback!=='function'||typeof raceReadback!=='function'||scope?.isolated!==true||scope?.noOutboundLine!==true)fail('TRANSPORT');
  const p=peakPlan({...scope,pins},fixtures),start=await verifyIsolation(pins,p.fixtureId);
  if(start?.verified!==true||start.origin!==ORIGIN||start.version!==pins.version||start.deployment!==pins.deployment||start.noOutboundLine!==true||start.newFixtureIds!==true||start.quota!==true||start.memberSessionVerified!==true||start.adminSessionVerified!==true||start.publicationIsolated!==true)fail('PREFLIGHT');
  const cases=[],seen=new Set(),hashes=expectedHashes(fixtures);
@@ -166,7 +166,7 @@ async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,read
  cases.push(...raceEvidence);
  const end=await finish(pins,p.fixtureId);
  if(end?.verified!==true||end.origin!==ORIGIN||end.version!==pins.version||end.deployment!==pins.deployment||end.noOutboundLine!==true||end.preservation!==true||end.quota!==true||end.sampled!==false)fail('POSTCHECK');
- return verifyPeakEvidence({...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,raceSingleCommit:true,cases},pins,fixtures);
+ return verifyPeakEvidence({...pins,provider:traceSource,sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,raceSingleCommit:true,cases},pins,fixtures);
 }
 // Convert an independently captured, single live tail invocation to an
 // allowlisted evidence object. Do not store/display the request headers,

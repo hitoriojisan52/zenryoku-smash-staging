@@ -56,3 +56,9 @@
 - 固定HEAD `47c85053e05cca93c28e8c11e2e68ca405378f9a` CI7/7（52751524221等）。PO承認1回の統合独立評価は P0=0/P1=0/P2=1。503先/後の両順序は追加読取0/再送0を確認、架空LIFF・役割・CSRF・21ケース合格。実provider・実CPUは未検証。
 - P2: 正常競合時、勝者のメタデータと片数だけでは、実バイトを同じ長さで変えた場合・大会操作記録応答を改変した場合に誤合格となることを実BFF/架空SQLiteで再現。正常200/409の両応答確定後に限り、既存1回の固定snapshotに512Bの専用競合fixtureファイル片を追加。正規Base64・実SHA256・サイズ・版・operation・資料receipt・成功応答の公開manifestおよび大会receipt全文を照合する。敗者のreceipt/資料/片が存在しないこと、他fixture不変も維持。503時・結果不明・trace欠測等の自動読取/再送なしを維持。
 - 改ざん2パターンの架空SQLite試験を追加。通常のsnapshotは引き続き資料本文を取得しないため、負荷や個人情報取得範囲を広げない。実環境操作は禁止のまま。最終差分の独立レビューは別承認が必要。
+
+## 22:03 JST 専用隔離資源の条件付き実測承認
+- 760257beの限定独立評価 P0/P1/P2=0/0/0、CI7/7、改ざん2件拒否の独立架空試験合格。#731 comment 8221637313。
+- PO承認: 隔離実行経路の実装・CI・独立評価1回・条件付き新規専用環境作成と単回実測。通常アプリのmain統合・共有stage配備・本番・LINEは範囲外。
+- Cloudflareの公式Runtime limits/Workers Logs/Observability APIを再照合。通常wrangler tailの公開型定義にはCPU/versionが保証されない。新規隔離Workerだけで無料Workers Logsによる実invocation証跡を採用する候補（起動前にplan=free・sampling=1・無料余力・専用非公開を確認。既存Worker設定は全て維持。無料枠で最大7日保持されるのは架空セッションのprovider invocation metadataのみ、rawログをGitHubに保存しない）。公式: https://developers.cloudflare.com/workers/observability/logs/workers-logs/ ; https://developers.cloudflare.com/api/observability/usage-limit/methods/get/ ; https://developers.cloudflare.com/observability/pricing/ ; https://developers.cloudflare.com/api/observability/telemetry/methods/query/ 。
+- ログ反映15～60秒の公式値に合わせ、provider証拠取得の待ち時間だけ75秒に拡張。HTTP/CPU/wallの既存上限は変更しない。最初の既存auth/challenge応答で実traceのCPU/version/path/status/correlationを確認し、欠測なら次の認証・seed・負荷を送らない。全21件でも同一厳密判定、ログ照合の待機中は追加操作しない。候補の実行口は通常アプリと分離する。
