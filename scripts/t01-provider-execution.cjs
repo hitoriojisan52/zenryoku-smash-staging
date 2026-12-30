@@ -70,9 +70,10 @@ function extractTrace(x,trace,version){
 }
 module.exports={CANDIDATE,REPO,REPO_ID,OWNER,ISSUE,ACCOUNT,NAME,DBNAME,ORIGIN,WORKFLOW,fixtureId,compileFixture,buildArtifact,authorize,permitText,verifyPermit,inventory,workerBody,verifyWorker,verifyDb,bindings,verifyVersion,verifyDeployment,telemetryQuery,extractTrace,maxBudget};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,wait=sleep,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},diagnosticPermit}){
- const diagnosis=typeof diagnosticPermit==='function';
- const step=(name)=>{if(diagnosis)emit({phase:'DIAGNOSTIC_STEP',name});};
+async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,wait=sleep,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},diagnosticPermit,recoveryPermit}){
+ const diagnosis=typeof diagnosticPermit==='function',recovery=typeof recoveryPermit==='function';
+ if(diagnosis&&recovery)fail('SCOPE');
+ const step=(name)=>{if(diagnosis||recovery)emit({phase:'DIAGNOSTIC_STEP',name});};
  step('FIXED_INPUT');
  if(!c||!sha(c.main)||!num(c.permit)||!num(c.runId)||!token(c.cf)||!token(c.gh)||typeof proveCurrent!=='function'||typeof quota!=='function'||typeof workerQuota!=='function'||typeof proxyFactory!=='function'||typeof runner?.runIsolated!=='function'||artifact?.revision!==CANDIDATE||artifact.bundleDigest!==hash(artifact.source??'')||zlib.gzipSync(artifact.source).length>=3*1024*1024)fail('SCOPE');
  step('FIXTURE');
@@ -102,7 +103,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  };
 
  const checkedMain=async()=>{if(await proveCurrent(c.main)!==true||(await gh('git/ref/heads/main'))?.object?.sha!==c.main)fail('MAIN_MOVED');};
- const permitCheck=async()=>{await checkedMain();if(diagnosis){await diagnosticPermit({gh,now:clock()});return;}const run=await gh('actions/runs/'+c.runId),prior=await gh('actions/workflows/t01-isolated-provider-once.yml/runs?event=workflow_dispatch&head_sha='+c.main+'&per_page=100');verifyPermit(c,await gh('issues/comments/'+c.permit),run,prior,clock());};
+ const permitCheck=async()=>{await checkedMain();if(diagnosis||recovery){await (diagnosis?diagnosticPermit:recoveryPermit)({gh,now:clock()});return;}const run=await gh('actions/runs/'+c.runId),prior=await gh('actions/workflows/t01-isolated-provider-once.yml/runs?event=workflow_dispatch&head_sha='+c.main+'&per_page=100');verifyPermit(c,await gh('issues/comments/'+c.permit),run,prior,clock());};
  step('OWNER_PERMIT');await permitCheck();
  // Single page is sufficient only with the complete inventory proof.
  const list=async(p,kind)=>{const b=await cf(p+'?page=1&per_page=100'),i=b.result_info;if(!i||i.page!==1||i.per_page!==100||i.count!==b.result?.length||i.total_count!==b.result.length)fail('PAGINATION');return inventory(b.result,kind==='worker'?'id':'uuid',kind==='worker'?id32:uuid);};
@@ -110,14 +111,14 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
   const now=clock(),day=new Date(now).toISOString().slice(0,10);
   step('D1_QUOTA');const d=await quota({account:ACCOUNT,token:c.cf,fetcher,now});
   step('WORKER_QUOTA');const w=await workerQuota({account:ACCOUNT,token:c.cf,fetcher,now});
-  if(diagnosis)emit({phase:'WORKER_QUOTA_STATE',state:['CONFIG','NO_DATA','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','UNKNOWN','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','MEASURED_ESTIMATE'].includes(w?.state)?w.state:'UNKNOWN'});
-  if(diagnosis&&w?.state!=='MEASURED_ESTIMATE')fail('WORKER_QUOTA_UNPROVEN');
+  if(diagnosis||recovery)emit({phase:'WORKER_QUOTA_STATE',state:['CONFIG','NO_DATA','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','UNKNOWN','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','MEASURED_ESTIMATE'].includes(w?.state)?w.state:'UNKNOWN'});
+  if((diagnosis||recovery)&&w?.state!=='MEASURED_ESTIMATE')fail('WORKER_QUOTA_UNPROVEN');
   step('FREE_LOG_PLAN');const o=await data('/observability/usage/limit');
   step('QUOTA_PLAN_CONTRACT');
   const d1Ok=d?.withinReserve===true&&d.day===day&&Number.isSafeInteger(d.rowsRead)&&d.rowsRead>=0&&Number.isSafeInteger(d.rowsWritten)&&d.rowsWritten>=0&&d.rowsRead+maxBudget.reads<3500000&&d.rowsWritten+maxBudget.writes<70000;
   const workerOk=w?.state==='MEASURED_ESTIMATE'&&Number.isSafeInteger(w.requests)&&w.requests>=0&&w.requests+maxBudget.worker<70000;
   const logPlanOk=o?.plan==='free'&&o.status==='normal'&&o.sample_rate===1&&['events','bytes'].includes(o.limit?.unit)&&Number.isSafeInteger(o.limit.daily)&&o.limit.daily>=(o.limit.unit==='bytes'?maxBudget.logBytes:100);
-  if(diagnosis)emit({phase:'QUOTA_CONTRACT',d1Ok,workerOk,logPlanOk});
+  if(diagnosis||recovery)emit({phase:'QUOTA_CONTRACT',d1Ok,workerOk,logPlanOk});
   if(!d1Ok||!workerOk||!logPlanOk)fail('QUOTA_OR_PLAN');
   // Usage per dataset/service is count and eventSize. Do not expose names.
   step('LOG_USAGE');const usage=await data('/workers/observability/usage?from='+encodeURIComponent(day+'T00:00:00.000Z')+'&to='+encodeURIComponent(new Date(clock()).toISOString()));
@@ -135,9 +136,9 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  step('D1_INVENTORY');const dbs=await list('/d1/database','db');
  step('DEDICATED_ABSENCE');
  const workerExists=workers.some(x=>x.name===NAME),dbExists=dbs.some(x=>x.name===DBNAME);
- if(diagnosis)emit({phase:'INVENTORY_CONTRACT',workerExists,dbExists,workerCount:workers.length,databaseCount:dbs.length});
+ if(diagnosis||recovery)emit({phase:'INVENTORY_CONTRACT',workerExists,dbExists,workerCount:workers.length,databaseCount:dbs.length});
  if(workers.length>=100||dbs.length>=10||workerExists||dbExists)fail('RESOURCE_EXISTS_OR_CAP');
- if(diagnosis)emit({phase:'DEDICATED_ABSENT',workerCount:workers.length,databaseCount:dbs.length});
+ if(diagnosis||recovery)emit({phase:'DEDICATED_ABSENT',workerCount:workers.length,databaseCount:dbs.length});
  step('TELEMETRY_DRY');const traceNow=clock(),noLogs=await data('/workers/observability/telemetry/query','POST',telemetryQuery(traceNow-60000,traceNow));
  if(noLogs?.run?.accountId!==ACCOUNT||noLogs.run.dry!==true||noLogs.run.status!=='COMPLETED'||noLogs.events?.count!==0||!Array.isArray(noLogs.events.events)||noLogs.events.events.length!==0)fail('TELEMETRY_PREFLIGHT');
  step('OWNER_RECHECK');await permitCheck();step('ZONE_ROUTE_PROOF');await routeProof();
