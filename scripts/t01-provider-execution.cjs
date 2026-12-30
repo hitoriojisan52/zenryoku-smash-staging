@@ -83,7 +83,7 @@ function extractTrace(x,trace,version){
 }
 module.exports={CANDIDATE,REPO,REPO_ID,OWNER,ISSUE,ACCOUNT,NAME,DBNAME,ORIGIN,WORKFLOW,fixtureId,compileFixture,buildArtifact,authorize,permitText,verifyPermit,inventory,workerBody,verifyWorker,verifyDb,bindings,verifyVersion,verifyDeployment,verifyResumedDeployment,verifyFixedDeploymentHistory,telemetryQuery,extractTrace,maxBudget};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,wait=sleep,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},diagnosticPermit,recoveryPermit,resumeExisting,guardDiagnostic}){
+async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,wait=sleep,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},diagnosticPermit,recoveryPermit,resumeExisting,guardDiagnostic,versionCanary}){
  const diagnosis=typeof diagnosticPermit==='function',recovery=typeof recoveryPermit==='function';
  if(diagnosis&&recovery)fail('SCOPE');
  const existing=resumeExisting!==undefined;
@@ -94,9 +94,10 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  const post403=existing&&resumeExisting.version!==first.V;
  const third=post403&&resumeExisting.version!==previous.V;
  const old=third?require('./t01-third-guard-proof.cjs'):post403?previous:first;
- const diagSource=third?fs.readFileSync(path.join(__dirname,'t01-isolated-guard-diagnostic.mjs'),'utf8'):null;
+ const guardOnly=third&&guardDiagnostic!==undefined,skew=third&&versionCanary!==undefined;
+ const diagSource=guardOnly?fs.readFileSync(path.join(__dirname,'t01-isolated-guard-diagnostic.mjs'),'utf8'):null;
  const DIAG_HASH='8d6c3a226c00a46b6bbaa6108e723b1a1b6d9398356cdcf4dd31c4a8dc5295e4';
- if(third&&(typeof guardDiagnostic?.probe!=='function'||hash(diagSource)!==DIAG_HASH)||!third&&guardDiagnostic!==undefined)fail('GUARD_DIAG_SCOPE');
+ if(third&&guardOnly===skew||guardOnly&&(typeof guardDiagnostic?.probe!=='function'||hash(diagSource)!==DIAG_HASH)||skew&&typeof versionCanary?.open!=='function'||!third&&(guardDiagnostic!==undefined||versionCanary!==undefined))fail('GUARD_DIAG_SCOPE');
  if(existing&&(!recovery||diagnosis||sorted(resumeExisting)!==sorted({workerId:old.W,databaseId:old.DB,version:old.V,deployment:old.DEP,bundleDigest:old.BUNDLE})||artifact?.bundleDigest!==old.BUNDLE))fail('RESUME_SCOPE');
  const step=(name)=>{if(diagnosis||recovery)emit({phase:'DIAGNOSTIC_STEP',name});};
  step('FIXED_INPUT');
@@ -104,7 +105,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  step('FIXTURE');
  const cfg=require(path.join(root,'scripts/t01-isolated-fixture.cjs')),local=compileFixture(cfg);
  if(sorted(local)!==sorted(artifact.fixture)||cfg.ACCOUNT!==ACCOUNT||cfg.TARGET!==NAME)fail('ARTIFACT');
- let reads=0,writes=0,traceReads=0,phase='PRECHECK',workerId,databaseId,version,deployment,logStart,expires;
+ let reads=0,writes=0,traceReads=0,canaryTraceReads=0,phase='PRECHECK',workerId,databaseId,version,deployment,logStart,expires;
  const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT,ghBase='https://api.github.com/repos/'+REPO+'/';
  async function request(url,method,secret,body,limit=4*1024*1024){
   let r,b;try{
@@ -190,8 +191,8 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
   if(post403){
    observed=await quotaGate();
    const t=await data('/workers/observability/telemetry/query','POST',old.window);
-   if(clock()<old.window.timeframe.to||(third?old.rejectedInvocation(t):old.emptyTelemetry(t))!==true)fail('POST403_TELEMETRY');
-   emit(third?{phase:'OLD_GUARD_REJECTION_PROVEN',count:1,status:403,expired:true}:{phase:'POST403_NO_TARGET_INVOCATION',count:0,expired:true});
+   if(clock()<old.window.timeframe.to||(skew?old.rejectedStaleInvocation(t):third?old.rejectedInvocation(t):old.emptyTelemetry(t))!==true)fail('POST403_TELEMETRY');
+   emit(skew?{phase:'OLD_STALE_VERSION_REJECTION_PROVEN',count:1,status:403,expired:true,actualVersion:old.history[1].version}:third?{phase:'OLD_GUARD_REJECTION_PROVEN',count:1,status:403,expired:true}:{phase:'POST403_NO_TARGET_INVOCATION',count:0,expired:true});
   }
  }else{
   await fresh();phase='CREATE_WORKER';emit({phase,attempt:1});
@@ -237,7 +238,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
   await permitCheck();observed=await quotaGate();
  }else if(!Array.isArray(vs.result)||vs.result.length||vs.result_info?.total_count!==0)fail('VERSION_EXISTS');
  const secrets=Object.fromEntries(['T01_GATE','T01_AUTH','T01_AUDIT'].map(k=>[k,crypto.randomBytes(32).toString('hex')]));
- expires=clock()+890000;const uploadSource=third?diagSource:artifact.source,uploadDigest=hash(uploadSource),bind=bindings(databaseId,secrets,expires),body={main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':TAG,'workers/message':third?'T01 diagnostic-only guard classification':'T01 fictional capacity validation '+CANDIDATE},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(uploadSource).toString('base64')}],bindings:bind};
+ expires=clock()+890000;const uploadSource=guardOnly?diagSource:artifact.source,uploadDigest=hash(uploadSource),bind=bindings(databaseId,secrets,expires),body={main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':TAG,'workers/message':guardOnly?'T01 diagnostic-only guard classification':'T01 fictional capacity validation '+CANDIDATE},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(uploadSource).toString('base64')}],bindings:bind};
  phase='VERSION_UPLOAD';emit({phase,attempt:1,bundleDigest:uploadDigest,workerId,databaseId});
  const v=await data(versionUrl+'?deploy=true','POST',body,8*1024*1024);version=v?.id;if(!uuid(version)||existing&&version===old.V)fail('VERSION_ACK');
  emit({phase:'VERSION_ACK',version});
@@ -264,7 +265,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
   }
   fail('TELEMETRY_MISSING_NO_RETRY');
  };
- if(third){
+ if(guardOnly){
   await proveTarget(pins);
   phase='GUARD_DIAGNOSTIC_ONLY';emit({phase,attempt:1,oldAppRequestResend:false});
   const started=clock();
@@ -281,10 +282,26 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
   await proveTarget(pins);emit({phase:'GUARD_DIAGNOSTIC_COMPLETE',code:result.code,dispatches:1,emptyTables:19,rowsReadRest:reads,rowsWrittenRest:writes,version,deployment,noBusinessCall:true,retryAllowed:false});
   return result;
  }
- await proveTarget(pins);phase='SINGLE_RUN';logStart=clock()-1000;emit({phase,attempt:1,fixtureId});
+ let retained=null,handed=false;
+ if(skew){
+  await proveTarget(pins);phase='VERSION_CANARY';emit({phase,version});
+  const canaryLogs=async(start)=>{
+   if(clock()>=expires-5000||++canaryTraceReads>16||start>clock()||clock()-start>120000)fail('CANARY_LOG_WINDOW');
+   return data('/workers/observability/telemetry/query','POST',telemetryQuery(start,clock()+1));
+  };
+  retained=await versionCanary.open({pins,oldVersions:old.history.map(h=>h.version),proxyFactory,proveTarget:()=>proveTarget(pins),canaryLogs,clock,expires,wait,emit});
+  if(!retained||typeof retained.dispose!=='function'||typeof retained.env?.T01_TARGET?.fetch!=='function')fail('CANARY_PROXY');
+  emit({phase:'VERSION_CANARY_PROVEN',version,appDispatches:0,canaryTelemetryQueries:canaryTraceReads});
+ }
+ try{await proveTarget(pins);}catch(e){if(retained)await retained.dispose();throw e;}phase='SINGLE_RUN';logStart=clock()-(skew?0:1000);emit({phase,attempt:1,fixtureId});
  let refresh;
  const guardedProxy=async options=>{
-  const p=await proxyFactory(options),target=p?.env?.T01_TARGET;if(typeof target?.fetch!=='function'||typeof p?.dispose!=='function')fail('PRIVATE_TRANSPORT');
+  let p;
+  if(skew){
+   if(handed||!retained||options.persist!==false||options.remoteBindings!==true||sorted(JSON.parse(fs.readFileSync(options.configPath,'utf8')))!==sorted(cfg.privateProxyConfig()))fail('CANARY_HANDOFF');
+   handed=true;p=retained;
+  }else p=await proxyFactory(options);
+  const target=p?.env?.T01_TARGET;if(typeof target?.fetch!=='function'||typeof p?.dispose!=='function')fail('PRIVATE_TRANSPORT');
   return {env:{T01_TARGET:{fetch:async (...args)=>{
    if(clock()>=expires-1000)fail('WINDOW_EXPIRED');
    // Metadata/quota refreshed before dispatch (never following an unknown response).
@@ -295,9 +312,9 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
    return target.fetch(...args);
   }}},dispose:()=>p.dispose()};
  };
- const result=await runner.runIsolated({scope:{fixtureId,year:2027,isolated:true,noOutboundLine:true},pins,gate:secrets.T01_GATE,getPlatformProxy:guardedProxy,proveTarget,readFixed,traceOf,traceSource:'cloudflare-workers-invocation-log'});
+ let result;try{result=await runner.runIsolated({scope:{fixtureId,year:2027,isolated:true,noOutboundLine:true},pins,gate:secrets.T01_GATE,getPlatformProxy:guardedProxy,proveTarget,readFixed,traceOf,traceSource:'cloudflare-workers-invocation-log'});}finally{if(retained&&!handed)await retained.dispose();}
  if(result?.realWorkerEvidence!==true||result.cases!==21||result.maxCpuMs>=8){emit({phase:'STOP_NO_RETRY',result:result?.classification??'UNPROVEN'});fail('PEAK_NO_RETRY');}
- emit({phase:'PASS',cases:result.cases,maxCpuMs:result.maxCpuMs,workerId,databaseId,version,deployment,rowsReadRest:reads,rowsWrittenRest:writes,telemetryQueries:traceReads,retryAllowed:false});
+ emit({phase:'PASS',cases:result.cases,maxCpuMs:result.maxCpuMs,workerId,databaseId,version,deployment,rowsReadRest:reads,rowsWrittenRest:writes,telemetryQueries:traceReads,...(skew?{canaryTelemetryQueries:canaryTraceReads,totalTelemetryQueries:traceReads+canaryTraceReads}:{}),retryAllowed:false});
  return result;
 }
 module.exports.runProvider=runProvider;
