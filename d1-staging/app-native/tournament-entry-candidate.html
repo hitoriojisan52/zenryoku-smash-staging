@@ -116,12 +116,18 @@ function lock(){document.querySelectorAll('[data-write]').forEach(b=>b.disabled=
 function rememberPending(v){sessionStorage.setItem(key(),JSON.stringify(v));pending=v;}
 function clearPending(){sessionStorage.removeItem(key());pending=null;transferContinuation=null;}
 function uploadProgress(p){note('資料の保存準備中… '+(p.phase==='verify'?'整合性確認 '+p.verifiedChunks+'/'+p.totalChunks:p.phase==='seal'?'資料確認 '+p.sealedFiles+'/'+p.totalFiles+'件':'転送 '+p.uploadedChunks+'/'+p.totalChunks)+'（確認済み '+p.sealedFiles+'/'+p.totalFiles+'件）','processing');}
+function abandonPreparation(){
+ if(busy||!['upload','cancel'].includes(pending?.phase))return;
+ // The final business call is never made while these persisted phases exist.
+ // This does not claim server cleanup and never reuses the upload ID.
+ clearPending();note('保存準備を端末から破棄しました。大会・資料の確定は行っていません。サーバー側の一時資料削除は未確認です。','warning');lock();
+}
 function lookup(){
  if(pending?.phase==='cancel'){
   note('⚠️ 資料の保存準備の中止結果を照会してください。大会・資料の確定は実行していません。');
   msg.append(btn('結果照会',async()=>{if(busy||pending?.phase!=='cancel')return;busy=true;lock();try{
    const id=pending.operationId,r=await call('upload-status',{uploadId:id});if(r?.uploadId!==id||r.state!=='expired')throw Error('TRANSFER_STATUS_REQUIRED');clearPending();note('資料の保存準備を中止しました。大会・資料の変更は行っていません。');
-  }catch{lookup()}finally{busy=false;lock()}}));return;
+  }catch{lookup()}finally{busy=false;lock()}}));msg.append(btn('端末の準備だけ破棄',abandonPreparation));return;
  }
  if(pending?.phase==='upload'){
   note('⚠️ 資料の転送結果を確認してください。大会・資料の登録はまだ実行していません。');
@@ -134,6 +140,7 @@ function lookup(){
   msg.append(btn('保存準備を中止',async()=>{if(busy||pending?.phase!=='upload')return;busy=true;lock();try{
    const id=pending.operationId;rememberPending({...pending,phase:'cancel'});const r=await call('upload-cancel',{uploadId:id});if(r?.uploadId!==id||r.state!=='expired')throw Error('TRANSFER_STATUS_REQUIRED');clearPending();note('資料の保存準備を中止しました。大会・資料の変更は行っていません。');
   }catch(e){note('⚠️ 保存準備の中止結果を確認できませんでした。大会・資料の確定は行っていません。','error');lookup()}finally{busy=false;lock()}}));
+  msg.append(btn('端末の準備だけ破棄',abandonPreparation));
   return;
  }
  note('⚠️ 保存結果不明。再送せず結果照会してください。');msg.append(btn('結果照会',async()=>{try{const r=await call('lookup',{operationId:pending.operationId,kind:pending.kind});if(!r.found){lookup();return}clearPending();await reload();note('✅ 保存済みを確認しました。','ok');lock()}catch{lookup()}}))
@@ -168,6 +175,7 @@ async function mutate(route,kind,body,after){
   await call(route,prepared.body);saved=true;clearPending();await (after?after():reload());note('✅ 保存しました。','ok')
  }catch(err){
   if(saved){note('⚠️ 保存済みですが、再読み込みに失敗しました。','error')}
+  else if(pending?.phase==='upload'&&err.code==='TRANSFER_BEGIN_REJECTED'){const cause=err.cause;clearPending();note('❌ '+(errors[cause?.detail]??errors[cause?.code]??'保存準備を開始できませんでした。'),'error')}
   else if(pending?.phase==='upload'||pending&&(!err.code||['TRANSFER_STATUS_REQUIRED','result_unknown','unavailable','unauthorized','forbidden_csrf'].includes(err.code))){lookup()}
   else{if(pending)clearPending();note('❌ '+(errors[err.detail]??errors[err.code]??'処理できませんでした。'),'error')}
  }finally{busy=false;lock()}

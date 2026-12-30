@@ -55,7 +55,12 @@ async function prepareUpload({uploadId,tournamentId,expectedVersion,purpose,file
  async function mutate(call,phase,route,body,accept){
   uncertain=phase;
   try{const r=await call(route,body);accept(r);uncertain=null;return r;}
-  catch(e){throw error('TRANSFER_STATUS_REQUIRED',e);}
+  catch(e){
+   // The exact initial invalid-input response is before any new set write.
+   // Other replies (including auth loss after commit) remain uncertain.
+   if(phase==='begin'&&e?.httpStatus===400&&e.code==='invalid_input'){uncertain=null;finished=true;throw error('TRANSFER_BEGIN_REJECTED',e);}
+   throw error('TRANSFER_STATUS_REQUIRED',e);
+  }
  }
  async function lock(fn){check(!busy,'TRANSFER_BUSY');busy=true;try{return await fn();}finally{busy=false}}
  async function upload(call,{signal,onProgress}={}){

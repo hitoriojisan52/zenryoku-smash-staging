@@ -56,6 +56,11 @@ function mock({fault,mutate}={}){
   const before=server.calls.length;await plan.reconcile(server.call);assert.deepEqual(server.calls.slice(before),['upload-status']);
   await plan.upload(server.call);await plan.finalize(server.finish);
  }
+ const rejected=await make([file(PDF)]);let rejectedCalls=0;
+ const refusal=async()=>{rejectedCalls++;throw Object.assign(Error('invalid_input'),{code:'invalid_input',httpStatus:400});};
+ await assert.rejects(rejected.upload(refusal),{code:'TRANSFER_BEGIN_REJECTED'});
+ await assert.rejects(rejected.upload(refusal),{code:'TRANSFER_STATUS_REQUIRED'});assert.equal(rejectedCalls,1);
+ const authLost=await make([file(PDF)]);await assert.rejects(authLost.upload(async()=>{throw Object.assign(Error('forbidden'),{code:'forbidden',httpStatus:403})}),{code:'TRANSFER_STATUS_REQUIRED'});
  const lost=await make([file(PDF)]),none=mock({fault:{before:'upload-chunk'}});
  await assert.rejects(lost.upload(none.call),{code:'TRANSFER_STATUS_REQUIRED'});
  await assert.rejects(lost.reconcile(none.call),{code:'TRANSFER_STATUS_REQUIRED'});
