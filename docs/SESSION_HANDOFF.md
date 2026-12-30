@@ -1,8 +1,8 @@
 # 全力☆スマッシュ — 開発継続・現行仕様保護（SESSION_HANDOFF）
 
 ## 最新 Q29-S01-A01（2026/12/30）
-- [ACTIVE_TASK](ACTIVE_TASK.md)と[#1261設計・証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261#issuecomment-8190984204)を優先。最後の本番受入V31、[#1267完了](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267#issuecomment-8144040850)。直下のGEN1は当時の履歴。GEN8完了、旧許可再使用・旧V30直接切戻し禁止。
-- S01/A01は正式実装と架空試験・ドラフトPR/必要CIまで承認。既存環境変更、独立AIレビュー利用枠、main統合・DDL・検証/本番配備は別承認。詳細 [Q29-S01-A01.md](Q29-S01-A01.md)。
+- [ACTIVE_TASK](ACTIVE_TASK.md)を優先。本番稼働 V32、app revision `8fb832ea73510d73788f62fc028f142928381cd1`、versionHash `ec1a7ab848b7ba5355dc4af6fb9e07f863f6c1d43e84174a853ccc7fac89dc11`、deploymentHash `0b33e52b18f38e7081bbd4e3ba1fc403c45d59926a9f8d5b7d8c7dfe6159990d`。配備・移行実行時 main `7bc71324c42a853b8fb4b854b8ee78187311ffd8`。最新mainはGit refを都度照合（この文書更新は配備対象外）。production旧管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は稼働根拠ではない。 [本番配備#86](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52689079129)、[本番台帳移行#5](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52690369233)、[PO実機受入 17:29 JST](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261#issuecomment-8215025096)、[独立保全](https://docs.google.com/document/d/10vCCyHaBWe1AtCwvjzJeFWVGUyYU98fBB-i7xLId3-U)。直下のGEN1以下は当時の履歴。GEN8完了、旧許可再使用・旧V30/V31直接切戻し禁止。
+- S01：#1278・#1279・#1280の既存CI/独立評価合格、検証移行26行保全と実機合格、本番移行既存9行/残高/日程/監査/集金保全、復旧点2026-12-30T05:56:25.035Z、認証済世代 revision0、健康・無料枠合格。D1物理書込925はDDL・索引・初期認証を含み既存業務行の変更・削除0。PO本番閲覧受入合格。再UPLOAD・移行再実行・旧V31直接切戻しは禁止。互換復旧は別承認。LINE・設定変更なし。 [Q29設計・試験](Q29-S01-A01.md)・[本番移行・復旧経路](Q29-PRODUCTION-LEDGER-MIGRATION.md)。#1261親Issueは維持、他Q29改善は未承認実装。新規業務操作、復旧、配備、実DB/LINE変更は個別承認。
 
 ## #1267 GEN1（2026/12/27 23:39 JST承認）
 - [Issue確定仕様](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1267)／[実装・架空試験・復旧互換の記録](ISSUE_1267_IMPLEMENTATION.md)。V30稼働・実機合格済。限定実行経路は未接続、main/検証配備/本番/実DB/差額実行/LINE通信は別承認。CI・独立評価・復旧候補の完了を確認後、ユーザー判断へ進む。#1262初回観測予約と独立。
