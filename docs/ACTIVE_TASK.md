@@ -1,11 +1,12 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2026-12-30 JST / 担当: Dot / 作業ID: Q29-S01-A01
+確認日: 2026-12-30 JST / 担当: Dot / 作業ID: Q29-T01 (#731)
 本番稼働 V32、app revision `8fb832ea73510d73788f62fc028f142928381cd1`、versionHash `ec1a7ab848b7ba5355dc4af6fb9e07f863f6c1d43e84174a853ccc7fac89dc11`、deploymentHash `0b33e52b18f38e7081bbd4e3ba1fc403c45d59926a9f8d5b7d8c7dfe6159990d`。配備・移行実行時 main `7bc71324c42a853b8fb4b854b8ee78187311ffd8`。最新mainはGit refを都度照合（この文書更新は配備対象外）。production旧管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は稼働根拠ではない。 [本番配備#86](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52689079129)、[本番台帳移行#5](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52690369233)、[PO実機受入 17:29 JST](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261#issuecomment-8215025096)、[独立保全](https://docs.google.com/document/d/10vCCyHaBWe1AtCwvjzJeFWVGUyYU98fBB-i7xLId3-U)。F4 00:00 JSTを維持。追加実環境読取なし。
 
 ## 未完了
-- #1261はQ29の親Issueとしてopenを維持。S01/A01は本番受入・文書整理で終了。その他Q29（A02/A03/B01/B02/B03/C01/C02、T01 #731等）は別件・未承認実装。
-- #1261はopen、#1262・#1267は受入済。#797保留、旧PRの無断統合禁止。#731 T01別件、#1172等は各Issueの最新承認を参照。旧#958/#959等は下記固定索引から追跡。
+- #731 / Q29 T01 は2026-12-30 18:26 JST正式実装・架空試験・ドラフトPR・CIをPO承認。ドラフト [#1282](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1282) のみ、base `8f0e26d54e0441a13883c9546d38ada837f965d9`。旧資料・履歴保持、PDF2MiB・Excel各1MiB・追加差替え合計3MiB、同一D1内Base64分割。既存回帰7群＋新架空試験合格。[実装・残課題](Q29-T01-TOURNAMENT-CAPACITY.md)、[Issue記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8216783903)。初回CI3/4合格、継続記録更新漏れで1件不合格のためこの文書を更新して再検証。独立評価・ドラフト解除・main統合・実環境読取/書込・配備は別途承認。ブラウザ描画未確認（実行環境制約）、実Worker CPU/無料枠・移行経路は後続。#1100/#1102には触れない。
+- #1261はQ29の親Issueとしてopenを維持。S01/A01は本番受入・文書整理で終了。その他Q29（A02/A03/B01/B02/B03/C01/C02等）は別件・未承認実装。
+- #1261はopen、#1262・#1267は受入済。#797保留、旧PRの無断統合禁止。#731 T01上記ドラフトのみ、#1172等は各Issueの最新承認を参照。旧#958/#959等は下記固定索引から追跡。
 - 承認済み作業は自律継続するが、旧GEN8その他の消費済許可や旧ワークフローを再実行しない。既存owner/Environment/固定permit/排他/無料枠維持。結果不明の再送禁止。
 
 ## 完了済み
