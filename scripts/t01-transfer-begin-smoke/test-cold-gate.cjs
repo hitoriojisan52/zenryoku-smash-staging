@@ -16,6 +16,7 @@ const makeRun=(id,sha,wf,workflow_id)=>({id,head_sha:sha,path:wf,workflow_id,rep
 const current={...makeRun(Number(runId),main,p.WORKFLOW,314),display_title:g.title(permit),status:'in_progress',conclusion:null},previous={...makeRun(g.OLD.run,g.OLD.main,'.github/workflows/t01-transfer-cold-smoke.yml',474871374),display_title:'T01 transfer cold PDF smoke '+g.OLD.permit,status:'completed',conclusion:'failure'};
 const proof={main:{object:{sha:main}},current,workflow:{id:314,path:p.WORKFLOW,state:'active'},runs:{total_count:1,workflow_runs:[current]},comment:{...event.comment,issue_url:'https://api.github.com/repos/'+p.REPO+'/issues/'+p.ISSUE},previous,jobs:{total_count:2,jobs:[{id:g.OLD.offline,run_id:g.OLD.run,name:'offline',status:'completed',conclusion:'success'},{id:g.OLD.job,run_id:g.OLD.run,name:'execute',status:'completed',conclusion:'failure'}]},app:pr,ci:{total_count:8,workflow_runs:runs}};
 assert.equal(g.verifyGate(c,proof,now),true);
+assert.equal(g.verifyGate(c,{...proof,runs:{total_count:2,workflow_runs:[current,{...current,id:1,display_title:'T01 transfer begin PDF smoke ignored / offline CI'}]}},now),true);
 assert.throws(()=>g.verifyGate(c,{...proof,main:{object:{sha:'b'.repeat(40)}}},now),/RUN_PROOF/);
 assert.throws(()=>g.verifyGate(c,{...proof,runs:{total_count:2,workflow_runs:[current,{...current,id:1}]}},now),/SINGLE_USE/);
 const log=fs.readFileSync(path.join(__dirname,'fourth-proof-fixture.log'),'utf8');

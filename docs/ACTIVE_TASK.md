@@ -77,3 +77,5 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 
 
 - Q29 T01 #731 第5回隔離実測準備（2026-12-31 06:26 JST）：第4回 run52837604470 認証5/7/4ms合格、受付26ms安全停止、旧許可・旧受付ID再送禁止。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8234461636)。本体 Draft #1282 `709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589` 厳密事前照合、DB往復削減、生成/監査回帰是正、実BFF架空414/21・普通22・独立0。provider-only初版新経路はPRのみ、execute=false・bundle未pin、旧4履歴/旧auth・旧受付を厳密保全。次はCI/固定bundle/独立評価後の新規単回。アプリmain/共有検証/本番/実DB/LINE/リセットは全21実測合格まで禁止。[詳細](Q29-T01-BEGIN-SMOKE.md)。
+
+- 06:32 JST：本体Draft #1282 709fae... CI8/8・独立0。provider-only Draft #1301 初版CI3/3、固定実artifact18278577388 source SHA `b81dc1b857dcfee2d60c4f31bcd1e316d2af36552d06d75de5e2d6436a069aeb` とJSON/ZIP照合、実CI source新架空82/SHA・旧記録保全、workerd82合格。最終固定有効化差分、CI/独立確認後だけprovider-only main・新単回。全21 provider CPU<8ms・wall<=15s・整合性/無料枠まではアプリmain/通常検証/本番禁止。未実行。

@@ -10,3 +10,6 @@
 - 先行4版全履歴、旧4th trace 4件と停止、固定旧3auth（未使用2、利用済1）とsession/window、1旧upload set/file、旧chunks/proofs/seals=0を照合。旧TTLと受付期限経過後のみ、新しい固定架空ID `-pdf-max-save-r5`（既存fixture、同じ対象大会・完全な旧PDF bytes）で限定動作。旧受付は通常の期限済み一時setの状態 open→expired のみ、元manifest/files全値・旧auth保持。旧一時bytesは0、既存業務データ削除なし。新versionのみ、SQLは固定SELECTのみ、アプリによる新架空試験以外の書込み/作成/削除なし。
 - スモーク82回：真のappソース固定checkout＋限定fresh harness。先行実bundle 3本（第2/3同一hash）再構築照合。workflowから成果物の固定SHAを取得し、最終CI・独立レビュー・同一コメント初回・無料枠・排他・既存環境/版を確認後だけ別の新規単回を適格にする。最初のCPU不合格時も厳格に停止、再送なし。82回合格は全21完了ではない。
 - ローカル4→5 mock（旧版・旧auth/受付、旧ID拒否、未知/不一致/権限/無料枠拒否）PASS。実BFF架空の新82回／PDF全SHA／旧記録保持／FK PASS。初版独立P0/P1/P2=0。実CPUは未測定。
+
+## 固定成果物の照合（06:32 JST）
+#1282 709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589 のCI8/8合格、独立0。#1301 初版4f516cbe... CI3/3、[offline run 52843362055](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52843362055) offline163582354764/artifact18278577388/execute skipped。ZIP 8e22bb2145a1f4cf8b06db3633359885da4097f64f914b50fba3e4e15d247963、raw JSON dd872c8d937e516f24594a632d3b116d042cf45ef0229fc61e1e8cf665b57b9b、source b81dc1b857dcfee2d60c4f31bcd1e316d2af36552d06d75de5e2d6436a069aeb の3SHA一致。実CI bundleで旧4th保持と新PDF82架空合格、workerd82合格（実CPUなし）。新規固定コマンド・3YAML/JS一致、owner/初回/実行タイトル数/旧run+版+TTL/既存環境/排他/無料枠の全条件。候補経路の最終CI/独立確認後のみprovider-only main。未実行。

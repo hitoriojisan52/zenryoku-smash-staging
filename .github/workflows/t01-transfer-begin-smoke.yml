@@ -1,6 +1,8 @@
 name: T01 transfer begin PDF smoke
-run-name: T01 transfer begin PDF smoke offline only
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-TRANSFER-BEGIN-SMOKE-V1 main={0} candidate=709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589 stopped-run=52837604470 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=e205d5ac-7fbd-4b37-bd20-cf1466f0f62d delegate=dot free-plan=confirmed', github.sha) && format('T01 transfer begin PDF smoke {0}', github.event.comment.id) || 'T01 transfer begin PDF smoke ignored / offline CI' }}"
 on:
+  issue_comment:
+    types: [created]
   pull_request:
     branches: [main]
     paths:
@@ -15,7 +17,7 @@ permissions:
 jobs:
   offline:
     if: >-
-      github.event_name == 'pull_request'
+      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-TRANSFER-BEGIN-SMOKE-V1 main={0} candidate=709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589 stopped-run=52837604470 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=e205d5ac-7fbd-4b37-bd20-cf1466f0f62d delegate=dot free-plan=confirmed', github.sha))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -78,7 +80,7 @@ jobs:
   execute:
     needs: offline
     if: >-
-      false
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-TRANSFER-BEGIN-SMOKE-V1 main={0} candidate=709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589 stopped-run=52837604470 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=e205d5ac-7fbd-4b37-bd20-cf1466f0f62d delegate=dot free-plan=confirmed', github.sha)
     concurrency:
       group: app-native-business-stage
       cancel-in-progress: false
