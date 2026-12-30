@@ -27,6 +27,7 @@ permissions:
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('t01-isolation-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
   cancel-in-progress: false
+  queue: max
 jobs:
   offline:
     runs-on: ubuntu-latest

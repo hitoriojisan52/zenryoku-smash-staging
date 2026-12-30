@@ -87,6 +87,16 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  const gh=async p=>request(ghBase+p,'GET',c.gh);
  const cf=async(p,method='GET',body,limit)=>{const b=await request(base+p,method,c.cf,body,limit);if(b?.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('PROVIDER_ACK_NO_RETRY');return b;};
  const data=async(...args)=>(await cf(...args)).result;
+ const zoneRead=async suffix=>{const b=await request('https://api.cloudflare.com/client/v4'+suffix,'GET',c.cf);if(b?.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length)||!Array.isArray(b.result))fail('ZONE_READ');return b;};
+ const routeProof=async()=>{
+  const z=await zoneRead('/zones?account.id='+ACCOUNT+'&page=1&per_page=50&type=full,partial,secondary,internal'),i=z.result_info;
+  if(!i||i.page!==1||i.per_page!==50||i.count!==z.result.length||i.total_count!==z.result.length||z.result.length>50||z.result.some(x=>!id32(x.id)||x.account?.id!==ACCOUNT)||new Set(z.result.map(x=>x.id)).size!==z.result.length)fail('ZONE_INVENTORY');
+  for(const x of z.result){
+   const r=await zoneRead('/zones/'+x.id+'/workers/routes'),rows=r.result,meta=r.result_info;
+   if(rows.length>1000||rows.some(y=>!id32(y.id)||typeof y.pattern!=='string'||!y.pattern||y.script!=null&&(typeof y.script!=='string'||!y.script))||new Set(rows.map(y=>y.id)).size!==rows.length||meta!==undefined&&(!meta||meta.page!==1||meta.count!==rows.length||meta.total_count!==rows.length)||rows.some(y=>y.script===NAME))fail('ROUTE_PRESENT_OR_UNKNOWN');
+  }
+ };
+
  const checkedMain=async()=>{if(await proveCurrent(c.main)!==true||(await gh('git/ref/heads/main'))?.object?.sha!==c.main)fail('MAIN_MOVED');};
  const permitCheck=async()=>{await checkedMain();const run=await gh('actions/runs/'+c.runId),prior=await gh('actions/workflows/t01-isolated-provider-once.yml/runs?event=workflow_dispatch&head_sha='+c.main+'&per_page=100');verifyPermit(c,await gh('issues/comments/'+c.permit),run,prior,clock());};
  await permitCheck();
@@ -111,7 +121,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  if(workers.length>=100||dbs.length>=10||workers.some(x=>x.name===NAME)||dbs.some(x=>x.name===DBNAME))fail('RESOURCE_EXISTS_OR_CAP');
  const noLogs=await data('/workers/observability/telemetry/query','POST',telemetryQuery(clock()-60000,clock()));
  if(noLogs?.run?.accountId!==ACCOUNT||noLogs.run.dry!==true||noLogs.run.status!=='COMPLETED'||noLogs.events?.count!==0||!Array.isArray(noLogs.events.events)||noLogs.events.events.length!==0)fail('TELEMETRY_PREFLIGHT');
- await permitCheck();
+ await permitCheck();await routeProof();
  const created=(x,key,known,started)=>{if(known.some(k=>k===x?.[key])||!Number.isFinite(Date.parse(x?.[key==='id'?'created_on':'created_at']))||Date.parse(x[key==='id'?'created_on':'created_at'])<started-30000||Date.parse(x[key==='id'?'created_on':'created_at'])>clock()+30000)fail('CREATE_ACK');};
  await fresh();phase='CREATE_WORKER';emit({phase,attempt:1});
  let start=clock();const wk=await data('/workers/workers','POST',workerBody);workerId=wk?.id;created(wk,'id',workers.map(x=>x.id),start);verifyWorker(wk,workerId,false);
@@ -139,7 +149,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  const ack=await query(local.batch,true);if(ack[0]?.[0]?.authorized!==1)fail('INIT_ACK');
  const post=await query([q(inventorySql),state,marker]);if(hash(sorted(post[0]))!==local.inventoryDigest||sorted(post[1])!==sorted([local.state])||sorted(post[2])!==sorted([{fixture_id:fixtureId,revision:CANDIDATE}]))fail('INIT_POSTIMAGE');
  emit({phase:'INIT_VERIFIED',databaseId,rowsRead:reads,rowsWritten:writes});
- await fresh();verifyWorker(await data(workerUrl),workerId,false);
+ await fresh();verifyWorker(await data(workerUrl),workerId,false);await routeProof();
  const vs=await cf(versionUrl+'?page=1&per_page=100');if(!Array.isArray(vs.result)||vs.result.length||vs.result_info?.total_count!==0)fail('VERSION_EXISTS');
  const secrets=Object.fromEntries(['T01_GATE','T01_AUTH','T01_AUDIT'].map(k=>[k,crypto.randomBytes(32).toString('hex')]));
  expires=clock()+890000;const bind=bindings(databaseId,secrets,expires),body={main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':TAG,'workers/message':'T01 fictional capacity validation '+CANDIDATE},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(artifact.source).toString('base64')}],bindings:bind};
@@ -150,7 +160,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  deployment=verifyDeployment(await data(deployUrl),version);verifyWorker(await data(workerUrl),workerId,true);
  emit({phase:'READY_PRIVATE',workerId,databaseId,version,deployment});
  const pins={origin:ORIGIN,worker:NAME,revision:CANDIDATE,database:databaseId,deployment,version};
- let surfaceAt=0,quotaAt=0;const surface=async()=>{await checkedMain();if(clock()>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME);if(!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');if(verifyDeployment(await data(deployUrl),version)!==deployment)fail('DEPLOYMENT_MOVED');surfaceAt=clock();};
+ let surfaceAt=0,quotaAt=0;const surface=async()=>{await checkedMain();if(clock()>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');await routeProof();if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');if(verifyDeployment(await data(deployUrl),version)!==deployment)fail('DEPLOYMENT_MOVED');surfaceAt=clock();};
  const budget=async()=>{observed=await quotaGate();quotaAt=clock();};
  const proveTarget=async p=>{if(sorted(p)!==sorted(pins))fail('PIN');await surface();await budget();return {account:ACCOUNT,worker:NAME,database:DBNAME,databaseId,revision:CANDIDATE,version,deployment,workersDev:false,previewUrls:false,routes:0,crons:0,outboundBindings:0,exclusive:true,quota:true,sampled:false,firstUse:true};};
  const readFixed=async(plan,scope)=>{

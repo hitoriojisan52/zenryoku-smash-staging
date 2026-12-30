@@ -6,3 +6,8 @@
 - 実行順: 固定BFFのsecret-free bundle・架空SQL生成→既存CI→独立評価→owner permit→完全inventory/Free D1/Worker/log余力/専用名なし/telemetry dry-read可→新規Worker/D1のみ各1回作成と不変ID照合→空D1確認→架空ロールバックprobe 1回→空DBのみ229件前後の原子batch・正本schema hash/架空2会員/1会計/2監査/fixture marker照合→固定bundleの初回version登録とdeploy=true各1回・version/module/bindings/deployment/非公開/cronなし/外部bindなし証明→メモリ内の新規短期gateを用いてprivate service bindingで既存実BFF単回試験。
 - 最初のauth challengeでprovider実ログの相関・version・CPU/wall/HTTPを確認。ログ遅延だけ最大75秒、再試行は限定telemetry読取最大4回、HTTPは15秒、CPU <8ms、wall <=15秒。21件の最大容量・境界・競合・実SHA・receiptを順次厳格照合。既存gate最大15分を超えたら停止（延長なし）。欠測・未知・quota/surface不一致・実CPU超過なら次の操作を送らない。503時にDB追加読取・再送なし。途中成功リソースの自動再作成/削除/再送なし。実際のProvider応答の形・remote binding権限/起動・CPUは未検証。合格と記録された場合だけ共有stage移行を別途承認する。
 - 保全: 固定候補SHA/bundle SHA、作成された不変ID、初回dispatch/phase、DB metadata read/write、許容されたtrace数値/相関・結果のみCI log。rawログ、API credential、架空セッショントークン、ファイル本文は保存しない。gate失効後の新規資源削除は別承認（既存資源を触らない）。
+
+## 22:20 JST 統合独立評価・是正
+- 固定#1282 5ba04a46 CI7/7、固定#1283 645b0b20 CI3/3。独立評価P0=0/P1=0/P2=2。実BFF 21件・改ざん拒否・canary欠測停止・Provider mock合格。実環境未操作。
+- P2(1): Custom Domains空とZone HTTP Worker Routesは別々の公開経路。既存stage-standard-retained-gen93の完全zone list・route list照合を再利用し、検証account限定の完全inventoryと全Zoneの対象nameなしを作成前・初回配備前・稼働surfaceで必須化。未取得、権限なし、範囲/総件数不明、対象route存在は停止。Legacy workers.dev/previewの独立GETも追加。権限拡大なし。作成前route存在・権限拒否・ページ不完全は変更0、作成後route出現は初回配備0、架空試験合格。
+- P2(2): 同一stage排他groupは既存経路と同様に queue:max を追加し pending先行処理を置換しない。YAML固定テスト追加。通常アプリmain統合/共有stage配備/本番/LINE/課金なし。
