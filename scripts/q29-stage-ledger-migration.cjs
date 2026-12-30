@@ -13,6 +13,8 @@ const q=(sql,...params)=>({sql,params:params.map(v=>typeof v==='string'?v:Number
 const adapter={prepare(sql){return {bind(...params){return q(sql,...params);}};}};
 const g=(condition,...params)=>ledgerGuard(adapter,condition,...params);
 const stageAnchor="(SELECT COUNT(*) FROM zs_app_business_stage_guard WHERE marker='"+MARK+"' AND auth_only=1)=1 AND NOT EXISTS(SELECT 1 FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main') AND (SELECT COUNT(*) FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2)=1";
+// Fixed production anchor, never accepted as a caller-controlled SQL fragment.
+const productionAnchor="(SELECT COUNT(*) FROM zs_app_business_production_guard WHERE marker='ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1' AND auth_only=1)=1 AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('zs_app_native_integration_guard','zs_app_business_stage_guard')) AND (SELECT COUNT(*) FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2)=1";
 const stateSql='SELECT revision,certified_revision,write_open FROM app_native_ledger_integrity WHERE singleton=1';
 const schemaPredicate=ledgerIntegrityDefinitions.map(()=>"(name=? AND sql=?)").join(' OR ');
 const schemaArgs=ledgerIntegrityDefinitions.flat();
@@ -49,14 +51,20 @@ function certifiedState(rows,state){if(!inspectLedgerOverlay(rows)||!Array.isArr
 // A single transaction installs exactly the existing reviewed DDL, checks the
 // entire prior ledger image and current relations, certifies generation zero.
 // An intervening legacy write invalidates the exact preimage and rolls back DDL.
-async function prepareInstallation(read,{guardBusiness=sourceGuards,maxRows=MAX_ROWS}={}){
+async function prepareInstallation(read,options={}){
+ return prepareForAnchor(read,stageAnchor,options);
+}
+async function prepareProductionInstallation(read){
+ return prepareForAnchor(read,productionAnchor);
+}
+async function prepareForAnchor(read,anchor,{guardBusiness=sourceGuards,maxRows=MAX_ROWS}={}){
  if(typeof read!=='function')fail('READ_REQUIRED');
- const before=await read([q(ledgerNamespaceSql),q(sizeSql),g(stageAnchor+' AND '+ledgerAbsentSql+' AND '+ledgerInitialRelationships)]);
+ const before=await read([q(ledgerNamespaceSql),q(sizeSql),g(anchor+' AND '+ledgerAbsentSql+' AND '+ledgerInitialRelationships)]);
  if(!Array.isArray(before)||before.length!==3||inspectLedgerOverlay(before[0])||before[1]?.length!==1||before[2]?.[0]?.authorized!==1)fail('PRECHECK');
  const sizeRow=before[1][0],{rows:n,audits}=boundedWork(sizeRow);if(!Number.isSafeInteger(n)||n<1||n>maxRows)fail('RUN_CAPACITY');
  const rows=[];let cursor=null;
  while(rows.length<n){
-  const results=await read([g(stageAnchor+' AND '+ledgerAbsentSql),q(snapshotSql+(cursor?' WHERE (ledger_date, '+ledgerRank+', row_id)>(?,CAST(? AS INTEGER),?)':'')+' ORDER BY '+ledgerOrder+' LIMIT 128',...(cursor?key(cursor):[]))]);
+  const results=await read([g(anchor+' AND '+ledgerAbsentSql),q(snapshotSql+(cursor?' WHERE (ledger_date, '+ledgerRank+', row_id)>(?,CAST(? AS INTEGER),?)':'')+' ORDER BY '+ledgerOrder+' LIMIT 128',...(cursor?key(cursor):[]))]);
   if(results.length!==2||results[0]?.[0]?.authorized!==1||!Array.isArray(results[1])||!results[1].length||results[1].length>128||rows.length+results[1].length>n)fail('PAGE');
   validateLedgerSegment(results[1],cursor,{requireOpening:!cursor});rows.push(...results[1]);cursor=rows.at(-1);
  }
@@ -64,7 +72,7 @@ async function prepareInstallation(read,{guardBusiness=sourceGuards,maxRows=MAX_
  // The DDL only creates objects and one state row. Compare every
  // original business row after DDL, before certification; the final UPDATE
  // affects only the singleton, so a second full JSON copy is unnecessary.
- const plan=[g(stageAnchor+' AND '+ledgerAbsentSql+' AND '+ledgerInitialRelationships),g('EXISTS(SELECT 1 FROM ('+sizeSql+') s WHERE '+caps.map(([k])=>'s.'+k+'=CAST(? AS INTEGER)').join(' AND ')+')',...caps.map(([k])=>sizeRow[k])),
+ const plan=[g(anchor+' AND '+ledgerAbsentSql+' AND '+ledgerInitialRelationships),g('EXISTS(SELECT 1 FROM ('+sizeSql+') s WHERE '+caps.map(([k])=>'s.'+k+'=CAST(? AS INTEGER)').join(' AND ')+')',...caps.map(([k])=>sizeRow[k])),
   ...ledgerIntegrityDefinitions.map(x=>q(x[1])),q('INSERT INTO app_native_ledger_integrity VALUES(1,0,-1,0)'),...fixedProof,guardBusiness(),
   g(schemaProof,...schemaArgs),g("EXISTS(SELECT 1 FROM app_native_ledger_integrity WHERE singleton=1 AND revision=0 AND certified_revision=-1 AND write_open=0)"),
   q("UPDATE app_native_ledger_integrity SET certified_revision=0 WHERE singleton=1 AND revision=0 AND certified_revision=-1 AND write_open=0"),
@@ -193,4 +201,4 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,quota=require('
  }catch{fail('RESULT_UNKNOWN_NO_RETRY');}
 }
 if(require.main===module)Promise.resolve().then(()=>run({env:process.env,event:JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'))})).catch(e=>{console.error(/^Q29_STAGE_[A-Z_]+$/.test(e?.message||'')?e.message:'Q29_STAGE_STOP_NO_RETRY');process.exitCode=1;});
-module.exports={prepareInstallation,certifiedState,recoveryClass,authorize,verifyPermit,verifyRun,permitText,run,MAX_READ,MAX_WRITE,MAX_ROWS,MAX_BATCH_BYTES,MAX_STATEMENTS,WORKFLOW,RECOVERY_WORKFLOW,verifyPlan,explainSql};
+module.exports={prepareInstallation,prepareProductionInstallation,productionAnchor,stateSql,sourceGuards,certifiedState,recoveryClass,authorize,verifyPermit,verifyRun,permitText,run,MAX_READ,MAX_WRITE,MAX_ROWS,MAX_BATCH_BYTES,MAX_STATEMENTS,WORKFLOW,RECOVERY_WORKFLOW,verifyPlan,explainSql};

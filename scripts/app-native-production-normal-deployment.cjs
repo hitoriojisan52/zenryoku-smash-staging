@@ -611,9 +611,10 @@ function publicSnapshot({input,workerId,x,expected,alternate,entrySchemaPrepared
  if(!Array.isArray(x.secrets)||x.secrets.some(b=>b?.type!=='secret_text')||!eq(x.secrets.map(b=>b.name).sort(),expected.filter(b=>b.type==='secret_text').map(b=>b.name).sort()))fail('PUBLIC_SECRETS');
  if(participationLockSchemaDigest!==undefined||parkingSchemaDigest!==undefined){
   if(!entrySchemaPrepared||!entryCronPrepared)fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
-  const plan=require('./app-native-production-parking-release-catalog.cjs').selectProductionParkingReleaseCatalog({participationLockSchemaDigest,parkingSchemaDigest});
+  const plan=require('./app-native-production-parking-release-catalog.cjs').selectProductionParkingReleaseCatalog({participationLockSchemaDigest,parkingSchemaDigest,allowLedgerOverlay:!!parkingSchemaDigest});
   const actual=plan.verify(x.schema).catalogDigest;
-  if(actual!==(parkingSchemaDigest??participationLockSchemaDigest))fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
+  if(actual!==(parkingSchemaDigest??participationLockSchemaDigest)&&!(parkingSchemaDigest&&actual===require('./q29-production-ledger-catalog.cjs').catalogPlan().afterDigest))fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
+  if(parkingSchemaDigest&&actual!==parkingSchemaDigest)require('./q29-production-ledger-catalog.cjs').verifyCertifiedState(x.schema.ledgerState);
   return actual;
  }
  return (entrySchemaPrepared?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema(x.schema):require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema(x.schema)).catalogDigest;
@@ -951,7 +952,8 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  if(participationLockSchemaDigest!==undefined&&(!retain1121||!Number.isSafeInteger(pins.activeNumber)||pins.activeNumber<19||
   participationLockSchemaDigest!==require('./app-native-production-participation-lock-schema.cjs').participationLockPlan().afterDigest))fail('ENTRY_PARTICIPATION_LOCK_SCHEMA');
  const schemaDigest=publicSnapshot({input,workerId,x,expected:old,entrySchemaPrepared:true,entryCronPrepared:true,participationLockSchemaDigest,parkingSchemaDigest}),v=x.version;
- if(schemaDigest!==(parkingSchemaDigest??participationLockSchemaDigest??require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan().afterDigest))fail('ENTRY_ORDINARY_SCHEMA');
+ const ledgerCatalog=parkingSchemaDigest&&require('./q29-production-ledger-catalog.cjs').catalogPlan().afterDigest===schemaDigest;
+ if(!ledgerCatalog&&schemaDigest!==(parkingSchemaDigest??participationLockSchemaDigest??require('./app-native-production-entry-schema.cjs').productionEntrySchemaPlan().afterDigest))fail('ENTRY_ORDINARY_SCHEMA');
  const prior=verifyOrdinaryPrior({versions:x.versions,deployments:x.deployments,priorId:v?.id,priorRevision:pins.sourceRevision,now:x.now});
  if(prior.priorNumber!==pins.activeNumber||v.number!==pins.activeNumber||versionPin(v.id)!==pins.activeVersionHash||
   x.versions.result.length!==pins.versionCount||x.deployments.result.deployments.length!==pins.deploymentCount||
@@ -961,6 +963,7 @@ function prepareOfflineEntryOrdinaryPreflightFor({input,workerId,before:x,pack,p
  const code=Buffer.from(v.modules?.find(m=>m.name===priorMain)?.content_base64||'','base64');
  const tag=pins.priorTagPrefix+hash(pins.packageDigest+'\n'+pins.assetDigest+'\n'+bindingHash(old)).slice(0,40);
  if(hash(code)!==pins.packageDigest)fail('ENTRY_ORDINARY_CODE');
+ if(ledgerCatalog)require('./q29-production-ledger-catalog.cjs').verifyCompatibleTransition('certified',code,pack.modules[pack.main]);
  verifyV4PackageTransition({mode:miniappTransition,priorCode:code,nextCode:pack.modules[pack.main],pins});
  publicVersion(v,old,code,tag,priorMain);
  return Object.freeze({revision:target.revision,sourceRevision:pins.sourceRevision,activeNumber:prior.priorNumber,activeVersionHash:pins.activeVersionHash,activeDeploymentHash:pins.activeDeploymentHash,priorPackageDigest:pins.packageDigest,packageDigest:pack.digest,assetDigest:pack.pdf.digest,schemaDigest,oldBindingDigest:bindingHash(old),nextBindingDigest:bindingHash(next),changedBindingNames:Object.freeze(changed),...(entry1121||retain1121?{activationAt}:{}),cron:conn.cron,remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});

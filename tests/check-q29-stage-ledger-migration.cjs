@@ -17,12 +17,18 @@ const stageJobs={total_count:1,jobs:[{name:'manual-new-business-stage-only',stat
 const current={id:789,path:m.WORKFLOW,head_sha:main,repository:{full_name:repo},head_branch:'main',event:'workflow_dispatch',run_attempt:1,actor:{id:357278270},triggering_actor:{id:357278270}};
 const priorRuns={total_count:1,workflow_runs:[current]};
 const stateSql='SELECT revision,certified_revision,write_open FROM app_native_ledger_integrity WHERE singleton=1';
-function fixture(){
+function fixture({productionCatalog=false}={}){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
+ if(productionCatalog){
+  for(const type of ['table','index','view','trigger'])for(const o of require('../scripts/q29-production-ledger-catalog.cjs').catalogPlan().before.filter(x=>x.type===type))sql.exec(o.sql);
+  sql.exec("INSERT INTO zs_app_business_production_guard(marker,auth_only) VALUES('ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1',1)");
+ }else{
  for(const f of ['d1-staging/migrations/0002_business_skeleton.sql','d1-staging/phase38/app-native-candidate.sql','d1-staging/app-native/schedule-confirm-guards-candidate.sql','d1-staging/app-native/schedule-delete-guards-candidate.sql','d1-staging/app-native/schedule-parking-migration-candidate.sql','d1-staging/app-native/receipt-guards-candidate.sql'])sql.exec(fs.readFileSync(path.resolve(__dirname,'..',f),'utf8'));
  sql.exec("CREATE TABLE zs_app_business_stage_guard(marker TEXT,auth_only INTEGER); INSERT INTO zs_app_business_stage_guard VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1)");
+ }
  sql.prepare('INSERT INTO members(member_id,display_name,line_user_id,active,is_admin) VALUES(?,?,?,1,1)').run('MEM-0','架空',sub);
- sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','開始',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','MEM-0','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
+ if(productionCatalog)sql.exec("INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,generation,operation_id,updated_at) VALUES('app','admin_ready','MEM-0',1,'ADMIN-OP','2025-01-01T00:00:00Z'); INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version,created_by_member_id) VALUES('OPEN','2025-01-01','開始',0,'opening','confirmed',1,'MEM-0'); UPDATE app_setup_state SET state='ready',opening_row_id='OPEN',generation=2,operation_id='OP-SYN-opening',updated_at='2025-01-01T00:00:01Z' WHERE singleton_key='app'");
+ else sql.exec("INSERT INTO ledger_rows(row_id,ledger_date,label,balance_yen,kind,status,version) VALUES('OPEN','2025-01-01','開始',0,'opening','confirmed',1); INSERT INTO app_setup_state(singleton_key,state,bootstrap_admin_member_id,opening_row_id,generation,operation_id,updated_at) VALUES('app','ready','MEM-0','OPEN',2,'OP-SYN-opening','2025-01-01T00:00:00Z')");
  let failure=null;
  const execute=ss=>{sql.exec('SAVEPOINT b');try{const r=ss.map(({sql:s,params:v})=>{
   if(failure&&s.includes(failure))throw Error('fixture failure');const st=sql.prepare(s),out=st.columns().length?st.all(...v):(st.run(...v),[]);
@@ -149,3 +155,4 @@ async function mainTest(){
 }
 if(require.main===module)mainTest().catch(e=>{console.error(e);process.exitCode=1;});
 module.exports=mainTest;
+module.exports.fixture=fixture;

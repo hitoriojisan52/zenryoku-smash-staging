@@ -11,7 +11,7 @@ const addition=Object.freeze({
 });
 const fail=()=>{throw new Error('PUBLIC_PARKING_RELEASE_CATALOG')};
 
-function selectProductionParkingReleaseCatalog({participationLockSchemaDigest,parkingSchemaDigest}={}){
+function selectProductionParkingReleaseCatalog({participationLockSchemaDigest,parkingSchemaDigest,miniappLinkTransition,allowLedgerOverlay=require('./app-native-production-menu-v4-release-policy.cjs').isV4Mode(miniappLinkTransition)}={}){
  const lock=participationLockPlan(),parking=parkingSchemaPlan();
  if(participationLockSchemaDigest!==lock.afterDigest||parking.beforeDigest!==lock.afterDigest)fail();
  if(parkingSchemaDigest===undefined){
@@ -19,8 +19,8 @@ function selectProductionParkingReleaseCatalog({participationLockSchemaDigest,pa
  }
  if(parkingSchemaDigest!==parking.afterDigest)fail();
  return {query:parking.query,verify(body){
-  const result=verifyParkingCatalog(body,true);
-  if(result.catalogDigest!==parkingSchemaDigest)fail();
+  const result=allowLedgerOverlay?require('./q29-production-ledger-catalog.cjs').verifyCatalog(body):verifyParkingCatalog(body,true);
+  if(result.catalogDigest!==parkingSchemaDigest&&!(allowLedgerOverlay&&result.mode==='certified'&&result.catalogDigest===require('./q29-production-ledger-catalog.cjs').catalogPlan().afterDigest))fail();
   return result;
  }};
 }

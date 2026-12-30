@@ -2827,6 +2827,18 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   const v=(releaseSchema?releaseSchema.verify:
    entryMode?require('./app-native-production-entry-schema.cjs').verifyProductionEntrySchema:require('./app-native-production-receipt-schema.cjs').verifyProductionReceiptSchema)(catalog);rowsRead+=v.rowsRead;
   confirmBracket(pre,await fresh(),report);
+  // Do not treat the exact seven definitions alone as a healthy migrated
+  // ledger. Require a clean certificate before and after an ordinary update.
+  if(v.mode==='certified'){
+   const q29=require('./q29-production-ledger-catalog.cjs');
+   if(!retain1121||await authorize()!==true)fail('PUBLIC_Q29_AUTHORITY');
+   const statePre=await fresh();requireFresh(statePre,window());authorize.assertLocal();
+   rate.before();
+   const sr=await transport(prefix+'d1/database/'+target.databaseId+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({batch:[q29.stateQuery]}),signal:AbortSignal.timeout(20000)});
+   mutationRate(sr.headers,statePre,report,0);rate.afterMutation({headers:sr.headers,status:sr.status,globalName:statePre.name});
+   const state=await sr.json();rowsRead+=q29.verifyCertifiedState(state);confirmBracket(statePre,await fresh(),report);
+   catalog.ledgerState=state;
+  }
   return catalog;
  };
 

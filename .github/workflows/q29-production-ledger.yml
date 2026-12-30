@@ -1,0 +1,91 @@
+name: Q29 production ledger integrity - separately approved migration or recovery inspection
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/q29-production-ledger.yml'
+      - 'scripts/q29-production-ledger-migration.cjs'
+      - 'scripts/q29-production-ledger-catalog.cjs'
+      - 'scripts/app-native-production-normal-deployment.cjs'
+      - 'scripts/app-native-production-normal-execution.cjs'
+      - 'scripts/app-native-production-parking-release-catalog.cjs'
+      - 'scripts/q29-stage-ledger-migration.cjs'
+      - 'scripts/app-native-production-normal-package.cjs'
+      - 'd1-staging/app-native/production-ledger-rollout.mjs'
+      - 'tests/check-q29-production-ledger-migration.cjs'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [install, inspect]
+        required: true
+      expected_sha:
+        type: string
+        required: true
+      release_run:
+        type: string
+        required: true
+      active_version:
+        type: string
+        required: true
+      version_hash:
+        type: string
+        required: true
+      deployment_hash:
+        type: string
+        required: true
+      permit_record:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node tests/check-q29-stage-ledger-migration.cjs
+          node tests/check-q29-production-ledger-migration.cjs
+  execute:
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' && github.event.sender.id == 357278270 &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: app-native-business-production
+    concurrency:
+      group: app-native-business-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed production one-shot ledger migration or inspect only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ZS_APP_PROD_ACCOUNT_ID: ${{ secrets.ZS_APP_PROD_ACCOUNT_ID }}
+          ZS_APP_PROD_BOOTSTRAP_TOKEN: ${{ secrets.ZS_APP_PROD_BOOTSTRAP_TOKEN }}
+          ZS_APP_PROD_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_PROD_ANALYTICS_TOKEN }}
+          ZS_APP_PROD_FREE_CONFIRMED: ${{ vars.ZS_APP_PROD_FREE_CONFIRMED }}
+          ZS_APP_PROD_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_SCOPE_CONFIRMED }}
+          ZS_APP_PROD_ZONE_SCOPE_CONFIRMED: ${{ vars.ZS_APP_PROD_ZONE_SCOPE_CONFIRMED }}
+        run: node scripts/q29-production-ledger-migration.cjs
