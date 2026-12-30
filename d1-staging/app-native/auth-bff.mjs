@@ -281,13 +281,21 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  markProofCheck?.(true);
  const proof=await verifyLiffIdentity({idToken:b.idToken,accessToken:b.accessToken,channelId:c.clientId,fetchImpl,clock});
  markProofCheck?.(false);
- const at=time(clock),browser=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
+ const at=time(clock);
+ // One indexed read observes browser expiry and the previous window together.
+ // The original window/claim CAS guards still execute in the issuance batch.
+ const browser=await one(c,c.longSessionEnabled?
+  'SELECT b.expires_at,w.browser_hash AS window_browser,w.session_hash,w.source,w.subject_fingerprint,w.started_at,w.last_used_at FROM app_auth_browsers b LEFT JOIN app_session_windows w ON w.browser_hash=b.browser_hash WHERE b.browser_hash=? AND b.expires_at>? AND b.revoked_at IS NULL':
+  'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
  if(!browser)deny(401,'unauthorized');
  const accessKey=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>x.toString(16).padStart(2,'0')).join('');
+ const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>digestHexLookup[x]).join('');
  const sessionRaw=random(),sh=await digest(sessionRaw),csrf=await csrfFor(sessionRaw);
+ if(c.longSessionEnabled&&browser.window_browser!==null&&browser.window_browser!==bh)deny(503,'unavailable');
+ const previousWindow=browser.window_browser===null?null:{session_hash:browser.session_hash,source:browser.source,subject_fingerprint:browser.subject_fingerprint,started_at:browser.started_at,last_used_at:browser.last_used_at};
  const enc=await encrypt(c,proof.subject,'session:'+sh+':'+bh);
- const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh,sub:proof.subject,source:'liff',at}):null;
+ const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh,sub:proof.subject,source:'liff',at,previousWindow,accessKey}):null;
+ const csrfHash=await digest(csrf);
  const expiry=Math.min(at+900,proof.expiry,browser.expires_at);
  if(expiry<=at)deny(401,'unauthorized');
  // Claim/browser/expiry and token-to-browser ownership are checked inside the
@@ -295,7 +303,7 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  const guard="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_liff_challenges c JOIN app_auth_browsers b ON b.browser_hash=c.browser_hash WHERE c.challenge_hash=? AND c.browser_hash=? AND c.claimed_at IS NOT NULL AND c.completed_at IS NULL AND c.expires_at>? AND b.expires_at>? AND b.revoked_at IS NULL) AND NOT EXISTS(SELECT 1 FROM app_liff_sessions WHERE access_hash=? AND (browser_hash<>? OR revoked_at IS NOT NULL)) THEN 1 ELSE json_extract('LIFF_EXCHANGE_DENIED','$.ok') END AS authorized";
  const core=[
   stmt(c,guard,ch,bh,at,at,accessHash,bh),
-  c.membersEnabled?stmt(c,"INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at,member_binding=excluded.member_binding WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL",sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry,proof.subject):stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry),
+  c.membersEnabled?stmt(c,"INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at,member_binding=excluded.member_binding WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL",sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,csrfHash,expiry,proof.subject):stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,csrfHash,expiry),
   stmt(c,'UPDATE app_liff_challenges SET completed_at=? WHERE challenge_hash=? AND browser_hash=? AND completed_at IS NULL',at,ch,bh)];
  if(plan)await commitLongIssue(c,plan,core);
  else{let out;try{out=await c.db.batch(core);}catch{deny(401,'unauthorized');}

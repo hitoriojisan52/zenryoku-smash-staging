@@ -6,7 +6,7 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
 (async()=>{
  const worker=await import(process.argv[2]?pathToFileURL(path.resolve(process.argv[2])).href:'../scripts/t01-transfer-isolated-worker.mjs'),{isolatedFetch,credentials,ORIGIN,NAME}=worker;
  const id='t01-fiction-abcdefghijkl',revision='a'.repeat(40),sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(cfg.fixtureSql(id,revision));
- const events=[];const db={prepare(q){events.push(['prepare',q]);const bound=(...v)=>({async first(){return sql.prepare(q).get(...v)??null;},async all(){return {success:true,results:sql.prepare(q).all(...v)};},async run(){return {success:true,results:[],meta:{changes:Number(sql.prepare(q).run(...v).changes)}};},read:sql.prepare(q).columns().length>0});return {...bound(),bind:bound};},async batch(ss){events.push(['batch',ss.length]);sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const s of ss)out.push(s.read?await s.all():await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ let beforeIssueBatch=null;const events=[];const db={prepare(q){events.push(['prepare',q]);const bound=(...v)=>({async first(){return sql.prepare(q).get(...v)??null;},async all(){return {success:true,results:sql.prepare(q).all(...v)};},async run(){return {success:true,results:[],meta:{changes:Number(sql.prepare(q).run(...v).changes)}};},read:sql.prepare(q).columns().length>0});return {...bound(),bind:bound};},async batch(ss){events.push(['batch',ss.length]);if(beforeIssueBatch&&ss.length===8){const f=beforeIssueBatch;beforeIssueBatch=null;f();}sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const s of ss)out.push(s.read?await s.all():await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const now=new Date('2026-12-31T03:00:00Z'),env={T01_DB:db,T01_GATE:'b'.repeat(64),T01_AUTH:'c'.repeat(64),T01_AUDIT:'d'.repeat(64),T01_FIXTURE:id,T01_EXPIRES:String(+now+600000),T01_REVISION:revision};
  assert.equal(NAME,cfg.TARGET);assert.equal(ORIGIN,load.ORIGIN);
  let seq=0;const call=(route,body,headers={},e=env)=>isolatedFetch(new Request(ORIGIN+'/d1-app/v1/'+route,{method:body===undefined?'GET':'POST',headers:{origin:ORIGIN,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',authorization:'Bearer '+env.T01_GATE,'x-zs-t01-trace':(++seq).toString(16).padStart(16,'0'),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),e,{clock:()=>now});
@@ -66,5 +66,29 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  assert.equal((await ordinaryCall('tournament-entry/upload-begin',{}, {...memberHeaders,'x-csrf-token':'bad'})).status,403);
  assert.equal((await ordinaryCall('tournament-entry/upload-begin',{}, {...memberHeaders,'x-csrf-token':memberSession.csrfToken})).status,403);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets').get().n,uploadCount);
+ // Joined LIFF pre-read is an optimization, not a new authorization proof.
+ const bHash=createHash('sha256').update(ordinaryBrowser.split('=')[1]).digest('hex');
+ const previousWindow=sql.prepare('SELECT * FROM app_session_windows WHERE browser_hash=?').get(bHash);
+ now.setTime(now.getTime()+2000);
+ const refresh=await ordinaryCall('auth/liff/challenge',{}, {cookie:ordinaryBrowser}),freshChallenge=(await data(refresh)).challenge;
+ const preRefresh=events.length,rotated=await ordinaryCall('auth/liff/exchange',{challenge:freshChallenge,...credentials('member')},{cookie:ordinaryBrowser});
+ assert.equal(rotated.status,200);assert.deepEqual(await rotated.json(),{ok:true});
+ const exchangeSql=events.slice(preRefresh).filter(x=>x[0]==='prepare').map(x=>x[1]);
+ assert.equal(exchangeSql.filter(q=>q.includes('LEFT JOIN app_session_windows w ON w.browser_hash=b.browser_hash')).length,1);
+ assert.equal(exchangeSql.filter(q=>q.startsWith('SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows')).length,0);
+ assert.ok(exchangeSql.some(q=>q.includes('APP_SESSION_WINDOW_CHANGED')&&q.includes('session_hash=? AND source=? AND subject_fingerprint=? AND started_at=? AND last_used_at=?')));
+ const rotatedWindow=sql.prepare('SELECT * FROM app_session_windows WHERE browser_hash=?').get(bHash);
+ assert.equal(rotatedWindow.started_at,previousWindow.started_at);assert.equal(rotatedWindow.subject_fingerprint,previousWindow.subject_fingerprint);assert.notEqual(rotatedWindow.session_hash,previousWindow.session_hash);
+ assert.equal((await ordinaryCall('auth/session',undefined,memberHeaders)).status,401);
+ const rotatedHeaders={cookie:ordinaryBrowser+'; '+cookie(rotated,'__Host-zs_app_session')};assert.equal((await data(await ordinaryCall('auth/session',undefined,rotatedHeaders))).active,true);
+ // A concurrent legitimate idle touch after the joined read must still
+ // invalidate the exact prior-window CAS; no new session is minted.
+ now.setTime(now.getTime()+2000);
+ const raced=await ordinaryCall('auth/liff/challenge',{}, {cookie:ordinaryBrowser}),raceChallenge=(await data(raced)).challenge;
+ const current=sql.prepare('SELECT * FROM app_session_windows WHERE browser_hash=?').get(bHash);
+ beforeIssueBatch=()=>sql.prepare('UPDATE app_session_windows SET last_used_at=? WHERE browser_hash=? AND session_hash=?').run(current.last_used_at+1,bHash,current.session_hash);
+ const denied=await ordinaryCall('auth/liff/exchange',{challenge:raceChallenge,...credentials('member')},{cookie:ordinaryBrowser});assert.equal(denied.status,401);
+ assert.equal(beforeIssueBatch,null);assert.equal(sql.prepare('SELECT session_hash FROM app_session_windows WHERE browser_hash=?').get(bHash).session_hash,current.session_hash);
+ assert.equal((await data(await ordinaryCall('auth/session',undefined,rotatedHeaders))).active,true);
  sql.close();console.log('PASS actual transfer BFF, combined fixture/integration proof, ordinary-origin rejection, auth/CSRF, fixed 82-call PDF transfer full SHA, no live evidence');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

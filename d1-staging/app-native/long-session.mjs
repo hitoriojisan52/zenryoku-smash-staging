@@ -9,13 +9,16 @@ const changeOne=r=>r?.success===true&&r.meta?.changes===1;
 const guardOk=r=>r?.success===true&&r.results?.[0]?.authorized===1;
 const guardSql=condition=>"SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('APP_SESSION_WINDOW_CHANGED','$.ok') END AS authorized";
 const tableOf=source=>source==='liff'?'app_liff_sessions':source==='oidc'?'app_auth_sessions':reject(503,'unavailable');
-async function fingerprint(c,sub){
- const key=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode('zs-app-session-window-v1:'+sub))),v=>v.toString(16).padStart(2,'0')).join('');
+const hex=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0'));
+async function fingerprint(c,sub,accessKey){
+ const key=accessKey??await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode('zs-app-session-window-v1:'+sub))),v=>hex[v]).join('');
 }
-export async function planLongIssue(c,{bh,sh,sub,source,at}){
- const f=await fingerprint(c,sub);
- const old=await bind(c,'SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows WHERE browser_hash=?',bh).first();
+export async function planLongIssue(c,{bh,sh,sub,source,at,previousWindow,accessKey}){
+ // LIFF may supply the row joined with the still-valid browser. The CAS
+ // below is identical, including the absent-row guard and all prior values.
+ const f=await fingerprint(c,sub,accessKey);
+ const old=previousWindow===undefined?await bind(c,'SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows WHERE browser_hash=?',bh).first():previousWindow;
  if(old&&(!/^[a-f0-9]{64}$/.test(old.session_hash)||!['oidc','liff'].includes(old.source)||!/^[a-f0-9]{64}$/.test(old.subject_fingerprint)||!Number.isSafeInteger(old.started_at)||!Number.isSafeInteger(old.last_used_at)||old.started_at<=0||old.last_used_at<old.started_at||old.last_used_at>=old.started_at+MAX||old.last_used_at>at))reject(503,'unavailable');
  // A new verified identity or a verified login after expiry starts a new
  // window. Re-exchanging the same identity before expiry never resets MAX.
