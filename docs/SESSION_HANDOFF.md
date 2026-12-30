@@ -2973,3 +2973,9 @@
 ### #731 / #1286 retained PDF smoke（2026-12-31 04:57 JST）
 - 前回新隔離run52824955939 は新閉鎖先初期化・配備・HTTP200の初回認証まで、CPU8msで厳密基準不合格停止。既存隔離・通常検証・本番変更なし、PDF未実行。旧許可8232385562の再送禁止。
 - #1282 修正draft76118c2a9cff408437cfa30baf576fcc5221c991（fixture/既存Guardを同一SELECT化、転送7APIの限定parse、凍結source生成アンカー復元）実ローカルBFF全82/SHA・旧通常guard合格、独立評価0。8CIの完了待ち。経路だけ別PRのversion-only案、旧版期限切れと過去のauth唯一の実証跡、DB marker・65表・旧auth行を固定確認し、以前の架空DBは書込み・再初期化しない。新sourceだけ一回登録するためのmock・安全試験合格。独立評価・CI・固定対象証明後に条件成立時のみ実行。通常検証/本番/app mainは全21実測合格まで変更なし。詳細Q29-T01-ISOLATED-PROVIDER.md。
+
+
+### #731 T01 隔離version履歴の限定復旧準備（2026-12-31 05:07 JST）
+- run52828792860/execute163533310499: 既存架空閉鎖先、旧version/旧認証イベント1件（8ms/101ms）、全65表・旧auth row、無料枠の照合合格、D1読521/書0。修正版source76118c2a9cff408437cfa30baf576fcc5221c991のbundle SHA952e22fb5ee67220b00348cb01acf362336a70d156d77c42cdda2ccd800125bc、version724501c5-a712-47b8-81bc-05d0cd59d93f upload ACK。初回専用のdeployment照合が保持履歴2件を拒否し、READY/業務呼出前にT01_PROVIDER_DEPLOYMENT停止。Cloudflare管理画面で新version100% Ready、旧version303df034残存・旧auth唯一の表示を確認。旧許可8232959723/8232385562や旧要求の再送はしない。実CPU/ファイル性能は未測定、通常検証/本番変更なし。
+- 新しいsourceではなく同じ固定source・bundleの、期限切れ後の別gate version限定経路を準備。既存version2件・全deployment historyを `verifyResumedDeployment`/`verifyFixedDeploymentHistory` で正確照合、先の旧bundle 3ce2ff9a...と第二bundle952e22...それぞれの期限切れ・固定閉鎖surface、古いauth実イベント1件・第二version期間の0イベントをread-onlyで証明、全65表・旧auth digest保持。第二版の秘密は保存しておらず旧要求を使えないため、旧版期限後に新しい限定credential version一回だけ登録し、履歴3件を厳密に照合。新Worker/D1作成/削除/初期化/SQL書込/権限変更/LINEなし。83以上のアプリ呼出禁止、82固定、CPU<8ms/15s、既存無料枠/排他、未知結果非再送、全文SHA、終端account推定集計は未精算を明示。旧資源保全。固定新sourceはアプリdraft #1282 CI8/8・独立0。full21件の実ゲート合格まではapp main/通常検証/本番変更禁止。
+- 実CI由来2bundleを取得し、両SHA照合。修正版の実local workerd全82+2MiB SHA再現成功（localのみ）。新経路のmock、実旧2bundle/65表・旧auth保持、履歴2→3、履歴不足/旧イベント余分/期限/権限/ACK未知/CPU/無料枠/再送禁止の拒否試験PASS。今回のprovider-only CI/独立確認後、第二版期限2026-12-31 05:15:30 JST以降の固定条件合格時に限る。実行経路のみでありアプリの配備ではない。詳細はIssue #731 / 関連PR。 
