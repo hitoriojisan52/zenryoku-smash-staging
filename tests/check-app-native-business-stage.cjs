@@ -816,6 +816,15 @@ require('./check-miniapp-menu-return.cjs');
  assert.equal(Object.keys(nrTags).length,80);assert.equal(nrTag,'"'+require('node:crypto').createHash('sha256').update(Buffer.from(assets[nrName],'base64')).digest('hex')+'"');
  const nrEnv={...setupEnv,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:'1234567890-testABC123',LINE_LOGIN_CHANNEL_ID:'1234567890',ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MY_SMASH_STORE_ENABLED:'true'};
  const nrOpts={legacyAssets:assets,nrImageEtags:nrTags};
+ // New transfer routes traverse the actual outer stage gate before the BFF.
+ const transferEnv={...nrEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_LINE_CHANNEL_SECRET:'fixture-only-line-secret',APP_NATIVE_AUTH_KEY_HEX:'b'.repeat(64)};
+ const transferRoutes=['upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','upload-cancel','document-manifest','document-chunk'];
+ for(const endpoint of transferRoutes){
+  const transferReq=()=>new Request(c.origin+'/d1-app/v1/tournament-entry/'+endpoint,{method:'POST',headers:{'x-zs-request':'1',origin:c.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
+  assert.equal((await handleBusinessStage(transferReq(),transferEnv,{...nrOpts,entryReleasePaused:false})).status,401,endpoint);
+  assert.equal((await handleBusinessStage(transferReq(),{...transferEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'},{...nrOpts,entryReleasePaused:false})).status,404,endpoint);
+ }
+
  const nrReq=(value,p=nrPath)=>new Request(c.origin+p,{headers:value===undefined?{}:{'if-none-match':value}});
  const nr200=await handleBusinessStage(nrReq(),nrEnv,nrOpts);assert.equal(nr200.status,200);assert.equal(nr200.headers.get('etag'),nrTag);assert.deepEqual(Buffer.from(await nr200.arrayBuffer()),Buffer.from(assets[nrName],'base64'));
  for(const tag of [nrTag,'W/'+nrTag,'"other", W/'+nrTag,'*']){const r=await handleBusinessStage(nrReq(tag),nrEnv,nrOpts);assert.equal(r.status,304);assert.equal(r.headers.get('etag'),nrTag);assert.equal(r.headers.get('cache-control'),'public, max-age=0, must-revalidate');assert.equal((await r.arrayBuffer()).byteLength,0);}
@@ -1304,3 +1313,4 @@ require('./check-miniapp-menu-return.cjs');
  }
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

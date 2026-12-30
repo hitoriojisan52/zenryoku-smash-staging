@@ -642,6 +642,13 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.match(v16Src.auth,/entryTitlesEnabled:entryEnabled\(env,c\)/);
   assert.equal(v16Src.navigation,read(base+'tournament-entry-navigation.mjs'));
   assert.equal(v16Src.entryNative,read(base+'tournament-entry-native.mjs'));
+  for(const endpoint of ['upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','upload-cancel','document-manifest','document-chunk']){
+   const request=new Request(input.origin+'/d1-app/v1/tournament-entry/'+endpoint,{method:'POST',headers:{'x-zs-request':'1',origin:input.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
+   assert.equal((await v16Worker.handleProductionBusiness(request,v16Env)).status,401,endpoint);
+   const closedRequest=new Request(input.origin+'/d1-app/v1/tournament-entry/'+endpoint,{method:'POST',headers:{'x-zs-request':'1',origin:input.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
+   assert.equal((await coreWorker.handleProductionBusiness(closedRequest,coreEnv)).status,404,endpoint);
+  }
+
   const prior=[{name:'ZS_APP_PRODUCTION_REVISION',type:'plain_text',text:'a'.repeat(40)},{name:'KEEP',type:'secret_text'}];
   const delta=v16.proposeV16BindingDelta(prior,'a'.repeat(40),'b'.repeat(40),boundary);
   assert.deepEqual(delta.changes.map(x=>x.name),['ZS_APP_PRODUCTION_REVISION',...Object.keys(v16.proposedBindings(boundary))]);
@@ -1027,3 +1034,4 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const {gzipSync}=require('node:zlib'),raw=Buffer.from(JSON.stringify(converted));console.log('GEN129 normal candidate fictional SQLite ready gates + closed entry + full asset conversion PASS; assets='+Object.keys(converted).length+' raw='+raw.length+' gzip='+gzipSync(raw).length);
  }finally{global.fetch=oldFetch;db.close();fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
+

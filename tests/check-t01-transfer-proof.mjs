@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {uploadBegin,uploadChunk,uploadVerify,uploadSeal,uploadStatus,loadUploadManifest,stagedCapacityInserts,uploadCommitStatements,readSealedUploadBytes,uploadChunkBytes,committedUploadCopyProof} from '../d1-staging/app-native/tournament-entry-upload.mjs';
+import {uploadBegin,uploadChunk,uploadVerify,uploadSeal,uploadStatus,uploadCancel,cleanupExpiredUploadSets,loadUploadManifest,stagedCapacityInserts,uploadCommitStatements,readSealedUploadBytes,uploadChunkBytes,committedUploadCopyProof} from '../d1-staging/app-native/tournament-entry-upload.mjs';
 import {saveEntryDocument} from '../d1-staging/app-native/tournament-entry-archive.mjs';
 import {capacityDb} from '../d1-staging/app-native/tournament-entry-originals.mjs';
 const require=createRequire(import.meta.url);
@@ -117,3 +117,19 @@ await uploadChunk(args({uploadId:pending(4).uploadId,fileNo:0,chunkNo:0,data:wro
 await validateAll(pending(4).uploadId,0,wrong.length,{now:later});await rejects(()=>uploadSeal(args({uploadId:pending(4).uploadId,fileNo:0},{now:later})),'invalid_input');
 assert.equal((await uploadStatus(args({uploadId:pending(4).uploadId},{now:later}))).state,'pending');
 console.log('PASS: entrypoint begin/chunk/seal/status, exact 38 chunks→14 parts, full SHA, rollback, committed receipt, duplicate/conflict, authorization, reserve/expiry, invalid hash, immutable business archive. SQLite synthetic only.');
+
+// Explicit cancellation clears only transient bytes; no retry of an uncertain
+// mutation is needed. Daily sweep also works when no subsequent upload occurs.
+const preserved=count('app_entry_capacity_parts'),docCount=count('app_entry_document_operations');
+await rejects(()=>uploadCancel(args({uploadId},{verifiedLineSubject:member})),'forbidden');
+await rejects(()=>uploadCancel(args({uploadId})),'conflict');
+const cancel=await uploadCancel(args({uploadId:pending(4).uploadId},{now:later}));assert.equal(cancel.state,'expired');
+assert.equal(count('app_entry_upload_chunks'),0);assert.equal(count('app_entry_upload_proofs'),0);
+await uploadBegin(args(pending(5),{now:later}));
+await uploadChunk(args({uploadId:pending(5).uploadId,fileNo:0,chunkNo:0,data:small.toString('base64')},{now:later}));
+await uploadVerify(args({uploadId:pending(5).uploadId,fileNo:0,chunkNo:0},{now:later}));
+assert.deepEqual(await cleanupExpiredUploadSets({db,now:later}),{checked:0,expired:0});
+assert.equal(count('app_entry_upload_proofs'),1);
+const sweep=await cleanupExpiredUploadSets({db,now:new Date(later.getTime()+901000)});assert.deepEqual(sweep,{checked:1,expired:1});
+assert.equal(count('app_entry_upload_chunks'),0);assert.equal(count('app_entry_upload_proofs'),0);assert.equal(count('app_entry_capacity_parts'),preserved);assert.equal(count('app_entry_document_operations'),docCount);
+console.log('PASS cancel authorization, committed refusal, daily expired-only transient sweep without another upload, canonical evidence unchanged.');

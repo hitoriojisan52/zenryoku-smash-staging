@@ -160,5 +160,12 @@ try{
  assert.throws(()=>add('original','cap-5',4,1),/ENTRY_DOCUMENT_STORAGE_LIMIT/); // later concurrent transaction cannot overrun
  assert.equal(count(),format.capacityStorageBudget);
 }finally{budget.close()}
+// Existing capacity-only receipt lookup remains exact after transfer schema.
+sql.exec(script('upload-migration-candidate'));assert.equal(witness.entrySchemaState(q=>sql.prepare(q).all()),'capacity-upload');
+assert.deepEqual(await tournament(max),receipt);
+const changedRaw={...max,name:'変更された再送'};await assert.rejects(tournament(changedRaw),e=>e.code==='conflict');
+const newRaw={...max,operationId:op(),expectedVersion:999};await assert.rejects(tournament(newRaw),e=>e.code==='invalid_input');
+console.log('PASS historical large raw receipt exact replay after staging migration; different body/new oversized raw rejected');
 console.log('PASS T01 actual handlers: legacy replay and preservation, PDF and XLSX exact capacity, aggregate +1, authorization and manifest, transactional rollback/replay, copy link/mark and correction, DB seal, backup, partial schema fail-closed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+

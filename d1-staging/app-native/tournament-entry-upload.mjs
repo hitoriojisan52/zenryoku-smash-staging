@@ -76,6 +76,34 @@ function decode(raw){
   const s=atob(raw);return Uint8Array.from(s,c=>c.charCodeAt(0));
  }catch{fail('invalid_input');}
 }
+// Explicit administrator cancellation only before the final business commit.
+export async function uploadCancel({db:raw,verifiedLineSubject:sub,auditHmacKey:key,body:b,now=new Date()}){
+ if(!exact(b,['uploadId'])||!op(b.uploadId))fail('invalid_input');
+ const db=await checkedDb(raw),a=await actor(db,sub),m=await readManifest(db,sub,a,key,b.uploadId);
+ if(!m)fail('not_found');if(m.state==='committed')fail('conflict');
+ const response={uploadId:m.uploadId,manifestHash:m.manifestHash,state:'expired'};
+ if(m.state==='expired')return response;
+ try{
+  await batch(db,[schemaFence(db),auth(db,sub,a),guard(db,"EXISTS(SELECT 1 FROM app_entry_upload_sets WHERE upload_id=? AND actor_member_id=? AND manifest_hash=? AND state='open')",m.uploadId,a,m.manifestHash),q(db,"UPDATE app_entry_upload_sets SET state='expired' WHERE upload_id=? AND state='open'",m.uploadId),...deleteExpiredUploadStatements(db,m.uploadId)]);
+  return response;
+ }catch{const current=await readManifest(db,sub,a,key,b.uploadId).catch(()=>null);if(current?.manifestHash===m.manifestHash&&current.state==='expired')return response;fail('result_unknown');}
+}
+function deleteExpiredUploadStatements(db,uploadId){return [
+ q(db,"DELETE FROM app_entry_upload_proofs WHERE upload_id=? AND EXISTS(SELECT 1 FROM app_entry_upload_sets WHERE upload_id=? AND state='expired')",uploadId,uploadId),
+ q(db,"DELETE FROM app_entry_upload_chunks WHERE upload_id=? AND EXISTS(SELECT 1 FROM app_entry_upload_sets WHERE upload_id=? AND state='expired')",uploadId,uploadId)];}
+// Existing guarded daily scheduler only. No public route, new crons, business
+// archive mutations, or user information in output. TTL is access expiry;
+// this adds a bounded physical retention sweep even if no further upload.
+export async function cleanupExpiredUploadSets({db:raw,now=new Date()}){
+ const db=await capacityDb(raw);if(!await entryUploadEnabled(db))return {checked:0,expired:0,skipped:true};
+ const at=nowSeconds(now),[,rows]=await batch(db,[schemaFence(db),q(db,"SELECT upload_id FROM app_entry_upload_sets WHERE state='open' AND expires_at<=? ORDER BY expires_at LIMIT 4",at)]);
+ if(rows.length>4||rows.some(r=>!op(r.upload_id)))fail('unavailable');
+ if(!rows.length)return {checked:0,expired:0};
+ const ss=[schemaFence(db)];for(const r of rows){ss.push(q(db,"UPDATE app_entry_upload_sets SET state='expired' WHERE upload_id=? AND state='open' AND expires_at<=?",r.upload_id,at),...deleteExpiredUploadStatements(db,r.upload_id));}
+ ss.push(q(db,"SELECT COUNT(*) AS n FROM app_entry_upload_sets WHERE state='expired' AND upload_id IN ("+rows.map(()=>'?').join(',')+")",...rows.map(r=>r.upload_id)));
+ const result=await batch(db,ss),count=result.at(-1)?.[0]?.n;if(!Number.isSafeInteger(count)||count<0||count>rows.length)fail('result_unknown');
+ return {checked:rows.length,expired:count};
+}
 export async function uploadChunk({db:raw,verifiedLineSubject:sub,auditHmacKey:key,body:b,now=new Date()}){
  if(!exact(b,['uploadId','fileNo','chunkNo','data'])||!op(b.uploadId)||!ver(b.fileNo)||!ver(b.chunkNo))fail('invalid_input');
  const db=await checkedDb(raw),a=await actor(db,sub),at=nowSeconds(now),m=await readManifest(db,sub,a,key,b.uploadId),f=openFile(m,b.fileNo,at);

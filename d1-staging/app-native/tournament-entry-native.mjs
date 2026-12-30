@@ -278,7 +278,14 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  const a=await actor(db,sub,true),t='app_entry_tournament_operations',tid=b.tournamentId;db=await capacityDb(db);
  const transferArgs={db,verifiedLineSubject:sub,auditHmacKey,now};
  const transfer=Object.hasOwn(b,'uploadId')?await (b.uploadId===b.operationId?loadUploadManifest(transferArgs,{purpose:'tournament',uploadId:b.uploadId,tournamentId:tid,expectedVersion:b.expectedVersion,allowCommittedForReplay:true}):Promise.reject(Object.assign(Error('invalid_input'),{code:'invalid_input'}))):null;
- const usedFileNos=[],historicalCapacityRaw=!transfer&&db.entryCapacity&&!(await uploadSchemaEnabled(db));
+ const usedFileNos=[];
+ let historicalCapacityRaw=!transfer&&db.entryCapacity&&!(await uploadSchemaEnabled(db)),receiptOnlyRaw=false;
+ if(!transfer&&db.entryCapacity&&!historicalCapacityRaw&&(Object.hasOwn(b,'originals')||Object.hasOwn(b,'attachments')||Object.hasOwn(b.registration??{},'templateBase64'))){
+  // A previously accepted capacity-only operation remains exactly replayable
+  // after the new schema, but may never become a new large raw write.
+  const [,oldReceipt]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId)]);
+  receiptOnlyRaw=oldReceipt.length===1&&oldReceipt[0].actor_member_id===a.member_id;historicalCapacityRaw=receiptOnlyRaw;
+ }
  // Raw compatibility is the original production limit, not the expanded transfer limit.
  const rawDocument=(raw,kind)=>{
   const cap=historicalCapacityRaw?(kind==='guidance'?2097152:1048576):(kind==='guidance'?1048576:524288);
@@ -356,7 +363,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  if(transfer&&usedFileNos.length!==transfer.files.length)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
  const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(wizard?[['registration.v1',registration],...(b.registration.skipExcel===true?[['skipExcel',true]]:[]),...(Object.hasOwn(b.registration,'mode')?[['registrationMode',b.registration.mode]]:[])]:[]),...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[]),...(attachments.length?[['entry-attachments.v1',attachments.map(({kind,name,replaceVersion,contentHash,sizeBytes})=>({kind,name,replaceVersion,contentHash,sizeBytes}))]]:[]),...(documentRenames.length?[['entry-document-renames.v1',documentRenames]]:[]),...(documentRemovals.length?[['entry-document-removals.v1',documentRemovals]]:[]),...(transfer?[['entry.upload.v1',transfer.manifestHash]]:[])]);
  const [,ops,ts,cs,apps,multipleClaims,storedSchedules,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id',tid),q(db,applicationScheduleSql,tid),q(db,'SELECT member_id FROM app_entry_player_claims WHERE tournament_id=? GROUP BY member_id HAVING COUNT(*)>1 LIMIT 1',tid),q(db,'SELECT * FROM app_entry_schedule_overrides WHERE tournament_id=? ORDER BY category_id,rank_key LIMIT 121',tid),q(db,"SELECT CASE WHEN "+entryNotDeletedSql+" THEN 1 ELSE 0 END AS live, EXISTS(SELECT 1 FROM app_entry_tournament_operations o WHERE o.tournament_id=? AND json_extract(o.response_json,'$.registrationMode')='simple-v1') AS simple_registration",tid,tid)]);
- const prior=replay(ops,a,h);if(prior)return prior;if(transfer&&transfer.state!=='open')deny('conflict');if(db.entryCapacity&&(originals.length||attachments.length)){const [,storage]=await batch(db,[auth(db,sub,a,true),capacityStorageQuery(db)]);checkCapacityStorage(storage,[...originals,...attachments].reduce((n,o)=>n+o.sizeBytes,0));}if(live[0]?.live!==1)deny('conflict','ENTRY_DELETE_PROTECTED');const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
+ const prior=replay(ops,a,h);if(prior)return prior;if(receiptOnlyRaw||transfer&&transfer.state!=='open')deny('conflict');if(db.entryCapacity&&(originals.length||attachments.length)){const [,storage]=await batch(db,[auth(db,sub,a,true),capacityStorageQuery(db)]);checkCapacityStorage(storage,[...originals,...attachments].reduce((n,o)=>n+o.sizeBytes,0));}if(live[0]?.live!==1)deny('conflict','ENTRY_DELETE_PROTECTED');const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
  // Public registration is a new closed draft only. Historical completed
  // receipts remain replayable above; callers cannot set this server option.
  if(requireRegistrationReview&&b.expectedVersion===0&&!wizard)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
