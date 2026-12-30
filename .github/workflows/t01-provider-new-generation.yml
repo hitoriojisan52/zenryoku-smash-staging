@@ -1,0 +1,107 @@
+name: T01 new isolated generation
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-NEW-GENERATION-V1 main={0} inspection=52793067093 worker=74e310512aef4b43bf81dfc7b33de646 db=ab6aa637-0fe1-49c2-88d5-b4eedd632548', github.sha) && format('T01 new isolated generation {0}', github.event.comment.id) || 'T01 new generation ignored / offline CI' }}"
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/t01-provider-new-generation.yml'
+      - 'scripts/t01-provider-new-generation.cjs'
+      - 'scripts/t01-runner-observation.cjs'
+      - 'tests/check-t01-provider-new-generation.cjs'
+      - 'tests/check-t01-runner-observation.cjs'
+      - 'scripts/t01-provider-execution.cjs'
+      - 'tests/check-t01-provider-execution.cjs'
+      - 'scripts/t01-provider-continuation.cjs'
+      - 'scripts/t01-provider-diagnose-once.cjs'
+      - 'tests/check-t01-provider-continuation.cjs'
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    if: >-
+      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-NEW-GENERATION-V1 main={0} inspection=52793067093 worker=74e310512aef4b43bf81dfc7b33de646 db=ab6aa637-0fe1-49c2-88d5-b4eedd632548', github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '5ba04a46ad9bd43e6358c5209c5158a824997e86'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed offline provider mock
+        run: |
+          node tests/check-t01-provider-execution.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-provider-recovery-once.cjs
+          node tests/check-t01-provider-diagnose-once.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-provider-continuation.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-existing-inspect.cjs
+          node tests/check-t01-runner-observation.cjs
+          node tests/check-t01-provider-new-generation.cjs "$GITHUB_WORKSPACE/candidate"
+      - name: Install pinned free local build toolchain (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Build exact fixture and Worker bundle
+        id: artifact
+        run: node scripts/t01-provider-execution.cjs build "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/t01-artifact.json"
+      - name: Prove candidate bundle is identical to original ACK
+        run: node -e 'const a=require(process.argv[1]);if(a.bundleDigest!=="0910adeb57d3ba8177d39d6597ca4c6a9d3955b1fe8ca9a691e709821f9ae5c9")process.exit(1)' "$RUNNER_TEMP/t01-artifact.json"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'issue_comment'
+        with:
+          name: t01-isolated-candidate
+          path: ${{ runner.temp }}/t01-artifact.json
+          if-no-files-found: error
+          retention-days: 1
+  execute:
+    needs: offline
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-NEW-GENERATION-V1 main={0} inspection=52793067093 worker=74e310512aef4b43bf81dfc7b33de646 db=ab6aa637-0fe1-49c2-88d5-b4eedd632548', github.sha)
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '5ba04a46ad9bd43e6358c5209c5158a824997e86'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local transport (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: t01-isolated-candidate
+          path: ${{ runner.temp }}/zs-t01-artifact
+      - name: Fixed new generation on verified existing dedicated resources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_ANALYTICS_TOKEN: ${{ secrets.ZS_ISOLATED_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          T01_ARTIFACT_DIGEST: ${{ needs.offline.outputs.digest }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/t01-provider-new-generation.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/zs-t01-artifact/t01-artifact.json"
+

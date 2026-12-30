@@ -1,0 +1,123 @@
+name: T01 dedicated capacity read-only stop diagnosis
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.event.comment.body == format('Q29-T01-READONLY-DIAG-AUTO-V1 main={0} candidate=5ba04a46ad9bd43e6358c5209c5158a824997e86 previous-run=52769333064 target=zenryoku-smash-t01-capacity-isolated', github.sha) && format('T01 automatic read-only diagnosis {0}', github.event.comment.id) || 'T01 ignored event / offline CI' }}"
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/t01-provider-diagnose-once.yml'
+      - 'scripts/t01-provider-diagnose-once.cjs'
+      - 'scripts/t01-provider-execution.cjs'
+      - 'tests/check-t01-provider-diagnose-once.cjs'
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    if: >-
+      github.event_name == 'pull_request' || (
+      github.event_name == 'issue_comment' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.event.issue.number == 731 &&
+      github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == 357278270 &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.body == format('Q29-T01-READONLY-DIAG-AUTO-V1 main={0} candidate=5ba04a46ad9bd43e6358c5209c5158a824997e86 previous-run=52769333064 target=zenryoku-smash-t01-capacity-isolated', github.sha) &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      github.workflow_sha == github.sha)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '5ba04a46ad9bd43e6358c5209c5158a824997e86'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed original and read-only provider mock tests
+        run: |
+          node tests/check-t01-provider-execution.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-provider-diagnose-once.cjs "$GITHUB_WORKSPACE/candidate"
+      - name: Install pinned local toolchain (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Check exact runtime import without credentials
+        run: |
+          node -e 'try{if(typeof require(require.resolve("wrangler",{paths:[process.argv[1]]})).getPlatformProxy!=="function")throw Error();console.log("T01_DIAG_RUNTIME_IMPORT_PASS")}catch{console.error("T01_DIAG_RUNTIME_IMPORT_FAIL");process.exitCode=1}' "$RUNNER_TEMP/zs-t01-runtime"
+      - name: Build exact fixture and Worker bundle without credentials
+        id: artifact
+        run: node scripts/t01-provider-execution.cjs build "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/t01-artifact.json"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'issue_comment'
+        with:
+          name: t01-diagnosis-candidate
+          path: ${{ runner.temp }}/t01-artifact.json
+          if-no-files-found: error
+          retention-days: 1
+  diagnose:
+    needs: offline
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.event.issue.number == 731 &&
+      github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == 357278270 &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.body == format('Q29-T01-READONLY-DIAG-AUTO-V1 main={0} candidate=5ba04a46ad9bd43e6358c5209c5158a824997e86 previous-run=52769333064 target=zenryoku-smash-t01-capacity-isolated', github.sha) &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      github.workflow_sha == github.sha
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '5ba04a46ad9bd43e6358c5209c5158a824997e86'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned runtime without provider credentials
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Check original runtime import without credentials
+        run: |
+          node -e 'try{if(typeof require(require.resolve("wrangler",{paths:[process.argv[1]]})).getPlatformProxy!=="function")throw Error();console.log("T01_DIAG_RUNTIME_IMPORT_PASS")}catch{console.error("T01_DIAG_RUNTIME_IMPORT_FAIL");process.exitCode=1}' "$RUNNER_TEMP/zs-t01-runtime"
+      - uses: actions/download-artifact@v4
+        with:
+          name: t01-diagnosis-candidate
+          path: ${{ runner.temp }}/zs-t01-artifact
+      - name: Read-only pre-create gates once; no SQL, mutations or proxy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          T01_ARTIFACT_DIGEST: ${{ needs.offline.outputs.digest }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/t01-provider-diagnose-once.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/zs-t01-artifact/t01-artifact.json"
