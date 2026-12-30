@@ -37,12 +37,34 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  const cookie=(r,k)=>r.headers.getSetCookie().find(x=>x.startsWith(k+'='))?.split(';')[0];
  const before=events.length,ch=await call('auth/liff/challenge',{}),browser=cookie(ch,'__Host-zs_app_browser'),challenge=(await data(ch)).challenge;
  const prepared=events.slice(before).filter(x=>x[0]==='prepare').map(x=>x[1]);assert.equal(prepared.filter(q=>q.includes('pragma_table_list')).length,1);assert.equal(prepared.filter(q=>q.includes('t01_isolated_fixture')).length,1);assert.ok(prepared[0].includes('main.t01_isolated_fixture'));assert.equal(prepared.length,3);
- const ex=await call('auth/liff/exchange',{challenge,...credentials('admin')},{cookie:browser}),session=cookie(ex,'__Host-zs_app_session');await data(ex);
+ const ex=await call('auth/liff/exchange',{challenge,...credentials('admin')},{cookie:browser}),session=cookie(ex,'__Host-zs_app_session');assert.equal(ex.status,200);assert.deepEqual(await ex.json(),{ok:true});
  const h={cookie:browser+'; '+session},s=await data(await call('auth/session',undefined,h));assert.equal(s.active,true);assert.equal(s.admin,true);h['x-csrf-token']=s.csrfToken;await noWrite(()=>call('auth/session',undefined,h,{...env,T01_REVISION:'e'.repeat(40)}));
  const fixtures=load.fixture(),p=fixedPlan({fixtureId:id,year:2027},fixtures),actions=[...p.actions[0].prepare,p.actions[0].final,...p.actions[1].read];assert.equal(actions.length,79);
  assert.equal((await call('tournament-entry/'+actions[0].route,actions[0].body,{...h,'x-csrf-token':'bad'})).status,403);
  const raw=[];for(const a of actions){const r=await data(await call('tournament-entry/'+a.route,a.body,h));if(a.route==='document-chunk')raw.push(Buffer.from(r.data,'base64'));}
  const bytes=Buffer.concat(raw);assert.equal(bytes.length,2097152);assert.equal(createHash('sha256').update(bytes).digest('hex'),fixtures.manifest.pdfMax);assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_tournament_operations').get().n,1);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets WHERE state=\'committed\'').get().n,1);
+ // Cold-path route extraction must retain ordinary-origin auth, cookie
+ // reuse and session/role guards. Use actual BFF and the existing fictional LINE
+ // provider; no deployment, new test identity, or external network.
+ const ordEnv={...legacyEnv,APP_NATIVE_BFF_ORIGIN:ordinary};
+ const ordinaryCall=(route,body,headers={},method=body===undefined?'GET':'POST')=>handleAppNativeBff(new Request(ordinary+'/d1-app/v1/'+route,{method,headers:{origin:ordinary,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),ordEnv,{clock:()=>now,fetchImpl:worker.provider(()=>now),receiptFetchImpl:async()=>{throw Error('no external receipt');}});
+ const browsers=()=>sql.prepare('SELECT COUNT(*) n FROM app_auth_browsers').get().n;
+ const rejectNoWrite=async(fn,expected)=>{const before=[authCount(),browsers()];assert.equal((await fn()).status,expected);assert.deepEqual([authCount(),browsers()],before);};
+ await rejectNoWrite(()=>ordinaryCall('auth/liff/challenge',{}, {origin:'https://wrong.example.invalid'}),403);
+ await rejectNoWrite(()=>ordinaryCall('auth/liff/challenge',{unexpected:true}),400);
+ await rejectNoWrite(()=>ordinaryCall('auth/liff/challenge',undefined,{},'GET'),405);
+ await rejectNoWrite(()=>ordinaryCall('auth/session',undefined),401);
+ const initial=[authCount(),browsers()],ordinaryChallenge=await ordinaryCall('auth/liff/challenge',{}),ordinaryBrowser=cookie(ordinaryChallenge,'__Host-zs_app_browser');await data(ordinaryChallenge);
+ assert.deepEqual([authCount(),browsers()],[initial[0]+1,initial[1]+1]);
+ const reused=await ordinaryCall('auth/liff/challenge',{}, {cookie:ordinaryBrowser});assert.equal(cookie(reused,'__Host-zs_app_browser'),ordinaryBrowser);const reusedData=await data(reused);assert.deepEqual([authCount(),browsers()],[initial[0]+2,initial[1]+1]);
+ const memberExchange=await ordinaryCall('auth/liff/exchange',{challenge:reusedData.challenge,...credentials('member')},{cookie:ordinaryBrowser});
+ assert.equal(memberExchange.status,200);assert.deepEqual(await memberExchange.json(),{ok:true});
+ const memberHeaders={cookie:ordinaryBrowser+'; '+cookie(memberExchange,'__Host-zs_app_session')},memberSession=await data(await ordinaryCall('auth/session',undefined,memberHeaders));
+ assert.equal(memberSession.active,true);assert.equal(memberSession.admin,false);assert.equal(memberSession.role,'member');assert.equal(memberSession.tournamentEntryAvailable,true);
+ const uploadCount=sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets').get().n;
+ assert.equal((await ordinaryCall('tournament-entry/upload-begin',{}, {...memberHeaders,'x-csrf-token':'bad'})).status,403);
+ assert.equal((await ordinaryCall('tournament-entry/upload-begin',{}, {...memberHeaders,'x-csrf-token':memberSession.csrfToken})).status,403);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets').get().n,uploadCount);
  sql.close();console.log('PASS actual transfer BFF, combined fixture/integration proof, ordinary-origin rejection, auth/CSRF, fixed 82-call PDF transfer full SHA, no live evidence');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

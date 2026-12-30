@@ -27,6 +27,9 @@ const scoped=(route,b,id)=>{
  if(!b||Array.isArray(b)||typeof b!=='object')return false;
  if(route==='auth/liff/challenge')return Object.keys(b).length===0;
  if(route==='auth/liff/exchange')return Object.keys(b).length===3&&Object.keys(SUBJECTS).some(role=>{const p=credentials(role);return b.idToken===p.idToken&&b.accessToken===p.accessToken;});
+ return scopedBusiness(route,b,id);
+};
+function scopedBusiness(route,b,id){
  const targets=[id,id+'-six',id+'-over',id+'-split',id+'-race'];
  const uploadTargets=Object.freeze({'pdf-max-save':id,'pdf-plus-one':id,'six-max-save':id+'-six','six-plus-one':id+'-over','split-original':id+'-split','split-layout':id+'-split','xlsx-max-save':id,'xlsx-plus-one':id,'split-zip-max-save':id+'-split','split-zip-plus-one':id+'-split','concurrent-a':id+'-race','concurrent-b':id+'-race'});
  if(/^tournament-entry\/upload-(?:begin|chunk|verify|seal|status)$/.test(route)){
@@ -46,7 +49,7 @@ const scoped=(route,b,id)=>{
  if(route==='tournament-entry/list')return b.mode==='public-document'&&b.kind==='guidance';
  if(route==='tournament-entry/application')return b.tournamentId===id+'-split'&&[id+'-split-app-0',id+'-split-app-1'].includes(b.applicationId)&&b.ownerMemberId==='T01-MEMBER'&&b.action==='approve'&&b.players?.length===1&&b.players[0]?.memberId===null;
  return true;
-};
+}
 export async function isolatedFetch(req,env,{clock=()=>new Date()}={}){
  try{
   const now=clock().getTime(),u=new URL(req.url),route=u.pathname.slice('/d1-app/v1/'.length);
