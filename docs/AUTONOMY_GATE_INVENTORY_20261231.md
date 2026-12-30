@@ -506,3 +506,5 @@ Environment出現件数（併用あり）：app-native-business-production=26、
 新規の判断補助 `scripts/development-autonomy-policy.cjs` は固定フィクスチャの判定であり、出力は常に `executionAuthorized:false`。GitHubの本番・検証実行権限、POの実際の同意、Cloudflareゲートを代替しない。47ケースは既存 `check-development-continuity.cjs` を通して通常CIで検査する。新規監視/管理DB/汎用実行器なし。
 
 Environmentなしのworkflowも実通信・書込みを含み得る（例：`stage-line-public-smoke.yml` の既存固定Worker/LIFF GET、`my-smash-a-proof.yml` の固定featブランチ記録）。環境の有無のみでoffline扱いしない。退役したfive fixture workflowsの既存PHASE100保護を維持。GitHub connectorからadmin Environment詳細/必須レビュアーの直接照合はできず、現行live設定は未確認。実装の本人Environment承認検査は維持し、必要時に実際の画面/権限で確認する。
+
+独立評価初回 P2：理由コードのみでは誤ったSTOP/継続出力を見逃す可能性がある。47ケースの全fixtureに期待decisionとindependentを明記し、理由・判断・独立継続可否・非実行権限の完全一致を検証する是正を追加した。
