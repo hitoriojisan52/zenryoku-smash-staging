@@ -77,3 +77,5 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 
 
 - 2026-12-31 06:15 JST T01：隔離実測第4回 run52837604470 認証5/7/4ms合格、受付開始26ms安全停止（4呼出、旧許可再送不可）。[証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8234461636)。本体Draft #1282 `af6a78126035089175b5e645a3b6ab2350e1e2ab` に厳密双方向schema照合・事前SQL中断・同一read batch・専用entry dispatch追加。架空全21/414、通常22、独立P0/P1/P2=0。CI未起動の原因はmainの文書競合（dirty）を確認、main側のprovider記録を保持してDraft作業ブランチへmainを合流するのみ。本体main統合・通常検証・本番禁止。次：CIと固定bundle確認、旧4版と既存架空データを保持した新IDのみの隔離実測経路。
+
+- 06:22 JST：Draft CI 4/8合格、4件失敗（本番core生成の重複anchor、旧fixture SQL read分類、監査prefix誤検出）。既存core/1121変換の一意anchorを共有gateへ局所是正、SQL最外SELECT化、監査125/6一致、架空全21・通常22・厳密namespace・生成anchor・独立P0/P1/P2=0。修正版CIを実行し実bundle照合、旧データ保全の新規隔離実測へ。アプリmain/検証/本番未実施。
