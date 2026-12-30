@@ -38,7 +38,13 @@ const snapshot=await readEntryExport(args({tournamentId:simple.tournamentId,asso
 const oldCopyRaw=xl(4096);const oldCopy=await adminSave({mode:'copy',operationId:op(),expectedVersion:0,tournamentId:simple.tournamentId,associationYear:2027,snapshotHash:await archive.entrySnapshotHash(snapshot),fileBase64:oldCopyRaw,originalVersion:1,originalHash:oldOriginal.contentHash});
 assert.equal((await adminSave({mode:'submitted',operationId:op(),expectedVersion:0,tournamentId:simple.tournamentId,copyVersion:1,contentHash:oldCopy.contentHash})).submissionRevision,1);
 const prior=legacySnapshot();
-const m=script('capacity-migration-candidate');sql.exec('BEGIN');sql.exec(m);sql.exec('COMMIT');
+sql.exec("CREATE TABLE zs_app_business_stage_guard(marker TEXT,auth_only INTEGER);INSERT INTO zs_app_business_stage_guard VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1);CREATE TABLE app_smash_ticket_journal(kind TEXT,member_id TEXT,source_id TEXT,operation_id TEXT,delta INTEGER,at_raw TEXT)");
+const migration=require('../scripts/q29-stage-entry-capacity.cjs');
+const migrationRead=async plan=>plan.map(p=>sql.prepare(p.sql).all(...p.params));
+const stagePlan=await migration.prepare(migrationRead);
+sql.exec('BEGIN');try{for(const p of stagePlan.plan){const s=sql.prepare(p.sql);s.columns().length?s.all(...p.params):s.run(...p.params);}sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}
+assert.equal((await migration.snapshot(migrationRead,'capacity')).digest,stagePlan.before.digest);
+const m=script('capacity-migration-candidate');
 assert.equal(legacySnapshot(),prior);const witness=require('../scripts/tournament-entry-deployment-witness.cjs');assert.equal(witness.entrySchemaState(q=>sql.prepare(q).all()),'capacity');assert.equal((await format.capacityDb(db)).entryCapacity,true);assert.equal((await publicRead({},'admin')).documentCapacityV2,true);
 assert.equal((await publicRead({mode:'public-document',tournamentId:simple.tournamentId,kind:'guidance',version:1})).fileBase64,old.fileBase64);
 assert.deepEqual(await tournament(initial),await tournament(initial)); // original receipt replay
@@ -79,6 +85,28 @@ assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);
 assert.equal(sql.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
 const newRows=getCount('app_entry_capacity_versions'),parts=getCount('app_entry_capacity_parts');
 const backupFile=path.join(require('node:os').tmpdir(),'t01-'+process.pid+'.sqlite');try{sql.exec("VACUUM INTO '"+backupFile.replace(/'/g,"''")+"'");const restored=new DatabaseSync(backupFile);assert.equal(restored.prepare('SELECT count(*) n FROM app_entry_capacity_versions').get().n,newRows);assert.equal(restored.prepare('SELECT count(*) n FROM app_entry_capacity_parts').get().n,parts);assert.equal(restored.prepare('PRAGMA integrity_check').get().integrity_check,'ok');restored.close();}finally{fs.rmSync(backupFile,{force:true})}
+// Exact isolated peak plan through the real route handlers (offline only).
+const peak=require('../scripts/t01-stage-load-evidence.cjs');
+const generated=peak.fixture(),peakPlan=peak.peakPlan({fixtureId:'t01-fiction-abcdef123456',year:2027,pins:{origin:peak.ORIGIN},isolated:true,noOutboundLine:true},generated);
+const routeMap=(await import('../d1-staging/app-native/tournament-entry-routes.mjs')).entryRoutes('/d1-app/v1/');
+const executePeak=a=>routeMap.get('/d1-app/v1/tournament-entry/'+a.route).run(args(a.body));
+const peakHashes={'pdf-max-read':generated.manifest.pdfMax,'xlsx-max-read':generated.manifest.xl,...Object.fromEntries(generated.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))};
+for(const a of peakPlan.actions){
+ if(a.name.includes('plus-one'))await assert.rejects(executePeak(a),e=>e.code==='invalid_input',a.name);
+ else {const result=(await executePeak(a)).data;if(a.route==='document-read')assert.equal(createHash('sha256').update(Buffer.from(result.fileBase64,'base64')).digest('hex'),peakHashes[a.name],a.name);else assert.equal(result.operationId,a.body.operationId);}
+}
+const raced=await Promise.allSettled(peakPlan.concurrent.map(executePeak));assert.equal(raced.filter(r=>r.status==='fulfilled').length,1);assert.equal(raced.filter(r=>r.status==='rejected'&&r.reason.code==='conflict').length,1);
+const splitTid=peakPlan.fixtureId+'-split',splitBase={...peakPlan.actions[0].body,tournamentId:splitTid,operationId:op()};delete splitBase.attachments;
+assert.equal((await tournament(splitBase)).version,1);
+const splitOriginal=await adminSave({mode:'original',operationId:op(),expectedVersion:0,tournamentId:splitTid,fileBase64:generated.xl.toString('base64')});
+const splitLayout={version:1,templateHash:splitOriginal.contentHash,rows:[{sheet:'Fixture',cell:'A1',categoryId:'MS',source:'player|1|name',step:1,capacity:1,required:true}],common:[]};
+assert.equal((await adminSave({mode:'registration-layout',operationId:op(),expectedVersion:0,tournamentId:splitTid,tournamentVersion:1,reviewed:true,layout:splitLayout,templateBase64:generated.xl.toString('base64')})).version,1);
+for(let i=0;i<2;i++)await api.changeEntryApplication(args({operationId:op(),applicationId:splitTid+'-app-'+i,tournamentId:splitTid,expectedVersion:0,ownerMemberId:'member',categoryId:'MS',action:'approve',rank:null,players:[{memberId:null,name:'架空選手'+i,affiliation:'架空所属',gender:'male',consent:true}],reason:'',memo:'',ackExternalDuplicate:false}));
+const splitSnap=await readEntryExport(args({tournamentId:splitTid,associationYear:2027}));assert.equal(splitSnap.applications.length,2);
+const splitActions=peakPlan.split({tournamentId:splitTid,fictional:true,splitCount:2,originalVersion:1,registrationVersion:1,originalHash:splitOriginal.contentHash,snapshotHash:await archive.entrySnapshotHash(splitSnap)});
+assert.equal((await executePeak(splitActions[0])).data.sizeBytes,1048576);assert.equal(createHash('sha256').update(Buffer.from((await executePeak(splitActions[1])).data.fileBase64,'base64')).digest('hex'),generated.manifest.zip);await assert.rejects(executePeak(splitActions[2]),e=>e.code==='invalid_input');
+console.log('PASS T01 peak route plan: actual fictional PDF/6-file/XLSX/split-ZIP boundary and competing version');
+
 // Corruption is visible even if exact schema is subsequently restored. This is
 // deliberately a local fictional tamper simulation, not an operational recipe.
 const meta=sql.prepare("SELECT * FROM app_entry_capacity_versions WHERE kind='guidance' AND version=2").get();
@@ -86,7 +114,6 @@ const pieces=()=>sql.prepare('SELECT part_no,data FROM app_entry_capacity_parts 
 assert.equal(witness.verifyCapacityArchiveFile(meta,pieces()),true);
 const oldMeta=sql.prepare("SELECT 'guidance' kind,size_bytes,content_hash,0 part_count,file_base64 FROM app_entry_guidance_originals LIMIT 1").get();
 assert.equal(witness.verifyCapacityArchiveFile(oldMeta,[{part_no:0,data:oldMeta.file_base64}]),true);
-sql.exec("CREATE TABLE app_smash_ticket_journal(kind TEXT,member_id TEXT,source_id TEXT,operation_id TEXT,delta INTEGER,at_raw TEXT)");
 assert.equal(witness.inspectEntryDeployment(q=>sql.prepare(q).all(),{expect:'ready',version:'capacity'}),'ready');
 const trigger=sql.prepare("SELECT sql FROM sqlite_master WHERE name='app_entry_capacity_parts_no_update'").get().sql;
 sql.exec('DROP TRIGGER app_entry_capacity_parts_no_update');

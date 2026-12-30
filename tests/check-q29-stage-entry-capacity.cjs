@@ -1,0 +1,81 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{createHash}=require('node:crypto');
+const m=require('../scripts/q29-stage-entry-capacity.cjs'),w=require('../scripts/tournament-entry-deployment-witness.cjs'),load=require('../scripts/t01-stage-load-evidence.cjs');
+const REPO='hitoriojisan52/zenryoku-smash-staging',main='a'.repeat(40),id='1'.repeat(8)+'-1111-1111-1111-'+'1'.repeat(12),version=id.replace(/1/g,'2'),deployment=id.replace(/1/g,'3'),now=new Date('2026-12-30T11:45:00Z');
+const env={GITHUB_REPOSITORY:REPO,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_ACTOR_ID:'357278270',GITHUB_RUN_ID:'50',GITHUB_SHA:main,GITHUB_WORKFLOW_REF:REPO+'/'+m.INSTALL+'@refs/heads/main',ZS_APP_STAGE_ORIGIN:load.ORIGIN,ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:id,ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'a'.repeat(32),GH_TOKEN:'g'.repeat(32)};
+const event={inputs:{expected_sha:main,expected_deployment:deployment,expected_version:version,stage_run_id:'41',permit_record:'101'},ref:'main',sender:{id:357278270},repository:{full_name:REPO}};
+const comment={id:101,user:{id:357278270},issue_url:'https://api.github.com/repos/'+REPO+'/issues/731',body:m.permitText(event.inputs,'install'),created_at:'2026-12-30T11:43:00Z',updated_at:'2026-12-30T11:43:00Z'};
+const f=load.fixture();
+function fixture(){
+ const d=new DatabaseSync(':memory:');
+ d.exec("PRAGMA foreign_keys=ON;CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER);INSERT INTO members VALUES('fictional','U0',1,1);CREATE TABLE app_setup_state(singleton_key TEXT,state TEXT,generation INTEGER);INSERT INTO app_setup_state VALUES('app','ready',2);CREATE TABLE zs_app_business_stage_guard(marker TEXT,auth_only INTEGER);INSERT INTO zs_app_business_stage_guard VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1);CREATE TABLE app_smash_ticket_journal(operation_id TEXT,member_id TEXT,kind TEXT,source_id TEXT,delta INTEGER,at_raw TEXT)");
+ d.exec(fs.readFileSync(path.join(__dirname,'../d1-staging/app-native/tournament-entry-schema-candidate.sql'),'utf8'));d.exec(w.migrationSql());
+ d.exec("INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue) VALUES('cup','架空','2027-05-01','架空')");
+ const file=(kind,table,buf)=>{const h=createHash('sha256').update(buf).digest('hex');d.prepare('INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)').run(kind,'fictional','a'.repeat(64),JSON.stringify({_entryWriteVersion:2}),'2026-12-30T01:00:00Z');if(kind==='copy')d.prepare('INSERT INTO '+table+' VALUES(?,?,?,?,?,?,?,?,?)').run('cup',1,kind,2027,'b'.repeat(64),h,buf.toString('base64'),buf.length,1);else d.prepare('INSERT INTO '+table+' VALUES(?,?,?,?,?,?)').run('cup',1,kind,h,buf.toString('base64'),buf.length);};
+ file('guidance','app_entry_guidance_originals',f.six[0]);file('original','app_entry_originals',f.six[1]);file('copy','app_entry_submission_copies',f.six[2]);
+ d.exec("INSERT INTO app_entry_copy_originals VALUES('cup',1,1);INSERT INTO app_entry_document_operations VALUES('mark','fictional','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',json_object('_entryWriteVersion',2),'2026-12-30T01:00:00Z');INSERT INTO app_entry_submission_marks VALUES('cup',1,1,'submitted','','mark')");
+ let failAt=null;
+ function execute(plan){d.exec('SAVEPOINT t');try{const r=plan.map(p=>{if(failAt&&p.sql.includes(failAt))throw Error('fixture fail');const st=d.prepare(p.sql);const results=st.columns().length?st.all(...p.params):(st.run(...p.params),[]);return {success:true,results,meta:{rows_read:1,rows_written:st.columns().length?0:1}}});d.exec('RELEASE t');return r;}catch(e){d.exec('ROLLBACK TO t; RELEASE t');throw e}}
+ return {d,execute,read:async plan=>execute(plan).map(x=>x.results),fail:x=>failAt=x,close:()=>d.close()};
+}
+(async()=>{
+ const c=m.authorize(env,event);m.verifyPermit(c,comment,now.getTime());for(const e of [{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_ACTOR_ID:'2'},{...env,ZS_APP_STAGE_ORIGIN:'https://production.invalid'},{...env,GITHUB_SHA:'b'.repeat(40)},{...env,ZS_APP_STAGE_WORKER_TOKEN:env.ZS_APP_STAGE_D1_TOKEN}])assert.throws(()=>m.authorize(e,event));
+ for(const v of [{...comment,user:{id:1}},{...comment,body:comment.body+' '},{...comment,updated_at:now.toISOString()},{...comment,created_at:'2026-12-29T00:00:00Z'}])assert.throws(()=>m.verifyPermit(c,v,now.getTime()));
+ const a=fixture();const pre=await m.prepare(a.read);assert.equal(pre.before.count,3);assert.equal(pre.before.raw,1572864);
+ a.fail('CREATE VIEW app_entry_capacity_copies');assert.throws(()=>a.execute(pre.plan));a.fail(null);assert.equal(w.entrySchemaState(s=>a.d.prepare(s).all()),'current');
+ // Receipt race immediately before migration invalidates the atomic preimage.
+ a.d.exec("INSERT INTO app_entry_document_operations VALUES('race','fictional','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',json_object('_entryWriteVersion',2),'2026-12-30T01:00:00Z')");
+ assert.throws(()=>a.execute(pre.plan));assert.equal(w.entrySchemaState(s=>a.d.prepare(s).all()),'current');
+ const prepared=await m.prepare(a.read);a.execute(prepared.plan);const post=await m.snapshot(a.read,'capacity');assert.equal(post.count,3);assert.equal(post.digest,prepared.before.digest);assert.equal(post.raw,prepared.before.raw);assert.equal(a.d.prepare('SELECT count(*) n FROM app_entry_capacity_versions').get().n,0);
+ assert.throws(()=>a.execute(prepared.plan));await assert.rejects(m.prepare(a.read));assert.equal(a.d.prepare('PRAGMA foreign_key_check').all().length,0);a.close();
+ const corrupt=fixture();corrupt.d.exec('DROP TRIGGER app_entry_guidance_original_no_update');corrupt.d.exec("UPDATE app_entry_guidance_originals SET file_base64='A'||substr(file_base64,2)");await assert.rejects(m.prepare(corrupt.read));corrupt.close();
+ // Full mocked provider execution: owner/workflow, exact prior stage, quota,
+ // bookmark readback, confirmed DDL and no retry on uncertain response.
+ async function provider({unknown=false,inspect=false,quotaLow=false}={}){
+  const a=fixture();let batchCalls=0,ddlCalls=0,restoreCalls=0,gets=0;const e=inspect?{...env,GITHUB_WORKFLOW_REF:REPO+'/'+m.INSPECT+'@refs/heads/main'}:env;
+  const permit=inspect?{...comment,body:m.permitText(event.inputs,'inspect')}:comment;
+  if(inspect)a.execute((await m.prepare(a.read)).plan);
+  const stage={id:41,head_sha:main,path:'.github/workflows/app-native-business-stage.yml',repository:{full_name:REPO},head_branch:'main',status:'completed',conclusion:'success',run_attempt:1,updated_at:'2026-12-30T11:40:00Z'};
+  const current={id:50,head_sha:main,path:inspect?m.INSPECT:m.INSTALL,repository:{full_name:REPO},head_branch:'main',event:'workflow_dispatch',run_attempt:1,actor:{id:357278270},triggering_actor:{id:357278270}};
+  const response=result=>({ok:true,redirected:false,json:async()=>result});const cf=result=>response({success:true,result});
+  const fetcher=async(url,o)=>{
+   if(url.endsWith('/issues/comments/101'))return response(permit);
+   if(url.endsWith('/actions/runs/41'))return response(stage);if(url.endsWith('/actions/runs/50'))return response(current);
+   if(url.includes('/jobs?'))return response({total_count:1,jobs:[{name:'manual-new-business-stage-only',status:'completed',conclusion:'success',steps:[{name:'Dedicated approved stage action',conclusion:'success'}]}]});
+   if(url.includes('/runs?branch='))return response({total_count:1,workflow_runs:[current]});
+   if(url.endsWith('/deployments'))return cf({deployments:[{id:deployment,versions:[{version_id:version,percentage:100}]}]});
+   if(url.endsWith('/settings'))return cf({bindings:[{name:'APP_NATIVE_BFF_DB',type:'d1',id},{name:'APP_NATIVE_TOURNAMENT_ENTRY_ENABLED',type:'plain_text',text:'true'}]});
+   if(url.endsWith('/health'))return new Response(JSON.stringify({ok:true,service:'business-stage-schedule',d1:true,businessEnabled:false,scheduleEnabled:true}),{headers:{'x-zs-q29-source-revision':main,'x-zs-q29-ledger-mode':'certified'}});
+   if(url.includes('/time_travel/bookmark?')){restoreCalls++;return cf({bookmark:'fictional-time-travel-bookmark'})}
+   if(url.endsWith('/database/'+id))return cf({name:load.NAME+'-d1',uuid:id,file_size:5000000});
+   if(url.endsWith('/query')){const p=JSON.parse(o.body).batch;batchCalls++;const writes=p.some(x=>/^CREATE /.test(x.sql.replace(/^(?:\s|--[^\n]*(?:\n|$))+/,'').trim()));if(writes)ddlCalls++;const result=a.execute(p);if(writes&&unknown)throw Error('fictional result lost');return cf(result);}
+   throw Error('unexpected url');
+  };
+  // Response.redirected false is the default; fake quota has exact UTC clock.
+  try{const r=await m.run({env:e,event,fetcher,assertMain:x=>assert.equal(x,main),quota:async()=>({day:'2026-12-30',observedAt:now.toISOString(),withinReserve:!quotaLow,rowsRead:100,rowsWritten:0}),clock:()=>now,report:()=>{}});assert(!unknown&&!quotaLow);assert.equal(ddlCalls,inspect?0:1);assert.equal(restoreCalls,inspect?0:2);assert.equal(r.retryAllowed,false);}catch(err){if(!unknown&&!quotaLow)throw err;assert.equal(ddlCalls,quotaLow?0:1);assert.match(err.message,quotaLow?/QUOTA/:/RESULT_UNKNOWN_NO_RETRY/);}
+  finally{a.close();}
+ }
+ await provider();await provider({unknown:true});await provider({quotaLow:true});await provider({inspect:true});
+ const b=await import('../d1-staging/app-native/tournament-entry-originals.mjs');assert.equal(b.guidanceBytes(f.pdfMax.toString('base64')).length,2097152);assert.throws(()=>b.guidanceBytes(f.pdfOver.toString('base64')));assert.equal(f.six.reduce((n,x)=>n+x.length,0),3145728);assert.equal(f.over.reduce((n,x)=>n+x.length,0),3145729);
+ assert.equal(b.submissionBytes(f.xl.toString('base64')).length,1048576);assert.throws(()=>b.submissionBytes(f.xlOver.toString('base64')));assert.equal(b.preparedSubmissionBytes(f.zip.toString('base64'),2).length,1048576);assert.throws(()=>b.preparedSubmissionBytes(f.zipOver.toString('base64'),2));assert.deepEqual(load.fixture().manifest,f.manifest);
+ const pins={origin:load.ORIGIN,worker:load.NAME,revision:main,deployment,version};
+ const hs={'pdf-max-read':f.manifest.pdfMax,'xlsx-max-read':f.manifest.xl,'split-zip-max-read':f.manifest.zip,...Object.fromEntries(f.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))};
+ const proof={...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,cases:load.CASES.map(([name,route,status],i)=>({name,worker:load.NAME,version,ray:i.toString(16).padStart(16,'0')+'-NRT',method:'POST',path:'/d1-app/v1/tournament-entry/'+route,status,outcome:'ok',cpuTimeMs:5,wallTimeMs:100,knownResult:true,noMutation:true,code:status===409?'conflict':'invalid_input',receiptMatched:true,contentHash:hs[name]}))};
+ assert.equal(load.verifyPeakEvidence(proof,pins,f).cases,19);
+ for(const change of [{sampled:true},{origin:'https://production.invalid'},{quotaAfter:false},{cases:proof.cases.slice(1)},{cases:proof.cases.map((x,i)=>i?x:{...x,cpuTimeMs:10})},{cases:proof.cases.map((x,i)=>i?x:{...x,cpuTimeMs:null})},{cases:proof.cases.map((x,i)=>i?x:{...x,ray:proof.cases[1].ray})}])assert.throws(()=>load.verifyPeakEvidence({...proof,...change},pins,f));
+ const scope={fixtureId:'t01-fiction-abcdef123456',year:2027,isolated:true,noOutboundLine:true};
+ const splitProof={tournamentId:scope.fixtureId+'-split',fictional:true,splitCount:2,originalVersion:1,registrationVersion:1,originalHash:f.manifest.xl,snapshotHash:'a'.repeat(64)};
+ let invoked=0;
+ const verifyIsolation=async()=>({verified:true,origin:load.ORIGIN,version,deployment,noOutboundLine:true,newFixtureIds:true,quota:true});
+ const finish=async()=>({...await verifyIsolation(),preservation:true,sampled:false});
+ const invoke=async({route,body})=>{
+  const n=invoked++,label=body.operationId?.slice(scope.fixtureId.length+1),status=label?.includes('plus-one')?400:label==='concurrent-b'?409:200,ray=n.toString(16).padStart(16,'0')+'-NRT';
+  const trace={scriptName:load.NAME,scriptVersion:{id:version},outcome:'ok',cpuTimeMs:3,wallTimeMs:30,event:{request:{url:load.ORIGIN+'/d1-app/v1/tournament-entry/'+route,method:'POST',headers:{'cf-ray':ray}},response:{status}}};
+  let buf;if(route==='document-read'){buf=body.mode==='copy'?f.zip:body.mode==='original'?f.xl:body.tournamentId.endsWith('-six')?f.six[body.version-1]:f.pdfMax;}
+  return {status,ray,trace,data:buf?{fileBase64:buf.toString('base64')}:status===200?{operationId:body.operationId}:null,code:status===409?'conflict':'invalid_input'};
+ };
+ const result=await load.runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,readback:async()=>true,fixtures:f});assert.equal(result.cases,19);assert.equal(invoked,19);
+ invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a);r.trace.cpuTimeMs=null;return r;},verifyIsolation,finish,readback:async()=>true,fixtures:f}));assert.equal(invoked,1);
+ invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke,verifyIsolation:async()=>({...await verifyIsolation(),noOutboundLine:false}),finish,readback:async()=>true,fixtures:f}));assert.equal(invoked,0);
+ console.log('PASS T01 verification-only migration: owner and exact target, atomic DDL, receipt race, existing files and links/marks preserved, recovery inspect, quota, unknown outcome single dispatch; peak fixture and per-invocation evidence rejection (fictional only)');
+})().catch(e=>{console.error(e);process.exitCode=1});
