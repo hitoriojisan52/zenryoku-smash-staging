@@ -121,13 +121,13 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
   if(diagnosis||recovery)emit({phase:'QUOTA_CONTRACT',d1Ok,workerOk,logPlanOk});
   if(!d1Ok||!workerOk||!logPlanOk)fail('QUOTA_OR_PLAN');
   // Usage per dataset/service is count and eventSize. Do not expose names.
-  step('LOG_USAGE');const usage=await data('/workers/observability/usage?from='+encodeURIComponent(day+'T00:00:00.000Z')+'&to='+encodeURIComponent(new Date(clock()).toISOString()));
-  if(!Array.isArray(usage?.breakdown)||!Number.isSafeInteger(usage.events)||usage.events<0||usage.breakdown.some(x=>!Number.isSafeInteger(x.count)||x.count<0||!Number.isSafeInteger(x.eventSize)||x.eventSize<0)||usage.breakdown.reduce((n,x)=>n+x.count,0)!==usage.events)fail('LOG_QUOTA');
-  // eventSize may be per-event or aggregated depending on dataset: upper bound
-  // with max(count,1)*eventSize; a larger conservatively estimated value stops.
-  const used=usage.breakdown.reduce((n,x)=>n+Math.max(1,x.count)*x.eventSize,0),cap=o.limit.unit==='bytes'?o.limit.daily:Math.min(o.limit.daily,200000);
+  step('LOG_USAGE');const usage=await data('/workers/observability/usage?from='+String(Date.parse(day+'T00:00:00.000Z'))+'&to='+String(clock()));
+  if(!Array.isArray(usage?.breakdown)||!Number.isSafeInteger(usage.events)||usage.events<0||usage.breakdown.some(x=>Date.parse(x.bin)!==Date.parse(day+'T00:00:00.000Z')||!Number.isSafeInteger(x.count)||x.count<0||!Number.isSafeInteger(x.eventSize)||x.eventSize<0)||usage.breakdown.reduce((n,x)=>n+x.count,0)!==usage.events)fail('LOG_QUOTA');
+  // Official Observability usage API: eventSize is ABR-adjusted total bytes
+  // for the bucket, not bytes per event. Preserve the daily 70% reserve.
+  const used=usage.breakdown.reduce((n,x)=>n+x.eventSize,0),cap=o.limit.unit==='bytes'?o.limit.daily:Math.min(o.limit.daily,200000);
   if(!Number.isSafeInteger(used)||(o.limit.unit==='bytes'?used+maxBudget.logBytes:usage.events+100)>=cap*0.7)fail('LOG_RESERVE');
-  emit({phase:'QUOTA',d1Read:d.rowsRead,d1Write:d.rowsWritten,workerRequests:w.requests,freePlan:true,logUnit:o.limit.unit,logUsageUpper:o.limit.unit==='bytes'?used:usage.events});
+  emit({phase:'QUOTA',d1Read:d.rowsRead,d1Write:d.rowsWritten,workerRequests:w.requests,freePlan:true,logUnit:o.limit.unit,logLimit:cap,logUsageUpper:o.limit.unit==='bytes'?used:usage.events});
   return {day,at:now};
  };
  let observed=await quotaGate();
@@ -193,7 +193,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  };
  const traceOf=async trace=>{
   // Four bounded observation reads only; never re-dispatch an application request.
-  for(const delay of [0,15000,15000,20000]){
+  for(const delay of [0,15000,20000,30000]){
    if(delay)await wait(delay);
    if(clock()>=expires-5000||++traceReads>88)fail('TRACE_WINDOW');
    const result=await data('/workers/observability/telemetry/query','POST',telemetryQuery(logStart,clock()+1));
@@ -240,3 +240,4 @@ if(require.main===module){
  await runProvider({c,artifact:JSON.parse(raw),root,runtime,proveCurrent,quota:require(path.join(root,'scripts/d1-quota-preflight.cjs')).checkQuota,workerQuota:require(path.join(root,'scripts/shared-worker-analytics.cjs')).checkWorkerAnalytics,proxyFactory:getPlatformProxy,runner:require(path.join(root,'scripts/t01-isolated-runner.cjs')),emit:x=>console.log('T01_PROVIDER '+JSON.stringify(x))});
  })().catch(e=>{console.error(/^T01_PROVIDER_[A-Z_]+$/.test(e?.message??'')?e.message:'T01_PROVIDER_STOP_RECONCILE_NO_RETRY');process.exitCode=1;});
 }
+

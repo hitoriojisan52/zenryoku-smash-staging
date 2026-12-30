@@ -67,7 +67,7 @@ function readTransport(c,fetcher=fetch,clock=Date.now){
    if([cfPrefix+'/workers/workers',cfPrefix+'/d1/database'].includes(u.origin+u.pathname)&&params(u,[['page','1'],['per_page','100']]))allowed=true;
    if(u.origin+u.pathname===cfPrefix+'/workers/observability/usage'){
     const from=u.searchParams.get('from'),to=u.searchParams.get('to');
-    allowed=params(u,[['from',from],['to',to]])&&from===day+'T00:00:00.000Z'&&iso(to)&&Date.parse(to)<=now+1000&&Date.parse(to)>=Date.parse(from);
+    allowed=params(u,[['from',from],['to',to]])&&from===String(Date.parse(day+'T00:00:00.000Z'))&&typeof to==='string'&&/^\d{13}$/.test(to)&&Number(to)<=now+1000&&Number(to)>=Number(from);
    }
    if(u.pathname==='/client/v4/zones'&&params(u,[['account.id',p.ACCOUNT],['page','1'],['per_page','50'],['type','full,partial,secondary,internal']]))allowed=true;
    // Only zone IDs proven by the scoped account list may be inspected.
@@ -121,3 +121,4 @@ if(require.main===module){
   await diagnose({c,artifact:JSON.parse(raw),root,runtime,proveCurrent:async expected=>current(process.cwd(),expected),quota,workerQuota,emit:write});
  })().catch(e=>{console.error('T01_DIAG '+JSON.stringify({phase:'STOP_READ_ONLY',step,code:classify(e),retryAllowed:false,createAllowed:false}));process.exitCode=1;});
 }
+
