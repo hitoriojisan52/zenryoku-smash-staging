@@ -1,0 +1,39 @@
+'use strict';
+const crypto=require('node:crypto'),p=require('../t01-transfer-seventh-smoke/t01-transfer-cold-provider.cjs'),sixth=require('../t01-transfer-seventh-smoke/sixth-stop-proof.cjs'),fourth=require('../t01-transfer-begin-smoke/fourth-stop-proof.cjs'),first=require('../t01-transfer-retained/old-stop-proof.cjs'),second=require('../t01-transfer-history/second-stop-proof.cjs'),h=require('../t01-provider-execution.cjs');
+const SEVEN=Object.freeze({main:'b6a4316e6828f9ecd2f174c532610a5eb95d3d26',run:52852804787,offline:163614426411,job:163614902114,permit:8236579262,workflow:474956964,version:'05f6731f-6704-449c-897b-12bed20bb0d8',deployment:'0c3ca6bc-bfab-4269-b086-993e0a8822c2',candidate:p.CANDIDATE,bundle:p.PINNED_BUNDLE,start:Date.parse('2026-12-30T22:27:59Z'),end:Date.parse('2026-12-30T22:42:59Z')});
+const entries=[['/d1-app/v1/__t01_version_canary','GET','d5092ac3190c50aa',403,2,3,'22:28:40.787','22:29:07.372'],['/d1-app/v1/auth/liff/challenge','POST','26e605a6e158c895',200,13,155,'22:29:19.727','22:29:19.974']].map(([path,method,trace,status,cpu,wall,intent,response])=>Object.freeze({path,method,trace,status,cpu,wall,intent:Date.parse('2026-12-30T'+intent+'Z'),response:Date.parse('2026-12-30T'+response+'Z')}));
+const prior=Object.freeze([...sixth.prior,{version:SEVEN.version,deployment:SEVEN.deployment}]),window=p.telemetryQuery(SEVEN.start,SEVEN.end);
+const fail=x=>{throw Error('T01_SEVEN_PROOF_'+x)},sha=x=>crypto.createHash('sha256').update(x).digest('hex'),hex=x=>/^[a-f0-9]{64}$/.test(x??''),within=(n,a,b,offset=0)=>Number.isSafeInteger(n)&&n>=Math.floor(a/1000)-2+offset&&n<=Math.ceil(b/1000)+2+offset;
+function verifyLog(log){
+ const events=log.split(/\r?\n/).map(x=>/^(\S+) T01_SMOKE_PROVIDER (.*)$/.exec(x)).filter(Boolean).map(x=>({at:Date.parse(x[1]),v:JSON.parse(x[2])}));
+ const allowed=['PROVIDER_STEP','QUOTA','RETAINED_SIX_VERSIONS_PROVEN','RETAINED_PRIOR_AUTH_PROVEN','RETAINED_SECOND_NO_INVOCATIONS_PROVEN','RETAINED_THIRD_AUTH_PROVEN','RETAINED_FOURTH_BEGIN_PROVEN','RETAINED_FIFTH_STALE_PROVEN','RETAINED_SIXTH_AUTH_PROVEN','RETAINED_BASELINE_PROVEN','VERSION_UPLOAD','VERSION_ACK','READY_PRIVATE','READINESS_CANARY_INTENT','READINESS_CANARY_PROVEN','READINESS_EXACT_VERSION','APP_DISPATCH_INTENT','APP_RESPONSE','TRACE_LIMIT_REFUSED','SMOKE_STOP'];
+ if(events.some((x,i)=>!allowed.includes(x.v.phase)||!Number.isFinite(x.at)||i&&x.at<events[i-1].at))fail('LOG_SCOPE');
+ const get=n=>events.filter(x=>x.v.phase===n),one=n=>{const a=get(n);if(a.length!==1)fail('LOG_PHASE');return a[0];};
+ const ready=one('READY_PRIVATE').v,up=one('VERSION_UPLOAD').v,ack=one('VERSION_ACK').v,stop=one('SMOKE_STOP').v,ci=one('READINESS_CANARY_INTENT'),cp=one('READINESS_CANARY_PROVEN'),cr=one('READINESS_EXACT_VERSION').v,a=one('APP_DISPATCH_INTENT'),r=one('APP_RESPONSE'),z=one('TRACE_LIMIT_REFUSED').v,b=one('RETAINED_BASELINE_PROVEN').v;
+ if(ready.version!==SEVEN.version||ready.deployment!==SEVEN.deployment||ready.workerId!==first.OLD.worker||ready.databaseId!==first.OLD.database||up.attempt!==1||up.bundleDigest!==SEVEN.bundle||ack.version!==SEVEN.version||b.oldAuthRows!==4||b.oldUploadRows!==2||b.sourceRevision!==SEVEN.candidate||b.fixtureRevision!==p.fixtureRevision||b.rowsRead!==581||b.rowsWritten!==0||ci.at!==entries[0].intent||cp.at!==entries[0].response||ci.v.number!==1||ci.v.correlation!==entries[0].trace||ci.v.applicationRequests!==0||cp.v.version!==SEVEN.version||cp.v.expected!==true||cp.v.cpuMs!==2||cp.v.wallMs!==3||cp.v.coldFirstAppProof!==false||cr.version!==SEVEN.version||cr.canaryCount!==1||cr.canaryQueries!==3||cr.coldFirstAppProof!==false||stop.code!=='T01_SMOKE_TRACE_LIMIT_NO_RETRY'||stop.dispatches!==1||stop.snapshots!==1||stop.groups!==1||stop.observed!==0||stop.telemetryQueries!==3||stop.retryAllowed!==false||events.at(-1).v.phase!=='SMOKE_STOP')fail('LOG_PIN');
+ const c=entries[1];if(a.at!==c.intent||r.at!==c.response||a.v.number!==1||a.v.path!==c.path||a.v.method!==c.method||a.v.correlation!==c.trace||r.v.number!==1||r.v.path!==c.path||r.v.method!==c.method||r.v.status!==200||r.v.tracePresent!==true||z.correlation!==c.trace||z.version!==SEVEN.version||z.path!==c.path||z.status!==200||z.cpuMs!==c.cpu||z.wallMs!==c.wall)fail('APP_LOG');
+ return true;
+}
+function verifyTelemetry(t){
+ if(t?.run?.accountId!==p.ACCOUNT||t.run.dry!==true||t.run.status!=='COMPLETED'||t.statistics?.abr_level!==undefined&&t.statistics.abr_level!==1||t.events?.count!==entries.length||t.events?.events?.length!==entries.length)fail('TELEMETRY');
+ for(const c of entries){const rows=t.events.events.filter(x=>x.$workers?.event?.request?.headers?.['x-zs-t01-trace']===c.trace);if(rows.length!==1)fail('TRACE_COUNT');const x=rows[0],w=x.$workers,q=w.event.request;if(x.dataset!=='cloudflare-workers'||x.$metadata?.service!==p.NAME||x.$metadata?.type!=='cf-worker-event'||w.scriptName!==p.NAME||w.scriptVersion?.id!==SEVEN.version||w.eventType!=='fetch'||w.outcome!=='ok'||w.truncated===true||w.preview||q.url!==p.ORIGIN+c.path||q.method!==c.method||w.event.response?.status!==c.status||w.cpuTimeMs!==c.cpu||w.wallTimeMs!==c.wall)fail('TRACE');}return true;
+}
+function verifyVersion(v,now){const ex=v?.bindings?.find(b=>b.name==='T01_EXPIRES')?.text;const src=Buffer.from(v?.modules?.[0]?.content_base64??'','base64');if(!/^\d{13}$/.test(ex??'')||Number(ex)<SEVEN.start||Number(ex)>SEVEN.end||now<SEVEN.end||Number(ex)>=now||sha(src)!==SEVEN.bundle)fail('VERSION');p.verifyVersion(v,SEVEN.version,p.bindings(first.OLD.database,{T01_GATE:'not-read',T01_AUTH:'not-read',T01_AUDIT:'not-read'},Number(ex)),src);return true;}
+function verifyHistory(x,newVersion){const hist=prior.slice().reverse();if(newVersion){if(prior.some(v=>v.version===newVersion))fail('NEW_VERSION');const i=h.verifyDeployment({deployments:[x?.deployments?.[0]]},newVersion);hist.unshift({version:newVersion,deployment:i});}return h.verifyFixedDeploymentHistory(x,hist);}
+function verifyInventory(x,newVersion){return second.verifyVersionInventory(x,[...prior.map(v=>v.version),...(newVersion?[newVersion]:[])]);}
+const bounds=[String(Math.floor(entries[1].intent/1000)-2+300),String(Math.ceil(entries[1].response/1000)+2+300)];
+const rowsPlan=[...sixth.rowsPlan,{sql:first.rowsPlan[0].sql,params:bounds}];
+const counts=Object.freeze({...sixth.counts,app_auth_browsers:5,app_liff_challenges:5});
+function newRow(rows){const x=rows.at(-1)?.[0];if(rows.at(-1)?.length!==1||!hex(x?.browser_hash)||!hex(x.challenge_hash)||x.challenge_browser_hash!==x.browser_hash||rows.slice(0,3).concat(rows.slice(7,8)).some(r=>r[0]?.browser_hash===x.browser_hash||r[0]?.challenge_hash===x.challenge_hash)||x.revoked_at!==null||x.claimed_at!==null||x.completed_at!==null||!within(x.challenge_expires,entries[1].intent,entries[1].response,300)||x.browser_expires-x.challenge_expires!==3300)fail('SEVEN_AUTH');return sha(JSON.stringify(x));}
+function verifyBaseline(result,actual=true){
+ const [c,...rows]=result;if(result.length!==12||c?.length!==1||Object.keys(c[0]).length!==first.businessTables.length||first.businessTables.some((t,i)=>c[0]['n'+i]!==counts[t]))fail('BASELINE');
+ const former=sixth.verifyBaseline([[Object.fromEntries(first.businessTables.map((t,i)=>['n'+i,sixth.counts[t]]))],...rows.slice(0,10)],actual);
+ return {...former,seventhAuthSha256:newRow(rows)};
+}
+function verifyPreserved(rows,baseline,state){
+ if(!baseline||rows.length!==14)fail('PRESERVED');
+ const {seventhAuthSha256,...former}=baseline;
+ sixth.verifyPreserved([...rows.slice(0,10),...rows.slice(11)],former,state);
+ if(newRow(rows.slice(0,11))!==seventhAuthSha256)fail('SEVEN_AUTH_CHANGED');return true;
+}
+module.exports={SEVEN,entries,prior,window,verifyLog,verifyTelemetry,verifyVersion,verifyHistory,verifyInventory,verifyBaseline,verifyPreserved,counts,rowsPlan,countsPlan:first.countsPlan,emptyPlan:fourth.emptyPlan};
