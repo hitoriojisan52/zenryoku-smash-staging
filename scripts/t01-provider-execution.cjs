@@ -127,7 +127,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
   // for the bucket, not bytes per event. Preserve the daily 70% reserve.
   const used=usage.breakdown.reduce((n,x)=>n+x.eventSize,0),cap=o.limit.unit==='bytes'?o.limit.daily:Math.min(o.limit.daily,200000);
   if(!Number.isSafeInteger(used)||(o.limit.unit==='bytes'?used+maxBudget.logBytes:usage.events+100)>=cap*0.7)fail('LOG_RESERVE');
-  emit({phase:'QUOTA',d1Read:d.rowsRead,d1Write:d.rowsWritten,workerRequests:w.requests,freePlan:true,logUnit:o.limit.unit,logUsageUpper:o.limit.unit==='bytes'?used:usage.events});
+  emit({phase:'QUOTA',d1Read:d.rowsRead,d1Write:d.rowsWritten,workerRequests:w.requests,freePlan:true,logUnit:o.limit.unit,logLimit:cap,logUsageUpper:o.limit.unit==='bytes'?used:usage.events});
   return {day,at:now};
  };
  let observed=await quotaGate();

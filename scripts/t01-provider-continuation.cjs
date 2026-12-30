@@ -32,10 +32,15 @@ function verifyStopLog(log){
  if(!same(m,expected))fail('STOP_NOT_PROVEN');
 }
 function verifyPreflightLog(log,main){
- const m=marks(log);
- const expected=['FIXED_INPUT','FIXTURE','OWNER_PERMIT','D1_QUOTA','WORKER_QUOTA','FREE_LOG_PLAN','QUOTA_PLAN_CONTRACT','LOG_USAGE','WORKER_INVENTORY','D1_INVENTORY','DEDICATED_ABSENCE','TELEMETRY_DRY','OWNER_RECHECK','ZONE_ROUTE_PROOF'];
- if(!same(m.filter(x=>x.phase==='DIAGNOSTIC_STEP').map(x=>x.name),expected))fail('PREFLIGHT_NOT_PROVEN');
- if(m.length<2||!same(m[0],{phase:'PREFLIGHT_BEGIN',main,candidate:p.CANDIDATE,readOnly:true})||!same(m.at(-1),{phase:'PREFLIGHT_COMPLETE',main,candidate:p.CANDIDATE,readOnly:true,createAllowed:false,retryAllowed:false})||m.filter(x=>x.phase==='PREFLIGHT_READ_ONLY_PASS'&&x.createAllowed===false&&x.retryAllowed===false).length!==1||m.filter(x=>x.phase==='QUOTA_CONTRACT'&&x.d1Ok===true&&x.workerOk===true&&x.logPlanOk===true).length!==1||m.filter(x=>x.phase==='WORKER_QUOTA_STATE'&&x.state==='MEASURED_ESTIMATE').length!==1||m.filter(x=>x.phase==='INVENTORY_CONTRACT'&&x.workerExists===false&&x.dbExists===false).length!==1||m.filter(x=>x.phase==='DEDICATED_ABSENT').length!==1||m.some(x=>!['PREFLIGHT_BEGIN','PREFLIGHT_COMPLETE','DIAGNOSTIC_STEP','WORKER_QUOTA_STATE','QUOTA_CONTRACT','QUOTA','INVENTORY_CONTRACT','DEDICATED_ABSENT','PREFLIGHT_READ_ONLY_PASS'].includes(x.phase)))fail('PREFLIGHT_NOT_PROVEN');
+ const m=marks(log),sequence=['PREFLIGHT_BEGIN','FIXED_INPUT','FIXTURE','OWNER_PERMIT','D1_QUOTA','WORKER_QUOTA','WORKER_QUOTA_STATE','FREE_LOG_PLAN','QUOTA_PLAN_CONTRACT','QUOTA_CONTRACT','LOG_USAGE','QUOTA','WORKER_INVENTORY','D1_INVENTORY','DEDICATED_ABSENCE','INVENTORY_CONTRACT','DEDICATED_ABSENT','TELEMETRY_DRY','OWNER_RECHECK','ZONE_ROUTE_PROOF','PREFLIGHT_READ_ONLY_PASS','PREFLIGHT_COMPLETE'];
+ if(!same(m.map(x=>x.phase==='DIAGNOSTIC_STEP'?x.name:x.phase),sequence)||m.some(x=>x.phase==='DIAGNOSTIC_STEP'&&Object.keys(x).length!==2))fail('PREFLIGHT_NOT_PROVEN');
+ const start=m[0],worker=m[6],contract=m[9],quota=m[11],inventory=m[15],absent=m[16],pass=m[20],end=m[21];
+ const integer=x=>Number.isSafeInteger(x)&&x>=0;
+ if(!same(start,{phase:'PREFLIGHT_BEGIN',main,candidate:p.CANDIDATE,readOnly:true})||!same(end,{phase:'PREFLIGHT_COMPLETE',main,candidate:p.CANDIDATE,readOnly:true,createAllowed:false,retryAllowed:false})||
+ !same(worker,{phase:'WORKER_QUOTA_STATE',state:'MEASURED_ESTIMATE'})||!same(contract,{phase:'QUOTA_CONTRACT',d1Ok:true,workerOk:true,logPlanOk:true})||!same(pass,{phase:'PREFLIGHT_READ_ONLY_PASS',createAllowed:false,retryAllowed:false})||
+ quota.phase!=='QUOTA'||quota.freePlan!==true||!integer(quota.d1Read)||quota.d1Read+p.maxBudget.reads>=3500000||!integer(quota.d1Write)||quota.d1Write+p.maxBudget.writes>=70000||!integer(quota.workerRequests)||quota.workerRequests+p.maxBudget.worker>=70000||!['bytes','events'].includes(quota.logUnit)||!integer(quota.logUsageUpper)||!integer(quota.logLimit)||quota.logLimit<(quota.logUnit==='bytes'?p.maxBudget.logBytes:100)||(quota.logUnit==='events'&&quota.logLimit>200000)||quota.logUsageUpper+(quota.logUnit==='bytes'?p.maxBudget.logBytes:100)>=quota.logLimit*0.7||Object.keys(quota).length!==8||
+ inventory.phase!=='INVENTORY_CONTRACT'||inventory.workerExists!==false||inventory.dbExists!==false||!integer(inventory.workerCount)||inventory.workerCount>=100||!integer(inventory.databaseCount)||inventory.databaseCount>=10||Object.keys(inventory).length!==5||
+ !same(absent,{phase:'DEDICATED_ABSENT',workerCount:inventory.workerCount,databaseCount:inventory.databaseCount}))fail('PREFLIGHT_NOT_PROVEN');
 }
 function verifyJobs(run,bag,which){
  if(!Array.isArray(bag?.jobs)||bag.total_count!==bag.jobs.length||bag.jobs.length!== (which==='stop'?3:2)||new Set(bag.jobs.map(x=>x.name)).size!==bag.jobs.length||bag.jobs.some(x=>x.run_id!==run.id||x.status!=='completed'))fail('JOB_PROOF');
