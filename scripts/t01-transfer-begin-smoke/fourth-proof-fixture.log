@@ -1,0 +1,22 @@
+2026-12-30T20:53:34.9323609Z T01_SMOKE_PROVIDER {"phase":"RETAINED_THREE_VERSIONS_PROVEN","workerId":"b9e37ba2d118409ea2b4eb5b04523c0a","databaseId":"87b18678-758a-4d34-a7a6-1a9e48305cd6","history":[{"version":"303df034-42ef-489a-9dda-3c589549aa0e","deployment":"71dab2af-f727-4223-86b1-6d7f0e35aefc"},{"version":"724501c5-a712-47b8-81bc-05d0cd59d93f","deployment":"2df6d881-5065-4a7f-97d7-e4563f19d0a5"},{"version":"456caadf-5d98-4fa8-a427-59e9b9be4e37","deployment":"799ce0a9-4d13-419c-9ed1-ed4ca8e3d868"}]}
+2026-12-30T20:53:36.1463474Z T01_SMOKE_PROVIDER {"phase":"RETAINED_PRIOR_AUTH_PROVEN","count":1,"cpuMs":8,"wallMs":101,"previousRequestResend":false}
+2026-12-30T20:53:36.5748008Z T01_SMOKE_PROVIDER {"phase":"RETAINED_SECOND_NO_INVOCATIONS_PROVEN","count":0,"previousRequestResend":false}
+2026-12-30T20:53:36.9770022Z T01_SMOKE_PROVIDER {"phase":"RETAINED_THIRD_AUTH_PROVEN","count":1,"cpuMs":15,"wallMs":231,"previousRequestResend":false}
+2026-12-30T20:53:37.2634551Z T01_SMOKE_PROVIDER {"phase":"RETAINED_BASELINE_PROVEN","oldAuthRows":2,"fixtureRevision":"e8e419abfb54be42266e30ce125ed74f5e2da5ee","sourceRevision":"6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65","rowsRead":527,"rowsWritten":0}
+2026-12-30T20:53:50.8383270Z T01_SMOKE_PROVIDER {"phase":"VERSION_UPLOAD","attempt":1,"bundleDigest":"abc783b31aa72c5a62d5aed9dceef4e7f806e0dfc64e845fb514be7fc7005858","workerId":"b9e37ba2d118409ea2b4eb5b04523c0a","databaseId":"87b18678-758a-4d34-a7a6-1a9e48305cd6"}
+2026-12-30T20:53:53.2630390Z T01_SMOKE_PROVIDER {"phase":"VERSION_ACK","version":"e205d5ac-7fbd-4b37-bd20-cf1466f0f62d"}
+2026-12-30T20:53:55.0127808Z T01_SMOKE_PROVIDER {"phase":"READY_PRIVATE","workerId":"b9e37ba2d118409ea2b4eb5b04523c0a","databaseId":"87b18678-758a-4d34-a7a6-1a9e48305cd6","version":"e205d5ac-7fbd-4b37-bd20-cf1466f0f62d","deployment":"4f3f42b2-79eb-423d-bed6-e3de09b7e161"}
+2026-12-30T20:54:08.1426415Z T01_SMOKE_PROVIDER {"phase":"APP_DISPATCH_INTENT","number":1,"path":"/d1-app/v1/auth/liff/challenge","method":"POST","correlation":"0f9e427b6392612a"}
+2026-12-30T20:54:08.3669355Z T01_SMOKE_PROVIDER {"phase":"APP_RESPONSE","number":1,"path":"/d1-app/v1/auth/liff/challenge","method":"POST","status":200,"tracePresent":true}
+2026-12-30T20:54:24.6310331Z T01_SMOKE_PROVIDER {"phase":"TRACE","correlation":"0f9e427b6392612a","version":"e205d5ac-7fbd-4b37-bd20-cf1466f0f62d","path":"/d1-app/v1/auth/liff/challenge","status":200,"cpuMs":5,"wallMs":104}
+2026-12-30T20:54:32.3466563Z T01_SMOKE_PROVIDER {"phase":"APP_DISPATCH_INTENT","number":2,"path":"/d1-app/v1/auth/liff/exchange","method":"POST","correlation":"6204c83cb8135361"}
+2026-12-30T20:54:32.6185978Z T01_SMOKE_PROVIDER {"phase":"APP_RESPONSE","number":2,"path":"/d1-app/v1/auth/liff/exchange","method":"POST","status":200,"tracePresent":true}
+2026-12-30T20:54:48.4040229Z T01_SMOKE_PROVIDER {"phase":"TRACE","correlation":"6204c83cb8135361","version":"e205d5ac-7fbd-4b37-bd20-cf1466f0f62d","path":"/d1-app/v1/auth/liff/exchange","status":200,"cpuMs":7,"wallMs":245}
+2026-12-30T20:54:59.1556466Z T01_SMOKE_PROVIDER {"phase":"APP_DISPATCH_INTENT","number":3,"path":"/d1-app/v1/auth/session","method":"GET","correlation":"523ad39aa9cc5e16"}
+2026-12-30T20:54:59.4127017Z T01_SMOKE_PROVIDER {"phase":"APP_RESPONSE","number":3,"path":"/d1-app/v1/auth/session","method":"GET","status":200,"tracePresent":true}
+2026-12-30T20:55:36.1042471Z T01_SMOKE_PROVIDER {"phase":"TRACE","correlation":"523ad39aa9cc5e16","version":"e205d5ac-7fbd-4b37-bd20-cf1466f0f62d","path":"/d1-app/v1/auth/session","status":200,"cpuMs":4,"wallMs":222}
+2026-12-30T20:55:43.9748469Z T01_SMOKE_PROVIDER {"phase":"APP_DISPATCH_INTENT","number":4,"path":"/d1-app/v1/tournament-entry/upload-begin","method":"POST","correlation":"be2fb57dafa434ba"}
+2026-12-30T20:55:44.7191387Z T01_SMOKE_PROVIDER {"phase":"APP_RESPONSE","number":4,"path":"/d1-app/v1/tournament-entry/upload-begin","method":"POST","status":200,"tracePresent":true}
+2026-12-30T20:56:21.3826022Z T01_SMOKE_PROVIDER {"phase":"TRACE_LIMIT_REFUSED","correlation":"be2fb57dafa434ba","version":"e205d5ac-7fbd-4b37-bd20-cf1466f0f62d","path":"/d1-app/v1/tournament-entry/upload-begin","status":200,"cpuMs":26,"wallMs":578}
+2026-12-30T20:56:21.3830084Z T01_SMOKE_PROVIDER {"phase":"SMOKE_STOP","code":"T01_SMOKE_TRACE_LIMIT_NO_RETRY","dispatches":4,"snapshots":1,"groups":4,"observed":3,"telemetryQueries":10,"retryAllowed":false}
+2026-12-30T20:56:21.3970289Z T01_SMOKE_TRACE_LIMIT_NO_RETRY
