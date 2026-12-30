@@ -86,3 +86,4 @@
 - 実固定bundle局所等価試作のローカルworkerd初回認証CPUサンプル非idle59→50、10回warm中央値13.5→7（100µs採取）、wall中央値10.45→7.55ms。これは局所比較であってCloudflare CPU実測保証ではない。同BFF全82ルート（最大2MiB PDF作成/25分割/検証/原子確定/25分割読戻し・全文SHA）成功。架空SQLiteのactual BFF試験追加：誤marker/別revision/禁止integration guard/通常origin/不正CSRF/対象外body拒否、normal auth処理、全82・保存証跡・SHA。独立試作でも同82合格。正式ソースのCIおよび差分レビューを改めて確認。次の実provider経路は既存データ保全・旧auth結果を厳密に確認して固定。アプリmain統合/通常検証/本番は全21件の実性能・整合性ゲート合格まで禁止。
 
 - 独立差分評価 P0/P1/P2=0。旧callback限定BFF、通常guard、marker欠落・GET wrong marker、通常origin拒否、旧auth互換・全82の追加実動試験も成功し、正式回帰へ取り込んだ。完全checkoutのCIは未確認。実Cloudflare CPU<8msは未確認。
+- 04:50 JST: 再CIのphase38・production normalで既存本番初期化の正確なsource置換が不一致停止。従来のOIDC・integration guardブロックを隔離fixture検証済みでない場合の分岐内に原文そのまま保持し、既存生成器の厳密置換を維持。通常/本番は常に従来のguard、隔離は固定の認証・転送にのみ許可。局所等価bundleで実BFF82・旧/通常guard再試験PASS。正式CI再実行、実Provider未確認。

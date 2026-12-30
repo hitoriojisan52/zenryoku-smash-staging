@@ -502,10 +502,14 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // Named schema metadata lookup avoids scanning all sqlite_master records.
   // Match main-table, exact-case semantics (including virtual/shadow tables);
   // lookup errors still fail closed through the existing outer catch.
-  if(!fixtureGuardVerified&&await one(c,integrationGuardSQL))
+  // The isolated fixture proof applies only to its fixed routes. Preserve
+  // the ordinary OIDC/guard block exactly for the frozen source generator.
+  if(!fixtureGuardVerified){
+  if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))
    deny(503,'unavailable');
   if(path===P+'auth/start')return await start(req,c,clock);
   if(path===CB)return await callback(req,c,clock,fetchImpl);
+  }
   if(path.startsWith(P+'miniapp-menu/')){
    if(PRODUCTION_NORMAL_RUNTIME||!miniMenu?.menuEnabled(env,c.origin)||!c.liffId||!c.membersEnabled||c.url.search)deny(404,'not_found');
    const kind=path.slice((P+'miniapp-menu/').length);
