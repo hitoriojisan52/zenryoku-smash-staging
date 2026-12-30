@@ -29,7 +29,9 @@ function verifyGate(c,{main,current,workflow,runs,comment,inspection,jobs},now){
 }
 function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post,versionSkew=false){
  const third=post!==undefined,firstPost=third?require('./t01-post403-proof.cjs'):null;
- const thirdProfile=third&&post!==firstPost,guard=thirdProfile&&!versionSkew,prior=thirdProfile?require('./t01-third-guard-proof.cjs'):third?firstPost:i;
+ const retainedAuth=third&&post===require('./t01-retained-auth-baseline.cjs');
+ const thirdProfile=third&&post!==firstPost,guard=thirdProfile&&!versionSkew,prior=retainedAuth?post:thirdProfile?require('./t01-third-guard-proof.cjs'):third?firstPost:i;
+ if(retainedAuth&&(!versionSkew||artifact?.revision!==prior.NEW_CANDIDATE||artifact?.fixtureRevision!==p.CANDIDATE||artifact.bundleDigest!==hash(artifact.source??'')||artifact.bundleDigest===i.BUNDLE))fail('RETAINED_ARTIFACT');
  if(versionSkew&&!thirdProfile)fail('TRANSPORT_PROFILE');
  if(third&&post!==prior)fail('TRANSPORT_PROFILE');
  const guardDigest='8d6c3a226c00a46b6bbaa6108e723b1a1b6d9398356cdcf4dd31c4a8dc5295e4';
@@ -41,10 +43,12 @@ function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post,versionSk
   reads.add(cb+wu+'/versions/'+prior.V+'?include=modules');
   if(versionSkew){gpaths.add('actions/workflows/t01-provider-version-skew.yml');gpaths.add('actions/workflows/t01-provider-version-skew.yml/runs?event=issue_comment&per_page=100');gpaths.add('actions/runs/52800507124');gpaths.add(jobPath(52800507124));}
   if(guard){gpaths.add('actions/workflows/t01-provider-guard-diagnostic.yml');gpaths.add('actions/workflows/t01-provider-guard-diagnostic.yml/runs?event=issue_comment&per_page=100');}
+  if(retainedAuth){gpaths.add('actions/workflows/t01-provider-retained-auth.yml');gpaths.add('actions/workflows/t01-provider-retained-auth.yml/runs?event=issue_comment&per_page=100');gpaths.add('pulls/1282');gpaths.add('actions/runs?event=pull_request&head_sha='+prior.NEW_CANDIDATE+'&per_page=100');}
  }
- let uploads=0,newVersion=null,readCalls=0,oldReads=0,guardReads=0;
+ let uploads=0,newVersion=null,readCalls=0,oldReads=0,guardReads=0,retainedFinalReads=0,retainedRaceReads=0;
  const planKey=x=>JSON.stringify(x.map(v=>({sql:v.sql,params:v.params.map(String)})));
  const fixed=[i.plan,[{sql:"SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND name<>'_cf_KV' AND sql IS NOT NULL ORDER BY type,name",params:[]},{sql:"SELECT (SELECT COUNT(*) FROM members) members,(SELECT COUNT(*) FROM app_entry_tournaments) tournaments,(SELECT COUNT(*) FROM ledger_rows) ledger,(SELECT COUNT(*) FROM operation_audit) audit",params:[]},{sql:"SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1",params:[]}],runner.snapshotPlan(p.fixtureId),[...runner.snapshotPlan(p.fixtureId),runner.racePartPlan(p.fixtureId)]].map(planKey);
+ if(retainedAuth)fixed.push(planKey(prior.plan),planKey(prior.rowsPlan));
  const api=async(url,opt)=>{
   if(opt.redirect!=='manual')fail('TRANSPORT');
   if(url.startsWith(gb)){if(!gpaths.has(url.slice(gb.length))||opt.method!=='GET'||opt.body!==undefined||opt.headers?.authorization!=='Bearer '+c.gh)fail('GH_SCOPE');const r=await fetcher(url,opt);if(r?.ok===true&&r.headers?.get('link'))fail('GH_PAGINATION');return r;}
@@ -69,16 +73,25 @@ function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post,versionSk
   let b;try{b=JSON.parse(opt.body);}catch{fail('BODY');}
   if(url===cb+du+'/query'){
    if(++readCalls>(guard?3:100)||!Array.isArray(b.batch)||Object.keys(b).join()!=='batch'||b.batch.some(x=>!/^SELECT /.test(x.sql)||!Array.isArray(x.params)||x.params.some(v=>typeof v!=='string')||Object.keys(x).sort().join()!=='params,sql')||!(guard?planKey(b.batch)===fixed[[0,1,0][readCalls-1]]:fixed.includes(planKey(b.batch))))fail('SQL_SCOPE');
+   if(retainedAuth){
+    const key=planKey(b.batch);
+    if(!newVersion){if(uploads!==0||!((readCalls===1&&key===planKey(prior.plan))||(readCalls===2&&key===fixed[1])))fail('RETAINED_READ_ORDER');}
+    else {if(retainedFinalReads!==0||readCalls<=2)fail('RETAINED_READ_ORDER');
+     if(key===planKey(prior.rowsPlan)){if(retainedRaceReads!==1||++retainedFinalReads!==1)fail('RETAINED_FINAL_READ');}
+     else if(key===fixed[3]){if(++retainedRaceReads!==1)fail('RETAINED_RACE_READ');}
+     else if(key!==fixed[2]||retainedRaceReads!==0)fail('RETAINED_SNAPSHOT_READ');
+    }
+   }
    return fetcher(url,opt);
   }
-  if(url!==cb+wu+'/versions?deploy=true'||uploads++!==0)fail('MUTATION_REFUSED');
+  if(url!==cb+wu+'/versions?deploy=true'||uploads++!==0||retainedAuth&&readCalls!==2)fail('MUTATION_REFUSED');
   const exp=b.bindings?.find(x=>x.name==='T01_EXPIRES')?.text;
-  if(b.main_module!=='worker.mjs'||b.compatibility_date!=='2026-11-24'||!Array.isArray(b.modules)||b.modules.length!==1||b.modules[0]?.name!=='worker.mjs'||b.modules[0]?.content_type!=='application/javascript+module'||hash(Buffer.from(b.modules[0]?.content_base64??'','base64'))!==(guard?guardDigest:i.BUNDLE)||artifact.bundleDigest!==i.BUNDLE||!/^\d{13}$/.test(exp??'')||Number(exp)<clock()+800000||Number(exp)>clock()+900000||!Array.isArray(b.bindings)||b.bindings.length!==7||Object.keys(b).sort().join()!=='annotations,bindings,compatibility_date,main_module,modules')fail('UPLOAD_SCOPE');
+  if(b.main_module!=='worker.mjs'||b.compatibility_date!=='2026-11-24'||!Array.isArray(b.modules)||b.modules.length!==1||b.modules[0]?.name!=='worker.mjs'||b.modules[0]?.content_type!=='application/javascript+module'||hash(Buffer.from(b.modules[0]?.content_base64??'','base64'))!==(retainedAuth?artifact.bundleDigest:guard?guardDigest:i.BUNDLE)||(!retainedAuth&&artifact.bundleDigest!==i.BUNDLE)||!/^\d{13}$/.test(exp??'')||Number(exp)<clock()+800000||Number(exp)>clock()+900000||!Array.isArray(b.bindings)||b.bindings.length!==7||Object.keys(b).sort().join()!=='annotations,bindings,compatibility_date,main_module,modules')fail('UPLOAD_SCOPE');
   const keyNames=['T01_GATE','T01_AUTH','T01_AUDIT'],secrets=Object.fromEntries(keyNames.map(k=>[k,b.bindings.find(x=>x.name===k)?.text]));
   if(Object.values(secrets).some(x=>! /^[a-f0-9]{64}$/.test(x??''))||new Set(Object.values(secrets)).size!==3||!same(b.bindings,p.bindings(i.DB,secrets,Number(exp))))fail('UPLOAD_BINDINGS');
-  if(!same(b.annotations,{'workers/tag':'zs-t01-capacity-isolated-v1','workers/message':guard?'T01 diagnostic-only guard classification':'T01 fictional capacity validation '+p.CANDIDATE}))fail('UPLOAD_TAG');
+  if(!same(b.annotations,{'workers/tag':'zs-t01-capacity-isolated-v1','workers/message':guard?'T01 diagnostic-only guard classification':'T01 fictional capacity validation '+(retainedAuth?prior.NEW_CANDIDATE:p.CANDIDATE)}))fail('UPLOAD_TAG');
   const r=await fetcher(url,opt);
-  if(r?.ok===true&&r.redirected===false){const j=await r.clone().json();if(j.success===true&&uuid(j.result?.id)&&j.result.id!==i.V&&j.result.id!==prior.V)newVersion=j.result.id;}
+  if(r?.ok===true&&r.redirected===false){const j=await r.clone().json();if(j.success===true&&uuid(j.result?.id)&&j.result.id!==i.V&&j.result.id!==prior.V&&(!retainedAuth||!prior.history.some(h=>h.version===j.result.id)))newVersion=j.result.id;}
   return r;
  };
  return api;

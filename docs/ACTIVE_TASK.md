@@ -73,5 +73,5 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 - MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧） — #899 #900。
 
 
-- Q29 T01 #731：本体 Draft #1282 未統合。旧固定 candidate 5ba04a46、旧試行の通信・版照合は #1295 [run 52802953738](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52802953738) で認証HTTP200、CPU14ms（合格基準<8ms）で業務21件前に安全停止。隔離D1架空認証ブラウザー/チャレンジ各1組・大会0・既存会計/監査不変を限定読取確認。性能是正コミット 77532142（scope先行/BFF JSON解析一回/厳密native Base64/認証軽量化）独立再評価P0/P1/P2=0、局所実workerd試作とnative試験合格、CI・競合再確認と固定新候補の隔離実測を実施中。最新mainとの相違は本追記のみ調整。旧認証行保全、未知結果非再送、無料枠・認証・8ms品質基準維持。共有検証・本番の配備/移行なし。[詳細](Q29-T01-ISOLATED-PROVIDER.md)、[PR #1282](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1282)。
+- Q29 T01 #731：Draft #1282 候補 e26c616df672cf5004b733e2efd6dfab966966f4、未統合。#1295 旧 run52802953738 認証HTTP200/CPU14ms未達、#1296 main 80c40733 の新世代 run52810044389 では認証7ms合格、最初のPDF保存HTTP200/CPU75ms不合格。旧5世代と架空資料を保全、再送・初期化なし。分割転送＋段階SHA・原子確定・新21定義候補、PDF/Excel/分割ZIPの架空回帰・Native SHA比較277件・独立最終P0/P1/P2=0。実CPUと共有検証未合格、CIはmain提供経路変更とのACTIVE_TASK競合を解消後に確認。現行本番V32維持、実DB/LINE/本番変更なし。次：Draft CI、厳密隔離新世代の条件・観測上限・実測（固定414呼出計画）を準備。[本体詳細](Q29-T01-TOURNAMENT-CAPACITY.md)、[旧隔離証跡](Q29-T01-ISOLATED-PROVIDER.md)、[PR #1282](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1282)。CPU<8ms全証跡までアプリmain統合/共有検証配備禁止。
 
