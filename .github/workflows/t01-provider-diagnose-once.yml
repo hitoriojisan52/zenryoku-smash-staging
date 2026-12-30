@@ -1,5 +1,5 @@
 name: T01 dedicated capacity read-only stop diagnosis
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('T01 read-only diagnosis {0}', inputs.permit_record) || '' }}
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.event.comment.body == format('Q29-T01-READONLY-DIAG-AUTO-V1 main={0} candidate=5ba04a46ad9bd43e6358c5209c5158a824997e86 previous-run=52769333064 target=zenryoku-smash-t01-capacity-isolated', github.sha) && format('T01 automatic read-only diagnosis {0}', github.event.comment.id) || 'T01 ignored event / offline CI' }}"
 on:
   pull_request:
     branches: [main]
@@ -8,24 +8,30 @@ on:
       - 'scripts/t01-provider-diagnose-once.cjs'
       - 'scripts/t01-provider-execution.cjs'
       - 'tests/check-t01-provider-diagnose-once.cjs'
-  workflow_dispatch:
-    inputs:
-      expected_sha:
-        description: Exact reviewed workflow-only main SHA
-        required: true
-      permit_record:
-        description: One-time owner read-only diagnosis comment ID on issue 731
-        required: true
+  issue_comment:
+    types: [created]
 permissions:
   contents: read
   actions: read
   issues: read
-concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('t01-diagnosis-pr-{0}', github.event.pull_request.number) || 'app-native-business-stage' }}
-  cancel-in-progress: false
-  queue: max
 jobs:
   offline:
+    if: >-
+      github.event_name == 'pull_request' || (
+      github.event_name == 'issue_comment' &&
+      github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
+      github.event.repository.id == 1459765623 &&
+      github.actor_id == '357278270' &&
+      github.event.sender.id == 357278270 &&
+      github.event.issue.number == 731 &&
+      github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == 357278270 &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.body == format('Q29-T01-READONLY-DIAG-AUTO-V1 main={0} candidate=5ba04a46ad9bd43e6358c5209c5158a824997e86 previous-run=52769333064 target=zenryoku-smash-t01-capacity-isolated', github.sha) &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      github.workflow_sha == github.sha)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -56,7 +62,7 @@ jobs:
         id: artifact
         run: node scripts/t01-provider-execution.cjs build "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/t01-artifact.json"
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'issue_comment'
         with:
           name: t01-diagnosis-candidate
           path: ${{ runner.temp }}/t01-artifact.json
@@ -65,15 +71,24 @@ jobs:
   diagnose:
     needs: offline
     if: >-
-      github.event_name == 'workflow_dispatch' &&
+      github.event_name == 'issue_comment' &&
       github.repository == 'hitoriojisan52/zenryoku-smash-staging' &&
-      github.repository_id == '1459765623' &&
+      github.event.repository.id == 1459765623 &&
       github.actor_id == '357278270' &&
       github.event.sender.id == 357278270 &&
+      github.event.issue.number == 731 &&
+      github.event.issue.state == 'open' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == 357278270 &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.body == format('Q29-T01-READONLY-DIAG-AUTO-V1 main={0} candidate=5ba04a46ad9bd43e6358c5209c5158a824997e86 previous-run=52769333064 target=zenryoku-smash-t01-capacity-isolated', github.sha) &&
       github.ref == 'refs/heads/main' &&
       github.run_attempt == 1 &&
-      github.workflow_sha == github.sha &&
-      inputs.expected_sha == github.sha
+      github.workflow_sha == github.sha
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
     environment: app-native-shared-role-isolated
     runs-on: ubuntu-latest
     timeout-minutes: 10
