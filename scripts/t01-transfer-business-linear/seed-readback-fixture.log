@@ -1,0 +1,2 @@
+2026-12-30T23:13:39.7093137Z T01_SEED_DIAG {"phase":"SEED_STOP_PROVEN","run":52856814458,"previousRequestResend":false}
+2026-12-30T23:13:46.1149527Z T01_SEED_DIAG {"phase":"SEED_READ_RESULT","canaryCount":1,"appRequests":0,"version":"bbe34f74-0301-4e41-9b46-38c6993d06cb","outcome":"EXACT_FOUR_COMMITTED","newLogicalRows":4,"oldAuthRows":5,"oldUploadRows":2,"oldWitnessMatch":true,"seedWitnessMatch":true,"oldAuthUploadPreserved":true,"fixedBusinessCountsMatch":true,"noReplay":true,"releaseGatePassed":false,"rowsRead":923,"rowsWritten":0,"versionWrites":0,"retryAllowed":false}
