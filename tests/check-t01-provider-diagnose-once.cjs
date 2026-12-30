@@ -19,7 +19,7 @@ assert.equal(d.classify(Error('secret fictional error')),'T01_DIAG_UNCLASSIFIED'
 assert.equal(d.classify(Error('T01_PROVIDER_ARBITRARY_SECRET')),'T01_DIAG_UNCLASSIFIED');
 const ok=(data)=>new Response(JSON.stringify(data)),cf=(result,info)=>ok({success:true,result,...(info?{result_info:info}:{})}),page=(rows,per_page=100)=>({page:1,per_page,count:rows.length,total_count:rows.length});
 const id='a'.repeat(32),zone='b'.repeat(32),base='https://api.cloudflare.com/client/v4/accounts/'+p.ACCOUNT;
-async function trial(bad){
+async function trial(bad,tick=false){
  let requests=[],events=[];
  const fetcher=async(url,opt)=>{
   requests.push({url,method:opt.method});const u=new URL(url),pp=u.pathname,body=opt.body?JSON.parse(opt.body):null;
@@ -43,7 +43,7 @@ async function trial(bad){
   if(pp==='/client/v4/zones/'+zone+'/workers/routes')return cf(bad==='route'?[{id,pattern:'example.invalid/*',script:p.NAME}]:[]);
   throw Error('unexpected endpoint');
  };
- const args={c,artifact,root,runtime:'/tmp/no-proxy',fetcher,clock:()=>now,proveCurrent:async()=>true,quota,workerQuota,emit:x=>events.push(x)};
+ let time=now;const args={c,artifact,root,runtime:'/tmp/no-proxy',fetcher,clock:()=>tick?time++:now,proveCurrent:async()=>true,quota,workerQuota,emit:x=>events.push(x)};
  if(!bad){
   assert.deepEqual(await d.diagnose(args),{readOnly:true,preflightPass:true});
   assert.equal(events.at(-1).phase,'PREFLIGHT_READ_ONLY_PASS');
@@ -59,6 +59,7 @@ async function trial(bad){
  assert.ok(requests.every(x=>x.method==='GET'||x.url.endsWith('/graphql')||x.url.endsWith('/telemetry/query')));
 }
 (async()=>{
+ await trial(null,true);
  for(const bad of [null,'old','d1-denied','d1-nodata','d1-reserve','worker-rate','paid','exists','trace','route'])await trial(bad);
  let forwarded=0;const guard=d.readTransport(c,async()=>{forwarded++;return ok({})},()=>now);
  for(const [url,method,body] of [[base+'/workers/workers','POST','{}'],[base+'/d1/database','POST','{}'],[base+'/d1/database/x/query','POST','{}'],[base+'/workers/workers/'+id+'/versions?deploy=true','POST','{}'],[base+'/workers/observability/telemetry/query','POST',JSON.stringify({...p.telemetryQuery(now-60000,now),dry:false})],['https://api.cloudflare.com/client/v4/graphql','POST',JSON.stringify({query:'mutation { change }',variables:{accountTag:p.ACCOUNT}})],['https://api.cloudflare.com/client/v4/zones/'+zone+'/workers/routes','GET'],[base+'/workers/workers','DELETE'],['https://example.invalid','GET']]){

@@ -138,7 +138,7 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  if(diagnosis)emit({phase:'INVENTORY_CONTRACT',workerExists,dbExists,workerCount:workers.length,databaseCount:dbs.length});
  if(workers.length>=100||dbs.length>=10||workerExists||dbExists)fail('RESOURCE_EXISTS_OR_CAP');
  if(diagnosis)emit({phase:'DEDICATED_ABSENT',workerCount:workers.length,databaseCount:dbs.length});
- step('TELEMETRY_DRY');const noLogs=await data('/workers/observability/telemetry/query','POST',telemetryQuery(clock()-60000,clock()));
+ step('TELEMETRY_DRY');const traceNow=clock(),noLogs=await data('/workers/observability/telemetry/query','POST',telemetryQuery(traceNow-60000,traceNow));
  if(noLogs?.run?.accountId!==ACCOUNT||noLogs.run.dry!==true||noLogs.run.status!=='COMPLETED'||noLogs.events?.count!==0||!Array.isArray(noLogs.events.events)||noLogs.events.events.length!==0)fail('TELEMETRY_PREFLIGHT');
  step('OWNER_RECHECK');await permitCheck();step('ZONE_ROUTE_PROOF');await routeProof();
  // The diagnosis terminates before the initial mutation. Its separate
