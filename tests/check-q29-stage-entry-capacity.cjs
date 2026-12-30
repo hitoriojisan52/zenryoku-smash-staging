@@ -59,23 +59,40 @@ function fixture(){
  const b=await import('../d1-staging/app-native/tournament-entry-originals.mjs');assert.equal(b.guidanceBytes(f.pdfMax.toString('base64')).length,2097152);assert.throws(()=>b.guidanceBytes(f.pdfOver.toString('base64')));assert.equal(f.six.reduce((n,x)=>n+x.length,0),3145728);assert.equal(f.over.reduce((n,x)=>n+x.length,0),3145729);
  assert.equal(b.submissionBytes(f.xl.toString('base64')).length,1048576);assert.throws(()=>b.submissionBytes(f.xlOver.toString('base64')));assert.equal(b.preparedSubmissionBytes(f.zip.toString('base64'),2).length,1048576);assert.throws(()=>b.preparedSubmissionBytes(f.zipOver.toString('base64'),2));assert.deepEqual(load.fixture().manifest,f.manifest);
  const pins={origin:load.ORIGIN,worker:load.NAME,revision:main,deployment,version};
- const hs={'pdf-max-read':f.manifest.pdfMax,'xlsx-max-read':f.manifest.xl,'split-zip-max-read':f.manifest.zip,...Object.fromEntries(f.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))};
- const proof={...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,cases:load.CASES.map(([name,route,status],i)=>({name,worker:load.NAME,version,ray:i.toString(16).padStart(16,'0')+'-NRT',method:'POST',path:'/d1-app/v1/tournament-entry/'+route,status,outcome:'ok',cpuTimeMs:5,wallTimeMs:100,knownResult:true,noMutation:true,code:status===409?'conflict':'invalid_input',receiptMatched:true,contentHash:hs[name]}))};
- assert.equal(load.verifyPeakEvidence(proof,pins,f).cases,19);
+ const hs={'pdf-max-read':f.manifest.pdfMax,'pdf-max-member-read':f.manifest.pdfMax,'xlsx-max-read':f.manifest.xl,'split-zip-max-read':f.manifest.zip,...Object.fromEntries(f.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))};
+ const proof={...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,raceSingleCommit:true,cases:load.CASES.map(([name,route,status],i)=>({name,worker:load.NAME,version,ray:i.toString(16).padStart(16,'0')+'-NRT',method:'POST',path:'/d1-app/v1/tournament-entry/'+route,status,outcome:'ok',cpuTimeMs:5,wallTimeMs:100,knownResult:true,role:name==='pdf-max-member-read'?'member':'admin',noMutation:true,code:status===409?'conflict':'invalid_input',receiptMatched:true,contentHash:hs[name]}))};
+ assert.equal(load.verifyPeakEvidence(proof,pins,f).cases,21);
  for(const change of [{sampled:true},{origin:'https://production.invalid'},{quotaAfter:false},{cases:proof.cases.slice(1)},{cases:proof.cases.map((x,i)=>i?x:{...x,cpuTimeMs:10})},{cases:proof.cases.map((x,i)=>i?x:{...x,cpuTimeMs:null})},{cases:proof.cases.map((x,i)=>i?x:{...x,ray:proof.cases[1].ray})}])assert.throws(()=>load.verifyPeakEvidence({...proof,...change},pins,f));
  const scope={fixtureId:'t01-fiction-abcdef123456',year:2027,isolated:true,noOutboundLine:true};
  const splitProof={tournamentId:scope.fixtureId+'-split',fictional:true,splitCount:2,originalVersion:1,registrationVersion:1,originalHash:f.manifest.xl,snapshotHash:'a'.repeat(64)};
  let invoked=0;
- const verifyIsolation=async()=>({verified:true,origin:load.ORIGIN,version,deployment,noOutboundLine:true,newFixtureIds:true,quota:true});
+ const verifyIsolation=async()=>({verified:true,origin:load.ORIGIN,version,deployment,noOutboundLine:true,newFixtureIds:true,quota:true,memberSessionVerified:true,adminSessionVerified:true,publicationIsolated:true});
  const finish=async()=>({...await verifyIsolation(),preservation:true,sampled:false});
- const invoke=async({route,body})=>{
+ const invoke=async({route,body,role})=>{
   const n=invoked++,label=body.operationId?.slice(scope.fixtureId.length+1),status=label?.includes('plus-one')?400:label==='concurrent-b'?409:200,ray=n.toString(16).padStart(16,'0')+'-NRT';
   const trace={scriptName:load.NAME,scriptVersion:{id:version},outcome:'ok',cpuTimeMs:3,wallTimeMs:30,event:{request:{url:load.ORIGIN+'/d1-app/v1/tournament-entry/'+route,method:'POST',headers:{'cf-ray':ray}},response:{status}}};
-  let buf;if(route==='document-read'){buf=body.mode==='copy'?f.zip:body.mode==='original'?f.xl:body.tournamentId.endsWith('-six')?f.six[body.version-1]:f.pdfMax;}
-  return {status,ray,trace,data:buf?{fileBase64:buf.toString('base64')}:status===200?{operationId:body.operationId}:null,code:status===409?'conflict':'invalid_input'};
+  let buf;if(route==='document-read'||route==='list'){buf=body.mode==='copy'?f.zip:body.mode==='original'?f.xl:body.tournamentId.endsWith('-six')?f.six[body.version-1]:f.pdfMax;}
+  return {status,ray,trace,verifiedRole:role,data:buf?{fileBase64:buf.toString('base64')}:status===200?{operationId:body.operationId}:null,code:status===409?'conflict':'invalid_input'};
  };
- const result=await load.runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,readback:async()=>true,fixtures:f});assert.equal(result.cases,19);assert.equal(invoked,19);
- invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a);r.trace.cpuTimeMs=null;return r;},verifyIsolation,finish,readback:async()=>true,fixtures:f}));assert.equal(invoked,1);
- invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke,verifyIsolation:async()=>({...await verifyIsolation(),noOutboundLine:false}),finish,readback:async()=>true,fixtures:f}));assert.equal(invoked,0);
+ const raceReadback=async({fixtureId,operations,statuses})=>({fixtureId,beforeVersion:0,afterVersion:1,tournamentCount:1,attachmentCount:1,receiptCount:1,inFlight:false,samePair:true,noResend:true,unrelatedUnchanged:true,receiptOperation:operations[statuses.indexOf(200)],loserOperation:operations[1-statuses.indexOf(200)],loserReceiptAbsent:true,winnerHashMatched:true,loserArchiveAbsent:true});
+ const result=await load.runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,readback:async()=>true,raceReadback,fixtures:f});assert.equal(result.cases,21);assert.equal(invoked,21);
+ invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a);r.trace.cpuTimeMs=null;return r;},verifyIsolation,finish,readback:async()=>true,raceReadback,fixtures:f}));assert.equal(invoked,1);
+ invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke,verifyIsolation:async()=>({...await verifyIsolation(),noOutboundLine:false}),finish,readback:async()=>true,raceReadback,fixtures:f}));assert.equal(invoked,0);
+ // Stop at the very first mismatch; no later write is dispatched.
+ for(const bad of ['hash','duplicate-ray','role','code']){
+   invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a);
+    if(bad==='hash'&&invoked===2)r.data.fileBase64=Buffer.from('bad').toString('base64');
+    if(bad==='duplicate-ray'&&invoked===2){r.ray='0000000000000000-NRT';r.trace.event.request.headers['cf-ray']=r.ray;}
+    if(bad==='role'&&a.role==='member')r.verifiedRole='admin';
+    if(bad==='code'&&r.status===400)r.code='conflict';return r;},verifyIsolation,finish,readback:async()=>true,raceReadback,fixtures:f}));
+   assert.equal(invoked,bad==='role'?4:bad==='code'?5:2);
+ }
+ invoked=0;let readbackCalls=0,finished=0,reconciled=0;
+ const raceUnknown=await load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a);if(a.body.operationId?.endsWith('concurrent-b')){r.status=503;r.trace.event.response.status=503;r.code='result_unknown';}return r;},verifyIsolation,finish:async()=>{finished++;return finish();},readback:async()=>{readbackCalls++;return true;},raceReadback:async()=>{reconciled++;throw Error('must not run automatically');},fixtures:f});
+ assert.equal(raceUnknown.classification,'RACE_UNKNOWN_RESPONSE_STOP');assert.equal(raceUnknown.retryAllowed,false);assert.equal(invoked,21);assert.equal(finished,0);assert.equal(reconciled,0);
+ const raceId=scope.fixtureId+'-race',operations=[scope.fixtureId+'-concurrent-a',scope.fixtureId+'-concurrent-b'],statuses=[200,503],rp=await raceReadback({fixtureId:raceId,operations,statuses});
+ assert.equal(load.classifyRace({fixtureId:raceId,operations,statuses,proof:rp}).classification,'RACE_SINGLE_COMMIT_UNKNOWN_RESPONSE_NO_RETRY');
+ assert.equal(load.classifyRace({fixtureId:raceId,operations,statuses,proof:{...rp,receiptCount:2}}).classification,'RACE_UNRESOLVED_STOP');
+ assert.equal(load.classifyRace({fixtureId:raceId,operations,statuses,proof:{...rp,inFlight:true}}).classification,'RACE_UNRESOLVED_STOP');
  console.log('PASS T01 verification-only migration: owner and exact target, atomic DDL, receipt race, existing files and links/marks preserved, recovery inspect, quota, unknown outcome single dispatch; peak fixture and per-invocation evidence rejection (fictional only)');
 })().catch(e=>{console.error(e);process.exitCode=1});

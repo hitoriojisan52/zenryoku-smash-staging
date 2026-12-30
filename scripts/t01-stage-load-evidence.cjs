@@ -46,7 +46,7 @@ function fixture(){
 // stable business error, never a timeout or ambiguous result. Concurrency
 // is two distinct operation IDs against the same expected version.
 const CASES=Object.freeze([
- ['pdf-max-save','tournament',200],['pdf-max-read','document-read',200],
+ ['pdf-max-save','tournament',200],['pdf-max-read','document-read',200],['pdf-publish','tournament',200],['pdf-max-member-read','list',200],
  ['pdf-plus-one','tournament',400],['six-max-save','tournament',200],
  ['six-max-read-1','document-read',200],['six-max-read-2','document-read',200],['six-max-read-3','document-read',200],['six-max-read-4','document-read',200],['six-max-read-5','document-read',200],['six-max-read-6','document-read',200],
  ['six-plus-one','tournament',400],['xlsx-max-save','document-save',200],['xlsx-max-read','document-read',200],['xlsx-plus-one','document-save',400],
@@ -56,7 +56,8 @@ const CASES=Object.freeze([
 const digest=(v)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const ray=v=>typeof v==='string'&&/^[a-f0-9]{16,32}(?:-[A-Z]{3})?$/i.test(v);
 // Fixed test-only action plan. No existing tournament, real member, or
-// publication is selected by this module. It requires *disposable fictional*
+// publication is selected by this module. The fixed public PDF case explicitly
+// opens the fictional event to members, so it requires *disposable fictional*
 // fixtures in a separately authorized isolated validation deployment with
 // no outbound LINE capability; on the shared ordinary stage the tournament
 // hook may enqueue menu synchronization even for a closed edit.
@@ -69,7 +70,7 @@ function peakPlan({fixtureId,year,pins,isolated,noOutboundLine},f=fixture()){
  const get=(name,mode,version)=>({name,route:'document-read',body:{mode,tournamentId:tid,version}});
  const doc=(name,expected,fileBase64,mode='original',more={})=>({name,route:'document-save',body:{mode,operationId:op(name),expectedVersion:expected,tournamentId:tid,fileBase64:fileBase64.toString('base64'),...more}});
  const target=(a,suffix)=>({...a,body:{...a.body,tournamentId:tid+suffix}});
- const actions=[save('pdf-max-save',0,[file('max',f.pdfMax)]),get('pdf-max-read','guidance-original',1),save('pdf-plus-one',1,[file('over',f.pdfOver)]),target(save('six-max-save',0,f.six.map((b,i)=>file('six'+i,b))),'-six'),...f.six.map((_,i)=>{const a=get('six-max-read-'+(i+1),'guidance-original',i+1);return {...a,body:{...a.body,tournamentId:tid+'-six'}};}),target(save('six-plus-one',0,f.over.map((b,i)=>file('over'+i,b))),'-over'),doc('xlsx-max-save',0,f.xl),get('xlsx-max-read','original',1),doc('xlsx-plus-one',1,f.xlOver)];
+ const actions=[save('pdf-max-save',0,[file('max',f.pdfMax)]),get('pdf-max-read','guidance-original',1),{name:'pdf-publish',route:'tournament',body:{...base,operationId:op('pdf-publish'),expectedVersion:1,recruitmentOpen:true}},{name:'pdf-max-member-read',route:'list',role:'member',body:{mode:'public-document',kind:'guidance',version:1,tournamentId:tid}},save('pdf-plus-one',2,[file('over',f.pdfOver)]),target(save('six-max-save',0,f.six.map((b,i)=>file('six'+i,b))),'-six'),...f.six.map((_,i)=>{const a=get('six-max-read-'+(i+1),'guidance-original',i+1);return {...a,body:{...a.body,tournamentId:tid+'-six'}};}),target(save('six-plus-one',0,f.over.map((b,i)=>file('over'+i,b))),'-over'),doc('xlsx-max-save',0,f.xl),get('xlsx-max-read','original',1),doc('xlsx-plus-one',1,f.xlOver)];
  // Capacity is measured on a second, pre-seeded fictional split-layout
  // fixture. A genuine existing export snapshot is mandatory; never invent
  // snapshotHash or submit a real tournament's data. Caller must obtain the
@@ -83,59 +84,79 @@ function peakPlan({fixtureId,year,pins,isolated,noOutboundLine},f=fixture()){
  return {fixtureId:tid,actions,split,concurrent,manifest:f.manifest,remoteAuthorized:false,retryAllowed:false};
 }
 // Paired with independently obtained provider invocation evidence. No
-// quantile substitution, no sample with omitted/unknown CPU, no raw logs.
+// quantile substitution, no missing CPU, no raw logs. Same validator is
+// called immediately after each action and again for the final evidence.
+const expectedHashes=f=>({'pdf-max-read':f.manifest.pdfMax,'pdf-max-member-read':f.manifest.pdfMax,'xlsx-max-read':f.manifest.xl,'split-zip-max-read':f.manifest.zip,...Object.fromEntries(f.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))});
+const readRoute=route=>route==='document-read'||route==='list';
+const pinsValid=p=>p?.origin===ORIGIN&&p.worker===NAME&&/^[0-9a-f]{40}$/.test(p.revision??'')&&[p.deployment,p.version].every(v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v));
+const canonicalRay=v=>v.toLowerCase().split('-')[0];
+function validateCase(x,pins,hashes,seen){
+ const expected=CASES.find(c=>c[0]===x?.name);if(!expected)fail('CASE');
+ const [name,route,status]=expected,role=name==='pdf-max-member-read'?'member':'admin';
+ if(!ray(x.ray)||seen.has(canonicalRay(x.ray))||x.worker!==NAME||x.version!==pins.version||x.method!=='POST'||x.path!=='/d1-app/v1/tournament-entry/'+route||x.status!==status||x.outcome!=='ok'||!Number.isFinite(x.cpuTimeMs)||x.cpuTimeMs<0||x.cpuTimeMs>=10||!Number.isFinite(x.wallTimeMs)||x.wallTimeMs<0||x.wallTimeMs>15000||x.knownResult!==true||x.role!==role)fail('INVOCATION');
+ if(status!==200&&(x.noMutation!==true||x.code!==(status===409?'conflict':'invalid_input')))fail('REFUSAL');
+ if(Object.hasOwn(hashes,name)&&(!digest(x.contentHash)||x.contentHash!==hashes[name]))fail('READBACK');
+ if(status===200&&!readRoute(route)&&x.receiptMatched!==true)fail('RECEIPT');
+ seen.add(canonicalRay(x.ray));return true;
+}
 function verifyPeakEvidence(e,pins,f=fixture()){
- if(!e||!pins||pins.origin!==ORIGIN||pins.worker!==NAME||e.origin!==ORIGIN||e.worker!==NAME||e.revision!==pins.revision||!/^[0-9a-f]{40}$/.test(pins.revision??'')||e.deployment!==pins.deployment||e.version!==pins.version||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.deployment??'')||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.version??'')||e.provider!=='cloudflare-real-time-invocation'||e.sampled!==false||e.noLine!==true||e.noProduction!==true||e.noRealPersonalData!==true||e.preservation!==true||e.quotaBefore!==true||e.quotaAfter!==true||e.concurrentDistinctOps!==true||e.concurrentSameVersion!==true||!Array.isArray(e.cases)||e.cases.length!==CASES.length)fail('SCOPE');
- const seen=new Set();let max=0;
- const hashes={'pdf-max-read':f.manifest.pdfMax,'xlsx-max-read':f.manifest.xl,'split-zip-max-read':f.manifest.zip,...Object.fromEntries(f.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))};
- for(const [name,route,status] of CASES){
-  const rows=e.cases.filter(x=>x.name===name);if(rows.length!==1)fail('CASE');const x=rows[0];
-  if(!ray(x.ray)||seen.has(x.ray)||x.worker!==NAME||x.version!==pins.version||x.method!=='POST'||x.path!=='/d1-app/v1/tournament-entry/'+route||x.status!==status||x.outcome!=='ok'||!Number.isFinite(x.cpuTimeMs)||x.cpuTimeMs<0||x.cpuTimeMs>=10||!Number.isFinite(x.wallTimeMs)||x.wallTimeMs<0||x.wallTimeMs>15000||x.knownResult!==true)fail('INVOCATION');
-  if(status!==200&&(x.noMutation!==true||!['invalid_input','conflict'].includes(x.code)))fail('REFUSAL');
-  if(Object.hasOwn(hashes,name)&&(!digest(x.contentHash)||x.contentHash!==hashes[name]))fail('READBACK');
-  if(status===200&&route!=='document-read'&&x.receiptMatched!==true)fail('RECEIPT');
-  seen.add(x.ray);max=Math.max(max,x.cpuTimeMs);
- }
+ if(!e||!pins||pins.origin!==ORIGIN||pins.worker!==NAME||e.origin!==ORIGIN||e.worker!==NAME||e.revision!==pins.revision||!/^[0-9a-f]{40}$/.test(pins.revision??'')||e.deployment!==pins.deployment||e.version!==pins.version||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.deployment??'')||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pins.version??'')||e.provider!=='cloudflare-real-time-invocation'||e.sampled!==false||e.noLine!==true||e.noProduction!==true||e.noRealPersonalData!==true||e.preservation!==true||e.quotaBefore!==true||e.quotaAfter!==true||e.concurrentDistinctOps!==true||e.concurrentSameVersion!==true||e.raceSingleCommit!==true||!Array.isArray(e.cases)||e.cases.length!==CASES.length)fail('SCOPE');
+ const seen=new Set(),hashes=expectedHashes(f);let max=0;
+ for(const [name] of CASES){const rows=e.cases.filter(x=>x.name===name);if(rows.length!==1)fail('CASE');validateCase(rows[0],pins,hashes,seen);max=Math.max(max,rows[0].cpuTimeMs);}
  return {cases:seen.size,maxCpuMs:max,realWorkerEvidence:true,retryAllowed:false};
 }
-
-// Runner accepts only an explicitly separate transport (e.g. an approved
-// same-origin authenticated test session on a disposable isolated stage).
-// No network default, no test endpoint mounted, no credential export.
-// verifyIsolation MUST independently prove environment and quota; caller
-// booleans alone are not a permit. A failure or unknown result stops before
-// any subsequent operation and no automatic cleanup/restore/retry occurs.
-async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,readback,fixtures=fixture()}){
- if(typeof invoke!=='function'||typeof verifyIsolation!=='function'||typeof finish!=='function'||typeof readback!=='function'||scope?.isolated!==true||scope?.noOutboundLine!==true)fail('TRANSPORT');
+// Recovery classification is pure and requires independently obtained
+// read-only evidence of exactly the already-issued fictional pair. A missing
+// receipt alone is not proof that no write happened. Never resubmit the pair.
+// A 503 remains NO-GO even if a separate inspection proves one commit.
+function classifyRace({fixtureId,operations,statuses,proof}){
+ if(!/^t01-fiction-[a-z0-9]{12}-race$/.test(fixtureId??'')||!Array.isArray(operations)||operations.length!==2||new Set(operations).size!==2||!operations.every(x=>typeof x==='string'&&[fixtureId.slice(0,-5)+'-concurrent-a',fixtureId.slice(0,-5)+'-concurrent-b'].includes(x))||!Array.isArray(statuses)||statuses.length!==2||statuses.filter(s=>s===200).length!==1||!statuses.some(s=>s===409||s===503)||!proof||proof.fixtureId!==fixtureId||proof.beforeVersion!==0||proof.afterVersion!==1||proof.tournamentCount!==1||proof.attachmentCount!==1||proof.receiptCount!==1||proof.inFlight!==false||proof.samePair!==true||proof.noResend!==true||proof.unrelatedUnchanged!==true)return {classification:'RACE_UNRESOLVED_STOP',retryAllowed:false};
+ const winner=operations[statuses.indexOf(200)],loser=operations[1-statuses.indexOf(200)];
+ if(proof.receiptOperation!==winner||proof.loserReceiptAbsent!==true||proof.winnerHashMatched!==true||proof.loserArchiveAbsent!==true||proof.loserOperation!==loser)return {classification:'RACE_UNRESOLVED_STOP',retryAllowed:false};
+ return {classification:statuses.includes(503)?'RACE_SINGLE_COMMIT_UNKNOWN_RESPONSE_NO_RETRY':'RACE_SINGLE_COMMIT_CONFIRMED',retryAllowed:false};
+}
+// No default network transport or public test route. Future separate owner
+// approval must independently prove isolation and existing authenticated
+// admin/member sessions. Session role is corroborated by transport, not a
+// caller-provided request header or new authorization bypass.
+async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,readback,raceReadback,fixtures=fixture()}){
+ if(!pinsValid(pins)||typeof invoke!=='function'||typeof verifyIsolation!=='function'||typeof finish!=='function'||typeof readback!=='function'||typeof raceReadback!=='function'||scope?.isolated!==true||scope?.noOutboundLine!==true)fail('TRANSPORT');
  const p=peakPlan({...scope,pins},fixtures),start=await verifyIsolation(pins,p.fixtureId);
- if(start?.verified!==true||start.origin!==ORIGIN||start.version!==pins.version||start.deployment!==pins.deployment||start.noOutboundLine!==true||start.newFixtureIds!==true||start.quota!==true)fail('PREFLIGHT');
- const cases=[];
- const execute=async(a,expectedName=a.name)=>{
-  // Each action generated by the fixed plan is dispatched at most once.
-  const x=await invoke({route:a.route,body:a.body});
-  if(!x||!Number.isInteger(x.status)||!x.data&&x.status===200||!x.trace||x.trace.event?.response?.status!==x.status)fail('RESULT_UNKNOWN_NO_RETRY');
+ if(start?.verified!==true||start.origin!==ORIGIN||start.version!==pins.version||start.deployment!==pins.deployment||start.noOutboundLine!==true||start.newFixtureIds!==true||start.quota!==true||start.memberSessionVerified!==true||start.adminSessionVerified!==true||start.publicationIsolated!==true)fail('PREFLIGHT');
+ const cases=[],seen=new Set(),hashes=expectedHashes(fixtures);
+ const execute=async(a,{race=false}={})=>{
+  const role=a.role??'admin',x=await invoke({route:a.route,role,body:a.body});
+  if(!x||!Number.isInteger(x.status)||!x.data&&x.status===200||!x.trace||x.trace.event?.response?.status!==x.status||x.verifiedRole!==role)fail('RESULT_UNKNOWN_NO_RETRY');
   const trace=invocationEvidence(x.trace,{ray:x.ray,version:pins.version,route:a.route});if(!trace)fail('TRACE_INCOMPLETE_NO_RETRY');
-  const evidence={...trace,name:expectedName,knownResult:true};
-  if(x.status===200&&a.route==='document-read'){
+  if(trace.cpuTimeMs>=10||trace.wallTimeMs>15000||seen.has(canonicalRay(trace.ray)))fail('RESOURCE_OR_TRACE_STOP_NO_RETRY');
+  const name=race?(x.status===200?'concurrent-winner':'concurrent-loser'):a.name,expected=CASES.find(c=>c[0]===name);
+  if(!expected||x.status!==expected[2]&&!(race&&x.status===503&&x.code==='result_unknown'))fail('CASE_STOP_NO_RETRY');
+  // An ambiguous concurrency response is not classified as a known refusal,
+  // never looked up or retried automatically. No further writes are allowed.
+  if(race&&x.status===503){seen.add(canonicalRay(trace.ray));return {...trace,name,role,knownResult:false,code:x.code};}
+  const evidence={...trace,name,role,knownResult:true};
+  if(x.status===200&&readRoute(a.route)){
    if(typeof x.data.fileBase64!=='string')fail('READBACK');
    const b=Buffer.from(x.data.fileBase64,'base64');if(b.toString('base64')!==x.data.fileBase64)fail('READBACK');evidence.contentHash=hash(b);
-  }else if(x.status===200){if(x.data.operationId!==a.body.operationId)fail('RECEIPT');evidence.receiptMatched=(await readback(a,x.data))===true;if(!evidence.receiptMatched)fail('RECEIPT');}
-  else {evidence.code=x.code;evidence.noMutation=(await readback(a,null))===true;if(!evidence.noMutation)fail('REFUSAL');}
-  if(evidence.cpuTimeMs>=10||evidence.wallTimeMs>15000)fail('RESOURCE_STOP_NO_RETRY');
+  }else if(x.status===200){if(x.data.operationId!==a.body.operationId)fail('RECEIPT');evidence.receiptMatched=(await readback(a,x.data))===true;}
+  else {evidence.code=x.code;if(x.code!==(expected[2]===409?'conflict':'invalid_input'))fail('REFUSAL');evidence.noMutation=(await readback(a,null))===true;}
+  // Immediate validation prevents the next request on mismatch.
+  validateCase(evidence,pins,hashes,seen);
   return evidence;
  };
- for(const a of [...p.actions,...p.split(splitProof)]){
-  const e=await execute(a),expected=CASES.find(x=>x[0]===a.name);
-  if(!expected||e.status!==expected[2])fail('CASE_STOP_NO_RETRY');cases.push(e);
- }
- const competing=await Promise.allSettled(p.concurrent.map(a=>execute(a)));
+ for(const a of [...p.actions,...p.split(splitProof)])cases.push(await execute(a));
+ const competing=await Promise.allSettled(p.concurrent.map(a=>execute(a,{race:true})));
  if(competing.some(r=>r.status!=='fulfilled'))fail('CONCURRENT_UNKNOWN_NO_RETRY');
- const results=competing.map(r=>r.value),win=results.filter(x=>x.status===200),lose=results.filter(x=>x.status===409);
- if(win.length!==1||lose.length!==1)fail('CONCURRENT_STOP_NO_RETRY');
- cases.push({...win[0],name:'concurrent-winner'},{...lose[0],name:'concurrent-loser'});
+ const results=competing.map(r=>r.value),statuses=results.map(x=>x.status),operations=p.concurrent.map(a=>a.body.operationId),raceId=p.fixtureId+'-race';
+ if(statuses.includes(503))return {classification:'RACE_UNKNOWN_RESPONSE_STOP',realWorkerEvidence:false,retryAllowed:false,requiresSeparateReadOnlyInspection:true};
+ if(statuses.filter(x=>x===200).length!==1||statuses.filter(x=>x===409).length!==1)fail('CONCURRENT_STOP_NO_RETRY');
+ // After both requests settle, prove exactly one version/receipt/archive.
+ const raceProof=await raceReadback({fixtureId:raceId,operations,statuses});
+ if(classifyRace({fixtureId:raceId,operations,statuses,proof:raceProof}).classification!=='RACE_SINGLE_COMMIT_CONFIRMED')fail('CONCURRENT_WITNESS');
+ cases.push(...results);
  const end=await finish(pins,p.fixtureId);
  if(end?.verified!==true||end.origin!==ORIGIN||end.version!==pins.version||end.deployment!==pins.deployment||end.noOutboundLine!==true||end.preservation!==true||end.quota!==true||end.sampled!==false)fail('POSTCHECK');
- return verifyPeakEvidence({...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,cases},pins,fixtures);
+ return verifyPeakEvidence({...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,raceSingleCommit:true,cases},pins,fixtures);
 }
 // Convert an independently captured, single live tail invocation to an
 // allowlisted evidence object. Do not store/display the request headers,
@@ -150,4 +171,4 @@ function invocationEvidence(event,{ray:expectedRay,version,route}){
  if(u.origin!==ORIGIN||u.pathname!=='/d1-app/v1/tournament-entry/'+route||u.search||req.method!=='POST'||event.scriptName!==NAME||event.scriptVersion?.id!==version||event.outcome!=='ok'||!Number.isFinite(event.cpuTimeMs)||event.cpuTimeMs<0||!Number.isFinite(event.wallTimeMs)||event.wallTimeMs<0||!Number.isInteger(res?.status))fail('TRACE_INCOMPLETE');
  return {worker:NAME,version,ray:expectedRay,path:u.pathname,method:'POST',status:res.status,outcome:event.outcome,cpuTimeMs:event.cpuTimeMs,wallTimeMs:event.wallTimeMs};
 }
-module.exports={ORIGIN,NAME,CASES,fixture,peakPlan,runPeak,verifyPeakEvidence,invocationEvidence};
+module.exports={ORIGIN,NAME,CASES,fixture,peakPlan,runPeak,verifyPeakEvidence,invocationEvidence,classifyRace};
