@@ -34,3 +34,10 @@
 
 ### Recovery credential proof correction
 Recovery now requires one successful, uniquely bound metadata-only credential check on the same main SHA before dispatch. The credential check must precede the recovery permit and prove that no provider calls or create permission were used; missing, duplicated, cross-revision or inconsistent evidence fails closed. Credential checks are globally single-use for this target, including across main revisions. Mock tests cover these conditions; no actual provider call was made.
+
+
+### Proven negative credential check and first-use continuation (2026-12-31 JST)
+
+Metadata-only check at main `5d067c69522e0b3da66b144e1b0e3d128ee73ecc` (comment 8225763646, run 52781236732, job 163370412490) completed successfully with exactly `available=false, providerCalls=0, createAllowed=false`; offline and execute skipped. This proves no provider attempt occurred. The PO approved a separate account Analytics Read-only credential; the new secret was added only to the existing main-restricted isolated Environment. No secret value is recorded. The prior provision credential was found expired on 2026-12-13; its renewal is a separate authorization and must be confirmed before dispatch.
+
+The corrected route allows exactly the identified negative metadata probe and one new metadata probe, requiring exact prior run, skipped jobs, fixed credential job and negative log, no previous recovery attempt, and a newer main. The actual recovery remains single-use globally, and requires the new positive same-revision probe, chronological proof, exact existing old failure evidence, and all original provider gates. No rerun of the negative or an unknown result, no shared-stage secret transfer, no permission or quota guard bypass. No actual provider execution was made in this correction.
