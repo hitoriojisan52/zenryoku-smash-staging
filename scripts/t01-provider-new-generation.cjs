@@ -27,10 +27,17 @@ function verifyGate(c,{main,current,workflow,runs,comment,inspection,jobs},now){
  if(main.object?.sha!==c.main||workflow.path!==WORKFLOW||workflow.state!=='active'||!runMatch(current,c.runId,c.main,WORKFLOW,workflow.id)||current.display_title!==title(c.permit)||current.status!=='in_progress'||current.conclusion!==null||!runMatch(inspection,INSPECT_RUN,INSPECT_MAIN,i.WORKFLOW,INSPECT_WID)||inspection.status!=='completed'||inspection.conclusion!=='success'||inspection.display_title!==i.title(INSPECT_PERMIT)||!Array.isArray(jobs.jobs)||jobs.total_count!==2||jobs.jobs.length!==2||jobs.jobs.some(j=>j.run_id!==INSPECT_RUN||j.status!=='completed'||j.conclusion!=='success')||jobs.jobs.find(j=>j.name==='execute')?.id!==INSPECT_JOB||!jobs.jobs.some(j=>j.name==='offline'))fail('RUN_PROOF');
  if(comment.id!==Number(c.permit)||comment.user?.id!==p.OWNER||comment.author_association!=='OWNER'||comment.issue_url!==gb+'issues/'+p.ISSUE||comment.body!==command(c.main)||comment.created_at!==c.created||comment.updated_at!==c.created||comment.minimized===true||now<Date.parse(c.created)||now-Date.parse(c.created)>1800000||!Array.isArray(runs.workflow_runs)||runs.total_count!==runs.workflow_runs.length||runs.total_count>100||new Set(runs.workflow_runs.map(x=>x.id)).size!==runs.workflow_runs.length||runs.workflow_runs.some(x=>x.event!=='issue_comment'||x.workflow_id!==workflow.id||!sha(x.head_sha))||runs.workflow_runs.filter(x=>x.display_title?.startsWith('T01 new isolated generation ')).length!==1||!runs.workflow_runs.some(x=>x.id===Number(c.runId)&&x.display_title===title(c.permit)))fail('SINGLE_USE');
 }
-function transport(c,artifact,runner,fetcher=fetch,clock=Date.now){
+function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post){
+ const third=post!==undefined,prior=third?require('./t01-post403-proof.cjs'):i;
+ if(third&&post!==prior)fail('TRANSPORT_PROFILE');
  const obs=cont.observationRouter(c,fetcher,clock),ro=d.readTransport(c,fetcher,clock),gpaths=new Set(['git/ref/heads/main','actions/runs/'+c.runId,'actions/runs/'+INSPECT_RUN,workflowPath,runsPath,'issues/comments/'+c.permit,jobPath(INSPECT_RUN)]);
  const reads=new Set([cb+'/workers/workers?page=1&per_page=100',cb+'/d1/database?page=1&per_page=100',cb+wu,cb+du,cb+wu+'/versions/'+i.V+'?include=modules',cb+wu+'/versions?page=1&per_page=100',cb+'/workers/scripts/'+p.NAME+'/deployments',cb+'/workers/scripts/'+p.NAME+'/schedules',cb+'/workers/domains?service='+p.NAME,cb+'/workers/scripts/'+p.NAME+'/subdomain']);
- let uploads=0,newVersion=null,readCalls=0;
+ if(third){
+  gpaths.add('actions/runs/'+prior.RUN);gpaths.add(jobPath(prior.RUN));
+  gpaths.add('actions/workflows/t01-provider-post403.yml');gpaths.add('actions/workflows/t01-provider-post403.yml/runs?event=issue_comment&per_page=100');
+  reads.add(cb+wu+'/versions/'+prior.V+'?include=modules');
+ }
+ let uploads=0,newVersion=null,readCalls=0,oldReads=0;
  const planKey=x=>JSON.stringify(x.map(v=>({sql:v.sql,params:v.params.map(String)})));
  const fixed=[i.plan,[{sql:"SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,7)<>'sqlite_' AND name<>'_cf_KV' AND sql IS NOT NULL ORDER BY type,name",params:[]},{sql:"SELECT (SELECT COUNT(*) FROM members) members,(SELECT COUNT(*) FROM app_entry_tournaments) tournaments,(SELECT COUNT(*) FROM ledger_rows) ledger,(SELECT COUNT(*) FROM operation_audit) audit",params:[]},{sql:"SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1",params:[]}],runner.snapshotPlan(p.fixtureId),[...runner.snapshotPlan(p.fixtureId),runner.racePartPlan(p.fixtureId)]].map(planKey);
  const api=async(url,opt)=>{
@@ -38,6 +45,10 @@ function transport(c,artifact,runner,fetcher=fetch,clock=Date.now){
   if(url.startsWith(gb)){if(!gpaths.has(url.slice(gb.length))||opt.method!=='GET'||opt.body!==undefined||opt.headers?.authorization!=='Bearer '+c.gh)fail('GH_SCOPE');const r=await fetcher(url,opt);if(r?.ok===true&&r.headers?.get('link'))fail('GH_PAGINATION');return r;}
   if(url==='https://api.cloudflare.com/client/v4/graphql'){if(opt.headers?.authorization!=='Bearer '+c.ro)fail('GRAPH_SCOPE');return ro(url,opt);}
   if(opt.headers?.authorization!=='Bearer '+c.cf)fail('CF_SCOPE');
+  if(third&&url===cb+'/workers/observability/telemetry/query'&&opt.method==='POST'&&opt.body===JSON.stringify(prior.window)){
+   if(++oldReads!==1||clock()<prior.window.timeframe.to)fail('OLD_TELEMETRY_SCOPE');
+   return fetcher(url,{...opt,headers:{...opt.headers,authorization:'Bearer '+c.ro}});
+  }
   if(obs.scope(url))return obs.read(url,opt);
   if(opt.method==='GET'&&opt.body===undefined&&(reads.has(url)||(newVersion&&url===cb+wu+'/versions/'+newVersion+'?include=modules')))return fetcher(url,opt);
   if(opt.method!=='POST'||typeof opt.body!=='string')fail('MUTATION_REFUSED');
@@ -53,7 +64,7 @@ function transport(c,artifact,runner,fetcher=fetch,clock=Date.now){
   if(Object.values(secrets).some(x=>! /^[a-f0-9]{64}$/.test(x??''))||new Set(Object.values(secrets)).size!==3||!same(b.bindings,p.bindings(i.DB,secrets,Number(exp))))fail('UPLOAD_BINDINGS');
   if(!same(b.annotations,{'workers/tag':'zs-t01-capacity-isolated-v1','workers/message':'T01 fictional capacity validation '+p.CANDIDATE}))fail('UPLOAD_TAG');
   const r=await fetcher(url,opt);
-  if(r?.ok===true&&r.redirected===false){const j=await r.clone().json();if(j.success===true&&uuid(j.result?.id)&&j.result.id!==i.V)newVersion=j.result.id;}
+  if(r?.ok===true&&r.redirected===false){const j=await r.clone().json();if(j.success===true&&uuid(j.result?.id)&&j.result.id!==i.V&&j.result.id!==prior.V)newVersion=j.result.id;}
   return r;
  };
  return api;
