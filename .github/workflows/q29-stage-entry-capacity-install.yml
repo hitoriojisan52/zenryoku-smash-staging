@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/q29-stage-entry-capacity-*.yml'
       - 'scripts/q29-stage-entry-capacity.cjs'
+      - 'scripts/t01-isolated-*.cjs'
+      - 'scripts/t01-isolated-worker.mjs'
+      - 'tests/check-t01-isolated-runtime.cjs'
       - 'scripts/t01-stage-load-evidence.cjs'
       - 'tests/check-q29-stage-entry-capacity.cjs'
   workflow_dispatch:
@@ -42,6 +45,8 @@ jobs:
           node-version: '22'
       - name: Fictional archive, fixed authorization, atomic migration and compatible recovery
         run: node tests/check-q29-stage-entry-capacity.cjs
+      - name: Isolated real BFF and private binding simulation (fictional only)
+        run: node tests/check-t01-isolated-runtime.cjs
   apply:
     needs: offline
     # No push event or PR can perform migration. Separate future explicit approval.

@@ -1,10 +1,10 @@
 'use strict';
 // Offline fixture and evidence contract. No cookies, tokens, fetch, DB, or
-// published test route. Execute later via normal authenticated stage actions
+// published test route. Execute later via private isolated authenticated actions
 // only with separate explicit test approval; never use production.
 const {createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
-const ORIGIN='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev';
-const NAME='zenryoku-smash-app-native-business-stage';
+const ORIGIN='https://t01-capacity-isolated.invalid';
+const NAME='zenryoku-smash-t01-capacity-isolated';
 const fail=x=>{throw Error('T01_PEAK_'+x)};
 const hash=b=>createHash('sha256').update(b).digest('hex');
 function bytes(n,salt){
@@ -54,7 +54,7 @@ const CASES=Object.freeze([
  ['concurrent-winner','tournament',200],['concurrent-loser','tournament',409]
 ]);
 const digest=(v)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-const ray=v=>typeof v==='string'&&/^[a-f0-9]{16,32}(?:-[A-Z]{3})?$/i.test(v);
+const ray=v=>typeof v==='string'&&/^[a-f0-9]{16}$/.test(v);
 // Fixed test-only action plan. No existing tournament, real member, or
 // publication is selected by this module. The fixed public PDF case explicitly
 // opens the fictional event to members, so it requires *disposable fictional*
@@ -89,11 +89,11 @@ function peakPlan({fixtureId,year,pins,isolated,noOutboundLine},f=fixture()){
 const expectedHashes=f=>({'pdf-max-read':f.manifest.pdfMax,'pdf-max-member-read':f.manifest.pdfMax,'xlsx-max-read':f.manifest.xl,'split-zip-max-read':f.manifest.zip,...Object.fromEntries(f.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))});
 const readRoute=route=>route==='document-read'||route==='list';
 const pinsValid=p=>p?.origin===ORIGIN&&p.worker===NAME&&/^[0-9a-f]{40}$/.test(p.revision??'')&&[p.deployment,p.version].every(v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v));
-const canonicalRay=v=>v.toLowerCase().split('-')[0];
+const canonicalRay=v=>v;
 function validateCase(x,pins,hashes,seen){
  const expected=CASES.find(c=>c[0]===x?.name);if(!expected)fail('CASE');
  const [name,route,status]=expected,role=name==='pdf-max-member-read'?'member':'admin';
- if(!ray(x.ray)||seen.has(canonicalRay(x.ray))||x.worker!==NAME||x.version!==pins.version||x.method!=='POST'||x.path!=='/d1-app/v1/tournament-entry/'+route||x.status!==status||x.outcome!=='ok'||!Number.isFinite(x.cpuTimeMs)||x.cpuTimeMs<0||x.cpuTimeMs>=10||!Number.isFinite(x.wallTimeMs)||x.wallTimeMs<0||x.wallTimeMs>15000||x.knownResult!==true||x.role!==role)fail('INVOCATION');
+ if(!ray(x.ray)||seen.has(canonicalRay(x.ray))||x.worker!==NAME||x.version!==pins.version||x.method!=='POST'||x.path!=='/d1-app/v1/tournament-entry/'+route||x.status!==status||x.outcome!=='ok'||!Number.isFinite(x.cpuTimeMs)||x.cpuTimeMs<0||x.cpuTimeMs>=8||!Number.isFinite(x.wallTimeMs)||x.wallTimeMs<0||x.wallTimeMs>15000||x.knownResult!==true||x.role!==role)fail('INVOCATION');
  if(status!==200&&(x.noMutation!==true||x.code!==(status===409?'conflict':'invalid_input')))fail('REFUSAL');
  if(Object.hasOwn(hashes,name)&&(!digest(x.contentHash)||x.contentHash!==hashes[name]))fail('READBACK');
  if(status===200&&!readRoute(route)&&x.receiptMatched!==true)fail('RECEIPT');
@@ -128,7 +128,7 @@ async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,read
   const role=a.role??'admin',x=await invoke({route:a.route,role,body:a.body});
   if(!x||!Number.isInteger(x.status)||!x.data&&x.status===200||!x.trace||x.trace.event?.response?.status!==x.status||x.verifiedRole!==role)fail('RESULT_UNKNOWN_NO_RETRY');
   const trace=invocationEvidence(x.trace,{ray:x.ray,version:pins.version,route:a.route});if(!trace)fail('TRACE_INCOMPLETE_NO_RETRY');
-  if(trace.cpuTimeMs>=10||trace.wallTimeMs>15000||seen.has(canonicalRay(trace.ray)))fail('RESOURCE_OR_TRACE_STOP_NO_RETRY');
+  if(trace.cpuTimeMs>=8||trace.wallTimeMs>15000||seen.has(canonicalRay(trace.ray)))fail('RESOURCE_OR_TRACE_STOP_NO_RETRY');
   const name=race?(x.status===200?'concurrent-winner':'concurrent-loser'):a.name,expected=CASES.find(c=>c[0]===name);
   if(!expected||x.status!==expected[2]&&!(race&&x.status===503&&x.code==='result_unknown'))fail('CASE_STOP_NO_RETRY');
   // Racing requests are dispatched together; neither response may trigger
@@ -170,13 +170,13 @@ async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,read
 }
 // Convert an independently captured, single live tail invocation to an
 // allowlisted evidence object. Do not store/display the request headers,
-// cookies, body or other events. Missing CPU/version/ray is an inconclusive
+// cookies, body or other events. Missing CPU/version/private correlation ID is an inconclusive
 // result; never substitute elapsed time or aggregate percentiles.
 function invocationEvidence(event,{ray:expectedRay,version,route}){
  if(!ray(expectedRay)||!CASES.some(x=>x[1]===route))fail('TRACE_SCOPE');
  const req=event?.event?.request,res=event?.event?.response;
- const requestRay=req?.headers?.['cf-ray'],responseRay=res?.headers?.['cf-ray'];
- if(![requestRay,responseRay].includes(expectedRay))return null;
+ const requestRay=req?.headers?.['x-zs-t01-trace'];
+ if(!/^[a-f0-9]{16}$/.test(expectedRay)||requestRay!==expectedRay)return null;
  let u;try{u=new URL(req.url);}catch{fail('TRACE_SCOPE');}
  if(u.origin!==ORIGIN||u.pathname!=='/d1-app/v1/tournament-entry/'+route||u.search||req.method!=='POST'||event.scriptName!==NAME||event.scriptVersion?.id!==version||event.outcome!=='ok'||!Number.isFinite(event.cpuTimeMs)||event.cpuTimeMs<0||!Number.isFinite(event.wallTimeMs)||event.wallTimeMs<0||!Number.isInteger(res?.status))fail('TRACE_INCOMPLETE');
  return {worker:NAME,version,ray:expectedRay,path:u.pathname,method:'POST',status:res.status,outcome:event.outcome,cpuTimeMs:event.cpuTimeMs,wallTimeMs:event.wallTimeMs};

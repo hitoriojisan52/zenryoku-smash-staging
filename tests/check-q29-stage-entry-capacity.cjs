@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{createHash}=require('node:crypto');
 const m=require('../scripts/q29-stage-entry-capacity.cjs'),w=require('../scripts/tournament-entry-deployment-witness.cjs'),load=require('../scripts/t01-stage-load-evidence.cjs');
 const REPO='hitoriojisan52/zenryoku-smash-staging',main='a'.repeat(40),id='1'.repeat(8)+'-1111-1111-1111-'+'1'.repeat(12),version=id.replace(/1/g,'2'),deployment=id.replace(/1/g,'3'),now=new Date('2026-12-30T11:45:00Z');
-const env={GITHUB_REPOSITORY:REPO,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_ACTOR_ID:'357278270',GITHUB_RUN_ID:'50',GITHUB_SHA:main,GITHUB_WORKFLOW_REF:REPO+'/'+m.INSTALL+'@refs/heads/main',ZS_APP_STAGE_ORIGIN:load.ORIGIN,ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:id,ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'a'.repeat(32),GH_TOKEN:'g'.repeat(32)};
+const env={GITHUB_REPOSITORY:REPO,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_ACTOR_ID:'357278270',GITHUB_RUN_ID:'50',GITHUB_SHA:main,GITHUB_WORKFLOW_REF:REPO+'/'+m.INSTALL+'@refs/heads/main',ZS_APP_STAGE_ORIGIN:'https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev',ZS_APP_STAGE_READY:'true',ZS_APP_STAGE_ACCOUNT_ID:'a'.repeat(32),ZS_APP_STAGE_DB_ID:id,ZS_APP_STAGE_D1_TOKEN:'d'.repeat(32),ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(32),ZS_APP_STAGE_ANALYTICS_TOKEN:'a'.repeat(32),GH_TOKEN:'g'.repeat(32)};
 const event={inputs:{expected_sha:main,expected_deployment:deployment,expected_version:version,stage_run_id:'41',permit_record:'101'},ref:'main',sender:{id:357278270},repository:{full_name:REPO}};
 const comment={id:101,user:{id:357278270},issue_url:'https://api.github.com/repos/'+REPO+'/issues/731',body:m.permitText(event.inputs,'install'),created_at:'2026-12-30T11:43:00Z',updated_at:'2026-12-30T11:43:00Z'};
 const f=load.fixture();
@@ -47,7 +47,7 @@ function fixture(){
    if(url.endsWith('/settings'))return cf({bindings:[{name:'APP_NATIVE_BFF_DB',type:'d1',id},{name:'APP_NATIVE_TOURNAMENT_ENTRY_ENABLED',type:'plain_text',text:'true'}]});
    if(url.endsWith('/health'))return new Response(JSON.stringify({ok:true,service:'business-stage-schedule',d1:true,businessEnabled:false,scheduleEnabled:true}),{headers:{'x-zs-q29-source-revision':main,'x-zs-q29-ledger-mode':'certified'}});
    if(url.includes('/time_travel/bookmark?')){restoreCalls++;return cf({bookmark:'fictional-time-travel-bookmark'})}
-   if(url.endsWith('/database/'+id))return cf({name:load.NAME+'-d1',uuid:id,file_size:5000000});
+   if(url.endsWith('/database/'+id))return cf({name:'zenryoku-smash-app-native-business-stage-d1',uuid:id,file_size:5000000});
    if(url.endsWith('/query')){const p=JSON.parse(o.body).batch;batchCalls++;const writes=p.some(x=>/^CREATE /.test(x.sql.replace(/^(?:\s|--[^\n]*(?:\n|$))+/,'').trim()));if(writes)ddlCalls++;const result=a.execute(p);if(writes&&unknown)throw Error('fictional result lost');return cf(result);}
    throw Error('unexpected url');
   };
@@ -60,7 +60,7 @@ function fixture(){
  assert.equal(b.submissionBytes(f.xl.toString('base64')).length,1048576);assert.throws(()=>b.submissionBytes(f.xlOver.toString('base64')));assert.equal(b.preparedSubmissionBytes(f.zip.toString('base64'),2).length,1048576);assert.throws(()=>b.preparedSubmissionBytes(f.zipOver.toString('base64'),2));assert.deepEqual(load.fixture().manifest,f.manifest);
  const pins={origin:load.ORIGIN,worker:load.NAME,revision:main,deployment,version};
  const hs={'pdf-max-read':f.manifest.pdfMax,'pdf-max-member-read':f.manifest.pdfMax,'xlsx-max-read':f.manifest.xl,'split-zip-max-read':f.manifest.zip,...Object.fromEntries(f.manifest.six.map((h,i)=>['six-max-read-'+(i+1),h]))};
- const proof={...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,raceSingleCommit:true,cases:load.CASES.map(([name,route,status],i)=>({name,worker:load.NAME,version,ray:i.toString(16).padStart(16,'0')+'-NRT',method:'POST',path:'/d1-app/v1/tournament-entry/'+route,status,outcome:'ok',cpuTimeMs:5,wallTimeMs:100,knownResult:true,role:name==='pdf-max-member-read'?'member':'admin',noMutation:true,code:status===409?'conflict':'invalid_input',receiptMatched:true,contentHash:hs[name]}))};
+ const proof={...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,raceSingleCommit:true,cases:load.CASES.map(([name,route,status],i)=>({name,worker:load.NAME,version,ray:i.toString(16).padStart(16,'0'),method:'POST',path:'/d1-app/v1/tournament-entry/'+route,status,outcome:'ok',cpuTimeMs:5,wallTimeMs:100,knownResult:true,role:name==='pdf-max-member-read'?'member':'admin',noMutation:true,code:status===409?'conflict':'invalid_input',receiptMatched:true,contentHash:hs[name]}))};
  assert.equal(load.verifyPeakEvidence(proof,pins,f).cases,21);
  for(const change of [{sampled:true},{origin:'https://production.invalid'},{quotaAfter:false},{cases:proof.cases.slice(1)},{cases:proof.cases.map((x,i)=>i?x:{...x,cpuTimeMs:10})},{cases:proof.cases.map((x,i)=>i?x:{...x,cpuTimeMs:null})},{cases:proof.cases.map((x,i)=>i?x:{...x,ray:proof.cases[1].ray})}])assert.throws(()=>load.verifyPeakEvidence({...proof,...change},pins,f));
  const scope={fixtureId:'t01-fiction-abcdef123456',year:2027,isolated:true,noOutboundLine:true};
@@ -69,8 +69,8 @@ function fixture(){
  const verifyIsolation=async()=>({verified:true,origin:load.ORIGIN,version,deployment,noOutboundLine:true,newFixtureIds:true,quota:true,memberSessionVerified:true,adminSessionVerified:true,publicationIsolated:true});
  const finish=async()=>({...await verifyIsolation(),preservation:true,sampled:false});
  const invoke=async({route,body,role})=>{
-  const n=invoked++,label=body.operationId?.slice(scope.fixtureId.length+1),status=label?.includes('plus-one')?400:label==='concurrent-b'?409:200,ray=n.toString(16).padStart(16,'0')+'-NRT';
-  const trace={scriptName:load.NAME,scriptVersion:{id:version},outcome:'ok',cpuTimeMs:3,wallTimeMs:30,event:{request:{url:load.ORIGIN+'/d1-app/v1/tournament-entry/'+route,method:'POST',headers:{'cf-ray':ray}},response:{status}}};
+  const n=invoked++,label=body.operationId?.slice(scope.fixtureId.length+1),status=label?.includes('plus-one')?400:label==='concurrent-b'?409:200,ray=n.toString(16).padStart(16,'0');
+  const trace={scriptName:load.NAME,scriptVersion:{id:version},outcome:'ok',cpuTimeMs:3,wallTimeMs:30,event:{request:{url:load.ORIGIN+'/d1-app/v1/tournament-entry/'+route,method:'POST',headers:{'x-zs-t01-trace':ray}},response:{status}}};
   let buf;if(route==='document-read'||route==='list'){buf=body.mode==='copy'?f.zip:body.mode==='original'?f.xl:body.tournamentId.endsWith('-six')?f.six[body.version-1]:f.pdfMax;}
   return {status,ray,trace,verifiedRole:role,data:buf?{fileBase64:buf.toString('base64')}:status===200?{operationId:body.operationId}:null,code:status===409?'conflict':'invalid_input'};
  };
@@ -82,7 +82,7 @@ function fixture(){
  for(const bad of ['hash','duplicate-ray','role','code']){
    invoked=0;await assert.rejects(load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a);
     if(bad==='hash'&&invoked===2)r.data.fileBase64=Buffer.from('bad').toString('base64');
-    if(bad==='duplicate-ray'&&invoked===2){r.ray='0000000000000000-NRT';r.trace.event.request.headers['cf-ray']=r.ray;}
+    if(bad==='duplicate-ray'&&invoked===2){r.ray='0000000000000000';r.trace.event.request.headers['x-zs-t01-trace']=r.ray;}
     if(bad==='role'&&a.role==='member')r.verifiedRole='admin';
     if(bad==='code'&&r.status===400)r.code='conflict';return r;},verifyIsolation,finish,readback:async()=>true,raceReadback,fixtures:f}));
    assert.equal(invoked,bad==='role'?4:bad==='code'?5:2);

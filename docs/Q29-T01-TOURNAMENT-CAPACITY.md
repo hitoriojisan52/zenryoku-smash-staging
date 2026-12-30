@@ -42,3 +42,12 @@
 - race処理の前後を明確に分離。両応答の確定前はCPU/trace/状態等の即時判定のみで個別readback 0回。どちらか503/不明なら両応答後も自動読取・再送・後続処理0、固定架空ID/操作IDとstatusを限定証跡に停止。正常200/409の場合に両応答終了後のみ一回のraceReadbackで版1/大会1/receipt1/添付1、勝者hash・敗者なしを直接証明する。実行者に新たな再送や一般的な読取許可を与えない。
 - 503→200 / 200→503 の順序を制御した両架空試験で個別readback0、集約readback0、finish0、21件以外dispatchなし。正常200/409は個別0、終了後集約1。既存実ハンドラ・移行試験合格。
 - 実環境操作、設定変更、LINE通信、配備なし。残る実Workerの隔離・実認証経路・CPU負荷立証は次工程の別承認。既存共有stageの容量版を先に有効化しない。次の独立評価は負荷runner最終差分と隔離実行経路を安全な同一確認段階にまとめることを検討し重複評価を抑制する。
+
+## 21:25 JST 隔離試験の準備（新規環境操作は未承認）
+- ユーザー承認：限定読み取り・隔離試験経路の整備・CI・独立レビュー1回。実作成・配備・実DBアクセスは範囲外。
+- 検証Cloudflareアカウントの管理画面を限定確認。D1 5/10 DB、当日約350,780/5,000,000行読取、5/100,000行書込、25.6MB/5GB。Workers 426/100,000リクエスト。有料機能・設定操作・D1 SQLなし。既存別用途Worker/D1は再利用しない。Zero Trust Access未設定。観測値は実行時保証ではない。
+- **推奨**：新規使い捨て専用Worker `zenryoku-smash-t01-capacity-isolated` と同名 `-d1`。既存のprivate remote service bindingパターン再利用。workers.dev/preview URL/route/cron/外部バインドなし。通常stage/productionへの反映なし。Cloudflare Access追加や有料契約不要。公開Previewは採用しない。https://developers.cloudflare.com/workers/local-development/ 、 https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/ 、 https://developers.cloudflare.com/workers/observability/logs/real-time-logs/ 、 https://developers.cloudflare.com/workers/platform/limits/ 。
+- 専用entry `scripts/t01-isolated-worker.mjs` は実BFFを呼ぶ。固定の架空ID・短時間gate・独立fixture marker/revision・allowlist・上限を確認し、実LINE credential・送信・外部fetchを渡さない。架空LINE応答だけを注入、既存LIFF challenge/exchange、長期session、会員権限、CSRFはそのまま通す。通常アプリのbundleに含めない。仮想origin t01-capacity-isolated.invalid 以外禁止。
+- `scripts/t01-isolated-fixture.cjs` は空D1専用の初期化SQLと設定planのみ。既存DBに適用不可。 `scripts/t01-isolated-runner.cjs` は既存private service binding方式、先にtarget/排他/初回/無料枠/非公開を照合する契約、固定した初期化・2会員認証・split seed、21件実BFF試験、固定メタデータSELECTによる成功receipt/拒否前後/競合単一成立を実装。503/timeout/証跡欠測は自動再送・後続DB読取なしで停止。実provider adapterの承認済み起動口はまだ作成していない。環境作成・対象固定・権限確認・実行回数/回復条件・実tail取得および限定SELECTの実行経路は次の別承認で固定する。
+- CPU証跡は provider の実invocation requestヘッダの一意な16hex相関ID、script/version/route/status/CPU/wallのみを保存。response echoも確認。実tailに当該headerとCPU/versionが存在するかは実測未確認。Free 10msに対して、実BFF経路と隔離ガードは余裕を取り8ms未満、wall15秒以内。BFF単体相当であり通常business-stageの全外装・本物LINE認証・実計測ではない。サンプリング/欠測/整合不一致を合格扱いしない。
+- 架空SQLiteで実BFFとservice binding protocolの模擬接続を通した21件完走、管理者/会員認証、CSRF拒否、gate・wrong target・非許可route拒否、成功receipt・読み戻しSHA・拒否時のメタデータ不変、競合1成功1拒否を確認。テレメトリは架空値であり実Worker実績ではない。従前の503前先/後先停止試験・stage移行と復旧試験も維持。共有stageの28定義適用は実CPU証明が合格するまで実行しない。
