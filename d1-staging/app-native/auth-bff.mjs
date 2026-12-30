@@ -469,18 +469,30 @@ async function miniMenuActor(req,c,env,clock,miniMenu){
   roleSwitch:roleScreenLiffId(env)===c.liffId,tournament:entryEnabled(env,c),tournamentVisible:entryEnabled(env,c),smash,gacha:smash&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'});
  return {actor,role,developer,entries,state:'active',displayName:m.display_name};
 }
-export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu,isolatedBodyScope}={}){
+export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu,isolatedBodyScope,isolatedFixture}={}){
  try{
   const c=config(env,req),path=c.url.pathname;
   // The private T01 harness already validates its fixture scope before any
   // authentication/business write. Use this exact BFF parser once instead of
   // decoding and parsing megabytes twice. Production and ordinary staging
   // never receive this option; reject any attempt outside the fictional origin.
+  const integrationGuardSQL="SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')";
+  let fixtureGuardVerified=false;
+  // Dedicated transfer harness only. Check the fixture marker and the exact
+  // existing integration protection in one read before any body/auth/business
+  // work. A missing or wrong marker, or forbidden integration DB, still fails
+  // closed. Ordinary/production callers retain the existing guard unchanged.
+  if(isolatedFixture!==undefined){
+   if(PRODUCTION_NORMAL_RUNTIME||c.origin!=='https://t01-capacity-isolated.invalid'||c.clientId!=='1234567890'||!isolatedFixture||Object.keys(isolatedFixture).sort().join()!=='id,revision'||!/^t01-fiction-[a-z0-9]{12}$/.test(isolatedFixture.id)||!/^[a-f0-9]{40}$/.test(isolatedFixture.revision)||!(req.method==='POST'&&typeof isolatedBodyScope==='function'||req.method==='GET'&&path===P+'auth/session'&&isolatedBodyScope===undefined))deny(403,'forbidden');
+   const proof=await one(c,"SELECT 1 AS authorized WHERE EXISTS(SELECT 1 FROM main.t01_isolated_fixture WHERE singleton=1 AND fixture_id=? COLLATE BINARY AND revision=? COLLATE BINARY) AND NOT EXISTS("+integrationGuardSQL+")",isolatedFixture.id,isolatedFixture.revision);
+   if(proof?.authorized!==1)deny(503,'unavailable');
+   fixtureGuardVerified=true;
+  }
   let isolatedBody;
   if(isolatedBodyScope!==undefined){
    if(PRODUCTION_NORMAL_RUNTIME||c.origin!=='https://t01-capacity-isolated.invalid'||c.clientId!=='1234567890'||req.method!=='POST'||typeof isolatedBodyScope!=='function')deny(403,'forbidden');
    const entry=tournamentEntryRoutes.get(path);
-   const limit=path===P+'auth/liff/challenge'?4096:path===P+'auth/liff/exchange'?20000:entry&&['tournament','document-save','document-read','list','application','export'].includes(entry.name)?entry.bodyLimit:null;
+   const limit=path===P+'auth/liff/challenge'?4096:path===P+'auth/liff/exchange'?20000:entry&&['tournament','document-save','document-read','list','application','export','upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','document-manifest','document-chunk'].includes(entry.name)?entry.bodyLimit:null;
    if(!Number.isSafeInteger(limit))deny(403,'forbidden');
    requireApi(req,c,true);
    isolatedBody=await readBody(req,limit);
@@ -490,7 +502,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // Named schema metadata lookup avoids scanning all sqlite_master records.
   // Match main-table, exact-case semantics (including virtual/shadow tables);
   // lookup errors still fail closed through the existing outer catch.
-  if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))
+  if(!fixtureGuardVerified&&await one(c,integrationGuardSQL))
    deny(503,'unavailable');
   if(path===P+'auth/start')return await start(req,c,clock);
   if(path===CB)return await callback(req,c,clock,fetchImpl);

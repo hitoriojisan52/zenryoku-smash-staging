@@ -51,9 +51,7 @@ export async function isolatedFetch(req,env,{clock=()=>new Date()}={}){
  try{
   const now=clock().getTime(),u=new URL(req.url),route=u.pathname.slice('/d1-app/v1/'.length);
   if(Object.keys(env).length!==keys.length||keys.some(k=>!Object.hasOwn(env,k))||!hex(env.T01_GATE)||!hex(env.T01_AUTH)||!hex(env.T01_AUDIT)||new Set([env.T01_GATE,env.T01_AUTH,env.T01_AUDIT]).size!==3||!FIXTURE_ID.test(env.T01_FIXTURE)||!/^\d{13}$/.test(env.T01_EXPIRES)||Number(env.T01_EXPIRES)<=now||Number(env.T01_EXPIRES)>now+900000||!/^[a-f0-9]{40}$/.test(env.T01_REVISION)||u.origin!==ORIGIN||u.search||u.hash||u.pathname!=='/d1-app/v1/'+route||routes.get(route)!==req.method||!same(req.headers.get('authorization'),'Bearer '+env.T01_GATE)||!/^[a-f0-9]{16}$/.test(req.headers.get('x-zs-t01-trace')??''))return error();
-  // Fail before auth/business SQL when a wrong binding lacks the fixture marker.
-  const marker=await env.T01_DB.prepare('SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1').first();
-  if(marker?.fixture_id!==env.T01_FIXTURE||marker.revision!==env.T01_REVISION)return error();
+  // Exact fixture identity and the integration guard are jointly read in the BFF before any authentication or business write.
   if(req.method!=='POST'&&req.body)return error();
   const h=new Headers();for(const k of ['origin','sec-fetch-site','x-zs-request','content-type','cookie','x-csrf-token'])if(req.headers.has(k))h.set(k,req.headers.get(k));
   // Transfer the body stream with only the same whitelisted headers. The
@@ -69,7 +67,7 @@ export async function isolatedFetch(req,env,{clock=()=>new Date()}={}){
    APP_NATIVE_AUTH_KEY_HEX:env.T01_AUTH,APP_NATIVE_AUDIT_HMAC_KEY:env.T01_AUDIT,
    APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:CHANNEL+'-T01FakeOnly',ZS_APP_STAGE_SCHEDULE_UI:'true',
    APP_NATIVE_LONG_SESSION_ENABLED:'true',APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'
-  },{clock,fetchImpl:fake,receiptFetchImpl:async()=>error(),isolatedBodyScope});
+  },{clock,fetchImpl:fake,receiptFetchImpl:async()=>error(),isolatedBodyScope,isolatedFixture:{id:env.T01_FIXTURE,revision:env.T01_REVISION}});
   if(!accepted)return error(result?.status===403?403:503);
   if(!result)return error(503);
   const response=new Response(result.body,result);response.headers.set('x-zs-t01-trace',req.headers.get('x-zs-t01-trace'));return response;

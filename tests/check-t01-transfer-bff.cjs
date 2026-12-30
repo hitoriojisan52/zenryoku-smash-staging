@@ -1,0 +1,37 @@
+'use strict';
+// Actual private transfer wrapper, auth BFF, route guards and SQLite. No provider telemetry,
+// network or real user data. Optional explicitly supplied local bundle is for diagnosis only.
+const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite'),{createHash}=require('node:crypto'),{pathToFileURL}=require('node:url'),path=require('node:path');
+const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scripts/t01-transfer-isolated-fixture.cjs'),{fixedPlan}=require('../scripts/t01-transfer-plan.cjs');
+(async()=>{
+ const worker=await import(process.argv[2]?pathToFileURL(path.resolve(process.argv[2])).href:'../scripts/t01-transfer-isolated-worker.mjs'),{isolatedFetch,credentials,ORIGIN,NAME}=worker;
+ const id='t01-fiction-abcdefghijkl',revision='a'.repeat(40),sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(cfg.fixtureSql(id,revision));
+ const events=[];const db={prepare(q){events.push(['prepare',q]);const bound=(...v)=>({async first(){return sql.prepare(q).get(...v)??null;},async all(){return {success:true,results:sql.prepare(q).all(...v)};},async run(){return {success:true,results:[],meta:{changes:Number(sql.prepare(q).run(...v).changes)}};},read:sql.prepare(q).columns().length>0});return {...bound(),bind:bound};},async batch(ss){events.push(['batch',ss.length]);sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const s of ss)out.push(s.read?await s.all():await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ const now=new Date('2026-12-31T03:00:00Z'),env={T01_DB:db,T01_GATE:'b'.repeat(64),T01_AUTH:'c'.repeat(64),T01_AUDIT:'d'.repeat(64),T01_FIXTURE:id,T01_EXPIRES:String(+now+600000),T01_REVISION:revision};
+ assert.equal(NAME,cfg.TARGET);assert.equal(ORIGIN,load.ORIGIN);
+ let seq=0;const call=(route,body,headers={},e=env)=>isolatedFetch(new Request(ORIGIN+'/d1-app/v1/'+route,{method:body===undefined?'GET':'POST',headers:{origin:ORIGIN,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',authorization:'Bearer '+env.T01_GATE,'x-zs-t01-trace':(++seq).toString(16).padStart(16,'0'),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),e,{clock:()=>now});
+ const data=async(r,status=200)=>{const j=await r.json();assert.equal(r.status,status,JSON.stringify({error:j.error??null,status:r.status}));return j.data;};
+ const authCount=()=>sql.prepare('SELECT COUNT(*) n FROM app_liff_challenges').get().n;
+ const markerCount=()=>events.filter(([t,q])=>t==='prepare'&&q.includes('main.t01_isolated_fixture')&&q.includes('pragma_table_list')).length;
+ const noWrite=async fn=>{const n=authCount(),b=events.filter(x=>x[0]==='batch').length;const r=await fn();assert.notEqual(r.status,200);assert.equal(authCount(),n);assert.equal(events.filter(x=>x[0]==='batch').length,b);};
+ await noWrite(()=>call('auth/liff/challenge',{}, {},{...env,T01_REVISION:'e'.repeat(40)}));
+ await noWrite(()=>call('auth/liff/challenge',{}, {},{...env,T01_FIXTURE:'t01-fiction-zzzzzzzzzzzz'}));
+ sql.exec("CREATE TABLE zs_app_native_integration_guard(dummy INTEGER)");await noWrite(()=>call('auth/liff/challenge',{}));sql.exec('DROP TABLE zs_app_native_integration_guard');
+ const n=markerCount();await noWrite(()=>call('auth/liff/challenge',{unexpected:true}));await noWrite(()=>call('tournament-entry/upload-begin',{tournamentId:'forbidden',uploadId:'real'}));assert.equal(markerCount(),n+2);
+ const reads=events.length;await noWrite(()=>call('auth/liff/challenge',{}, {authorization:'Bearer '+'0'.repeat(64)}));assert.equal(events.length,reads);
+ // The isolated option must never be a generic preverified bypass.
+ const {handleAppNativeBff}=await import(process.argv[2]?pathToFileURL(path.resolve(process.argv[2])).href:'../d1-staging/app-native/auth-bff.mjs');const ordinary='https://ordinary.example.invalid',req=new Request(ordinary+'/d1-app/v1/auth/liff/challenge',{method:'POST',headers:{origin:ordinary,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}'});let touched=0;
+ const ordinaryEnv={APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BFF_DB:{prepare(){touched++;throw Error('no DB');},batch(){touched++;throw Error('no DB');}},APP_NATIVE_BFF_ORIGIN:ordinary,LINE_LOGIN_CHANNEL_ID:'1234567890',APP_NATIVE_LINE_CHANNEL_SECRET:'T01-fictional-not-a-secret',APP_NATIVE_AUTH_KEY_HEX:env.T01_AUTH,APP_NATIVE_AUDIT_HMAC_KEY:env.T01_AUDIT};
+ assert.equal((await handleAppNativeBff(req,ordinaryEnv,{clock:()=>now,isolatedFixture:{id,revision},isolatedBodyScope:()=>true})).status,403);assert.equal(touched,0);
+ const cookie=(r,k)=>r.headers.getSetCookie().find(x=>x.startsWith(k+'='))?.split(';')[0];
+ const before=events.length,ch=await call('auth/liff/challenge',{}),browser=cookie(ch,'__Host-zs_app_browser'),challenge=(await data(ch)).challenge;
+ const prepared=events.slice(before).filter(x=>x[0]==='prepare').map(x=>x[1]);assert.equal(prepared.filter(q=>q.includes('pragma_table_list')).length,1);assert.equal(prepared.filter(q=>q.includes('t01_isolated_fixture')).length,1);assert.ok(prepared[0].includes('main.t01_isolated_fixture'));assert.equal(prepared.length,3);
+ const ex=await call('auth/liff/exchange',{challenge,...credentials('admin')},{cookie:browser}),session=cookie(ex,'__Host-zs_app_session');await data(ex);
+ const h={cookie:browser+'; '+session},s=await data(await call('auth/session',undefined,h));assert.equal(s.active,true);assert.equal(s.admin,true);h['x-csrf-token']=s.csrfToken;
+ const fixtures=load.fixture(),p=fixedPlan({fixtureId:id,year:2027},fixtures),actions=[...p.actions[0].prepare,p.actions[0].final,...p.actions[1].read];assert.equal(actions.length,79);
+ assert.equal((await call('tournament-entry/'+actions[0].route,actions[0].body,{...h,'x-csrf-token':'bad'})).status,403);
+ const raw=[];for(const a of actions){const r=await data(await call('tournament-entry/'+a.route,a.body,h));if(a.route==='document-chunk')raw.push(Buffer.from(r.data,'base64'));}
+ const bytes=Buffer.concat(raw);assert.equal(bytes.length,2097152);assert.equal(createHash('sha256').update(bytes).digest('hex'),fixtures.manifest.pdfMax);assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_tournament_operations').get().n,1);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets WHERE state=\'committed\'').get().n,1);
+ sql.close();console.log('PASS actual transfer BFF, combined fixture/integration proof, ordinary-origin rejection, auth/CSRF, fixed 82-call PDF transfer full SHA, no live evidence');
+})().catch(e=>{console.error(e.stack);process.exitCode=1;});

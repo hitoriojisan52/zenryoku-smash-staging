@@ -78,3 +78,9 @@
 
 ### 再CIの棚卸し是正（2026-12-31 04:18 JST）
 - fb86015c のCI 6/8合格。監査経路の厳密な一覧に新しい一時分割転送書込み5経路を分類、原本チャンクや途中証明を監査出力に含めず、既存の確定業務操作の監査を維持。通常生成版のアセット数を189へ修正（既存の固定APAC版187は不変）。ローカルの監査静的照合・構文確認合格、実CI未確認。性能ゲート・本番・検証は未変更。
+
+### 実隔離82呼出の初回停止と認証是正（2026-12-31 04:44 JST）
+- Provider-only #1297 のrun52824955939 execute163520132635：固定新閉鎖先の作成・架空D1の原子的初期化251文・version/deployment照合と無料枠確認は成功。Cloudflareの当該専用Workerログは04:37:50.706 JSTのauth/liff/challenge 1件、HTTP200、CPU **8ms**、wall101ms、version303df034-42ef-489a-9dda-3c589549aa0e。厳密なCPU<8msのため停止、最大PDFの実書込みは未実行、再送しない。通常検証・本番変更なし。旧隔離も新隔離もそのまま保全。
+- CIの固定実bundle (e8e419ab source digest 3ce2ff9a30c4790827164151bca45a9c9e517b587ab941a5189edea650fa54cb) を実ローカルworkerdに再利用。認証3呼出200の後、転送begin が403と再現。新APIが既存の隔離BFF bodyScope明示許可一覧に含まれなかったため。修正は scopeが既に許可する7ルートのみ追加し、従来の厳密なサイズ/JSON/権限/CSRF/架空対象条件を保持。
+- 隔離fixture markerと通常BFFのintegration guard (`main`、完全一致、table/virtual/shadow) の証明を、隔離限定オプションで同じSELECTに統合。正確なmarker・revisionとguard不存在を同時に満たす場合だけ先に進む。型/固定origin/channel/非production条件を維持、旧harness/通常経路の従来guardとauth原子batchそのまま。通常BFFと同じ2 D1呼出に揃え、隔離の余分な1往復だけ削減。通常認証より軽量な特別処理への置換、CPU閾値緩和は行わない。
+- 実固定bundle局所等価試作のローカルworkerd初回認証CPUサンプル非idle59→50、10回warm中央値13.5→7（100µs採取）、wall中央値10.45→7.55ms。これは局所比較であってCloudflare CPU実測保証ではない。同BFF全82ルート（最大2MiB PDF作成/25分割/検証/原子確定/25分割読戻し・全文SHA）成功。架空SQLiteのactual BFF試験追加：誤marker/別revision/禁止integration guard/通常origin/不正CSRF/対象外body拒否、normal auth処理、全82・保存証跡・SHA。独立試作でも同82合格。正式ソースのCIおよび差分レビューを改めて確認。次の実provider経路は既存データ保全・旧auth結果を厳密に確認して固定。アプリmain統合/通常検証/本番は全21件の実性能・整合性ゲート合格まで禁止。
