@@ -6,7 +6,12 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
 (async()=>{
  const worker=await import(process.argv[2]?pathToFileURL(path.resolve(process.argv[2])).href:'../scripts/t01-transfer-isolated-worker.mjs'),{isolatedFetch,credentials,ORIGIN,NAME}=worker;
  const id='t01-fiction-abcdefghijkl',revision='a'.repeat(40),sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(cfg.fixtureSql(id,revision));
- let beforeIssueBatch=null;const events=[];const db={prepare(q){events.push(['prepare',q]);const bound=(...v)=>({async first(){return sql.prepare(q).get(...v)??null;},async all(){return {success:true,results:sql.prepare(q).all(...v)};},async run(){return {success:true,results:[],meta:{changes:Number(sql.prepare(q).run(...v).changes)}};},read:sql.prepare(q).columns().length>0});return {...bound(),bind:bound};},async batch(ss){events.push(['batch',ss.length]);if(beforeIssueBatch&&ss.length===8){const f=beforeIssueBatch;beforeIssueBatch=null;f();}sql.exec('BEGIN IMMEDIATE');try{const out=[];for(const s of ss)out.push(s.read?await s.all():await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ let beforeIssueBatch=null,beforeEntryWrite=null,beforePostRole=null,sawEntryWrite=false,inBatch=false;const events=[];const db={prepare(q){events.push(['prepare',q]);const bound=(...v)=>({async first(){if(!inBatch)events.push(['request']);return sql.prepare(q).get(...v)??null;},async all(){return {success:true,results:sql.prepare(q).all(...v)};},async run(){if(!inBatch)events.push(['request']);return {success:true,results:[],meta:{changes:Number(sql.prepare(q).run(...v).changes)}};},sql:q,read:sql.prepare(q).columns().length>0});return {...bound(),bind:bound};},async batch(ss){events.push(['request']);events.push(['batch',ss.length]);
+ const isEntryWrite=ss.some(x=>x.sql?.startsWith('INSERT INTO app_entry_upload_sets'));
+ if(isEntryWrite&&beforeEntryWrite){const f=beforeEntryWrite;beforeEntryWrite=null;f();}
+ if(isEntryWrite)sawEntryWrite=true;
+ if(sawEntryWrite&&!isEntryWrite&&beforePostRole&&ss.some(x=>x.sql?.startsWith('UPDATE app_session_windows SET last_used_at='))){const f=beforePostRole;beforePostRole=null;f();}
+ if(beforeIssueBatch&&ss.length===8){const f=beforeIssueBatch;beforeIssueBatch=null;f();}sql.exec('BEGIN IMMEDIATE');inBatch=true;try{const out=[];for(const s of ss)out.push(s.read?await s.all():await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}finally{inBatch=false;}}};
  const now=new Date('2026-12-31T03:00:00Z'),env={T01_DB:db,T01_GATE:'b'.repeat(64),T01_AUTH:'c'.repeat(64),T01_AUDIT:'d'.repeat(64),T01_FIXTURE:id,T01_EXPIRES:String(+now+600000),T01_REVISION:revision};
  assert.equal(NAME,cfg.TARGET);assert.equal(ORIGIN,load.ORIGIN);
  let seq=0;const call=(route,body,headers={},e=env)=>isolatedFetch(new Request(ORIGIN+'/d1-app/v1/'+route,{method:body===undefined?'GET':'POST',headers:{origin:ORIGIN,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',authorization:'Bearer '+env.T01_GATE,'x-zs-t01-trace':(++seq).toString(16).padStart(16,'0'),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),e,{clock:()=>now});
@@ -41,7 +46,7 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  const h={cookie:browser+'; '+session},s=await data(await call('auth/session',undefined,h));assert.equal(s.active,true);assert.equal(s.admin,true);h['x-csrf-token']=s.csrfToken;await noWrite(()=>call('auth/session',undefined,h,{...env,T01_REVISION:'e'.repeat(40)}));
  const fixtures=load.fixture(),p=fixedPlan({fixtureId:id,year:2027},fixtures),actions=[...p.actions[0].prepare,p.actions[0].final,...p.actions[1].read];assert.equal(actions.length,79);
  assert.equal((await call('tournament-entry/'+actions[0].route,actions[0].body,{...h,'x-csrf-token':'bad'})).status,403);
- const raw=[];for(const a of actions){const r=await data(await call('tournament-entry/'+a.route,a.body,h));if(a.route==='document-chunk')raw.push(Buffer.from(r.data,'base64'));}
+ const raw=[];for(const [i,a] of actions.entries()){const q=events.filter(x=>x[0]==='request').length,r=await data(await call('tournament-entry/'+a.route,a.body,h));if(i===0)assert.equal(events.filter(x=>x[0]==='request').length-q,7,'upload-begin D1 round trips');if(a.route==='document-chunk')raw.push(Buffer.from(r.data,'base64'));}
  const bytes=Buffer.concat(raw);assert.equal(bytes.length,2097152);assert.equal(createHash('sha256').update(bytes).digest('hex'),fixtures.manifest.pdfMax);assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_tournament_operations').get().n,1);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets WHERE state=\'committed\'').get().n,1);
  // Cold-path route extraction must retain ordinary-origin auth, cookie
@@ -49,6 +54,21 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  // provider; no deployment, new test identity, or external network.
  const ordEnv={...legacyEnv,APP_NATIVE_BFF_ORIGIN:ordinary};
  const ordinaryCall=(route,body,headers={},method=body===undefined?'GET':'POST')=>handleAppNativeBff(new Request(ordinary+'/d1-app/v1/'+route,{method,headers:{origin:ordinary,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),ordEnv,{clock:()=>now,fetchImpl:worker.provider(()=>now),receiptFetchImpl:async()=>{throw Error('no external receipt');}});
+ // Combined entry-only role observation must not bypass the write fence
+ // or the post-write role recheck when privileges change mid-request.
+ const raceBody={...actions[0].body,uploadId:id+'-role-before-write'},postBody={...actions[0].body,uploadId:id+'-role-after-write'};
+ const role=on=>sql.prepare("UPDATE members SET is_admin=? WHERE member_id='T01-ADMIN'").run(on);
+ const existingUpload=key=>sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets WHERE upload_id=?').get(key).n;
+ sawEntryWrite=false;beforeEntryWrite=()=>role(0);
+ const rejected=await ordinaryCall('tournament-entry/upload-begin',raceBody,h);assert.equal(rejected.status,503);assert.equal(beforeEntryWrite,null);assert.equal(existingUpload(raceBody.uploadId),0);role(1);
+ sawEntryWrite=false;beforePostRole=()=>role(0);
+ const unknown=await ordinaryCall('tournament-entry/upload-begin',postBody,h);assert.equal(unknown.status,503);assert.equal(beforePostRole,null);assert.equal(existingUpload(postBody.uploadId),1);role(1);
+ const idempotent=await ordinaryCall('tournament-entry/upload-begin',postBody,h);assert.equal(idempotent.status,200);assert.equal(existingUpload(postBody.uploadId),1);
+ // A revoked cookie never becomes valid through request-local hash reuse.
+ const oldSh=createHash('sha256').update(session.split('=')[1]).digest('hex');
+ sql.prepare('UPDATE app_liff_sessions SET revoked_at=? WHERE session_hash=?').run(Math.floor(now.getTime()/1000),oldSh);
+ assert.equal((await ordinaryCall('tournament-entry/upload-begin',{...raceBody,uploadId:id+'-revoked-entry'},h)).status,401);
+ assert.equal(existingUpload(id+'-revoked-entry'),0);
  const browsers=()=>sql.prepare('SELECT COUNT(*) n FROM app_auth_browsers').get().n;
  const rejectNoWrite=async(fn,expected)=>{const before=[authCount(),browsers()];assert.equal((await fn()).status,expected);assert.deepEqual([authCount(),browsers()],before);};
  await rejectNoWrite(()=>ordinaryCall('auth/liff/challenge',{}, {origin:'https://wrong.example.invalid'}),403);

@@ -15,10 +15,12 @@ try{
  'const definitions=Object.freeze('+JSON.stringify(defs)+');\n'+
  `export function prepareEntryNamespaceProof(db,kind,requireExact=false){
  const d=definitions[kind];if(!d||!Object.hasOwn(definitions,kind)||typeof requireExact!=='boolean')throw Error('ENTRY_NAMESPACE_KIND');
- let sql="SELECT n,matched FROM (WITH actual AS MATERIALIZED (SELECT type COLLATE BINARY AS type,name COLLATE BINARY AS name,tbl_name COLLATE BINARY AS tbl_name,sql COLLATE BINARY AS sql FROM sqlite_master WHERE name GLOB 'app_entry_"+kind+"_*'), expected AS MATERIALIZED (SELECT json_extract(value,'$[0]') AS type,json_extract(value,'$[1]') AS name,json_extract(value,'$[2]') AS tbl_name,json_extract(value,'$[3]') AS sql FROM json_each(?)) SELECT COUNT(*) n, CASE WHEN COUNT(*)=0 OR (NOT EXISTS(SELECT type,name,tbl_name,sql FROM actual EXCEPT SELECT type,name,tbl_name,sql FROM expected) AND NOT EXISTS(SELECT type,name,tbl_name,sql FROM expected EXCEPT SELECT type,name,tbl_name,sql FROM actual)) THEN 1 ELSE 0 END matched FROM actual)";
- // The begin transaction reads business rows after the schema proofs.
- // Fail inside SQL, not after the batch, if either proof is not exact.
- if(requireExact)sql=sql.replace("COUNT(*)=0 OR (","COUNT(*)="+d.n+" AND (").replace("THEN 1 ELSE 0 END matched","THEN 1 ELSE json_extract('ENTRY_NAMESPACE_INVALID','$.abort') END matched");
+ // Ordered canonical JSON equality is an exact comparison of all four
+ // columns, including duplicates and missing rows. The fixed count and
+ // strict failure inside the transaction are unchanged.
+ const condition=requireExact?"n="+d.n+" AND canonical=json(?) COLLATE BINARY":"n=0 OR (n="+d.n+" AND canonical=json(?) COLLATE BINARY)";
+ const refusal=requireExact?"json_extract('ENTRY_NAMESPACE_INVALID','$.abort')":"0";
+ const sql="SELECT n,CASE WHEN "+condition+" THEN 1 ELSE "+refusal+" END matched FROM (SELECT COUNT(*) n, json_group_array(json_array(type,name,tbl_name,sql)) canonical FROM (SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB 'app_entry_"+kind+"_*' ORDER BY name COLLATE BINARY))";
  return db.prepare(sql).bind(d.canonical);
 }
 export function entryNamespaceExists(rows,kind,fail){

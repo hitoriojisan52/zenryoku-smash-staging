@@ -53,13 +53,19 @@ export function longSessionFence(c,s,now){
 // Exact idle refresh, authenticated only, in one conditional SQL update.
 // A concurrent rotation, revocation or member binding change cannot extend
 // an obsolete session. No provider token or cookie value is persisted.
-export async function touchLongSession(c,s,now,allowApprovedStatus){
+export async function touchLongSession(c,s,now,allowApprovedStatus,roleProbe){
  const table=tableOf(s.source);
  const f=await fingerprint(c,s.sub);
  const condition=liveWindow.replaceAll('w.','');
  const sql='UPDATE app_session_windows SET last_used_at=? WHERE '+condition+
   ' AND subject_fingerprint=? AND started_at+2592000=? AND EXISTS(SELECT 1 FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND s.member_binding=? AND s.member_binding<>\'!legacy\') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),\'\')=? OR (?=1 AND ?=\'\'))';
- const r=await bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).run();
- if(!changeOne(r))reject();
+ const update=bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding);
+ if(roleProbe!==undefined){
+  // This is the existing independent role SELECT, sequenced after the
+  // same conditional touch within a single D1 transaction.
+  const out=await c.db.batch([update,roleProbe]);if(!Array.isArray(out)||out.length!==2||!changeOne(out[0])||out[1]?.success!==true||!Array.isArray(out[1].results)||out[1].results.length>1)reject();
+  return {expiry:Math.min(s.expiresAt,now+IDLE),roleRow:out[1].results[0]??null};
+ }
+ const r=await update.run();if(!changeOne(r))reject();
  return Math.min(s.expiresAt,now+IDLE);
 }

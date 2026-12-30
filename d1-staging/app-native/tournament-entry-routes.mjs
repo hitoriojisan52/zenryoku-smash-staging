@@ -19,10 +19,16 @@ export function entryRoutes(prefix){return new Map(Object.entries(handlers).map(
 const roleSql='SELECT is_admin FROM members WHERE member_id=? AND line_user_id=? AND active=1';
 // Recheck a role snapshot inside each transaction as well as at the response
 // boundary. The underlying adapter still inserts its existing session fence.
-export async function entryRole(db,s,route){
+export function prepareEntryRole(db,s){
  if(typeof s?.memberBinding!=='string'||!s.memberBinding||typeof s.sub!=='string'||!/^U[a-f0-9]{32}$/i.test(s.sub))fail('forbidden');
- const row=await db.prepare(roleSql).bind(s.memberBinding,s.sub).first();
+ return db.prepare(roleSql).bind(s.memberBinding,s.sub);
+}
+function requireEntryRoleRow(row,route){
  if(!row||![0,1].includes(row.is_admin)||route.admin&&row.is_admin!==1)fail('forbidden');return row.is_admin;
+}
+export async function entryRole(db,s,route,observed){
+ const statement=prepareEntryRole(db,s);
+ return requireEntryRoleRow(observed===undefined?await statement.first():observed,route);
 }
 export function entryRoleBoundDb(db,s,role){
  if(![0,1].includes(role))fail('forbidden');
@@ -34,6 +40,6 @@ export function entryRoleBoundDb(db,s,role){
  }};
 }
 export async function entryRecheck(db,before,after,route,role){
- if(!after||before.sh!==after.sh||before.bh!==after.bh||before.sub!==after.sub||before.memberBinding!==after.memberBinding||before.source!==after.source||await entryRole(db,after,route)!==role)fail('forbidden');
+ if(!after||before.sh!==after.sh||before.bh!==after.bh||before.sub!==after.sub||before.memberBinding!==after.memberBinding||before.source!==after.source||await entryRole(db,after,route,after.entryRoleObservation)!==role)fail('forbidden');
 }
 

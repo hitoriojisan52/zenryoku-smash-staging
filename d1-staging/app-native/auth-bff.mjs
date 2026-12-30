@@ -11,7 +11,7 @@ import {preflightReceipt,uploadReceipt,stageOptionalReceipt,attachOptionalReceip
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {inspectFinanceRecovery,closeFinanceRecovery} from './finance-recovery.mjs';
 import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
-import {entryRoutes,entryEnabled,entryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails,entryAssociationErrorDetail} from './tournament-entry-routes.mjs';
+import {entryRoutes,entryEnabled,entryRole,prepareEntryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails,entryAssociationErrorDetail} from './tournament-entry-routes.mjs';
 import {observeEntryLiff,sendFreeEntryNotice} from './tournament-entry-line.mjs';
 import {friendshipObservationEnabled,friendshipLinkState} from './line-friendship.mjs';
 const memberFriendshipEnabled=(env,c)=>friendshipObservationEnabled(env)&&c.membersEnabled===true&&c.participationEnabled===true;
@@ -318,8 +318,14 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  }
  return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
 }
-async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
- const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),now=time(clock);
+// Hash only immutable request cookies. Entry dispatch keeps this object
+// local to that single request, never trusts an external or shared cache.
+async function entryRequestProof(req){
+ const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),csrf=await csrfFor(raw);
+ return {bh,sh,csrf,csrfHash:await digest(csrf)};
+}
+async function session(req,c,clock,requireCsrf,allowApprovedStatus=false,requestProof){
+ const raw=requestProof?null:getCookie(req,S),bh=requestProof?.bh??await digest(getCookie(req,B)),sh=requestProof?.sh??await digest(raw),now=time(clock);
  const query=table=>{
   const long=c.longSessionEnabled,source=table==='app_liff_sessions'?'liff':'oidc';
   return 'SELECT s.subject_ciphertext,s.csrf_hash,'+(long?'w.started_at+2592000 AS expires_at':'s.expires_at')+(c.membersEnabled?',s.member_binding':'')+' FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash'+
@@ -331,16 +337,27 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
  const row=c.liffId?await one(c,"SELECT 0 AS source_order,a.* FROM ("+query('app_auth_sessions')+") a UNION ALL SELECT 1 AS source_order,l.* FROM ("+query('app_liff_sessions')+") l ORDER BY source_order LIMIT 1",sh,bh,now,now,sh,bh,now,now):await one(c,query('app_auth_sessions'),sh,bh,now,now);
  if(!row)deny(401,'unauthorized');
  const source=row.source_order===1?'liff':'oidc';
- const csrf=await csrfFor(raw);
- if(!eq(await digest(csrf),row.csrf_hash))deny(401,'unauthorized');
+ const csrf=requestProof?.csrf??await csrfFor(raw);
+ if(!eq(requestProof?.csrfHash??await digest(csrf),row.csrf_hash))deny(401,'unauthorized');
  if(requireCsrf&&!eq(req.headers.get('x-csrf-token'),csrf))deny(403,'forbidden_csrf');
  const parts=row.subject_ciphertext.split('.');
  if(parts.length!==2)deny(401,'unauthorized');
  const sub=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
  if(!SUB.test(sub))deny(401,'unauthorized');
- if(c.membersEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(typeof row.member_binding!=='string'||row.member_binding==='!legacy'||(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding==='')))deny(401,'unauthorized');}
+ if(c.membersEnabled){
+  if(typeof row.member_binding!=='string'||row.member_binding==='!legacy')deny(401,'unauthorized');
+  // For the entry-only long-session path, the following atomic touch has
+  // the identical current member binding predicate and refuses stale rows.
+  // Other authentication paths retain the original independent lookup.
+  if(!requestProof||!c.longSessionEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding===''))deny(401,'unauthorized');}
+ }
  const result={sub,sh,bh,csrf,expiresAt:row.expires_at,source,memberBinding:row.member_binding};
- if(c.longSessionEnabled)result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
+ if(c.longSessionEnabled){
+  if(requestProof&&c.membersEnabled&&result.memberBinding){
+   const observed=await touchLongSession(c,result,now,allowApprovedStatus,prepareEntryRole(c.db,result));
+   result.expiresAt=observed.expiry;result.entryRoleObservation=observed.roleRow;
+  }else result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
+ }
  return result;
 }
 // The approved single-D1 authority boundary requires the session to still be
@@ -825,10 +842,10 @@ async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,wa
  if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
  if(req.method!=='POST')deny(405,'method_not_allowed');
  requireApi(req,c,true);
- const s=await session(req,c,clock,true,false);
+ const requestProof=entry.developer?undefined:await entryRequestProof(req),s=await session(req,c,clock,true,false,requestProof);
  let developerOnly=false;
  if(entry.developer){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
- const role=await entryRole(c.db,s,entry);
+ const role=await entryRole(c.db,s,entry,s.entryRoleObservation);
  const body=isolatedBody??await readBody(req,entry.bodyLimit);
  developerOnly=await entryLookupGate(c,s,entry,body,developerOnly);
  const value=await entry.run({
@@ -840,7 +857,7 @@ async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,wa
   onEntryTournamentCommitted:entry.name==='tournament'?event=>{queueEntryMenuSync(env,{fetchImpl,clock,waitUntil});if(event?.affectedCount>0&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'){const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}}:undefined,
   onEntryCommitted:entry.name==='application'&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'?event=>{const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined
  });
- try{const after=await session(req,c,clock,true,false);await entryRecheck(c.db,s,after,entry,role);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}
+ try{const after=await session(req,c,clock,true,false,requestProof);await entryRecheck(c.db,s,after,entry,role);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}
  catch(e){if(entry.write)deny(503,'result_unknown');throw e;}
  return json(200,value);
 }
