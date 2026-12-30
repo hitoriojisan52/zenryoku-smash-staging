@@ -71,4 +71,4 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 - MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧） — #899 #900。
 
 
-- Q29 T01 #731：本体Draft #1282（実行候補固定5ba04a46）との混同禁止。2026-12-30 22:03 JST PO承認の隔離実測経路だけをDraft #1283に分離。[実行条件](Q29-T01-ISOLATED-PROVIDER.md)。CI7/7+3/3・統合独立評価P0/P1=0 P2=2（Zone HTTP route・共通queue）を受け是正し、最終CI待ち。main登録と実行は承認・初回条件必須、専用無料資源の条件付き単回以外は実環境操作禁止。
+- Q29 T01 #731：本体Draft #1282（固定candidate 5ba04a46）未統合。専用経路 #1283 のみmain登録済み a94617c39bcf8119a43ae9c93cbe6441f87d485a。初回実測 [run 52769333064](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52769333064) offline合格・execute汎用例外で作成前停止、再送禁止。23:27 JST 本人側承認の限定読取原因診断、架空試験・CI・独立評価1回・条件付き専用診断経路のみ登録へ。作成・SQL・配備・LINE・権限拡大なし。[詳細](Q29-T01-ISOLATED-PROVIDER.md)。
