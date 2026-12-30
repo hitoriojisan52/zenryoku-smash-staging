@@ -1,0 +1,24 @@
+'use strict';
+const assert=require('node:assert/strict'),g=require('./t01-transfer-smoke-gate.cjs'),p=require('./t01-transfer-provider-first-use.cjs');
+const now=Date.parse('2026-12-30T19:30:00Z'),main='a'.repeat(40),created=new Date(now-1000).toISOString(),runId='52830000000',permit=9999999999;
+const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:p.REPO,GITHUB_REPOSITORY_ID:String(p.REPO_ID),GITHUB_ACTOR_ID:String(p.OWNER),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'execute',GITHUB_WORKFLOW_REF:p.REPO+'/'+p.WORKFLOW+'@refs/heads/main',GITHUB_WORKFLOW_SHA:main,GITHUB_SHA:main,GITHUB_RUN_ID:runId,ZS_ISOLATED_ACCOUNT_ID:p.ACCOUNT,CLOUDFLARE_ACCOUNT_ID:p.ACCOUNT,GH_TOKEN:'g'.repeat(40),ZS_ISOLATED_PROVISION_TOKEN:'p'.repeat(40),CLOUDFLARE_API_TOKEN:'p'.repeat(40),ZS_ISOLATED_ANALYTICS_TOKEN:'r'.repeat(40)};
+const event={action:'created',repository:{id:p.REPO_ID,full_name:p.REPO},sender:{id:p.OWNER},issue:{number:p.ISSUE,state:'open'},comment:{id:permit,user:{id:p.OWNER},author_association:'OWNER',body:g.command(main),created_at:created,updated_at:created}};
+const c=g.authorize(env,event,now);
+for(const changes of [{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/test'},{ZS_ISOLATED_ANALYTICS_TOKEN:env.ZS_ISOLATED_PROVISION_TOKEN},{GITHUB_ACTOR_ID:'0'}])assert.throws(()=>g.authorize({...env,...changes},event,now),/T01_SMOKE_GATE/);
+assert.throws(()=>g.authorize(env,{...event,comment:{...event.comment,body:g.command(main).replace('delegate=dot','delegate=other')}},now),/T01_SMOKE_GATE/);
+const repo={id:p.REPO_ID},pr={number:1282,state:'open',draft:true,merged:false,head:{sha:p.CANDIDATE,ref:'q29-t01-tournament-document-capacity',repo},base:{ref:'main',repo}};
+const runs=Object.entries(g.CI).map(([workflow_id,id])=>({workflow_id:Number(workflow_id),id,head_sha:p.CANDIDATE,head_branch:pr.head.ref,repository:repo,head_repository:repo,event:'pull_request',run_attempt:1,status:'completed',conclusion:'success'}));
+assert.equal(g.appProof(pr,{total_count:8,workflow_runs:runs}),true);
+assert.throws(()=>g.appProof(pr,{total_count:8,workflow_runs:runs.map((v,i)=>i? v:{...v,conclusion:'failure'})}),/APP_CI/);
+assert.throws(()=>g.appProof({...pr,draft:false},{total_count:8,workflow_runs:runs}),/APP_PR_MOVED/);
+const makeRun=(id,sha,wf,workflow_id)=>({id,head_sha:sha,path:wf,workflow_id,repository:repo,head_repository:repo,head_branch:'main',event:'issue_comment',run_attempt:1,actor:{id:p.OWNER},triggering_actor:{id:p.OWNER}});
+const current={...makeRun(Number(runId),main,p.WORKFLOW,314),display_title:g.title(permit),status:'in_progress',conclusion:null},previous={...makeRun(g.OLD.run,g.OLD.main,g.OLD.workflow,313),status:'completed',conclusion:'failure'};
+const proof={main:{object:{sha:main}},current,workflow:{id:314,path:p.WORKFLOW,state:'active'},runs:{total_count:1,workflow_runs:[current]},comment:{...event.comment,issue_url:'https://api.github.com/repos/'+p.REPO+'/issues/'+p.ISSUE},previous,jobs:{total_count:2,jobs:[{id:g.OLD.offline,run_id:g.OLD.run,name:'offline',status:'completed',conclusion:'success'},{id:g.OLD.job,run_id:g.OLD.run,name:'execute',status:'completed',conclusion:'failure'}]},app:pr,ci:{total_count:8,workflow_runs:runs}};
+assert.equal(g.verifyGate(c,proof,now),true);
+assert.throws(()=>g.verifyGate(c,{...proof,main:{object:{sha:'b'.repeat(40)}}},now),/RUN_PROOF/);
+assert.throws(()=>g.verifyGate(c,{...proof,runs:{total_count:2,workflow_runs:[current,{...current,id:1}]}},now),/SINGLE_USE/);
+const e=[{phase:'READY_PRIVATE',workerId:g.OLD.worker,databaseId:g.OLD.db,version:g.OLD.version,deployment:g.OLD.deployment},{phase:'TRACE',path:'/d1-app/v1/auth/liff/challenge',cpuMs:7,version:g.OLD.version,status:200}];
+for(let i=1;i<=13;i++){e.push({phase:'RUNNER_STAGE',name:'APP_DISPATCH_INTENT',number:i},{phase:'RUNNER_STAGE',name:'APP_RESPONSE',number:i,status:200,tracePresent:true});}
+e.push({phase:'TRACE',path:'/d1-app/v1/tournament-entry/tournament',cpuMs:75,version:g.OLD.version,status:200},{phase:'RUNNER_STOP',dispatches:13,snapshots:2,retryAllowed:false},{phase:'STOP_NO_RETRY',retryAllowed:false});
+const log=e.map(x=>'T01_RETAINED '+JSON.stringify(x)).join('\n');assert.equal(g.verifyPriorLog(log),true);assert.throws(()=>g.verifyPriorLog(log.replace('"cpuMs":75','"cpuMs":5')),/OLD_STOP/);
+console.log('PASS: exact actor/scope/comment/CI/old failure proof, run-attempt and replay refusal.');
