@@ -40,6 +40,14 @@ WHEN (NEW.kind='guidance' AND (NEW.version<>(SELECT COALESCE(MAX(version),0)+1 F
  OR (NEW.kind='original' AND (NEW.version<>(SELECT COALESCE(MAX(version),0)+1 FROM app_entry_capacity_originals WHERE tournament_id=NEW.tournament_id) OR (SELECT COUNT(*) FROM app_entry_capacity_originals)>=100))
  OR (NEW.kind='copy' AND (NEW.version<>(SELECT COALESCE(MAX(version),0)+1 FROM app_entry_capacity_copies WHERE tournament_id=NEW.tournament_id) OR (SELECT COUNT(*) FROM app_entry_capacity_copies)>=200))
 BEGIN SELECT RAISE(ABORT,'ENTRY_CAPACITY_SEQUENCE'); END;
+-- Preserve the old theoretical aggregate (100*1MiB + 300*0.5MiB).
+-- Metadata only; all earlier immutable versions count, including removed publications.
+CREATE TRIGGER app_entry_capacity_storage_budget BEFORE INSERT ON app_entry_capacity_versions
+WHEN NEW.size_bytes + (SELECT COALESCE(SUM(size_bytes),0) FROM (
+ SELECT size_bytes FROM app_entry_originals UNION ALL SELECT size_bytes FROM app_entry_guidance_originals
+ UNION ALL SELECT size_bytes FROM app_entry_submission_copies UNION ALL SELECT size_bytes FROM app_entry_capacity_versions
+)) > 262144000
+BEGIN SELECT RAISE(ABORT,'ENTRY_DOCUMENT_STORAGE_LIMIT'); END;
 CREATE TABLE app_entry_capacity_copy_links (
  tournament_id TEXT NOT NULL REFERENCES app_entry_tournaments(tournament_id),
  copy_version INTEGER NOT NULL,

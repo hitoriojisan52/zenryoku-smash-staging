@@ -128,14 +128,14 @@ const capacityTables={
  app_entry_submission_marks:'app_entry_capacity_marks'
 };
 const schemaSql="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*' ORDER BY name";
-const capacitySignature='b3cd0b4f40ecad618af2f38d4ac458449ecdda91962c3eecfbaf135ae03b6d82';
+const capacitySignature='df1d0cbd71be0f9b453c4320d082d8fe681a45af2425a303693ed8daed7ba6b1';
 const digestHex=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 export async function capacityDb(db){
  if(Object.hasOwn(db,'entryCapacity'))return db;
  const r=await db.batch([db.prepare(schemaSql).bind()]);
  if(r?.length!==1||r[0]?.success!==true||!Array.isArray(r[0].results))fail('unavailable');
  const rows=r[0].results,on=rows.length!==0;
- if(on&&(rows.length!==27||await digestHex(new TextEncoder().encode(JSON.stringify(rows.map(x=>[x.type,x.name,x.tbl_name,x.sql]))))!==capacitySignature))fail('unavailable');
+ if(on&&(rows.length!==28||await digestHex(new TextEncoder().encode(JSON.stringify(rows.map(x=>[x.type,x.name,x.tbl_name,x.sql]))))!==capacitySignature))fail('unavailable');
  return {entryCapacity:on,prepare(sql){
    // Rewrite only internal, static read/guard FROM/JOIN table references.
    // Writes are explicit; never rewrite INSERT/UPDATE target identifiers.
@@ -144,11 +144,20 @@ export async function capacityDb(db){
   },async batch(ss){
    // A request that straddles the approved schema cutover must restart by
    // ordinary user navigation, never commit a stale legacy decision.
-   const fence=db.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*')=? THEN 1 ELSE json_extract('ENTRY_CAPACITY_SCHEMA_CHANGED','$.ok') END AS capacity_guard").bind(on?27:0);
+   const fence=db.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*')=? THEN 1 ELSE json_extract('ENTRY_CAPACITY_SCHEMA_CHANGED','$.ok') END AS capacity_guard").bind(on?28:0);
    const r=await db.batch([fence,...ss]);if(r?.length!==ss.length+1||r[0]?.success!==true||r[0].results?.[0]?.capacity_guard!==1)fail('unavailable');return r.slice(1);
   }};
 }
 export const entryCapacityTotal=3145728;
+// Friendly preflight; the immutable SQL budget trigger is authoritative in the
+// write batch, including competing writers and multi-file operations.
+export const capacityStorageBudget=262144000;
+export const capacityStorageQuery=db=>db.prepare("SELECT COALESCE(SUM(size_bytes),0) AS total FROM (SELECT size_bytes FROM app_entry_originals UNION ALL SELECT size_bytes FROM app_entry_guidance_originals UNION ALL SELECT size_bytes FROM app_entry_submission_copies)").bind();
+export function checkCapacityStorage(rows,addition){
+ const total=rows?.[0]?.total;
+ if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(addition)||addition<0)fail('unavailable');
+ if(total+addition>capacityStorageBudget)throw Object.assign(Error('conflict'),{code:'conflict',detail:'ENTRY_DOCUMENT_STORAGE_LIMIT'});
+}
 export function assertCapacityBytes(db,kind,n){
  const limit=kind==='guidance'?1048576:524288;
  if(!db.entryCapacity&&n>limit)fail('invalid_input');

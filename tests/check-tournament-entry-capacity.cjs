@@ -81,15 +81,49 @@ const newRows=getCount('app_entry_capacity_versions'),parts=getCount('app_entry_
 const backupFile=path.join(require('node:os').tmpdir(),'t01-'+process.pid+'.sqlite');try{sql.exec("VACUUM INTO '"+backupFile.replace(/'/g,"''")+"'");const restored=new DatabaseSync(backupFile);assert.equal(restored.prepare('SELECT count(*) n FROM app_entry_capacity_versions').get().n,newRows);assert.equal(restored.prepare('SELECT count(*) n FROM app_entry_capacity_parts').get().n,parts);assert.equal(restored.prepare('PRAGMA integrity_check').get().integrity_check,'ok');restored.close();}finally{fs.rmSync(backupFile,{force:true})}
 // Corruption is visible even if exact schema is subsequently restored. This is
 // deliberately a local fictional tamper simulation, not an operational recipe.
+const meta=sql.prepare("SELECT * FROM app_entry_capacity_versions WHERE kind='guidance' AND version=2").get();
+const pieces=()=>sql.prepare('SELECT part_no,data FROM app_entry_capacity_parts WHERE operation_id=? ORDER BY part_no').all(meta.operation_id);
+assert.equal(witness.verifyCapacityArchiveFile(meta,pieces()),true);
+const oldMeta=sql.prepare("SELECT 'guidance' kind,size_bytes,content_hash,0 part_count,file_base64 FROM app_entry_guidance_originals LIMIT 1").get();
+assert.equal(witness.verifyCapacityArchiveFile(oldMeta,[{part_no:0,data:oldMeta.file_base64}]),true);
+sql.exec("CREATE TABLE app_smash_ticket_journal(kind TEXT,member_id TEXT,source_id TEXT,operation_id TEXT,delta INTEGER,at_raw TEXT)");
+assert.equal(witness.inspectEntryDeployment(q=>sql.prepare(q).all(),{expect:'ready',version:'capacity'}),'ready');
 const trigger=sql.prepare("SELECT sql FROM sqlite_master WHERE name='app_entry_capacity_parts_no_update'").get().sql;
 sql.exec('DROP TRIGGER app_entry_capacity_parts_no_update');
 sql.exec("UPDATE app_entry_capacity_parts SET data='A'||substr(data,2) WHERE operation_id=(SELECT operation_id FROM app_entry_capacity_versions WHERE kind='guidance' AND version=2) AND part_no=0");
 sql.exec(trigger);
+assert.throws(()=>witness.verifyCapacityArchiveFile(meta,pieces()),/CAPACITY_FILE/);
 assert.equal((await format.capacityDb(db)).entryCapacity,true);
 await assert.rejects(adminRead({mode:'guidance-original',tournamentId:simple.tournamentId,version:2}),e=>e.code==='unavailable');
 const target=sql.prepare("SELECT operation_id FROM app_entry_capacity_versions WHERE kind='guidance' AND version=2").get().operation_id;
 const deleteTrigger=sql.prepare("SELECT sql FROM sqlite_master WHERE name='app_entry_capacity_parts_no_delete'").get().sql;sql.exec('DROP TRIGGER app_entry_capacity_parts_no_delete');sql.prepare('DELETE FROM app_entry_capacity_parts WHERE operation_id=? AND part_no=0').run(target);
 await assert.rejects(adminRead({mode:'guidance-original',tournamentId:simple.tournamentId,version:2}),e=>e.code==='unavailable'); // partial exact schema refusal
-sql.exec(deleteTrigger);assert.equal((await format.capacityDb(db)).entryCapacity,true);await assert.rejects(adminRead({mode:'guidance-original',tournamentId:simple.tournamentId,version:2}),e=>e.code==='unavailable');
+sql.exec(deleteTrigger);assert.throws(()=>witness.inspectEntryDeployment(q=>sql.prepare(q).all(),{expect:'ready',version:'capacity'}),/CAPACITY_PARTS/);assert.equal((await format.capacityDb(db)).entryCapacity,true);await assert.rejects(adminRead({mode:'guidance-original',tournamentId:simple.tournamentId,version:2}),e=>e.code==='unavailable');
+// Independent metadata-only budget fixture. Bytes are deliberately not stored:
+// this tests the SQL budget fence without allocating hundreds of MB.
+const budget=new DatabaseSync(':memory:');
+try{
+ budget.exec("PRAGMA foreign_keys=ON;CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT UNIQUE,active INTEGER,is_admin INTEGER,display_name TEXT,name_kana TEXT);INSERT INTO members VALUES('admin','Ufictional',1,1,'架空','架空')");
+ budget.exec(script('schema-candidate'));for(const m of ['category-claims','schedules','document','guidance-notice','capacity'])budget.exec(script(m+'-migration-candidate'));
+ const sample=sql.prepare('SELECT * FROM app_entry_tournaments WHERE tournament_id=?').get(simple.tournamentId);
+ for(let i=0;i<20;i++){const row={...sample,tournament_id:'cap-'+i};budget.prepare('INSERT INTO app_entry_tournaments('+Object.keys(row).join(',')+') VALUES('+Object.keys(row).map(()=>'?').join(',')+')').run(...Object.values(row))}
+ const add=(kind,tournament,version,n)=>{const id='budget-'+kind+'-'+tournament+'-'+version;budget.prepare('INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)').run(id,'admin','a'.repeat(64),api.encodeEntryReceipt({}),'2026-12-30T00:00:00Z');budget.prepare('INSERT INTO app_entry_capacity_versions VALUES(?,?,?,?,?,?,?,?,?,?)').run(kind,tournament,version,id,'a'.repeat(64),n,Math.ceil(n/262143),null,null,null)};
+ for(let i=0;i<99;i++)add('guidance','cap-'+Math.floor(i/10),i%10+1,2097152);
+ for(let i=0;i<51;i++)add('original','cap-'+Math.floor(i/10),i%10+1,1048576);
+ add('original','cap-5',2,1048575); // 250MiB - 1
+ const count=()=>budget.prepare('SELECT COALESCE(SUM(size_bytes),0) total FROM app_entry_capacity_versions').get().total;
+ assert.equal(count(),format.capacityStorageBudget-1);
+ format.checkCapacityStorage([{total:count()}],1);
+ assert.throws(()=>format.checkCapacityStorage([{total:count()}],2),e=>e.detail==='ENTRY_DOCUMENT_STORAGE_LIMIT');
+ budget.exec('BEGIN');
+ add('original','cap-5',3,1);
+ assert.equal(count(),format.capacityStorageBudget);
+ assert.throws(()=>add('original','cap-5',4,1),/ENTRY_DOCUMENT_STORAGE_LIMIT/);
+ budget.exec('ROLLBACK');
+ assert.equal(count(),format.capacityStorageBudget-1); // multi-file failure safely rolls back
+ add('original','cap-5',3,1);
+ assert.throws(()=>add('original','cap-5',4,1),/ENTRY_DOCUMENT_STORAGE_LIMIT/); // later concurrent transaction cannot overrun
+ assert.equal(count(),format.capacityStorageBudget);
+}finally{budget.close()}
 console.log('PASS T01 actual handlers: legacy replay and preservation, PDF and XLSX exact capacity, aggregate +1, authorization and manifest, transactional rollback/replay, copy link/mark and correction, DB seal, backup, partial schema fail-closed');
 })().catch(e=>{console.error(e);process.exitCode=1});

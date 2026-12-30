@@ -337,4 +337,5 @@ console.log('PASS developer personal API: redacted normal projection, denied adm
  console.log('PASS REV4 preview-bound related delete: permissions, stale related state, elapsed/awarded protection, atomic tombstone, replay, hidden data, immutable evidence');
 }
 const capacityTest=require('node:child_process').spawnSync(process.execPath,[path.join(__dirname,'check-tournament-entry-capacity.cjs')],{stdio:'inherit'});assert.equal(capacityTest.status,0,'T01 capacity regression');
+if(process.env.CI==='true'){const browserTest=require('node:child_process').spawnSync(process.execPath,[path.join(__dirname,'check-t01-capacity-browser.cjs')],{stdio:'inherit',timeout:120000});assert.equal(browserTest.status,0,'T01 browser regression');}
 })().catch(e=>{console.error(e);process.exitCode=1;});

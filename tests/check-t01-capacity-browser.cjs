@@ -1,0 +1,45 @@
+'use strict';
+// Uses existing offline Chromium fixture runner and real common theme; no
+// external downloads, credentials, service calls or deployment.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process');
+const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+(async()=>{
+ const bin=[process.env.CHROME_PATH,process.env.CHROME_BIN,'google-chrome','chromium','chromium-browser'].filter(Boolean).find(x=>cp.spawnSync('which',[x]).status===0);
+ assert.ok(bin,'Chromium required on existing CI runner');
+ let html=read('d1-staging/app-native/tournament-entry-candidate.html');
+ html=html.replace('<script src="date-format.js"></script>','<script>'+read('date-format.js')+'</script>').replace('<script src="d1-ui-interaction.js"></script>','<script>'+read('d1-staging/app-native/d1-ui-interaction.js')+'</script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','');
+ html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option value="admin">管理者</option></select><pre id="t01-result" hidden>PENDING</pre>');
+ for(const [name,p] of [['style.css','style.css'],['stage-ui.css','stage-ui.css'],['d1-sky-premium.css','d1-staging/app-native/d1-sky-premium.css']])html=html.replace('<link rel="stylesheet" href="'+name+'">','<style>'+read(p)+'</style>');
+ assert.equal((html.match(/async function call\(route,body\)\{[^\n]*\}/g)||[]).length,1);
+ html=html.replace(/async function call\(route,body\)\{[^\n]*\}/,"async function call(route,body){if(route==='list')return {isAdmin:true,actorMemberId:'fixture',availableMembers:[],tournaments:[],documentCapacityV2:true};throw Error('Unexpected offline route: '+route)}");
+ // Exact same form function used by the registration button, isolate it from any
+ // live authentication or notification navigation. No network allowed by CSP.
+ const checks=`
+ try{
+ const wait=()=>new Promise(r=>setTimeout(r,10));
+ const check=(ok,label)=>{if(!ok)throw Error(label)};
+ const w=()=>document.querySelector('.simple-entry-wizard');
+ const button=(label)=>[...w().querySelectorAll('button')].find(x=>x.textContent.trim()===label);
+ const field=(label)=>[...w().querySelectorAll('label')].find(x=>x.textContent.trim()===label)?.querySelector('input');
+ const change=(el,value)=>{check(el,'field');el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))};
+ const upload=async(name,n)=>{const el=field('大会資料を追加');check(el,'file input');const d=new DataTransfer();d.items.add(new File(['%PDF-1.4\\n',new Uint8Array(n-16),'\\n%%EOF\\n'],name,{type:'application/pdf'}));el.files=d.files;el.dispatchEvent(new Event('change',{bubbles:true}));await wait()};
+ state={isAdmin:true,actorMemberId:'fixture',availableMembers:[],tournaments:[],documentCapacityV2:true};
+ view='manage';await show(app,simpleEventForm());
+ check(w(),'wizard');change(field('大会名'),'架空大会');w().querySelector('[data-category="MD"]').click();button('次へ').click();
+ change(w().querySelector('input[type=date]'),'2099-01-09');change(field('会場'),'架空会場');button('次へ').click();
+ check(w().textContent.includes('資料 0 / 6件'),'initial count');
+ await upload('excess.pdf',2097153);check(w().textContent.includes('資料 0 / 6件'),'oversize denied');
+ await upload('exact.pdf',2097152);check(w().textContent.includes('資料 1 / 6件'),'2MiB accepted');
+ await upload('aggregate-excess.pdf',1048577);check(w().textContent.includes('資料 1 / 6件'),'aggregate +1 denied');
+ await upload('second.pdf',1048576);check(w().textContent.includes('資料 2 / 6件'),'3MiB accepted');
+ check(document.documentElement.scrollWidth<=innerWidth+1,'horizontal overflow');
+ document.querySelector('#t01-result').textContent='T01_BROWSER_PASS';
+ }catch(e){document.querySelector('#t01-result').textContent='FAIL: '+e.message}
+ `;
+ // Replace only final application startup, keeping all real UI functions.
+ const start=html.lastIndexOf("if(fixture)fixture.onchange=");
+ assert.ok(start>0);html=html.slice(0,start)+checks+'</script></body></html>';
+ html=html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; connect-src \'none\'">');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'t01-browser-'));try{const file=path.join(dir,'fixture.html');fs.writeFileSync(file,html);for(const width of [320,360,390])await require('./exact-browser-fixture.cjs')({bin,file,width,height:844,profile:path.join(dir,'chrome-'+width),resultId:'t01-result',expected:'T01_BROWSER_PASS'});}finally{fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100})}
+ console.log('PASS T01 actual shared theme Chromium: 320/360/390px, 2MiB, aggregate 3MiB and upper boundaries');
+})().catch(e=>{console.error(e);process.exitCode=1});

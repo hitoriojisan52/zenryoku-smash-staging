@@ -47,7 +47,23 @@ function inspectEntryDeployment(read,{expect='absent',version='legacy'}={}){
  const seed=one(read,seedSql);if(seed.n!==1)fail('MENU_SINGLETON');
  zero(read,rewardMismatchSql,'REWARD_MISMATCH');zero(read,version!=='legacy'?currentClaimsMismatchSql:claimsMismatchSql,'CLAIM_MISMATCH');
  if(version!=='legacy')zero(read,scheduleMismatchSql,'SCHEDULE_MISMATCH');
- if(version==='capacity')zero(read,"SELECT COUNT(*) AS bad FROM app_entry_capacity_versions v WHERE (SELECT COUNT(*) FROM app_entry_capacity_parts p WHERE p.operation_id=v.operation_id)<>v.part_count",'CAPACITY_PARTS');
+ if(version==='capacity'){
+  // Explicit capacity-only witness; ordinary legacy/current checks are unchanged.
+  zero(read,`SELECT COUNT(*) AS bad FROM app_entry_capacity_versions v WHERE
+    (SELECT COUNT(*) FROM app_entry_capacity_parts p WHERE p.operation_id=v.operation_id)<>v.part_count
+    OR EXISTS(SELECT 1 FROM app_entry_capacity_parts p WHERE p.operation_id=v.operation_id AND
+      (p.part_no<0 OR p.part_no>=v.part_count OR length(p.data)<>CASE WHEN p.part_no=v.part_count-1 THEN ((v.size_bytes-p.part_no*262143+2)/3)*4 ELSE 349524 END
+       OR (p.part_no<v.part_count-1 AND instr(p.data,'=')<>0)))`,'CAPACITY_PARTS');
+  zero(read,`SELECT CASE WHEN COALESCE(SUM(size_bytes),0)>262144000 THEN 1 ELSE 0 END AS bad FROM
+   (SELECT size_bytes FROM app_entry_capacity_guidance UNION ALL SELECT size_bytes FROM app_entry_capacity_originals UNION ALL SELECT size_bytes FROM app_entry_capacity_copies)`,'CAPACITY_STORAGE');
+  zero(read,`WITH manifest AS (SELECT t.tournament_id,COALESCE((SELECT COALESCE(json_extract(o.response_json,'$.publicDocuments'),json_extract(o.response_json,'$.originals'),'[]')
+    FROM app_entry_tournament_operations o WHERE o.tournament_id=t.tournament_id AND (json_extract(o.response_json,'$.registrationMode')='simple-v1' OR json_type(o.response_json,'$.publicDocuments')='array')
+    ORDER BY json_extract(o.response_json,'$.version') DESC LIMIT 1),'[]') AS docs FROM app_entry_tournaments t)
+    SELECT COUNT(*) AS bad FROM manifest m,json_each(m.docs) j WHERE
+    (json_extract(j.value,'$.kind')='guidance' AND NOT EXISTS(SELECT 1 FROM app_entry_capacity_guidance v WHERE v.tournament_id=m.tournament_id AND v.version=json_extract(j.value,'$.version') AND v.content_hash=json_extract(j.value,'$.contentHash') AND v.size_bytes=json_extract(j.value,'$.sizeBytes')))
+    OR (json_extract(j.value,'$.kind')='template' AND NOT EXISTS(SELECT 1 FROM app_entry_capacity_originals v WHERE v.tournament_id=m.tournament_id AND v.version=json_extract(j.value,'$.version') AND v.content_hash=json_extract(j.value,'$.contentHash') AND v.size_bytes=json_extract(j.value,'$.sizeBytes')))
+    OR COALESCE(json_extract(j.value,'$.kind'),'') NOT IN ('guidance','template')`,'CAPACITY_MANIFEST');
+ }
  if(expect==='fresh'){
   if(seed.initial!==1)fail('NOT_FRESH');
   const tables=expected.filter(x=>x[0]==='table'&&x[1]!=='app_entry_menu_sync').map(x=>x[1]);
@@ -55,6 +71,23 @@ function inspectEntryDeployment(read,{expect='absent',version='legacy'}={}){
   zero(read,sql,'NOT_FRESH');
  }
  return expect;
+}
+// Pure individual-file witness for the separately authorized migration/restore
+// runner. One file at a time; no DB calls, logging, or data output here.
+function verifyCapacityArchiveFile(metadata,parts){
+ const {kind,size_bytes,content_hash,part_count}=metadata;
+ if(!['guidance','original','copy'].includes(kind)||!Number.isSafeInteger(size_bytes)||size_bytes<1||size_bytes>(kind==='guidance'?2097152:1048576)||!/^([0-9a-f]{64})$/.test(content_hash)||!Number.isSafeInteger(part_count)||part_count<0||!Array.isArray(parts)||parts.length!==(part_count||1))fail('CAPACITY_FILE');
+ if(part_count&&part_count!==Math.ceil(size_bytes/262143))fail('CAPACITY_FILE');
+ const hash=require('node:crypto').createHash('sha256');let bytes=0;
+ for(const [i,p] of parts.entries()){
+  const n=part_count?Math.min(262143,size_bytes-i*262143):size_bytes;
+  if(p.part_no!==i||typeof p.data!=='string'||p.data.length!==Math.ceil(n/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.data))fail('CAPACITY_FILE');
+  const b=Buffer.from(p.data,'base64');
+  if(b.length!==n||b.toString('base64')!==p.data)fail('CAPACITY_FILE');
+  hash.update(b);bytes+=b.length;
+ }
+ if(bytes!==size_bytes||hash.digest('hex')!==content_hash)fail('CAPACITY_FILE');
+ return true;
 }
 // The first user-check activation only mounts entry business screens. No send,
 // scheduled reward or menu switch flags may be introduced through this path.
@@ -186,4 +219,4 @@ function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,capacityMigrationFile,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,capacityMigrationFile,entrySchemaState,verifyCapacityArchiveFile,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};
