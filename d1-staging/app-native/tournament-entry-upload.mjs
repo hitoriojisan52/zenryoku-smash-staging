@@ -95,7 +95,12 @@ function deleteExpiredUploadStatements(db,uploadId){return [
 // archive mutations, or user information in output. TTL is access expiry;
 // this adds a bounded physical retention sweep even if no further upload.
 export async function cleanupExpiredUploadSets({db:raw,now=new Date()}){
- const db=await capacityDb(raw);if(!await entryUploadEnabled(db))return {checked:0,expired:0,skipped:true};
+ // Legacy production has no staging schema. A single read cannot initiate
+ // a D1 batch or change any rows; partial nonzero schema still fails closed.
+ const present=await q(raw,"SELECT COUNT(*) AS n FROM sqlite_master WHERE name GLOB 'app_entry_upload_*'").first();
+ if(present?.n===0)return {checked:0,expired:0,skipped:true};
+ if(!Number.isSafeInteger(present?.n)||present.n<1)fail('unavailable');
+ const db=await capacityDb(raw);if(!await entryUploadEnabled(db))fail('unavailable');
  const at=nowSeconds(now),[,rows]=await batch(db,[schemaFence(db),q(db,"SELECT upload_id FROM app_entry_upload_sets WHERE state='open' AND expires_at<=? ORDER BY expires_at LIMIT 4",at)]);
  if(rows.length>4||rows.some(r=>!op(r.upload_id)))fail('unavailable');
  if(!rows.length)return {checked:0,expired:0};

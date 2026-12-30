@@ -817,7 +817,7 @@ require('./check-miniapp-menu-return.cjs');
  const nrEnv={...setupEnv,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:'1234567890-testABC123',LINE_LOGIN_CHANNEL_ID:'1234567890',ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MY_SMASH_STORE_ENABLED:'true'};
  const nrOpts={legacyAssets:assets,nrImageEtags:nrTags};
  // New transfer routes traverse the actual outer stage gate before the BFF.
- const transferEnv={...nrEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_LINE_CHANNEL_SECRET:'fixture-only-line-secret',APP_NATIVE_AUTH_KEY_HEX:'b'.repeat(64)};
+ const transferEnv={...nrEnv,APP_NATIVE_BFF_DB:{...binding,async batch(){throw Error('Unexpected unauthenticated transfer batch');}},APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_LINE_CHANNEL_SECRET:'fixture-only-line-secret',APP_NATIVE_AUTH_KEY_HEX:'b'.repeat(64)};
  const transferRoutes=['upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','upload-cancel','document-manifest','document-chunk'];
  for(const endpoint of transferRoutes){
   const transferReq=()=>new Request(c.origin+'/d1-app/v1/tournament-entry/'+endpoint,{method:'POST',headers:{'x-zs-request':'1',origin:c.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
