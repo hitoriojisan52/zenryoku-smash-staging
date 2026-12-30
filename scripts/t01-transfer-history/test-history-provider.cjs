@@ -1,0 +1,77 @@
+'use strict';
+// Local test: actual old artifact bytes, SQLite fixture + prior synthetic auth row,
+// all provider HTTP/observability and 82 app request results mocked; no live calls.
+const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs'),crypto=require('node:crypto'),{DatabaseSync}=require('node:sqlite'),p=require('./t01-transfer-history-provider.cjs'),old=require('../t01-transfer-retained/old-stop-proof.cjs'),second=require('./second-stop-proof.cjs'),{makeTransport}=require('./t01-transfer-history-transport.cjs'),runner={...require('./t01-transfer-runner.cjs'),...require('./t01-transfer-provider-adapter.cjs')},{fake}=require('./test-transfer-runner.cjs');
+const root=path.resolve(process.argv[2]??path.join(__dirname,'../root-src')),oldSource=fs.readFileSync(process.argv[3]??path.join(__dirname,'../t01-provider-fixed-bundle.mjs'),'utf8'),hash=s=>crypto.createHash('sha256').update(s).digest('hex'),cfg=require(path.join(root,'scripts/t01-transfer-isolated-fixture.cjs'));
+assert.equal(hash(oldSource),old.OLD.bundle);
+const candidatePath=process.argv[4]??path.join(__dirname,'../t01-provider-retained-fixed-bundle.mjs');const source=candidatePath.endsWith('.json')?JSON.parse(fs.readFileSync(candidatePath,'utf8')).source:fs.readFileSync(candidatePath,'utf8');assert.equal(hash(source),second.SECOND.bundle);const artifact={revision:p.CANDIDATE,fixtureRevision:p.fixtureRevision,source,bundleDigest:hash(source),fixture:p.compileFixture(cfg)};
+const worker=old.OLD.worker,dbId=old.OLD.database,version='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',deployment='cccccccc-cccc-cccc-cccc-cccccccccccc',main='d'.repeat(40),secondDep='eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',start=Date.parse('2026-12-30T20:17:00Z'),iso=new Date(start).toISOString(),c={main,permit:'8239999999',runId:'52849999999',cf:'x'.repeat(40),gh:'y'.repeat(40),ro:'z'.repeat(40)};
+const pins={origin:p.ORIGIN,worker:p.NAME,database:dbId,version,deployment,revision:p.CANDIDATE},scope={fixtureId:p.fixtureId,fixtureRevision:p.fixtureRevision,year:2027,isolated:true,noOutboundLine:true};
+const empty=rows=>({page:1,per_page:100,count:rows.length,total_count:rows.length});
+const reply=(result,info)=>Response.json({success:true,result,...(info?{result_info:info}:{})});const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+async function trial(bad){
+ const synth=fake(bad==='cpu'?'cpu':'pass',{pins,scope,now:start}),clock=synth.opts.clock,mutations=[],closed=[],observations=new Set();let dep=false,vbody,checks=0,d1Checks=0;const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(cfg.fixtureSql(old.OLD.fixtureId,old.OLD.candidate));
+ const browser='e'.repeat(64),challenge='f'.repeat(64),at=Math.floor(old.OLD.authAt/1000);
+ sql.prepare('INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)').run(browser,at+3600);sql.prepare('INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at) VALUES(?,?,?)').run(challenge,browser,at+300);
+ if(bad==='baseline')sql.prepare('UPDATE app_liff_challenges SET claimed_at=? WHERE challenge_hash=?').run(at+1,challenge);
+ const workerData=()=>({...p.workerBody,id:worker,created_on:'2026-12-30T19:37:34Z',deployed_on:dep?iso:'2026-12-30T19:37:40Z',references:{dispatch_namespace_outbounds:[],domains:[],durable_objects:[],queues:[],workers:[]}});
+ const dbData=()=>({uuid:dbId,name:p.DBNAME,created_at:'2026-12-30T19:37:35Z',file_size:4096});
+ const oldVersion=()=>({id:old.OLD.version,main_module:'worker.mjs',compatibility_date:'2026-11-24',urls:[],modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(oldSource).toString('base64')}],bindings:p.bindings(dbId,{T01_GATE:'masked',T01_AUTH:'masked',T01_AUDIT:'masked'},bad==='expiry'?start+100000:old.OLD.end-2000)});
+ const secondVersion=()=>({id:second.SECOND.version,main_module:'worker.mjs',compatibility_date:'2026-11-24',urls:[],modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(source).toString('base64')}],bindings:p.bindings(dbId,{T01_GATE:'masked',T01_AUTH:'masked',T01_AUDIT:'masked'},bad==='expiry'?start+100000:second.SECOND.end-2000)});
+ const providerTrace={dataset:'cloudflare-workers',$metadata:{service:p.NAME,type:'cf-worker-event'},$workers:{scriptName:p.NAME,scriptVersion:{id:old.OLD.version},eventType:'fetch',outcome:'ok',cpuTimeMs:bad==='old-trace'?7:8,wallTimeMs:101,event:{request:{url:p.ORIGIN+'/d1-app/v1/auth/liff/challenge',method:'POST',headers:{origin:p.ORIGIN,authorization:'redacted','x-zs-t01-trace':old.OLD.trace}},response:{status:200}}}};
+ const cf=async(url,opt)=>{
+  const u=new URL(url),m=opt.method,b=opt.body?JSON.parse(opt.body):null;
+  if(u.hostname==='api.github.com'){
+   const k=u.pathname.split('/repos/'+p.REPO+'/')[1];
+   if(k==='git/ref/heads/main')return Response.json({object:{sha:main}});
+   if(k==='pulls/1282')return Response.json({number:1282,state:'open',draft:true,merged:false,head:{sha:p.CANDIDATE,repo:{id:p.REPO_ID}},base:{ref:'main',repo:{id:p.REPO_ID}}});
+   throw Error('unexpected gh path');
+  }
+  if(u.pathname==='/client/v4/graphql'){
+   assert.equal(opt.headers.authorization,'Bearer '+c.ro);
+   if(b.query.includes('EntryQuota')){d1Checks++;return Response.json({data:{viewer:{accounts:[{d1AnalyticsAdaptiveGroups:[{dimensions:{date:'2026-12-30'},sum:{rowsRead:d1Checks>1&&bad==='quota-late'?3500000:100,rowsWritten:100}}]}]}}});}
+   return Response.json({data:{viewer:{accounts:[{workersInvocationsAdaptive:[{sum:{requests:100}}]}]}}});
+  }
+  if(u.pathname==='/client/v4/zones'){assert.equal(opt.headers.authorization,'Bearer '+c.cf);const rows=bad==='route'?[{id:'e'.repeat(32),account:{id:p.ACCOUNT}}]:[];return reply(rows,{page:1,per_page:50,count:rows.length,total_count:rows.length});}
+  if(u.pathname==='/client/v4/zones/'+'e'.repeat(32)+'/workers/routes')return reply([{id:'f'.repeat(32),pattern:'example.invalid/*',script:p.NAME}]);
+  const a=u.pathname.split('/accounts/'+p.ACCOUNT)[1];assert.ok(a);
+  if(a==='/observability/usage/limit'){assert.equal(opt.headers.authorization,'Bearer '+c.ro);return reply({plan:bad==='paid'?'paid':'free',status:'normal',sample_rate:1,limit:{daily:500000000,unit:'bytes'}});}
+  if(a==='/workers/observability/usage'){assert.equal(opt.headers.authorization,'Bearer '+c.ro);return reply({events:0,breakdown:[]});}
+  if(a==='/workers/observability/telemetry/query'){
+   assert.equal(opt.headers.authorization,'Bearer '+c.ro);const events=[];
+   if(!dep){if(same(b,old.window))events.push(providerTrace);else{assert.deepEqual(b,second.window);if(bad==='second-traffic')events.push(providerTrace);}}
+   else for(const [t,v] of synth.traces)if(!observations.has(t)){events.push({dataset:'cloudflare-workers',$metadata:{service:p.NAME,type:'cf-worker-event'},$workers:{...v,eventType:'fetch'}});observations.add(t);}
+   return reply({run:{accountId:p.ACCOUNT,dry:true,status:'COMPLETED'},statistics:{abr_level:1},events:{count:events.length,events}});
+  }
+  assert.equal(opt.headers.authorization,'Bearer '+c.cf);
+  if(a==='/workers/workers'&&m==='GET')return reply([workerData()],empty([workerData()]));
+  if(a==='/d1/database'&&m==='GET')return reply([dbData()],empty([dbData()]));
+  if(a==='/workers/workers/'+worker)return reply(workerData());
+  if(a==='/d1/database/'+dbId)return reply(dbData());
+  if(a==='/d1/database/'+dbId+'/query'&&m==='POST'){
+   assert.ok(b.batch.every(x=>/^SELECT /.test(x.sql)));
+   if(dep&&same(b.batch,runner.snapshotPlan(p.fixtureId).map(x=>({sql:x.sql,params:x.params.map(String)})))){
+    const s=await synth.opts.readFixed();return reply(runner.snapshotPlan(p.fixtureId).map(x=>({success:true,results:s[x.name],meta:{rows_read:1,rows_written:0}})));
+   }
+   if(dep&&bad==='tamper'&&same(b.batch,old.rowsPlan))sql.prepare('UPDATE app_liff_challenges SET claimed_at=? WHERE challenge_hash=?').run(at+1,challenge);
+   return reply(b.batch.map(q=>({success:true,results:sql.prepare(q.sql).all(...q.params),meta:{rows_read:1,rows_written:0}})));
+  }
+  if(a==='/workers/workers/'+worker+'/versions'&&m==='GET'){const versions=dep?[{id:version},{id:second.SECOND.version},{id:old.OLD.version}]:bad==='history'?[{id:old.OLD.version}]:[{id:second.SECOND.version},{id:old.OLD.version}];return reply(versions,empty(versions));}
+  if(a==='/workers/workers/'+worker+'/versions/'+old.OLD.version)return reply(oldVersion());if(a==='/workers/workers/'+worker+'/versions/'+second.SECOND.version)return reply(secondVersion());
+  if(a==='/workers/workers/'+worker+'/versions'&&m==='POST'){mutations.push('new-version');vbody=b;dep=true;if(bad==='lost')throw Error('ack unknown');return reply({id:version});}
+  if(a==='/workers/workers/'+worker+'/versions/'+version)return reply({...vbody,id:version,urls:[]});
+  if(a==='/workers/scripts/'+p.NAME+'/deployments'){const history=[{id:secondDep,versions:[{version_id:second.SECOND.version,percentage:100}]},{id:old.OLD.deployment,versions:[{version_id:old.OLD.version,percentage:100}]}];if(dep){const next={id:deployment,versions:[{version_id:version,percentage:100}]};if(bad==='lost-history')return reply({deployments:[next]});return reply({deployments:[next,...history]});}return reply({deployments:history});}
+  if(a==='/workers/scripts/'+p.NAME+'/schedules')return reply({schedules:[]});
+  if(a==='/workers/domains')return reply([]);
+  if(a==='/workers/scripts/'+p.NAME+'/subdomain')return reply({enabled:false,previews_enabled:false});
+  throw Error('unexpected provider endpoint '+a);
+ };
+ const api=makeTransport(c,artifact,runner,cf,clock,async()=>{checks++;return bad!=='gate';});
+ const proxyFactory=async(o,opts)=>{assert.equal(opts.versionPin,version);return {dispose:async()=>closed.push(true),env:{T01_TARGET:{fetch:async(url,o)=>{const traceId=o.headers.get('x-zs-t01-trace'),r=await synth.opts.request({path:new URL(url).pathname,method:o.method,traceId,role:'admin',body:o.body===undefined?undefined:JSON.parse(o.body)});const h=new Headers({'x-zs-t01-trace':traceId});for(const cookie of r.cookies)h.append('set-cookie',cookie);return new Response(JSON.stringify({ok:true,data:r.data}),{status:200,headers:h});}}}};};
+ const args={c,artifact,root,runtime:'/tmp/not-used',fetcher:api,clock,wait:async ms=>synth.advance(ms),proveCurrent:async()=>true,quota:require(path.join(root,'scripts/d1-quota-preflight.cjs')).checkQuota,workerQuota:require(path.join(root,'scripts/shared-worker-analytics.cjs')).checkWorkerAnalytics,proxyFactory,runner,verifyGate:api.verifyGate};
+ try{
+  const r=await p.runProvider(args);assert.equal(bad,null);assert.equal(r.requests,82);assert.equal(r.pdfSmokePassed,true);assert.equal(r.full21CasePassed,false);assert.equal(r.quotaFinalized,false);assert.deepEqual(mutations,['new-version']);assert.equal(checks,2);assert.equal(closed.length,1);assert.equal(synth.stats().commits,1);
+ }catch(err){if(!bad)throw err;assert.deepEqual(mutations,['lost','lost-history','cpu','tamper','quota-late'].includes(bad)?['new-version']:[],bad+': '+err.message);if(bad==='lost-history')assert.equal(synth.stats().n,0);if(bad==='cpu')assert.equal(synth.stats().commits,0);if(bad==='lost')await assert.rejects(()=>api('https://api.cloudflare.com/client/v4/accounts/'+p.ACCOUNT+'/workers/workers/'+worker+'/versions?deploy=true',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+c.cf},body:'{}'}),/STOP/);}
+ finally{sql.close();}
+}
+(async()=>{for(const bad of [null,'gate','paid','old-trace','second-traffic','expiry','history','baseline','route','lost','lost-history','quota-late','cpu','tamper'])await trial(bad);console.log('PASS history 2-to-3 exact version-only provider mock, 82 synthetic calls, both actual old bundle digests, old auth preservation, no resource/SQL writes, missing history and traffic refusal.');})().catch(e=>{console.error(e.stack);process.exitCode=1;});
