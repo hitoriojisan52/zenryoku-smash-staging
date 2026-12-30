@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {webcrypto,createHash}=require('node:crypto');global.crypto=webcrypto;require('../d1-staging/app-native/d1-tournament-entry-transfer.js');
+const api=global.SMD1TournamentEntryTransfer;
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const b=(n)=>new Blob([Buffer.alloc(n,42)]);
+(async()=>{
+ const raw={tournamentId:'cup-test',expectedVersion:3,attachments:[{kind:'guidance',name:'大会.pdf',replaceVersion:2,blob:b(2097152)},{kind:'template',name:'申込.xlsx',replaceVersion:null,blob:b(1048576)}]};
+ const p=await api.prepareMutation('tournament',raw,'entry-op0001',true);
+ assert.equal(p.plan.manifest.files[1].kind,'original');assert.equal(p.plan.manifest.files[0].replaceVersion,2);
+ const refs=p.plan.manifest.files.map(f=>({uploadId:'entry-op0001',fileNo:f.fileNo,contentHash:f.contentHash}));p.bind(refs);
+ assert.deepEqual(p.body.attachments,[{kind:'guidance',name:'大会.pdf',replaceVersion:2,fileRef:refs[0]},{kind:'template',name:'申込.xlsx',replaceVersion:null,fileRef:refs[1]}]);
+ assert.equal(p.body.uploadId,p.body.operationId);assert.ok(JSON.stringify(p.body).length<500);
+ await assert.rejects(api.prepareMutation('tournament',raw,'entry-op0001',false),/TRANSFER_INPUT/);
+ const old=await api.prepareMutation('tournament',{...raw,attachments:[{kind:'guidance',name:'大会.pdf',replaceVersion:null,blob:b(1048576)}]},'entry-legacy',false);
+ assert.equal(old.plan,null);assert.equal(Buffer.from(old.body.attachments[0].fileBase64,'base64').length,1048576);assert.ok(!old.body.uploadId);
+ const w=await api.prepareMutation('tournament',{tournamentId:'cup-test',expectedVersion:0,originalBlobs:{guidance:b(1048576),template:b(1048576)},registration:{reviewed:true,layout:{templateHash:'x'}}},'entry-wizard',true);
+ assert.equal(w.plan.manifest.files.length,2);assert.equal(w.plan.manifest.files[1].name,null);w.bind(w.plan.manifest.files.map(f=>({uploadId:'entry-wizard',fileNo:f.fileNo,contentHash:f.contentHash})));assert.ok(w.body.originals.template);assert.ok(!w.body.registration.templateRef);
+ const layout=await api.prepareMutation('document-save',{tournamentId:'cup-test',expectedVersion:2,mode:'registration-layout',templateBlob:b(1048576),layout:{templateHash:'x'}},'entry-layout',true);
+ assert.equal(layout.plan.manifest.purpose,'document-layout');layout.bind([{uploadId:'entry-layout',fileNo:0,contentHash:layout.plan.manifest.files[0].contentHash}]);assert.ok(layout.body.templateRef);assert.ok(!layout.body.templateBlob);
+ const copy=await api.prepareMutation('document-save',{tournamentId:'cup-test',expectedVersion:2,mode:'copy',splitCount:3,fileBlob:b(1048576)},'entry-copy',true);
+ assert.equal(copy.plan.manifest.files[0].splitCount,3);assert.equal(copy.plan.manifest.files[0].name,null);copy.bind([{uploadId:'entry-copy',fileNo:0,contentHash:copy.plan.manifest.files[0].contentHash}]);assert.ok(copy.body.fileRef);
+ const plain=await api.prepareMutation('application',{expectedVersion:2},'entry-plain',true);assert.equal(plain.plan,null);assert.deepEqual(plain.body,{expectedVersion:2,operationId:'entry-plain'});
+ const html=fs.readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/tournament-entry-candidate.html'),'utf8');assert.match(html,/d1-tournament-entry-transfer\.js/);assert.match(html,/rememberPending\(\{operationId:c\.operationId,kind:c\.kind\}\);\s*transferContinuation=null;\s*return call\(c\.route,c\.prepared\.body\)/);assert.match(html,/pending\?\.phase==='upload'/);
+ console.log('Browser mutation adapter: exact ref shape, 2MiB+1MiB compact final, legacy cap, wizard no duplicate, document original/layout/copy and operation fencing passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

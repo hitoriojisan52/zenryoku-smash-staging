@@ -62,3 +62,11 @@
 - PO承認: 隔離実行経路の実装・CI・独立評価1回・条件付き新規専用環境作成と単回実測。通常アプリのmain統合・共有stage配備・本番・LINEは範囲外。
 - Cloudflareの公式Runtime limits/Workers Logs/Observability APIを再照合。通常wrangler tailの公開型定義にはCPU/versionが保証されない。新規隔離Workerだけで無料Workers Logsによる実invocation証跡を採用する候補（起動前にplan=free・sampling=1・無料余力・専用非公開を確認。既存Worker設定は全て維持。無料枠で最大7日保持されるのは架空セッションのprovider invocation metadataのみ、rawログをGitHubに保存しない）。公式: https://developers.cloudflare.com/workers/observability/logs/workers-logs/ ; https://developers.cloudflare.com/api/observability/usage-limit/methods/get/ ; https://developers.cloudflare.com/observability/pricing/ ; https://developers.cloudflare.com/api/observability/telemetry/methods/query/ 。
 - ログ反映15～60秒の公式値に合わせ、provider証拠取得の待ち時間だけ75秒に拡張。HTTP/CPU/wallの既存上限は変更しない。最初の既存auth/challenge応答で実traceのCPU/version/path/status/correlationを確認し、欠測なら次の認証・seed・負荷を送らない。全21件でも同一厳密判定、ログ照合の待機中は追加操作しない。候補の実行口は通常アプリと分離する。
+
+
+### T01 分割転送・段階SHA検証候補（2026-12-31 JST）
+- 実隔離版5回目 (run 52810044389): 新認証CPU 7ms (<8ms) 合格、最初の2MiB PDF保存HTTP 200/CPU 75msで性能ゲート不合格。以後の測定・再送は不実施、旧隔離資源を保全。通常検証・本番V32は未変更。過去成功応答を成功した容量評価と誤認しない。
+- 既存の容量28定義、業務テーブル、認証・権限、期待バージョン、監査/操作照会、既存資料の保持を維持。追加21定義の一時転送スキーマを厳密照合 (e8aec28275cb1228c3308cbe2012b984bd03084dde310ba6c64806c076875f5d)。87,381バイトの認証付き分割受領、実D1格納チャンクの再読取、各SHA-256及び順序付きHMAC状態による全体生バイトSHA-256、PDF端部/XLSX/ZIP構造の検証を経て既存保存操作に小さな参照だけを送る。既存業務/資料/証跡を同一batchで確定、終端の一時データのみ削除。受領不明時は状態/操作結果照会、結果不明再送なし。公開資料の分割読取は従来と同じ公開・権限条件で、クライアント全文SHA一致後のみ表示。
+- 新スキーマ適用後は大容量raw JSON経路を拒否（旧上限 PDF1MiB/XLSX512KiB）。旧容量のみの歴史的候補は互換読取・既存試験のため区別。共用検証/本番の切替を行う際は新21定義と既存28定義の両方を厳密に確認し、容量単独状態を新機能稼働完了としない。新規実DB移行、配備、リソース作成は未実施。旧配備/移行ワークフローの安全ゲートは変更しない。今後専用隔離計測の固定対象・無料枠・排他をレビュー。
+- ローカル SQLite 架空試験：最大PDF/Excel/ZIP、2MiB+1MiBの38分割→14部品、全SHA一致、申込/レイアウト/提出コピー、未公開/会員拒否、公開後会員読取、既存受領再照合、期限切れ、破損・欠落・順序不一致・結果不明非再送、部分失敗全体rollback、一時証拠のみ削除。従来容量/登録/ルート回帰と増分SHA-256の独立Native比較277ケース。ブラウザ実fixtureはCI確認予定。
+- ローカル workerd 計測は実環境CPUの代替ではない。100µsプロファイル採取の一例：段階PDF検証51/25非idleサンプル、封印17、確定55、XLSX封印91、分割ZIP封印57。全ローカルルートHTTP200/データ一致。特に実CPU 8ms未満、wall 15s以内、D1/Worker/REST無料枠を公式隔離環境で改めて全経路照合する必要がある。この候補を性能合格と扱わず、main統合/通常検証配備を行わない。

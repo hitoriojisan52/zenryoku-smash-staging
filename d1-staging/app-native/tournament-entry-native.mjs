@@ -1,7 +1,8 @@
 // Issue #731: isolated candidate; not mounted. BFF must supply session-bound DB,
 // verified subject, server clock and audit key. Never trust a body role/subject.
 import {normalizeFields,normalizeFee,normalizeAnswers,externalRegistrationYear,TKA_FIELD_ID,isTrioCategory,teamComposition,validateTeamDefinition} from './tournament-entry-fields.mjs';
-import {submissionBytes,guidanceBytes,validateRegistrationWorkbook,capacityDb,capacityInserts,assertCapacityBytes,capacityFile,capacityFileColumns,capacityFileJoin,capacityFileOrder,entryCapacityTotal,capacityStorageQuery,checkCapacityStorage} from './tournament-entry-originals.mjs';
+import {uploadSchemaEnabled,loadUploadManifest,readSealedUploadBytes,stagedCapacityInserts,uploadCommitStatements} from './tournament-entry-upload.mjs';
+import {submissionBytes,guidanceBytes,validateRegistrationWorkbook,validateRegistrationWorkbookBytes,capacityDb,capacityInserts,assertCapacityBytes,capacityFile,capacityFileColumns,capacityFileJoin,capacityFileOrder,entryCapacityTotal,capacityStorageQuery,checkCapacityStorage} from './tournament-entry-originals.mjs';
 import {associationUrl} from './tournament-entry-association.mjs';
 import {entryDutyListStatement,projectEntryDuties,entryDutyDeleteSafeSql,entryDutyScheduleSafeSql,lookupEntryDuty} from './tournament-native.mjs';
 function guidanceUrl(value){if(value===null||value==='')return null;try{if(typeof value!=='string'||!value.startsWith('https://'))throw Error();const u=associationUrl(value);if(!/\.pdf$/i.test(new URL(u).pathname))throw Error();return u;}catch{deny('invalid_input','ENTRY_GUIDANCE_URL');}}
@@ -18,7 +19,14 @@ const txt=(x,n,required=false)=>{if(typeof x!=='string'||x.trim().length>n||requ
 const gender=x=>{if(x!==null&&!['male','female'].includes(x))deny('invalid_input');return x;};
 const exact=(b,k)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==k.length||k.some(x=>!Object.hasOwn(b,x)))deny('invalid_input');};
 const optional=(b,required,extra)=>{if(!b||typeof b!=='object'||Array.isArray(b)||required.some(k=>!Object.hasOwn(b,k))||Object.keys(b).some(k=>!required.includes(k)&&!extra.includes(k)))deny('invalid_input');};
-const dateJst=now=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+// Japan has no DST after 1951. Avoid an expensive cold Intl time-zone
+// initialization on modern requests, retain exact historical fallback.
+let historicalJstFormatter;
+const dateJst=now=>{
+ const t=now.getTime();
+ if(Number.isFinite(t)&&t>=Date.UTC(1952,0,1)&&t<Date.UTC(9999,11,30))return new Date(t+32400000).toISOString().slice(0,10);
+ return (historicalJstFormatter??=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'})).format(now);
+};
 const slotOpen=(t,slot,at,today)=>!!slot&&t.recruitment_open===1&&slot.event_date>=today&&(!slot.recruitment_deadline||at<slot.recruitment_deadline)&&(!slot.association_deadline_at||at<slot.association_deadline_at);
 // Existing date-only schema: compare in JST, never browser/UTC calendar days.
 const withinAssociationDay=(deadline,associationDay)=>associationDay===null||deadline!==null&&dateJst(new Date(deadline))<=associationDay;
@@ -193,7 +201,7 @@ const simpleEntryFields=Object.freeze({
 });
 export function validateSimpleEntryRegistration(b,categories,schedules){
  const invalid=()=>deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
- if(b.registration.mode!=='simple-v1'||b.registration.reviewed!==true||b.registration.layout!==null||b.registration.skipExcel!==true||Object.hasOwn(b.registration,'templateBase64')||b.expectedVersion!==0||b.recruitmentOpen!==false)invalid();
+ if(b.registration.mode!=='simple-v1'||b.registration.reviewed!==true||b.registration.layout!==null||b.registration.skipExcel!==true||(Object.hasOwn(b.registration,'templateBase64')||Object.hasOwn(b.registration,'templateRef'))||b.expectedVersion!==0||b.recruitmentOpen!==false)invalid();
  validateSimpleEntryShape(b,categories,schedules);
 }
 function validateSimpleEntryShape(b,categories,schedules){
@@ -256,7 +264,7 @@ async function publishClosedEntryTournament({db,verifiedLineSubject:sub,body:b,a
 export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now=new Date(),onEntryTournamentCommitted,requireRegistrationReview=false,requireSimpleRegistration=false}){
  if(Object.hasOwn(b??{},'publicationOnly'))return publishClosedEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now,onEntryTournamentCommitted});
  if(b?.action==='delete')return deleteEntryTournament({db,verifiedLineSubject:sub,body:b,auditHmacKey,now});
- optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals','registration','attachments','documentRenames','documentRemovals']);
+ optional(b,['operationId','tournamentId','expectedVersion','name','eventDate','venue','recruitmentOpen','recruitmentDeadline','associationDeadline','categories'],['multipleCategoriesAllowed','scheduleOverrides','associationDeadlineAt','scheduleChangeReason','eligibilityNotice','guidanceUrl','originals','registration','attachments','documentRenames','documentRemovals','uploadId']);
  if(Object.hasOwn(b,'associationDeadlineAt')&&b.associationDeadlineAt!==null&&!instant(b.associationDeadlineAt))deny('invalid_input','ENTRY_SCHEDULE');
  const suppliedEligibility=Object.hasOwn(b,'eligibilityNotice')?txt(b.eligibilityNotice,2000):undefined,suppliedGuidance=Object.hasOwn(b,'guidanceUrl')?guidanceUrl(b.guidanceUrl):undefined;
  const guidanceHash=suppliedEligibility!==undefined||suppliedGuidance!==undefined?[['guidance.v1',suppliedEligibility??null,suppliedGuidance??null,suppliedGuidance!==undefined]]:[];
@@ -268,8 +276,24 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
  const suppliedSchedules=Object.hasOwn(b,'scheduleOverrides')?normalizeScheduleOverrides(b.scheduleOverrides,requestedCategories):null;
  const scheduleHash=Object.hasOwn(b,'scheduleOverrides')||Object.hasOwn(b,'associationDeadlineAt')||Object.hasOwn(b,'scheduleChangeReason')?[['schedule.v1',suppliedSchedules,Object.hasOwn(b,'associationDeadlineAt'),b.associationDeadlineAt??null,scheduleChangeReason]]:[];
  const a=await actor(db,sub,true),t='app_entry_tournament_operations',tid=b.tournamentId;db=await capacityDb(db);
+ const transferArgs={db,verifiedLineSubject:sub,auditHmacKey,now};
+ const transfer=Object.hasOwn(b,'uploadId')?await (b.uploadId===b.operationId?loadUploadManifest(transferArgs,{purpose:'tournament',uploadId:b.uploadId,tournamentId:tid,expectedVersion:b.expectedVersion,allowCommittedForReplay:true}):Promise.reject(Object.assign(Error('invalid_input'),{code:'invalid_input'}))):null;
+ const usedFileNos=[],historicalCapacityRaw=!transfer&&db.entryCapacity&&!(await uploadSchemaEnabled(db));
+ // Raw compatibility is the original production limit, not the expanded transfer limit.
+ const rawDocument=(raw,kind)=>{
+  const cap=historicalCapacityRaw?(kind==='guidance'?2097152:1048576):(kind==='guidance'?1048576:524288);
+  if(typeof raw!=='string'||raw.length>4*Math.ceil(cap/3))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+  const bytes=(kind==='guidance'?guidanceBytes:submissionBytes)(raw);
+  if(bytes.length>cap)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');return bytes;
+ };
+ const fileRef=(ref,kind,name=null,replaceVersion=null)=>{
+  exact(ref,['uploadId','fileNo','contentHash']);
+  const f=transfer?.files[ref.fileNo];
+  if(!transfer||ref.uploadId!==transfer.uploadId||!Number.isSafeInteger(ref.fileNo)||!f||f.fileNo!==ref.fileNo||f.kind!==(kind==='template'?'original':kind)||f.contentHash!==ref.contentHash||f.name!==name||f.replaceVersion!==replaceVersion||f.splitCount!==null||usedFileNos.includes(f.fileNo))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+  usedFileNos.push(f.fileNo);return {fileNo:f.fileNo,contentHash:f.contentHash,sizeBytes:f.sizeBytes};
+ };
  const wizard=Object.hasOwn(b,'registration');let registration=null;
- if(wizard){optional(b.registration,['reviewed','layout'],['templateBase64','skipExcel','mode']);if(Object.hasOwn(b.registration,'mode'))validateSimpleEntryRegistration(b,requestedCategories,suppliedSchedules);if(b.expectedVersion!==0||b.registration.reviewed!==true||b.recruitmentOpen||!b.associationDeadline||!b.recruitmentDeadline||!withinAssociationDay(b.recruitmentDeadline,b.associationDeadline)||b.associationDeadlineAt!=null&&b.recruitmentDeadline>b.associationDeadlineAt)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');registration=normalizeEntryRegistrationLayout(b.registration.layout,requestedCategories);if(Object.hasOwn(b.registration,'skipExcel')&&(b.registration.skipExcel!==true||registration))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');if(!registration&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
+ if(wizard){optional(b.registration,['reviewed','layout'],['templateBase64','templateRef','skipExcel','mode']);if(Object.hasOwn(b.registration,'mode'))validateSimpleEntryRegistration(b,requestedCategories,suppliedSchedules);if(b.expectedVersion!==0||b.registration.reviewed!==true||b.recruitmentOpen||!b.associationDeadline||!b.recruitmentDeadline||!withinAssociationDay(b.recruitmentDeadline,b.associationDeadline)||b.associationDeadlineAt!=null&&b.recruitmentDeadline>b.associationDeadlineAt)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');registration=normalizeEntryRegistrationLayout(b.registration.layout,requestedCategories);if(Object.hasOwn(b.registration,'skipExcel')&&(b.registration.skipExcel!==true||registration))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');if(!registration&&(Object.hasOwn(b.registration,'templateBase64')||Object.hasOwn(b.registration,'templateRef')))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
 
  // Registration with selected originals is one transaction: no follow-up upload,
  // no partial tournament creation, and no new schema or source fetch.
@@ -278,12 +302,12 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
   optional(b.originals,[],['guidance','template']);
   if(b.expectedVersion!==0||!Object.keys(b.originals).length)deny('invalid_input');
   for(const kind of ['guidance','template'])if(Object.hasOwn(b.originals,kind)){
-   const raw=b.originals[kind],bytes=(kind==='guidance'?guidanceBytes:submissionBytes)(raw);
-   const contentHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+   const raw=b.originals[kind],sealed=transfer?fileRef(raw,kind):null,bytes=sealed?null:rawDocument(raw,kind);
+   const contentHash=sealed?.contentHash??Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
    // Derived operation identity is deterministic for result reconciliation and
    // cannot collide across tournament IDs or document types in normal use.
    const operationId='entry-original-'+await hash(auditHmacKey,['entry.registration.original.v1',tid,b.operationId,kind]);
-   assertCapacityBytes(db,kind,bytes.length);originals.push({kind,raw,bytes,contentHash,sizeBytes:bytes.length,operationId});
+   const sizeBytes=sealed?.sizeBytes??bytes.length;assertCapacityBytes(db,kind,sizeBytes);originals.push({kind,raw,bytes,contentHash,sizeBytes,operationId,...(sealed?{fileNo:sealed.fileNo}:{})});
   }
  }
  const attachments=[];
@@ -291,13 +315,13 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
   if(Object.hasOwn(b,'originals')||!Array.isArray(b.attachments)||b.attachments.length<1||b.attachments.length>attachmentLimit)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
   let total=0;const replacements=new Set();
   for(const [i,d] of b.attachments.entries()){
-   exact(d,['kind','name','replaceVersion','fileBase64']);if(!['guidance','template'].includes(d.kind)||d.replaceVersion!==null&&(!version(d.replaceVersion)||d.replaceVersion===0||b.expectedVersion===0))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+   exact(d,['kind','name','replaceVersion',transfer?'fileRef':'fileBase64']);if(!['guidance','template'].includes(d.kind)||d.replaceVersion!==null&&(!version(d.replaceVersion)||d.replaceVersion===0||b.expectedVersion===0))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
    const k=d.kind+':'+d.replaceVersion;if(d.replaceVersion!==null&&replacements.has(k))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');if(d.replaceVersion!==null)replacements.add(k);
-   const name=attachmentName(d.name,d.kind),bytes=(d.kind==='guidance'?guidanceBytes:submissionBytes)(d.fileBase64);assertCapacityBytes(db,d.kind,bytes.length);total+=bytes.length;if(total>(db.entryCapacity?entryCapacityTotal:1572864))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
-   const contentHash=await sha256(bytes),operationId='entry-original-'+await hash(auditHmacKey,['entry.attachment.v1',tid,b.operationId,i]);attachments.push({kind:d.kind,name,replaceVersion:d.replaceVersion,raw:d.fileBase64,bytes,contentHash,sizeBytes:bytes.length,operationId});
+   const name=attachmentName(d.name,d.kind),sealed=transfer?fileRef(d.fileRef,d.kind,name,d.replaceVersion):null,bytes=sealed?null:rawDocument(d.fileBase64,d.kind),sizeBytes=sealed?.sizeBytes??bytes.length;assertCapacityBytes(db,d.kind,sizeBytes);total+=sizeBytes;if(total>(transfer||historicalCapacityRaw?entryCapacityTotal:1572864))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+   const contentHash=sealed?.contentHash??await sha256(bytes),operationId='entry-original-'+await hash(auditHmacKey,['entry.attachment.v1',tid,b.operationId,i]);attachments.push({kind:d.kind,name,replaceVersion:d.replaceVersion,raw:d.fileBase64,bytes,contentHash,sizeBytes,operationId,...(sealed?{fileNo:sealed.fileNo}:{})});
   }
  }
- if(originals.reduce((sum,o)=>sum+o.sizeBytes,0)>(db.entryCapacity?entryCapacityTotal:1572864))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+ if(originals.reduce((sum,o)=>sum+o.sizeBytes,0)>(transfer||historicalCapacityRaw?entryCapacityTotal:1572864))deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
  const documentRenames=[];
  if(Object.hasOwn(b,'documentRenames')){
   if(!b.expectedVersion||Object.hasOwn(b,'originals')||!Array.isArray(b.documentRenames)||!b.documentRenames.length||b.documentRenames.length>attachmentLimit)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
@@ -320,10 +344,19 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
   }
  }
  if(wizard&&!registration&&b.registration.skipExcel!==true&&originals.some(o=>o.kind==='template'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');
- if(registration){if(Object.hasOwn(b.registration,'templateBase64'))assertCapacityBytes(db,'original',submissionBytes(b.registration.templateBase64).length);const template=originals.find(o=>o.kind==='template');if(template&&Object.hasOwn(b.registration,'templateBase64'))deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');const supplied=template?.contentHash??(Object.hasOwn(b.registration,'templateBase64')?await sha256(submissionBytes(b.registration.templateBase64)):null);if(supplied!==registration.templateHash)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');}
- const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(wizard?[['registration.v1',registration],...(b.registration.skipExcel===true?[['skipExcel',true]]:[]),...(Object.hasOwn(b.registration,'mode')?[['registrationMode',b.registration.mode]]:[])]:[]),...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[]),...(attachments.length?[['entry-attachments.v1',attachments.map(({kind,name,replaceVersion,contentHash,sizeBytes})=>({kind,name,replaceVersion,contentHash,sizeBytes}))]]:[]),...(documentRenames.length?[['entry-document-renames.v1',documentRenames]]:[]),...(documentRemovals.length?[['entry-document-removals.v1',documentRemovals]]:[])]);
+ let layoutRef=null;
+ if(registration){
+  const raw=Object.hasOwn(b.registration,'templateBase64'),ref=Object.hasOwn(b.registration,'templateRef'),template=originals.find(o=>o.kind==='template');
+  if(template&&(raw||ref)||raw&&transfer||ref&&!transfer)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');
+  if(raw)assertCapacityBytes(db,'original',rawDocument(b.registration.templateBase64,'template').length);
+  if(ref)layoutRef=fileRef(b.registration.templateRef,'template');
+  const supplied=template?.contentHash??layoutRef?.contentHash??(raw?await sha256(rawDocument(b.registration.templateBase64,'template')):null);
+  if(supplied!==registration.templateHash)deny('invalid_input','ENTRY_REGISTRATION_LAYOUT');
+ }
+ if(transfer&&usedFileNos.length!==transfer.files.length)deny('invalid_input','ENTRY_DOCUMENT_LIMIT');
+ const h=await hash(auditHmacKey,['entry.tournament.v1',a.member_id,tid,b.expectedVersion,name,b.eventDate,venue,b.recruitmentOpen,b.recruitmentDeadline,b.associationDeadline,requestedCategories,...(Object.hasOwn(b,'multipleCategoriesAllowed')?[b.multipleCategoriesAllowed]:[]),...scheduleHash,...guidanceHash,...(wizard?[['registration.v1',registration],...(b.registration.skipExcel===true?[['skipExcel',true]]:[]),...(Object.hasOwn(b.registration,'mode')?[['registrationMode',b.registration.mode]]:[])]:[]),...(originals.length?[['registration-originals.v1',originals.map(({kind,contentHash,sizeBytes})=>({kind,contentHash,sizeBytes}))]]:[]),...(attachments.length?[['entry-attachments.v1',attachments.map(({kind,name,replaceVersion,contentHash,sizeBytes})=>({kind,name,replaceVersion,contentHash,sizeBytes}))]]:[]),...(documentRenames.length?[['entry-document-renames.v1',documentRenames]]:[]),...(documentRemovals.length?[['entry-document-removals.v1',documentRemovals]]:[]),...(transfer?[['entry.upload.v1',transfer.manifestHash]]:[])]);
  const [,ops,ts,cs,apps,multipleClaims,storedSchedules,live]=await batch(db,[auth(db,sub,a,true),receipt(db,t,b.operationId),q(db,'SELECT * FROM app_entry_tournaments WHERE tournament_id=?',tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? ORDER BY category_id',tid),q(db,applicationScheduleSql,tid),q(db,'SELECT member_id FROM app_entry_player_claims WHERE tournament_id=? GROUP BY member_id HAVING COUNT(*)>1 LIMIT 1',tid),q(db,'SELECT * FROM app_entry_schedule_overrides WHERE tournament_id=? ORDER BY category_id,rank_key LIMIT 121',tid),q(db,"SELECT CASE WHEN "+entryNotDeletedSql+" THEN 1 ELSE 0 END AS live, EXISTS(SELECT 1 FROM app_entry_tournament_operations o WHERE o.tournament_id=? AND json_extract(o.response_json,'$.registrationMode')='simple-v1') AS simple_registration",tid,tid)]);
- const prior=replay(ops,a,h);if(prior)return prior;if(db.entryCapacity&&(originals.length||attachments.length)){const [,storage]=await batch(db,[auth(db,sub,a,true),capacityStorageQuery(db)]);checkCapacityStorage(storage,[...originals,...attachments].reduce((n,o)=>n+o.sizeBytes,0));}if(live[0]?.live!==1)deny('conflict','ENTRY_DELETE_PROTECTED');const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
+ const prior=replay(ops,a,h);if(prior)return prior;if(transfer&&transfer.state!=='open')deny('conflict');if(db.entryCapacity&&(originals.length||attachments.length)){const [,storage]=await batch(db,[auth(db,sub,a,true),capacityStorageQuery(db)]);checkCapacityStorage(storage,[...originals,...attachments].reduce((n,o)=>n+o.sizeBytes,0));}if(live[0]?.live!==1)deny('conflict','ENTRY_DELETE_PROTECTED');const old=ts[0];if((old?.version??0)!==b.expectedVersion)deny('conflict','ENTRY_STALE');
  // Public registration is a new closed draft only. Historical completed
  // receipts remain replayable above; callers cannot set this server option.
  if(requireRegistrationReview&&b.expectedVersion===0&&!wizard)deny('invalid_input','ENTRY_REGISTRATION_REVIEW');
@@ -370,7 +403,7 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
   const changed=[...documentRenames,...attachments];
   for(const d of changed){const k=documentNameKey(d.name);if(publishedDocuments.some(x=>(x.kind!==d.kind||x.version!==d.version)&&documentNameKey(documentDisplayName(x))===k))deny('conflict','ENTRY_DOCUMENT_LIMIT');}
  }
- if(registration)await validateRegistrationWorkbook(originals.find(o=>o.kind==='template')?.raw??b.registration.templateBase64,registration);
+ if(registration){const t=originals.find(o=>o.kind==='template');if(transfer)await validateRegistrationWorkbookBytes(await readSealedUploadBytes(transferArgs,transfer,t?.fileNo??layoutRef?.fileNo),registration);else await validateRegistrationWorkbook(t?.raw??b.registration.templateBase64,registration);}
  const eligibilityNotice=suppliedEligibility??old?.eligibility_notice??'',guidanceLink=suppliedGuidance!==undefined?suppliedGuidance:old?.guidance_url??null;
  const multipleCategoriesAllowed=b.multipleCategoriesAllowed??(old?.multiple_categories_allowed===1);
  if(!multipleCategoriesAllowed&&multipleClaims.length)deny('conflict','ENTRY_MULTIPLE_CATEGORIES_EXIST');
@@ -444,10 +477,11 @@ export async function saveEntryTournament({db,verifiedLineSubject:sub,body:b,aud
   const v=o.version??1;
   const mode=o.kind==='guidance'?'guidance-original':'original';
   const result={operationId:o.operationId,mode,version:v,tournamentId:tid,contentHash:o.contentHash,sizeBytes:o.sizeBytes};
-  ss.push(q(db,'INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)',o.operationId,a.member_id,h,encodeEntryReceipt(result),now.toISOString()),...capacityInserts(db,{kind:o.kind==='guidance'?'guidance':'original',tournamentId:tid,version:v,operationId:o.operationId,contentHash:o.contentHash,raw:o.raw,bytes:o.bytes}));
+  ss.push(q(db,'INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)',o.operationId,a.member_id,h,encodeEntryReceipt(result),now.toISOString()),...(transfer?stagedCapacityInserts(db,{manifest:transfer,fileNo:o.fileNo,kind:o.kind==='guidance'?'guidance':'original',tournamentId:tid,version:v,operationId:o.operationId,contentHash:o.contentHash}):capacityInserts(db,{kind:o.kind==='guidance'?'guidance':'original',tournamentId:tid,version:v,operationId:o.operationId,contentHash:o.contentHash,raw:o.raw,bytes:o.bytes})));
  }
  if(registration){const layoutKey=await entryRegistrationLayoutKey(tid),operationId='entry-layout-'+await hash(auditHmacKey,['entry.registration.layout.v1',tid,b.operationId]),layoutResponse={operationId,mode:'registration-layout',tournamentId:tid,version:1,templateHash:registration.templateHash};ss.push(guard(db,'NOT EXISTS(SELECT 1 FROM app_entry_shared_layouts WHERE template_hash=?) AND (SELECT COUNT(*) FROM app_entry_shared_layouts)<500',layoutKey),q(db,'INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)',operationId,a.member_id,h,encodeEntryReceipt(layoutResponse),now.toISOString()),q(db,'INSERT INTO app_entry_shared_layouts VALUES(?,?,?,?)',layoutKey,1,operationId,JSON.stringify(registration)));response.registrationLayout={version:1,templateHash:registration.templateHash};}
  ss.push(q(db,`INSERT INTO ${t} VALUES(?,?,?,?,?,?,?,?)`,b.operationId,tid,a.member_id,h,now.toISOString(),JSON.stringify({tournament:old??null,categories:oldCats,scheduleOverrides:oldSchedules,...(removedDocuments.length?{removedDocuments}:{}),...(renamedDocuments.length?{documentNames:renamedDocuments.map(({kind,version,previousName})=>({kind,version,name:previousName}))}:{})}),JSON.stringify({name,eventDate:b.eventDate,venue,recruitmentOpen:b.recruitmentOpen,recruitmentDeadline:b.recruitmentDeadline,associationDeadline:b.associationDeadline,categories,multipleCategoriesAllowed,associationDeadlineAt:exactDeadline,scheduleOverrides:nextSchedules,scheduleChangeReason,eligibilityNotice,guidanceUrl:guidanceLink,affectedScheduleApplications:affected,...(removedDocuments.length?{documentRemovals:removedDocuments.map(({kind,version,name,contentHash})=>({kind,version,name,contentHash}))}:{}),...(renamedDocuments.length?{documentRenames:renamedDocuments}:{})}),encodeEntryReceipt(response)));
+ if(transfer)ss.push(...uploadCommitStatements(db,transfer,usedFileNos));
  return write({db,sub,a,admin:true,table:t,operationId:b.operationId,h,ss,response,onCommitted:!wizard&&typeof onEntryTournamentCommitted==='function'?()=>onEntryTournamentCommitted({kind:'schedule',operationId:b.operationId,tournamentId:tid,version:response.version,at:now.toISOString(),affectedCount:affected.length}):undefined});
 }
 const categoryView=c=>({id:c.category_id,name:c.name,playerCount:c.player_count,genderRule:c.gender_rule,ranks:JSON.parse(c.ranks_json),fields:JSON.parse(c.fields_json),fee:JSON.parse(c.fee_json),rankKind:c.rank_kind});
@@ -527,6 +561,32 @@ export async function changeEntryApplication({db,verifiedLineSubject:sub,body:b,
 // historical applications or private answers. One selected published event only.
 const publicEntryAttachments="EXISTS(SELECT 1 FROM app_entry_tournament_operations o WHERE o.tournament_id=? AND json_extract(o.response_json,'$.registrationMode')='simple-v1')";
 const publicEntryEvent='EXISTS(SELECT 1 FROM app_entry_tournaments t WHERE t.tournament_id=? AND t.published=1) AND '+entryNotDeletedSql;
+// Same exact version/visibility predicates as the existing document readers, but
+// each response is bounded. The UI verifies the full raw SHA before displaying.
+export async function readEntryTransferDocument({db,verifiedLineSubject:sub,body:b,entryTransferChunk=false}){
+ exact(b,entryTransferChunk?['mode','tournamentId','version','chunkNo']:['mode','tournamentId','version']);
+ if(!['public-guidance','guidance','original','copy'].includes(b.mode)||!id(b.tournamentId)||!version(b.version)||b.version===0||entryTransferChunk&&(!Number.isSafeInteger(b.chunkNo)||b.chunkNo<0||b.chunkNo>=25))deny('invalid_input');
+ const pub=b.mode==='public-guidance',kind=pub?'guidance':b.mode,a=await actor(db,sub,!pub);
+ db=await capacityDb(db);
+ const table=kind==='guidance'?'app_entry_guidance_originals':kind==='original'?'app_entry_originals':'app_entry_submission_copies';
+ const where=pub?` AND EXISTS(SELECT 1 FROM json_each(${entryAttachmentManifest('?')}) j WHERE json_extract(j.value,'$.kind')='guidance' AND json_extract(j.value,'$.version')=? AND json_extract(j.value,'$.contentHash')=c.content_hash AND json_extract(j.value,'$.sizeBytes')=c.size_bytes) AND ${publicEntryEvent} AND ${publicEntryAttachments}`:" AND NOT EXISTS(SELECT 1 FROM app_entry_tournament_operations d WHERE d.tournament_id=c.tournament_id AND json_extract(d.after_json,'$.deleted')=1 AND json_extract(d.after_json,'$.related')=1)";
+ const params=[b.tournamentId,b.version,...(pub?[b.tournamentId,b.version,b.tournamentId,b.tournamentId,b.tournamentId]:[])];
+ const chunkBytes=87381,chunkChars=116508,partBytes=262143,n=b.chunkNo??0;
+ const copy=kind==='copy'?",json_extract(o.response_json,'$.splitCount') AS splitCount":"",copyJoin=kind==='copy'?' JOIN app_entry_document_operations o ON o.operation_id=c.operation_id':'';
+ const fields=db.entryCapacity?"c.part_count AS partCount":"0 AS partCount";
+ const projection=entryTransferChunk?(db.entryCapacity?`,CASE WHEN c.part_count=0 THEN substr(c.file_base64,?,?) ELSE substr(p.data,?,?) END AS data,length(p.data) AS partChars`:",substr(c.file_base64,?,?) AS data,NULL AS partChars"):"";
+ const values=entryTransferChunk?[n*chunkChars+1,chunkChars,...(db.entryCapacity?[(n%3)*chunkChars+1,chunkChars,Math.floor(n/3)]:[])]:[];
+ const join=db.entryCapacity&&entryTransferChunk?' LEFT JOIN app_entry_capacity_parts p ON c.operation_id=p.operation_id AND p.part_no=?':'';
+ const [,rows]=await batch(db,[auth(db,sub,a,!pub),q(db,`SELECT c.content_hash AS contentHash,c.size_bytes AS sizeBytes,${fields},length(c.file_base64) AS legacyChars${copy}${projection} FROM ${table} c${copyJoin}${join} WHERE c.tournament_id=? AND c.version=?${where}`,...values,...params)]);
+ if(!rows.length)deny('not_found');if(rows.length!==1)deny('unavailable');const r=rows[0],size=r.sizeBytes,max=kind==='guidance'?2097152:1048576;
+ if(!Number.isSafeInteger(size)||size<1||size>max||!/^([0-9a-f]{64})$/.test(r.contentHash)||!Number.isSafeInteger(r.partCount)||r.partCount===0&&r.legacyChars!==Math.ceil(size/3)*4||r.partCount!==0&&(r.legacyChars!==null||r.partCount!==Math.ceil(size/partBytes))||r.splitCount!=null&&(!Number.isSafeInteger(r.splitCount)||r.splitCount<2||r.splitCount>20))deny('unavailable');
+ const count=Math.ceil(size/chunkBytes);
+ if(!entryTransferChunk)return {version:b.version,contentHash:r.contentHash,sizeBytes:size,chunkBytes,chunkCount:count,...(r.splitCount!=null?{splitCount:r.splitCount}:{})};
+ if(n>=count)deny('invalid_input');
+ const expected=Math.min(chunkBytes,size-n*chunkBytes),expectedChars=Math.ceil(expected/3)*4;
+ if(typeof r.data!=='string'||r.data.length!==expectedChars||r.partCount&&r.partChars!==Math.ceil(Math.min(partBytes,size-Math.floor(n/3)*partBytes)/3)*4)deny('unavailable');
+ return {version:b.version,chunkNo:n,contentHash:r.contentHash,sizeBytes:expected,data:r.data};
+}
 async function readPublicEntry({db,sub,a,b,now}){
  const today=dateJst(now),at=now.toISOString();
  if(b.mode==='past-index'){
@@ -552,7 +612,7 @@ async function readPublicEntry({db,sub,a,b,now}){
 export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,now=new Date(),entryDutyEnabled=false}){
  if(b?.mode==='delete-preview'){const a=await actor(db,sub,true);db=await capacityDb(db);return readRelatedDeletePreview({db,sub,a,b,now});}
  if(b&&Object.hasOwn(b,'mode')){const a=await actor(db,sub);if(b.mode==='public-document')db=await capacityDb(db);return {...await readPublicEntry({db,sub,a,b,now}),actorMemberId:a.member_id};}
- exact(b,[]);const a=await actor(db,sub),admin=a.is_admin===1,at=now.toISOString(),today=dateJst(now);if(admin)db=await capacityDb(db);
+ exact(b,[]);const a=await actor(db,sub),admin=a.is_admin===1,at=now.toISOString(),today=dateJst(now);const capacity=await capacityDb(db),documentUploadV1=await uploadSchemaEnabled(capacity);if(admin)db=capacity;
  // Keep all projections in the original authorization-fenced batch. For a
  // member, drive child lookups from visible tournaments and relevant apps,
  // rather than fetching private, unrelated historical rows and discarding them.
@@ -580,7 +640,7 @@ export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,no
  const byApp=new Map(),byTournament=new Map(),byReason=new Map(),byCat=new Map();for(const p of players){if(!byApp.has(p.application_id))byApp.set(p.application_id,[]);byApp.get(p.application_id).push(p);}for(const app of apps){if(!byTournament.has(app.tournament_id))byTournament.set(app.tournament_id,[]);byTournament.get(app.tournament_id).push(app);}for(const r of reasons){if(!byReason.has(r.application_id))byReason.set(r.application_id,[]);byReason.get(r.application_id).push({at:r.at_raw,reason:r.reason,action:r.action,status:r.status});}for(const c of cs){if(!byCat.has(c.tournament_id))byCat.set(c.tournament_id,[]);byCat.get(c.tournament_id).push(categoryView(c));}
  const name=p=>p.member_id?p.display_name??'退会済み':p.external_name;const actorGender=visibleMembers.find(m=>m.member_id===a.member_id)?.actor_gender;
  const scheduleMap=new Map();for(const s of schedules){if(!scheduleMap.has(s.tournament_id))scheduleMap.set(s.tournament_id,[]);scheduleMap.get(s.tournament_id).push(scheduleView(s));}
- return {isAdmin:admin,actorMemberId:a.member_id,today,...(admin?{entryDutyAvailable:entryDutyEnabled,...(db.entryCapacity?{documentCapacityV2:true}:{})}:{}),availableMembers:visibleMembers.map(m=>({memberId:m.member_id,name:m.display_name,kana:m.name_kana??'',maleEligible:m.male_eligible===1,femaleEligible:m.female_eligible===1})),tournaments:ts.map(t=>{
+ return {isAdmin:admin,actorMemberId:a.member_id,today,...(documentUploadV1?{documentUploadV1:true}:{}),...(admin?{entryDutyAvailable:entryDutyEnabled,...(db.entryCapacity?{documentCapacityV2:true}:{})}:{}),availableMembers:visibleMembers.map(m=>({memberId:m.member_id,name:m.display_name,kana:m.name_kana??'',maleEligible:m.male_eligible===1,femaleEligible:m.female_eligible===1})),tournaments:ts.map(t=>{
   const list=byTournament.get(t.tournament_id)??[],overrides=scheduleMap.get(t.tournament_id)??[],base={eventDate:t.event_date,venue:t.venue,recruitmentDeadline:t.recruitment_deadline,associationDeadline:t.association_deadline,associationDeadlineAt:t.association_deadline_at};
   const categories=(byCat.get(t.tournament_id)??[]).map(c=>({...c,options:(c.ranks.length?c.ranks:['']).map(rankKey=>{
    const o=effectiveSchedule(base,overrides,c.id,rankKey);return {...o,rankKey,accepting:slotOpen(t,{event_date:o.eventDate,recruitment_deadline:o.recruitmentDeadline,association_deadline_at:o.associationDeadlineAt},at,today)};
@@ -710,3 +770,4 @@ export async function readEntryHistory({db,verifiedLineSubject:sub,body:b,now=ne
  const [,rows]=await batch(db,[auth(db,sub,a,b.mode==='detail'),q(db,sql,mid,Number(admin),a.member_id,mid,today,mid,mid,cursor[0],cursor[0],cursor[1])]);
  return {mode:b.mode,records:rows.slice(0,50).map(r=>({applicationId:r.application_id,tournamentId:r.tournament_id,name:r.name,eventDate:r.event_date,venue:r.venue,category:r.category,rank:r.rank,requestedRank:r.requested_rank,approvedRank:r.approved_rank,finalRank:r.final_rank,participant:r.participant===1,memo:r.memo,players:JSON.parse(r.players_json),reasons:JSON.parse(r.reasons_json)})),next:rows.length>50?[rows[49].event_date,rows[49].application_id]:null};
 }
+

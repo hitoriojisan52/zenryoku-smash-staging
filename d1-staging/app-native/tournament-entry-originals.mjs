@@ -1,3 +1,4 @@
+import {crc32} from './tournament-entry-crc32.mjs';
 // Original-file validation shared by registration and the administrator archive.
 const fail=code=>{throw Object.assign(Error(code),{code});};
 // Native byte codecs avoid allocating millions of boxed JS numbers. Legacy
@@ -35,23 +36,28 @@ function zipPackage(bytes,strict=false){
 function workbookPackage(bytes){const z=zipPackage(bytes),n=z.entries;if(!n.has('[Content_Types].xml')||!n.has('xl/workbook.xml')||!n.has('xl/_rels/workbook.xml.rels')||![...n.keys()].some(k=>/^xl\/worksheets\/[^/]+\.xml$/.test(k)))fail('invalid_input');return z;}
 function submissionPackage(raw){return workbookPackage(archiveBytes(raw));
 }
+export function validateEntrySubmissionBytes(bytes){if(!(bytes instanceof Uint8Array)||bytes.length<22||bytes.length>1048576)fail('invalid_input');return workbookPackage(bytes).bytes;}
 export function submissionBytes(raw){return submissionPackage(raw).bytes;}
 // A split is a single immutable ZIP of 2–20 ordinary XLSX copies. Never
 // accept it as an original. Enforce contiguous filenames, exact CRC and
 // global expansion bounds; no recursive archives or decompression here.
-export function preparedSubmissionBytes(raw,splitCount=null){
- if(splitCount===null)return submissionBytes(raw);
- if(!Number.isSafeInteger(splitCount)||splitCount<2||splitCount>20)fail('invalid_input');
- const z=zipPackage(archiveBytes(raw),true);if(z.entries.size!==splitCount)fail('invalid_input');let total=0;
- for(let i=1;i<=splitCount;i++){const part=z.entries.get('entry-'+i+'.xlsx');if(!part||part.size<22)fail('invalid_input');let crc=0xffffffff;for(const b of part.data)crc=(crc>>>8)^crcTable[(crc^b)&255];if(((crc^0xffffffff)>>>0)!==part.checksum)fail('invalid_input');const w=workbookPackage(part.data);if((total+=w.total)>33554432)fail('invalid_input');}
+export function validateEntryPreparedSubmissionBytes(bytes,splitCount=null){
+ if(splitCount===null)return validateEntrySubmissionBytes(bytes);
+ if(!(bytes instanceof Uint8Array)||bytes.length<22||bytes.length>1048576||!Number.isSafeInteger(splitCount)||splitCount<2||splitCount>20)fail('invalid_input');
+ const z=zipPackage(bytes,true);if(z.entries.size!==splitCount)fail('invalid_input');let total=0;
+ for(let i=1;i<=splitCount;i++){const part=z.entries.get('entry-'+i+'.xlsx');if(!part||part.size<22||crc32(part.data)!==part.checksum)fail('invalid_input');const w=workbookPackage(part.data);if((total+=w.total)>33554432)fail('invalid_input');}
  return z.bytes;
 }
+export function preparedSubmissionBytes(raw,splitCount=null){return validateEntryPreparedSubmissionBytes(archiveBytes(raw),splitCount);}
 
 // Preserve PDF bytes; never render/execute active content in the Worker or
 // embed it in a page. Signature/EOF checks are not a malware scan.
+export function validateEntryGuidanceEdges(size,head,tail){
+ const dec=new TextDecoder();if(!Number.isSafeInteger(size)||size<14||size>2097152||!(head instanceof Uint8Array)||head.length!==Math.min(size,16)||!(tail instanceof Uint8Array)||tail.length!==Math.min(size,1024)||!/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(dec.decode(head))||! /%%EOF[\x00\t\n\f\r ]*$/.test(dec.decode(tail)))fail('invalid_input');return true;
+}
+export function validateEntryGuidanceBytes(bytes){if(!(bytes instanceof Uint8Array))fail('invalid_input');validateEntryGuidanceEdges(bytes.length,bytes.subarray(0,16),bytes.subarray(Math.max(0,bytes.length-1024)));return bytes;}
 export function guidanceBytes(raw){
- if(typeof raw!=='string'||raw.length>2796204||!raw.length||raw.length%4)fail('invalid_input');let bytes=decodeCanonical(raw);
- const dec=new TextDecoder();if(bytes.length<14||bytes.length>2097152||!/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/.test(dec.decode(bytes.subarray(0,16)))||! /%%EOF[\x00\t\n\f\r ]*$/.test(dec.decode(bytes.subarray(Math.max(0,bytes.length-1024)))))fail('invalid_input');return bytes;
+ if(typeof raw!=='string'||raw.length>2796204||!raw.length||raw.length%4)fail('invalid_input');return validateEntryGuidanceBytes(decodeCanonical(raw));
 }
 
 // Worker-side independent, bounded OOXML anchor validation. No DOM, network,
@@ -61,11 +67,10 @@ const spreadsheetNs='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const relationshipNs='http://schemas.openxmlformats.org/package/2006/relationships';
 const officeRel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const layoutFail=()=>{throw Object.assign(Error('invalid_input'),{code:'invalid_input',detail:'ENTRY_REGISTRATION_LAYOUT'});};
-const crcTable=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0xedb88320^(i>>>1):i>>>1;return i>>>0;});
 async function readXml(entries,name,budget){
  const entry=entries.get(name);if(!entry||entry.size>2*1024*1024||(budget.left-=entry.size)<0)layoutFail();let data=entry.data;
  if(entry.method===8){const r=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();let off=0;data=new Uint8Array(entry.size);try{for(;;){const part=await r.read();if(part.done)break;if(off+part.value.length>data.length){await r.cancel();layoutFail();}data.set(part.value,off);off+=part.value.length;}if(off!==data.length)layoutFail();}finally{r.releaseLock();}}
- let crc=0xffffffff;for(const b of data)crc=(crc>>>8)^crcTable[(crc^b)&255];if(data.length!==entry.size||((crc^0xffffffff)>>>0)!==entry.checksum)layoutFail();return new TextDecoder('utf-8',{fatal:true}).decode(data);
+ if(data.length!==entry.size||crc32(data)!==entry.checksum)layoutFail();return new TextDecoder('utf-8',{fatal:true}).decode(data);
 }
 function xmlDecode(s){return s.replace(/&([^;]+);|&/g,(m,k)=>{const named={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};if(Object.hasOwn(named,k))return named[k];if(!/^#(?:\d+|x[\da-fA-F]+)$/.test(k??''))layoutFail();const v=k[1]==='x'?parseInt(k.slice(2),16):Number(k.slice(1));if(!v||v>0x10ffff||v>=0xd800&&v<=0xdfff)layoutFail();return String.fromCodePoint(v);});}
 function scanXml(xml,root,ns,visit){
@@ -92,9 +97,10 @@ async function readRoleStrings(entries,budget){
   if(event==='end'&&tag==='si'){const role=roleLabel(value);if(role)roles.set(index,role);value=null;}
  });return roles;
 }
-export async function validateRegistrationWorkbook(raw,layout){
+export async function validateRegistrationWorkbook(raw,layout){return validateRegistrationWorkbookBytes(archiveBytes(raw),layout);}
+export async function validateRegistrationWorkbookBytes(bytes,layout){
  try{
-  const {entries}=submissionPackage(raw),budget={left:4*1024*1024},sheets=new Map(),rels=new Map(),targets=new Map();
+  const {entries}=workbookPackage(bytes),budget={left:4*1024*1024},sheets=new Map(),rels=new Map(),targets=new Map();
   for(const m of [...layout.rows,...layout.common]){if(!targets.has(m.sheet))targets.set(m.sheet,new Map());const cells=targets.get(m.sheet),a=coordinate(m.cell);for(let i=0;i<(m.capacity??1);i++){const ref=a.letters+(a.row+i*(m.step??1));if(cells.has(ref))layoutFail();cells.set(ref,{...coordinate(ref),mapping:m});}}
   scanXml(await readXml(entries,'xl/workbook.xml',budget),'workbook',spreadsheetNs,(event,name,a,stack)=>{if(event==='start'&&name==='sheet'){if(stack.join('/')!=='workbook/sheets/sheet'||!a.name||!a['r:id']||sheets.has(a.name)||sheets.size>=100)layoutFail();sheets.set(a.name,{id:a['r:id'],visible:!a.state||a.state==='visible'});}});
   scanXml(await readXml(entries,'xl/_rels/workbook.xml.rels',budget),'Relationships',relationshipNs,(event,name,a,stack)=>{if(event==='start'&&name==='Relationship'){if(stack.length!==2||!a.Id||rels.has(a.Id))layoutFail();rels.set(a.Id,a);}});
