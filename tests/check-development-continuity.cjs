@@ -54,3 +54,13 @@ if (listFile && fs.existsSync(listFile)) {
     'Implementation/workflow changes require same-PR docs/ACTIVE_TASK.md or docs/SESSION_HANDOFF.md update');
 }
 console.log('PASS: development continuity links, current state, and PR checkpoint rule');
+
+// #1286: effective priority references + pure fictional continuation cases.
+// The advisory helper cannot grant any provider or deployment permission.
+const autonomyPolicyHeading='2026/12/31 包括承認による自律開発（最優先 #1286）';
+assert.ok(policy.includes(autonomyPolicyHeading),'missing latest autonomy policy');
+for(const p of ['AGENTS.md','docs/ACTIVE_TASK.md','docs/SPEC_PRIORITY_POLICY.md','docs/DEPLOYMENT_AND_USER_ACTIONS.md','docs/NEW_CHAT_START_PROMPT.md','docs/CHATGPT_PROJECT_INSTRUCTIONS.md']){
+  assert.ok(file(p).includes('#1286')&&file(p).includes('DEVELOPMENT_CONTINUITY_POLICY.md#autonomy-20261231'),p+' must reference current autonomy policy');
+}
+assert.ok(exists('docs/AUTONOMY_GATE_INVENTORY_20261231.md'),'missing classified gate inventory');
+require('./check-development-autonomy.cjs');
