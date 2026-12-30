@@ -97,8 +97,8 @@ async function executeSmoke({scope,pins,gate,expires,proxy,proveBoundary,readSna
  };
  try{
   const result=await runTransfer({scope,pins,request,measureGroup,readFixed,checkBoundary:boundary,clock,fixtures,mode:'pdf-smoke'});
-  if(result.pdfSmokePassed!==true||result.full21CasePassed!==false||result.calls!==LIMITS.calls||observations!==LIMITS.calls||sent!==LIMITS.calls||result.snapshots!==reads||result.groups!==lastGroup||result.maxCpuMs>=8)fail('RESULT');
-  return {pdfSmokePassed:true,full21CasePassed:false,providerEvidence:true,requests:sent,telemetryQueries:logs,telemetryBytes:rawBytes,snapshots:reads,maxCpuMs:result.maxCpuMs,maxWallMs:Math.max(...result.evidence.map(x=>x.wallTimeMs)),retryAllowed:false};
+  if(result.pdfSmokePassed!==true||result.full21CasePassed!==false||result.calls!==LIMITS.calls||observations!==LIMITS.calls||sent!==LIMITS.calls||result.snapshots!==reads||result.groups!==lastGroup||result.maxCpuMs>=8||!hex(result.businessWitnessSha256,64))fail('RESULT');
+  return {pdfSmokePassed:true,full21CasePassed:false,providerEvidence:true,businessWitnessSha256:result.businessWitnessSha256,requests:sent,telemetryQueries:logs,telemetryBytes:rawBytes,snapshots:reads,maxCpuMs:result.maxCpuMs,maxWallMs:Math.max(...result.evidence.map(x=>x.wallTimeMs)),retryAllowed:false};
  }catch(e){const code=/^T01_(?:TRANSFER|SMOKE)_[A-Z_]+_NO_RETRY$/.test(e?.message??'')?e.message:'T01_SMOKE_UNKNOWN_NO_RETRY';emit({phase:'SMOKE_STOP',code,dispatches:sent,snapshots:reads,groups:lastGroup,observed:observations,telemetryQueries:logs,retryAllowed:false});throw e;}finally{stopped=true;}
 }
 module.exports={LIMITS,telemetryQuery,extract,expectedSmoke,executeSmoke};

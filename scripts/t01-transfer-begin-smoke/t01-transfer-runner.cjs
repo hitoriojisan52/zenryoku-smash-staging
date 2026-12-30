@@ -121,7 +121,7 @@ async function runTransfer({scope,pins,request,measureGroup,readFixed,checkBound
   if(mode==='pdf-smoke'){
    for(const item of base.actions.slice(0,2))await final(item);
    await boundary('finish');if(calls!==plannedCalls||evidence.length!==calls||traces.size!==calls||open.size)fail('COUNT');
-   return {mode,calls,groups,snapshots,maxCpuMs:Math.max(...evidence.map(x=>x.cpuTimeMs)),evidence,pdfSmokePassed:true,full21CasePassed:false,retryAllowed:false,realWorkerEvidence:false,requiresVerifiedAdapter:true};
+   return {mode,calls,groups,snapshots,businessWitnessSha256:sha(stable(last)),maxCpuMs:Math.max(...evidence.map(x=>x.cpuTimeMs)),evidence,pdfSmokePassed:true,full21CasePassed:false,retryAllowed:false,realWorkerEvidence:false,requiresVerifiedAdapter:true};
   }
   await login('member');
   let original,snap;

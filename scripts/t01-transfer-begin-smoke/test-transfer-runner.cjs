@@ -28,7 +28,7 @@ function fake(kind='pass',options={}){
  return {opts:{pins:pin,scope:sc,request,measureGroup,readFixed:async()=>structuredClone(rows),checkBoundary,fixtures:fx,clock:()=>now,mode:'pdf-smoke'},stats:()=>({n,commits,measured}),traces,advance:ms=>{now+=ms;}};
 }
 module.exports={fake,scope,pins,fx};
-if(require.main===module)(async()=>{let x=fake();const r=await runTransfer(x.opts);assert.equal(r.calls,82);assert.equal(r.evidence.length,82);assert.equal(r.full21CasePassed,false);assert.equal(x.stats().commits,1);
+if(require.main===module)(async()=>{let x=fake();const r=await runTransfer(x.opts);assert.equal(r.calls,82);assert.equal(r.evidence.length,82);assert.equal(r.full21CasePassed,false);assert.match(r.businessWitnessSha256,/^[a-f0-9]{64}$/);assert.equal(x.stats().commits,1);const repeat=fake(),r2=await runTransfer(repeat.opts);assert.equal(r2.businessWitnessSha256,r.businessWitnessSha256);
 for(const kind of ['cpu','unknown','ttl','missing','badAck','hash']){x=fake(kind);await assert.rejects(()=>runTransfer(x.opts),/NO_RETRY/);assert.equal(x.stats().commits,kind==='hash'?1:0,kind);}
 console.log('PASS: fixed PDF smoke 82 calls, strict canary/group/log receipts and full SHA; synthetic CPU/unknown/TTL/trace/ACK/hash failures stop no retry.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

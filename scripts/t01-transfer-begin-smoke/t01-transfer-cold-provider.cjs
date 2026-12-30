@@ -192,7 +192,7 @@ async function runProvider({c,artifact,root,runtime,fetcher,clock=Date.now,wait=
   const after=await quotaGate();verifyBudget(after,82);
   const deltas={d1Read:after.d1Read-startQuota.d1Read,d1Write:after.d1Write-startQuota.d1Write,worker:after.workerRequests-startQuota.workerRequests};
   const lagging=deltas.d1Read<reads||deltas.d1Write<writes||deltas.worker<82;
-  const final={...result,full21CasePassed:false,quotaEstimateOnly:true,quotaFinalized:false,quotaCheckpoint:lagging?'LAGGING_OR_UNPROVEN':'ACCOUNT_ESTIMATE_RESERVE_PASS',deltas,rowsReadRest:reads,rowsWrittenRest:writes,allObservationBytes:telemetryBytes};
+  const final={...result,retainedEvidenceSha256:hash(sorted(priorAuth)),full21CasePassed:false,quotaEstimateOnly:true,quotaFinalized:false,quotaCheckpoint:lagging?'LAGGING_OR_UNPROVEN':'ACCOUNT_ESTIMATE_RESERVE_PASS',deltas,rowsReadRest:reads,rowsWrittenRest:writes,allObservationBytes:telemetryBytes};
   emit({phase:'PDF_SMOKE_RESULT_NOT_FULL_21_CASE',workerId,databaseId,version,deployment,...final});
   return final;
  }finally{try{if(proxy)await proxy.dispose();}finally{fs.rmSync(dir,{recursive:true,force:true});}}

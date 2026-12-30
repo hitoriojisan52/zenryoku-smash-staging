@@ -13,3 +13,5 @@
 
 ## 固定成果物の照合（06:32 JST）
 #1282 709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589 のCI8/8合格、独立0。#1301 初版4f516cbe... CI3/3、[offline run 52843362055](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52843362055) offline163582354764/artifact18278577388/execute skipped。ZIP 8e22bb2145a1f4cf8b06db3633359885da4097f64f914b50fba3e4e15d247963、raw JSON dd872c8d937e516f24594a632d3b116d042cf45ef0229fc61e1e8cf665b57b9b、source b81dc1b857dcfee2d60c4f31bcd1e316d2af36552d06d75de5e2d6436a069aeb の3SHA一致。実CI bundleで旧4th保持と新PDF82架空合格、workerd82合格（実CPUなし）。新規固定コマンド・3YAML/JS一致、owner/初回/実行タイトル数/旧run+版+TTL/既存環境/排他/無料枠の全条件。候補経路の最終CI/独立確認後のみprovider-only main。未実行。
+
+- 06:34 JST：固定pin差分 CI3/3 success（52844316454 offline, 52844316392 spec, 52844316443 continuity）, raw/source再生成完全一致。全21の残りを旧実測の再送なしで進めるため、成功時だけ厳密照合済み業務snapshot SHAと既存保全証跡SHAを記録する追加差分。実操作、実アプリ本体、scope/CPU/無料枠/結果不明のゲートは変えない。次のsegment開始前に実snapshot再照合する。
