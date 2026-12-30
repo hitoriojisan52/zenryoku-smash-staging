@@ -56,6 +56,14 @@ function verifyVersion(v,id,expected,source){
  for(const e of expected){const x=v.bindings.find(b=>b.name===e.name);if(x?.type!==e.type||e.type==='d1'&&x.database_id!==e.database_id||e.type==='plain_text'&&x.text!==e.text)fail('BINDING');}
 }
 function verifyDeployment(x,version){if(!Array.isArray(x?.deployments)||x.deployments.length!==1||!uuid(x.deployments[0]?.id)||x.deployments[0].versions?.length!==1||x.deployments[0].versions[0].version_id!==version||x.deployments[0].versions[0].percentage!==100)fail('DEPLOYMENT');return x.deployments[0].id;}
+function verifyResumedDeployment(x,version,oldVersion,oldDeployment){
+ const arr=x?.deployments;
+ if(!Array.isArray(arr)||arr.length!==2||version===oldVersion||!uuid(oldDeployment))fail('RESUME_DEPLOYMENT_HISTORY');
+ const [current,previous]=arr;
+ const newId=verifyDeployment({deployments:[current]},version);
+ if(newId===oldDeployment||verifyDeployment({deployments:[previous]},oldVersion)!==oldDeployment)fail('RESUME_DEPLOYMENT_HISTORY');
+ return newId;
+}
 function telemetryQuery(from,to){if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||to<=from||to-from>900000)fail('TRACE_WINDOW');return {queryId:'t01-isolated-invocations',dry:true,view:'events',limit:40,timeframe:{from,to},parameters:{datasets:['cloudflare-workers'],filterCombination:'and',filters:[{key:'$metadata.service',operation:'eq',type:'string',value:NAME},{key:'$metadata.type',operation:'eq',type:'string',value:'cf-worker-event'}],limit:40}};}
 function extractTrace(x,trace,version){
  if(!/^[a-f0-9]{16}$/.test(trace)||x?.run?.accountId!==ACCOUNT||x.run.dry!==true||x.run.status!=='COMPLETED'||x.statistics?.abr_level!==undefined&&x.statistics.abr_level!==1||!Array.isArray(x.events?.events)||x.events.count!==x.events.events.length||x.events.events.length>34)fail('TELEMETRY_RESULT');
@@ -68,11 +76,16 @@ function extractTrace(x,trace,version){
  // No raw headers, token, IP, body or logs retained.
  return {scriptName:w.scriptName,scriptVersion:{id:w.scriptVersion.id},outcome:w.outcome,cpuTimeMs:w.cpuTimeMs,wallTimeMs:w.wallTimeMs,event:{request:{url:req.url,method:req.method,headers:{'x-zs-t01-trace':trace}},response:{status:res.status}}};
 }
-module.exports={CANDIDATE,REPO,REPO_ID,OWNER,ISSUE,ACCOUNT,NAME,DBNAME,ORIGIN,WORKFLOW,fixtureId,compileFixture,buildArtifact,authorize,permitText,verifyPermit,inventory,workerBody,verifyWorker,verifyDb,bindings,verifyVersion,verifyDeployment,telemetryQuery,extractTrace,maxBudget};
+module.exports={CANDIDATE,REPO,REPO_ID,OWNER,ISSUE,ACCOUNT,NAME,DBNAME,ORIGIN,WORKFLOW,fixtureId,compileFixture,buildArtifact,authorize,permitText,verifyPermit,inventory,workerBody,verifyWorker,verifyDb,bindings,verifyVersion,verifyDeployment,verifyResumedDeployment,telemetryQuery,extractTrace,maxBudget};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,wait=sleep,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},diagnosticPermit,recoveryPermit}){
+async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,wait=sleep,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},diagnosticPermit,recoveryPermit,resumeExisting}){
  const diagnosis=typeof diagnosticPermit==='function',recovery=typeof recoveryPermit==='function';
  if(diagnosis&&recovery)fail('SCOPE');
+ const existing=resumeExisting!==undefined;
+ // A separate audited execution route supplies exactly the historically ACKed
+ // resources. The original creation path cannot select these resources.
+ const old=existing?require('./t01-existing-inspect.cjs'):null;
+ if(existing&&(!recovery||diagnosis||sorted(resumeExisting)!==sorted({workerId:old.W,databaseId:old.DB,version:old.V,deployment:old.DEP,bundleDigest:old.BUNDLE})||artifact?.bundleDigest!==old.BUNDLE))fail('RESUME_SCOPE');
  const step=(name)=>{if(diagnosis||recovery)emit({phase:'DIAGNOSTIC_STEP',name});};
  step('FIXED_INPUT');
  if(!c||!sha(c.main)||!num(c.permit)||!num(c.runId)||!token(c.cf)||!token(c.gh)||typeof proveCurrent!=='function'||typeof quota!=='function'||typeof workerQuota!=='function'||typeof proxyFactory!=='function'||typeof runner?.runIsolated!=='function'||artifact?.revision!==CANDIDATE||artifact.bundleDigest!==hash(artifact.source??'')||zlib.gzipSync(artifact.source).length>=3*1024*1024)fail('SCOPE');
@@ -137,8 +150,13 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  step('DEDICATED_ABSENCE');
  const workerExists=workers.some(x=>x.name===NAME),dbExists=dbs.some(x=>x.name===DBNAME);
  if(diagnosis||recovery)emit({phase:'INVENTORY_CONTRACT',workerExists,dbExists,workerCount:workers.length,databaseCount:dbs.length});
- if(workers.length>=100||dbs.length>=10||workerExists||dbExists)fail('RESOURCE_EXISTS_OR_CAP');
- if(diagnosis||recovery)emit({phase:'DEDICATED_ABSENT',workerCount:workers.length,databaseCount:dbs.length});
+ if(existing){
+  if(!workerExists||!dbExists||workers.find(x=>x.name===NAME)?.id!==old.W||dbs.find(x=>x.name===DBNAME)?.uuid!==old.DB)fail('RESUME_RESOURCE');
+  emit({phase:'DEDICATED_EXISTING',workerId:old.W,databaseId:old.DB});
+ }else{
+  if(workers.length>=100||dbs.length>=10||workerExists||dbExists)fail('RESOURCE_EXISTS_OR_CAP');
+  if(diagnosis||recovery)emit({phase:'DEDICATED_ABSENT',workerCount:workers.length,databaseCount:dbs.length});
+ }
  step('TELEMETRY_DRY');const traceNow=clock(),noLogs=await data('/workers/observability/telemetry/query','POST',telemetryQuery(traceNow-60000,traceNow));
  if(noLogs?.run?.accountId!==ACCOUNT||noLogs.run.dry!==true||noLogs.run.status!=='COMPLETED'||noLogs.events?.count!==0||!Array.isArray(noLogs.events.events)||noLogs.events.events.length!==0)fail('TELEMETRY_PREFLIGHT');
  step('OWNER_RECHECK');await permitCheck();step('ZONE_ROUTE_PROOF');await routeProof();
@@ -146,22 +164,40 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  // transport also independently refuses every non-read endpoint.
  if(diagnosis){emit({phase:'PREFLIGHT_READ_ONLY_PASS',createAllowed:false,retryAllowed:false});return {readOnly:true,preflightPass:true};}
  const created=(x,key,known,started)=>{if(known.some(k=>k===x?.[key])||!Number.isFinite(Date.parse(x?.[key==='id'?'created_on':'created_at']))||Date.parse(x[key==='id'?'created_on':'created_at'])<started-30000||Date.parse(x[key==='id'?'created_on':'created_at'])>clock()+30000)fail('CREATE_ACK');};
- await fresh();phase='CREATE_WORKER';emit({phase,attempt:1});
- let start=clock();const wk=await data('/workers/workers','POST',workerBody);workerId=wk?.id;created(wk,'id',workers.map(x=>x.id),start);verifyWorker(wk,workerId,false);
- emit({phase:'WORKER_ACK',workerId});
- const workerUrl='/workers/workers/'+workerId,versionUrl=workerUrl+'/versions',deployUrl='/workers/scripts/'+NAME+'/deployments';
- const wr=await data(workerUrl);verifyWorker(wr,workerId,false);if(wr.created_on!==wk.created_on)fail('WORKER_READBACK');
- await fresh();phase='CREATE_D1';emit({phase,attempt:1});
- start=clock();const db=await data('/d1/database','POST',{name:DBNAME});databaseId=db?.uuid;created(db,'uuid',dbs.map(x=>x.uuid),start);verifyDb(db,databaseId);
- emit({phase:'D1_ACK',databaseId});
- const dbUrl='/d1/database/'+databaseId;const dr=await data(dbUrl);verifyDb(dr,databaseId);if(dr.created_at!==db.created_at||!Number.isSafeInteger(dr.file_size)||dr.file_size<0||dr.file_size>65536)fail('DB_READBACK');
+ let workerUrl,versionUrl,deployUrl,dbUrl;
+ if(existing){
+  workerId=old.W;databaseId=old.DB;
+  workerUrl='/workers/workers/'+workerId;versionUrl=workerUrl+'/versions';deployUrl='/workers/scripts/'+NAME+'/deployments';dbUrl='/d1/database/'+databaseId;
+  await fresh();verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);
+  if(old.version(await data(versionUrl+'/'+old.V+'?include=modules','GET',undefined,8*1024*1024),clock())!==true||verifyDeployment(await data(deployUrl),old.V)!==old.DEP)fail('RESUME_VERSION');
+  const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');
+  if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');
+  emit({phase:'OLD_VERSION_REPROVEN',workerId,databaseId,version:old.V,deployment:old.DEP,bundleDigest:old.BUNDLE});
+ }else{
+  await fresh();phase='CREATE_WORKER';emit({phase,attempt:1});
+  let start=clock();const wk=await data('/workers/workers','POST',workerBody);workerId=wk?.id;created(wk,'id',workers.map(x=>x.id),start);verifyWorker(wk,workerId,false);
+  emit({phase:'WORKER_ACK',workerId});
+  workerUrl='/workers/workers/'+workerId;versionUrl=workerUrl+'/versions';deployUrl='/workers/scripts/'+NAME+'/deployments';
+  const wr=await data(workerUrl);verifyWorker(wr,workerId,false);if(wr.created_on!==wk.created_on)fail('WORKER_READBACK');
+  await fresh();phase='CREATE_D1';emit({phase,attempt:1});
+  start=clock();const db=await data('/d1/database','POST',{name:DBNAME});databaseId=db?.uuid;created(db,'uuid',dbs.map(x=>x.uuid),start);verifyDb(db,databaseId);
+  emit({phase:'D1_ACK',databaseId});
+  dbUrl='/d1/database/'+databaseId;const dr=await data(dbUrl);verifyDb(dr,databaseId);if(dr.created_at!==db.created_at||!Number.isSafeInteger(dr.file_size)||dr.file_size<0||dr.file_size>65536)fail('DB_READBACK');
+ }
  const query=async(plan,write=false)=>{
-  if(!Array.isArray(plan)||!plan.length||plan.length>300||!write&&plan.some(x=>!/^SELECT /.test(x.sql))||write&&sorted(plan)!==sorted(local.batch))fail('SQL_SCOPE');
+  if(!Array.isArray(plan)||!plan.length||plan.length>300||!write&&plan.some(x=>!/^SELECT /.test(x.sql))||write&&(existing||sorted(plan)!==sorted(local.batch)))fail('SQL_SCOPE');
   const r=await data(dbUrl+'/query','POST',{batch:plan});
   if(!Array.isArray(r)||r.length!==plan.length)fail('SQL_ACK_NO_RETRY');
   for(const x of r){if(x?.success!==true||!Array.isArray(x.results)||!Number.isSafeInteger(x.meta?.rows_read)||x.meta.rows_read<0||!Number.isSafeInteger(x.meta?.rows_written)||x.meta.rows_written<0||!write&&x.meta.rows_written!==0)fail('SQL_ACK_NO_RETRY');reads+=x.meta.rows_read;writes+=x.meta.rows_written;}
   if(reads>maxBudget.reads||writes>maxBudget.writes)fail('D1_BUDGET');return r.map(x=>x.results);
  };
+ if(existing){
+  await fresh();observed=await quotaGate();
+  const [rows]=await query(old.plan);
+  if(!Array.isArray(rows)||rows.length!==1||Object.keys(rows[0]).length!==20||rows[0].marker_match!==1||Array.from({length:19},(_,i)=>rows[0]['n'+i]).some(x=>x!==0))fail('RESUME_NOT_PRISTINE');
+  const post=await query([q(inventorySql),state,marker]);if(hash(sorted(post[0]))!==local.inventoryDigest||sorted(post[1])!==sorted([local.state])||sorted(post[2])!==sorted([{fixture_id:fixtureId,revision:CANDIDATE}]))fail('RESUME_POSTIMAGE');
+  emit({phase:'EXISTING_PRISTINE',workerId,databaseId,rowsRead:reads,rowsWritten:writes});
+ }else{
  if((await query([q(inventorySql)]))[0].length)fail('NOT_EMPTY');
  // Probe transaction rollback on NEW disposable D1, exact guard failure only.
  await fresh();phase='ROLLBACK_PROBE';emit({phase,attempt:1});
@@ -172,18 +208,23 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  const ack=await query(local.batch,true);if(ack[0]?.[0]?.authorized!==1)fail('INIT_ACK');
  const post=await query([q(inventorySql),state,marker]);if(hash(sorted(post[0]))!==local.inventoryDigest||sorted(post[1])!==sorted([local.state])||sorted(post[2])!==sorted([{fixture_id:fixtureId,revision:CANDIDATE}]))fail('INIT_POSTIMAGE');
  emit({phase:'INIT_VERIFIED',databaseId,rowsRead:reads,rowsWritten:writes});
- await fresh();verifyWorker(await data(workerUrl),workerId,false);await routeProof();
- const vs=await cf(versionUrl+'?page=1&per_page=100');if(!Array.isArray(vs.result)||vs.result.length||vs.result_info?.total_count!==0)fail('VERSION_EXISTS');
+ }
+ await fresh();verifyWorker(await data(workerUrl),workerId,existing);await routeProof();
+ const vs=await cf(versionUrl+'?page=1&per_page=100');
+ if(existing){
+  if(!Array.isArray(vs.result)||vs.result.length!==1||vs.result_info?.total_count!==1||vs.result[0]?.id!==old.V||verifyDeployment(await data(deployUrl),old.V)!==old.DEP)fail('RESUME_VERSION_INVENTORY');
+  await permitCheck();observed=await quotaGate();
+ }else if(!Array.isArray(vs.result)||vs.result.length||vs.result_info?.total_count!==0)fail('VERSION_EXISTS');
  const secrets=Object.fromEntries(['T01_GATE','T01_AUTH','T01_AUDIT'].map(k=>[k,crypto.randomBytes(32).toString('hex')]));
  expires=clock()+890000;const bind=bindings(databaseId,secrets,expires),body={main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':TAG,'workers/message':'T01 fictional capacity validation '+CANDIDATE},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(artifact.source).toString('base64')}],bindings:bind};
  phase='VERSION_UPLOAD';emit({phase,attempt:1,bundleDigest:artifact.bundleDigest,workerId,databaseId});
- const v=await data(versionUrl+'?deploy=true','POST',body,8*1024*1024);version=v?.id;if(!uuid(version))fail('VERSION_ACK');
+ const v=await data(versionUrl+'?deploy=true','POST',body,8*1024*1024);version=v?.id;if(!uuid(version)||existing&&version===old.V)fail('VERSION_ACK');
  emit({phase:'VERSION_ACK',version});
  verifyVersion(await data(versionUrl+'/'+version+'?include=modules','GET',undefined,8*1024*1024),version,bind,artifact.source);
- deployment=verifyDeployment(await data(deployUrl),version);verifyWorker(await data(workerUrl),workerId,true);
+ const deploymentResponse=await data(deployUrl);deployment=existing?verifyResumedDeployment(deploymentResponse,version,old.V,old.DEP):verifyDeployment(deploymentResponse,version);verifyWorker(await data(workerUrl),workerId,true);
  emit({phase:'READY_PRIVATE',workerId,databaseId,version,deployment});
  const pins={origin:ORIGIN,worker:NAME,revision:CANDIDATE,database:databaseId,deployment,version};
- let surfaceAt=0,quotaAt=0;const surface=async()=>{await checkedMain();if(clock()>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');await routeProof();if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');if(verifyDeployment(await data(deployUrl),version)!==deployment)fail('DEPLOYMENT_MOVED');surfaceAt=clock();};
+ let surfaceAt=0,quotaAt=0;const surface=async()=>{await checkedMain();if(clock()>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');await routeProof();if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');const active=await data(deployUrl);if((existing?verifyResumedDeployment(active,version,old.V,old.DEP):verifyDeployment(active,version))!==deployment)fail('DEPLOYMENT_MOVED');surfaceAt=clock();};
  const budget=async()=>{observed=await quotaGate();quotaAt=clock();};
  const proveTarget=async p=>{if(sorted(p)!==sorted(pins))fail('PIN');await surface();await budget();return {account:ACCOUNT,worker:NAME,database:DBNAME,databaseId,revision:CANDIDATE,version,deployment,workersDev:false,previewUrls:false,routes:0,crons:0,outboundBindings:0,exclusive:true,quota:true,sampled:false,firstUse:true};};
  const readFixed=async(plan,scope)=>{
