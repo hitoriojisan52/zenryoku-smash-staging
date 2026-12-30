@@ -1,0 +1,112 @@
+name: T01 transfer cold PDF smoke
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-TRANSFER-COLD-SMOKE-V1 main={0} candidate=6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65 stopped-run=52832232875 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=456caadf-5d98-4fa8-a427-59e9b9be4e37 delegate=dot free-plan=confirmed', github.sha) && format('T01 transfer cold PDF smoke {0}', github.event.comment.id) || 'T01 transfer cold PDF smoke ignored / offline CI' }}"
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/t01-transfer-cold-smoke.yml'
+      - 'scripts/t01-transfer-cold-smoke/**'
+      - 'docs/Q29-T01-ISOLATED-PROVIDER.md'
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+jobs:
+  offline:
+    if: >-
+      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-TRANSFER-COLD-SMOKE-V1 main={0} candidate=6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65 stopped-run=52832232875 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=456caadf-5d98-4fa8-a427-59e9b9be4e37 delegate=dot free-plan=confirmed', github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e8e419abfb54be42266e30ce125ed74f5e2da5ee'
+          path: previous-candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '76118c2a9cff408437cfa30baf576fcc5221c991'
+          path: retained-candidate
+          persist-credentials: false
+      - name: Fixed offline runner mock
+        run: |
+          node scripts/t01-transfer-cold-smoke/test-transfer-runner.cjs
+          node scripts/t01-transfer-cold-smoke/test-transfer-provider-adapter.cjs
+          node scripts/t01-transfer-cold-smoke/test-cold-gate.cjs
+      - name: Install pinned free local build toolchain (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Rebuild exact old source locally
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-provider/t01-transfer-provider-first-use.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="3ce2ff9a30c4790827164151bca45a9c9e517b587ab941a5189edea650fa54cb")throw Error("OLD_BUNDLE");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"})}).catch(e=>{console.error(e.message);process.exitCode=1})' "$GITHUB_WORKSPACE/previous-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/old-bundle.mjs"
+      - name: Rebuild exact retained second and third source locally
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-history/t01-transfer-history-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="952e22fb5ee67220b00348cb01acf362336a70d156d77c42cdda2ccd800125bc")throw Error("RETAINED_BUNDLE");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"})}).catch(e=>{console.error(e.message);process.exitCode=1})' "$GITHUB_WORKSPACE/retained-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/retained-bundle.mjs"
+      - name: Build exact fixture and Worker bundle
+        id: artifact
+        run: node scripts/t01-transfer-cold-smoke/entry.cjs build "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/t01-artifact.json"
+      - name: Exact history 3-to-4 version-only offline test
+        run: node scripts/t01-transfer-cold-smoke/test-cold-provider.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/old-bundle.mjs" "$RUNNER_TEMP/retained-bundle.mjs" "$RUNNER_TEMP/t01-artifact.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t01-isolated-candidate
+          path: ${{ runner.temp }}/t01-artifact.json
+          if-no-files-found: error
+          retention-days: 1
+  execute:
+    needs: offline
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-TRANSFER-COLD-SMOKE-V1 main={0} candidate=6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65 stopped-run=52832232875 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=456caadf-5d98-4fa8-a427-59e9b9be4e37 delegate=dot free-plan=confirmed', github.sha)
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local transport (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: t01-isolated-candidate
+          path: ${{ runner.temp }}/zs-t01-artifact
+      - name: Fixed target version proof then one isolated application test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_ANALYTICS_TOKEN: ${{ secrets.ZS_ISOLATED_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          T01_ARTIFACT_DIGEST: ${{ needs.offline.outputs.digest }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/t01-transfer-cold-smoke/entry.cjs execute "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/zs-t01-artifact/t01-artifact.json"
+

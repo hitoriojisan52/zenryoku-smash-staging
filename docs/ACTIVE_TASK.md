@@ -73,5 +73,5 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 - MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧） — #899 #900。
 
 
-- Q29 T01 #731：本体 Draft #1282 最新候補 `7d8728de06fd94120f110b03296577b863d5a4da`、未統合。#1295 実環境で版・認証合格、CPU14ms（基準<8ms）により業務未試験。巨大JSON二重解析の原因調査および厳密native Base64・認証軽量化・公開認証生成互換の最小是正、独立再評価P0/P1/P2=0。前版CI7/8の生成アンカー指摘是正済み。新候補CIは固定8本を照合、隔離専用の新世代実測は旧架空認証2行保全、旧fixture revision・新source revision・実稼働版を完全分離。専用workerd実測21件がCPU<8ms合格するまではアプリmain統合/共有検証配備はしない。実データ/LINE/本番変更なし。次工程：#731 [隔離詳細](Q29-T01-ISOLATED-PROVIDER.md) 所定条件付の固定単回実測。
+- Q29 T01 #731：本体 Draft #1282 固定 `6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65`、CI8/8・独立P0/P1/P2=0、未統合。#1299 run52832232875 既存旧2履歴・65表・無料枠合格、新隔離版456caadf...稼働、初回認証HTTP200/CPU15ms・wall231msで厳格8ms未満に未達、安全停止（業務操作なし、旧3許可再送禁止）。新候補は起動時の処理分割と既存認証条件維持、CI由来の実bundleで全414架空呼出・21状態・SHA/競合/普通認証16件照合合格。provider-only Draft #1300 offline build run52836435994・artifact18275932067、bundle SHA `abc783b31aa72c5a62d5aed9dceef4e7f806e0dfc64e845fb514be7fc7005858`、固定。旧3版全履歴・旧認証2行保全・TTL/telemetry/無料枠/単回新許可・独立評価・最終CI合格時のみ、新限定隔離実測。アプリmain・共有検証・本番/実DB/LINE変更は全21実測CPU<8ms・wall<=15s・整合性・無料枠合格まで禁止。詳細 [隔離証跡](Q29-T01-ISOLATED-PROVIDER.md)。
 
