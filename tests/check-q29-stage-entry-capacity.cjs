@@ -90,6 +90,25 @@ function fixture(){
  invoked=0;let readbackCalls=0,finished=0,reconciled=0;
  const raceUnknown=await load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a);if(a.body.operationId?.endsWith('concurrent-b')){r.status=503;r.trace.event.response.status=503;r.code='result_unknown';}return r;},verifyIsolation,finish:async()=>{finished++;return finish();},readback:async()=>{readbackCalls++;return true;},raceReadback:async()=>{reconciled++;throw Error('must not run automatically');},fixtures:f});
  assert.equal(raceUnknown.classification,'RACE_UNKNOWN_RESPONSE_STOP');assert.equal(raceUnknown.retryAllowed,false);assert.equal(invoked,21);assert.equal(finished,0);assert.equal(reconciled,0);
+ // Explicit ordering: 503 first then delayed 200, and 200 first then
+ // delayed 503. No per-request race readback or aggregate reconciliation.
+ for(const unknownFirst of [true,false]){
+  invoked=0;let raceReads=0,afterUnknownReads=0,unknownSeen=false,aggregateReads=0,finishCalls=0;
+  let unblock;const wait=new Promise(r=>unblock=r);
+  const stopped=await load.runPeak({scope,pins,splitProof,invoke:async a=>{
+   const r=await invoke(a),isA=a.body.operationId?.endsWith('concurrent-a'),isB=a.body.operationId?.endsWith('concurrent-b');
+   if(isA&&unknownFirst||isB&&!unknownFirst)await wait;
+   if(isB){r.status=503;r.trace.event.response.status=503;r.code='result_unknown';unknownSeen=true;}
+   if(isB&&unknownFirst||isA&&!unknownFirst)unblock();
+   return r;
+  },verifyIsolation,finish:async()=>{finishCalls++;return finish();},readback:async a=>{if(a.body.operationId?.includes('concurrent-')){raceReads++;if(unknownSeen)afterUnknownReads++;}return true;},raceReadback:async()=>{aggregateReads++;throw Error('must not reconcile');},fixtures:f});
+  assert.equal(stopped.classification,'RACE_UNKNOWN_RESPONSE_STOP');assert.equal(stopped.retryAllowed,false);assert.deepEqual(stopped.statuses,[200,503]);assert.equal(invoked,21);assert.equal(raceReads,0);assert.equal(afterUnknownReads,0);assert.equal(aggregateReads,0);assert.equal(finishCalls,0);
+ }
+ // Two known responses permit exactly one post-pair proof; no per-request
+ // readbacks, even when the first response arrives before its peer.
+ invoked=0;let settled=0,raceReads=0,aggregateReads=0;let releaseKnown;const knownWait=new Promise(r=>releaseKnown=r);
+ const known=await load.runPeak({scope,pins,splitProof,invoke:async a=>{const r=await invoke(a),isA=a.body.operationId?.endsWith('concurrent-a'),isB=a.body.operationId?.endsWith('concurrent-b');if(isB)await knownWait;if(isA||isB)settled++;if(isA)releaseKnown();return r;},verifyIsolation,finish,readback:async a=>{if(a.body.operationId?.includes('concurrent-'))raceReads++;return true;},raceReadback:async x=>{aggregateReads++;assert.equal(settled,2);return raceReadback(x);},fixtures:f});
+ assert.equal(known.cases,21);assert.equal(raceReads,0);assert.equal(aggregateReads,1);
  const raceId=scope.fixtureId+'-race',operations=[scope.fixtureId+'-concurrent-a',scope.fixtureId+'-concurrent-b'],statuses=[200,503],rp=await raceReadback({fixtureId:raceId,operations,statuses});
  assert.equal(load.classifyRace({fixtureId:raceId,operations,statuses,proof:rp}).classification,'RACE_SINGLE_COMMIT_UNKNOWN_RESPONSE_NO_RETRY');
  assert.equal(load.classifyRace({fixtureId:raceId,operations,statuses,proof:{...rp,receiptCount:2}}).classification,'RACE_UNRESOLVED_STOP');

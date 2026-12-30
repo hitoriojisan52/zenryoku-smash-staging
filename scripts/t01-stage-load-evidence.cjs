@@ -131,9 +131,15 @@ async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,read
   if(trace.cpuTimeMs>=10||trace.wallTimeMs>15000||seen.has(canonicalRay(trace.ray)))fail('RESOURCE_OR_TRACE_STOP_NO_RETRY');
   const name=race?(x.status===200?'concurrent-winner':'concurrent-loser'):a.name,expected=CASES.find(c=>c[0]===name);
   if(!expected||x.status!==expected[2]&&!(race&&x.status===503&&x.code==='result_unknown'))fail('CASE_STOP_NO_RETRY');
-  // An ambiguous concurrency response is not classified as a known refusal,
-  // never looked up or retried automatically. No further writes are allowed.
-  if(race&&x.status===503){seen.add(canonicalRay(trace.ray));return {...trace,name,role,knownResult:false,code:x.code};}
+  // Racing requests are dispatched together; neither response may trigger
+  // a readback before BOTH settle. A late 200 must not cause an automatic
+  // read after its peer already returned 503 or any unknown result.
+  if(race){
+   if(x.status===200&&x.data.operationId!==a.body.operationId)fail('RECEIPT');
+   if(x.status===409&&x.code!=='conflict')fail('REFUSAL');
+   seen.add(canonicalRay(trace.ray));
+   return {...trace,name,role,knownResult:x.status!==503,...(x.status!==200?{code:x.code}:{})};
+  }
   const evidence={...trace,name,role,knownResult:true};
   if(x.status===200&&readRoute(a.route)){
    if(typeof x.data.fileBase64!=='string')fail('READBACK');
@@ -148,12 +154,16 @@ async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,read
  const competing=await Promise.allSettled(p.concurrent.map(a=>execute(a,{race:true})));
  if(competing.some(r=>r.status!=='fulfilled'))fail('CONCURRENT_UNKNOWN_NO_RETRY');
  const results=competing.map(r=>r.value),statuses=results.map(x=>x.status),operations=p.concurrent.map(a=>a.body.operationId),raceId=p.fixtureId+'-race';
- if(statuses.includes(503))return {classification:'RACE_UNKNOWN_RESPONSE_STOP',realWorkerEvidence:false,retryAllowed:false,requiresSeparateReadOnlyInspection:true};
+ if(statuses.includes(503))return {classification:'RACE_UNKNOWN_RESPONSE_STOP',realWorkerEvidence:false,retryAllowed:false,requiresSeparateReadOnlyInspection:true,fixtureId:raceId,operations,statuses};
  if(statuses.filter(x=>x===200).length!==1||statuses.filter(x=>x===409).length!==1)fail('CONCURRENT_STOP_NO_RETRY');
- // After both requests settle, prove exactly one version/receipt/archive.
+ // Exactly one read-only proof, only after both known responses settle.
+ // Its exact single-commit/receipt/archive witness replaces per-request
+ // readbacks; no additional race reads are dispatched.
  const raceProof=await raceReadback({fixtureId:raceId,operations,statuses});
  if(classifyRace({fixtureId:raceId,operations,statuses,proof:raceProof}).classification!=='RACE_SINGLE_COMMIT_CONFIRMED')fail('CONCURRENT_WITNESS');
- cases.push(...results);
+ const raceEvidence=results.map(x=>({...x,...(x.status===200?{receiptMatched:true}:{noMutation:true})}));
+ const raceRays=new Set();for(const x of raceEvidence)validateCase(x,pins,hashes,raceRays);
+ cases.push(...raceEvidence);
  const end=await finish(pins,p.fixtureId);
  if(end?.verified!==true||end.origin!==ORIGIN||end.version!==pins.version||end.deployment!==pins.deployment||end.noOutboundLine!==true||end.preservation!==true||end.quota!==true||end.sampled!==false)fail('POSTCHECK');
  return verifyPeakEvidence({...pins,provider:'cloudflare-real-time-invocation',sampled:false,noLine:true,noProduction:true,noRealPersonalData:true,preservation:true,quotaBefore:true,quotaAfter:true,concurrentDistinctOps:true,concurrentSameVersion:true,raceSingleCommit:true,cases},pins,fixtures);
