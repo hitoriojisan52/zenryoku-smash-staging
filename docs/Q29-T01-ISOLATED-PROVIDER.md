@@ -11,3 +11,10 @@
 - 固定#1282 5ba04a46 CI7/7、固定#1283 645b0b20 CI3/3。独立評価P0=0/P1=0/P2=2。実BFF 21件・改ざん拒否・canary欠測停止・Provider mock合格。実環境未操作。
 - P2(1): Custom Domains空とZone HTTP Worker Routesは別々の公開経路。既存stage-standard-retained-gen93の完全zone list・route list照合を再利用し、検証account限定の完全inventoryと全Zoneの対象nameなしを作成前・初回配備前・稼働surfaceで必須化。未取得、権限なし、範囲/総件数不明、対象route存在は停止。Legacy workers.dev/previewの独立GETも追加。権限拡大なし。作成前route存在・権限拒否・ページ不完全は変更0、作成後route出現は初回配備0、架空試験合格。
 - P2(2): 同一stage排他groupは既存経路と同様に queue:max を追加し pending先行処理を置換しない。YAML固定テスト追加。通常アプリmain統合/共有stage配備/本番/LINE/課金なし。
+
+## 23:27 JST 単回実行の安全停止と読み取り専用原因診断
+- [run 52769333064](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52769333064)：固定 main a94617c39bcf8119a43ae9c93cbe6441f87d485a、本人permit 8223742703、初回。offline合格、executeは `T01_PROVIDER_STOP_RECONCILE_NO_RETRY` のみ。QUOTA/CREATE_WORKER等開始記録なし。実リソース存在の照合未実施、原因確定不能、同SHA/permit再利用禁止。
+- PO 23:27 JST 承認：限定原因診断実装・CI・独立評価1回・合格時診断経路のみmain登録・本人条件付き単回読取。元の本体は未統合。既存安全ゲートを変更しない。D1 quota helperの固定例外等を旧catchが汎用化する欠陥を是正する診断。CLI module importも無資格情報の別stepで確認。
+- 新 `t01-provider-diagnose-once.yml` / `t01-provider-diagnose-once.cjs` は元の固定候補・fixture・pre-create検査を再利用し、別固定main、別新規本人permit（30分、未編集、旧run fail証明）、別 workflow 初回、既存 stage 排他・Environment。正常でも作成前に終了し、別allowlist transportがSQL/Worker/DB作成/配備/更新/削除・外部proxyを拒否。Cloudflare は account集計2固定GraphQL読取、Free/usage、専用名inventory、対象限定dry telemetry、同account Zoneのroute metadataのみ。raw応答/秘密/個人情報/他資源情報を出力せず、固定phase/分類・合否・集計数だけ保存。認証拒否やレート制限は追加読取せず停止。実行経路の停止ゲート、既存アプリ、プロダクション、LINE、資格情報、課金変更なし。
+- 診断PASSは事前条件の観測結果のみ、実CPU・容量21ケース合格を意味せず、作成の許可にもならない。実測再実行は改めて復旧案と承認が必要。診断結果不明時再送なし。
+- 独立評価中のP2：dry telemetryの開始・終了時刻を別々に取得すると、1ms進行時に新規read-only transportの60秒完全一致が拒否される。不変の単一時刻で60秒窓を作成。進行時計でもPASSを確認する架空回帰を追加。元のdry/target/cap/非再送条件は維持。

@@ -1,0 +1,101 @@
+'use strict';
+// One separately authorized READ-ONLY reconciliation of failed run 52769333064.
+// Reuse the original exact pre-create checks; never call the private Worker,
+// SQL, create, update, deployment or cleanup endpoints, even on a logic error.
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),crypto=require('node:crypto');
+const p=require('./t01-provider-execution.cjs');
+const WORKFLOW='.github/workflows/t01-provider-diagnose-once.yml',OLD_SHA='a94617c39bcf8119a43ae9c93cbe6441f87d485a',OLD_RUN=52769333064,OLD_PERMIT=8223742703;
+const fail=code=>{throw Error('T01_DIAG_'+code)};
+const sha=x=>typeof x==='string'&&/^[0-9a-f]{40}$/.test(x),num=x=>typeof x==='string'&&/^[1-9][0-9]{0,14}$/.test(x),token=x=>typeof x==='string'&&/^\S{20,500}$/.test(x);
+const permitText=main=>'Q29-T01-READONLY-DIAG-V1 main='+main+' candidate='+p.CANDIDATE+' previous-run='+OLD_RUN+' target='+p.NAME;
+function authorize(e,event){
+ const i=event?.inputs??{};
+ if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!==p.REPO||e.GITHUB_REPOSITORY_ID!==String(p.REPO_ID)||e.GITHUB_ACTOR_ID!==String(p.OWNER)||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_RUN_ATTEMPT!=='1'||e.GITHUB_JOB!=='diagnose'||e.GITHUB_WORKFLOW_REF!==p.REPO+'/'+WORKFLOW+'@refs/heads/main'||e.GITHUB_WORKFLOW_SHA!==e.GITHUB_SHA||event?.sender?.id!==p.OWNER||event?.repository?.id!==p.REPO_ID||event?.repository?.full_name!==p.REPO||!['main','refs/heads/main'].includes(event?.ref)||Object.keys(i).sort().join()!=='expected_sha,permit_record'||!sha(i.expected_sha)||i.expected_sha===OLD_SHA||i.expected_sha!==e.GITHUB_SHA||!num(i.permit_record)||Number(i.permit_record)===OLD_PERMIT||!num(e.GITHUB_RUN_ID)||Number(e.GITHUB_RUN_ID)===OLD_RUN||e.ZS_ISOLATED_ACCOUNT_ID!==p.ACCOUNT||!token(e.ZS_ISOLATED_PROVISION_TOKEN)||!token(e.GH_TOKEN))fail('OWNER_SCOPE');
+ return {main:i.expected_sha,permit:i.permit_record,runId:e.GITHUB_RUN_ID,cf:e.ZS_ISOLATED_PROVISION_TOKEN,gh:e.GH_TOKEN};
+}
+const repoRun=(r,workflow,main,id)=>r?.id===Number(id)&&r.path===workflow&&r.head_sha===main&&r.repository?.id===p.REPO_ID&&r.repository?.full_name===p.REPO&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&r.run_attempt===1&&r.actor?.id===p.OWNER&&r.triggering_actor?.id===p.OWNER;
+function verifyPermit(c,comment,run,prior,old,now){
+ const at=Date.parse(comment?.created_at);
+ if(!repoRun(old,p.WORKFLOW,OLD_SHA,OLD_RUN)||old.conclusion!=='failure'||old.status!=='completed'||old.workflow_id!==474371255||old.display_title!=='T01 isolated one-time '+OLD_PERMIT)fail('PREVIOUS_RUN');
+ if(comment?.id!==Number(c.permit)||comment.user?.id!==p.OWNER||comment.issue_url!=='https://api.github.com/repos/'+p.REPO+'/issues/'+p.ISSUE||comment.body!==permitText(c.main)||!Number.isFinite(at)||comment.updated_at!==comment.created_at||now<at||now-at>30*60000||!repoRun(run,WORKFLOW,c.main,c.runId)||run.display_title!=='T01 read-only diagnosis '+c.permit||prior?.total_count!==1||prior.workflow_runs?.length!==1||prior.workflow_runs[0].id!==run.id)fail('PERMIT');
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const iso=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)&&Number.isFinite(Date.parse(x));
+const params=(u,entries)=>same([...u.searchParams.entries()],entries);
+const D1_QUERY='query EntryQuota($accountTag: string!, $day: Date!) { viewer { accounts(filter:{accountTag:$accountTag}) { d1AnalyticsAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day},orderBy:[date_DESC]) { dimensions { date } sum { rowsRead rowsWritten } } } } }';
+const WORKER_QUERY='query StageWorkerUsage($accountTag: string!, $start: Time!, $end: Time!) { viewer { accounts(filter:{accountTag:$accountTag}) { workersInvocationsAdaptive(limit:1,filter:{datetime_geq:$start,datetime_lt:$end}) { sum { requests } } } } }';
+// Transport allowlist: only resolved exact GETs and two read-only GraphQL
+// documents or the exact target dry telemetry query (POST syntax, no mutation).
+function readTransport(c,fetcher=fetch,clock=Date.now){
+ let calls=0,cfCalls=0;const zones=new Set();
+ const ghPrefix='https://api.github.com/repos/'+p.REPO+'/',cfPrefix='https://api.cloudflare.com/client/v4/accounts/'+p.ACCOUNT;
+ const ghPaths=['git/ref/heads/main','actions/runs/'+c.runId,'actions/runs/'+OLD_RUN,'issues/comments/'+c.permit,'actions/workflows/'+WORKFLOW.split('/').at(-1)+'/runs?event=workflow_dispatch&head_sha='+c.main+'&per_page=100'];
+ return async (url,opt={})=>{
+  if(typeof url!=='string'||opt.redirect!=='manual'||++calls>80)fail('TRANSPORT_SCOPE');
+  const u=new URL(url),m=opt.method;
+  if(u.username||u.password||u.hash)fail('TRANSPORT_SCOPE');
+  if(url.startsWith(ghPrefix)){
+   if(m!=='GET'||opt.body!==undefined||!ghPaths.includes(url.slice(ghPrefix.length)))fail('TRANSPORT_SCOPE');
+   return fetcher(url,opt);
+  }
+  if(u.origin!=='https://api.cloudflare.com'||++cfCalls>58)fail('TRANSPORT_SCOPE');
+  const now=clock(),day=new Date(now).toISOString().slice(0,10);
+  let allowed=false;
+  if(m==='GET'&&opt.body===undefined){
+   if(url===cfPrefix+'/observability/usage/limit')allowed=true;
+   if([cfPrefix+'/workers/workers',cfPrefix+'/d1/database'].includes(u.origin+u.pathname)&&params(u,[['page','1'],['per_page','100']]))allowed=true;
+   if(u.origin+u.pathname===cfPrefix+'/workers/observability/usage'){
+    const from=u.searchParams.get('from'),to=u.searchParams.get('to');
+    allowed=params(u,[['from',from],['to',to]])&&from===day+'T00:00:00.000Z'&&iso(to)&&Date.parse(to)<=now+1000&&Date.parse(to)>=Date.parse(from);
+   }
+   if(u.pathname==='/client/v4/zones'&&params(u,[['account.id',p.ACCOUNT],['page','1'],['per_page','50'],['type','full,partial,secondary,internal']]))allowed=true;
+   // Only zone IDs proven by the scoped account list may be inspected.
+   if(/^\/client\/v4\/zones\/[0-9a-f]{32}\/workers\/routes$/.test(u.pathname)&&!u.search&&zones.has(u.pathname.split('/')[4]))allowed=true;
+  }else if(m==='POST'&&typeof opt.body==='string'){
+   let b;try{b=JSON.parse(opt.body)}catch{fail('TRANSPORT_SCOPE')}
+   if(url==='https://api.cloudflare.com/client/v4/graphql'){
+    const v=b?.variables;
+    if(b?.query===D1_QUERY&&same(Object.keys(b).sort(),['query','variables'])&&same(v,{accountTag:p.ACCOUNT,day}))allowed=true;
+    if(b?.query===WORKER_QUERY&&same(Object.keys(b).sort(),['query','variables'])&&v?.accountTag===p.ACCOUNT&&v.start===day+'T00:00:00.000Z'&&iso(v.end)&&Date.parse(v.end)<=now+1000&&Date.parse(v.end)>Date.parse(v.start)&&same(Object.keys(v).sort(),['accountTag','end','start']))allowed=true;
+   }
+   if(url===cfPrefix+'/workers/observability/telemetry/query'&&b?.timeframe?.to-b?.timeframe?.from===60000&&b.timeframe.to<=now+1000&&b.timeframe.to>=now-30000&&same(b,p.telemetryQuery(b.timeframe.from,b.timeframe.to)))allowed=true;
+  }
+  if(!allowed)fail('TRANSPORT_SCOPE');
+  const r=await fetcher(url,opt);
+  if(u.pathname==='/client/v4/zones'&&r?.ok===true&&r.redirected===false){
+   // clone: the original runner still performs its exact shape/completeness
+   // validation; the transport adds a second per-zone scope restriction.
+   const raw=await r.clone().text();if(Buffer.byteLength(raw)>4*1024*1024)fail('TRANSPORT_SCOPE');
+   const z=JSON.parse(raw);
+   if(z?.success===true&&Array.isArray(z.result)&&z.result.length<=50)for(const a of z.result)if(a?.account?.id===p.ACCOUNT&&/^[0-9a-f]{32}$/.test(a.id))zones.add(a.id);
+  }
+  return r;
+ };
+}
+const QUOTA_CODES=['CONFIG','UNAVAILABLE','ACCESS_DENIED','RATE_LIMIT','HTTP_ERROR','INVALID_RESPONSE','GRAPHQL_ERROR','NO_DATA','UNKNOWN','RESERVE'].map(x=>'ZS_APP_STAGE_QUOTA_PREFLIGHT_'+x);
+const PROVIDER_CODES=['SCOPE','SQL_SPLIT','FIXTURE','ARTIFACT','RATE_LIMIT','ACCESS','HTTP_NO_RETRY','RESPONSE_LIMIT','RESULT_UNKNOWN_NO_RETRY','PROVIDER_ACK_NO_RETRY','ZONE_READ','ZONE_INVENTORY','ROUTE_PRESENT_OR_UNKNOWN','MAIN_MOVED','PAGINATION','INVENTORY','WORKER_QUOTA_UNPROVEN','QUOTA_OR_PLAN','LOG_QUOTA','LOG_RESERVE','RESOURCE_EXISTS_OR_CAP','TRACE_WINDOW','TELEMETRY_PREFLIGHT'].map(x=>'T01_PROVIDER_'+x);
+const DIAG_CODES=['OWNER_SCOPE','PREVIOUS_RUN','PERMIT','TRANSPORT_SCOPE','ARTIFACT_DIGEST','SOURCE','MUTATION_REFUSED','RESULT'].map(x=>'T01_DIAG_'+x);
+function classify(err){return [...QUOTA_CODES,...PROVIDER_CODES,...DIAG_CODES].includes(err?.message)?err.message:'T01_DIAG_UNCLASSIFIED';}
+async function diagnose({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,proveCurrent,quota,workerQuota,emit=()=>{}}){
+ const forbidden=()=>fail('MUTATION_REFUSED');
+ const result=await p.runProvider({c,artifact,root,runtime,fetcher:readTransport(c,fetcher,clock),clock,proveCurrent,quota,workerQuota,proxyFactory:forbidden,runner:{runIsolated:forbidden},emit,diagnosticPermit:async({gh})=>{
+  const run=await gh('actions/runs/'+c.runId),prior=await gh('actions/workflows/'+WORKFLOW.split('/').at(-1)+'/runs?event=workflow_dispatch&head_sha='+c.main+'&per_page=100');
+  verifyPermit(c,await gh('issues/comments/'+c.permit),run,prior,await gh('actions/runs/'+OLD_RUN),clock());
+ }});
+ if(result?.readOnly!==true||result.preflightPass!==true)fail('RESULT');
+ return result;
+}
+module.exports={WORKFLOW,OLD_SHA,OLD_RUN,OLD_PERMIT,permitText,authorize,verifyPermit,readTransport,classify,diagnose,D1_QUERY,WORKER_QUERY};
+if(require.main===module){
+ let step='BOOT';
+ const write=x=>{if(x.phase==='DIAGNOSTIC_STEP')step=x.name;console.log('T01_DIAG '+JSON.stringify(x));};
+ (async()=>{
+  const [root,runtime,artifactPath]=process.argv.slice(2).map(s=>path.resolve(s));
+  step='OWNER_ENV';const e=process.env,c=authorize(e,JSON.parse(fs.readFileSync(e.GITHUB_EVENT_PATH,'utf8')));
+  const current=(dir,expected)=>cp.execFileSync('git',['-C',dir,'rev-parse','HEAD'],{encoding:'utf8',timeout:15000,maxBuffer:4096}).trim()===expected;
+  step='CANDIDATE_CHECKOUT';if(!current(root,p.CANDIDATE))fail('SOURCE');
+  step='ARTIFACT_DIGEST';const raw=fs.readFileSync(artifactPath,'utf8');if(crypto.createHash('sha256').update(raw).digest('hex')!==e.T01_ARTIFACT_DIGEST)fail('ARTIFACT_DIGEST');
+  step='HELPER_IMPORT';const quota=require(path.join(root,'scripts/d1-quota-preflight.cjs')).checkQuota,workerQuota=require(path.join(root,'scripts/shared-worker-analytics.cjs')).checkWorkerAnalytics;
+  await diagnose({c,artifact:JSON.parse(raw),root,runtime,proveCurrent:async expected=>current(process.cwd(),expected),quota,workerQuota,emit:write});
+ })().catch(e=>{console.error('T01_DIAG '+JSON.stringify({phase:'STOP_READ_ONLY',step,code:classify(e),retryAllowed:false,createAllowed:false}));process.exitCode=1;});
+}
