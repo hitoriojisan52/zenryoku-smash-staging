@@ -20,6 +20,11 @@ const {mutationRate,confirmBracket}=require('./app-native-production-normal-exec
 const REPO='hitoriojisan52/zenryoku-smash-staging',REPO_ID=1459765623,OWNER=357278270,ISSUE=1261;
 const WORKFLOW='.github/workflows/q29-production-ledger.yml',RELEASE='.github/workflows/app-native-production-normal-closed.yml',STAGE='.github/workflows/app-native-business-stage.yml';
 const BASELINE_STAGE_MAIN='e3ef5c6b80e59e6e525850a899afe80881872fcc',BASELINE_STAGE_RUN=52618070019;
+// Exact acknowledged #85 upload only. The established ordinary-resume
+// workflow proves the immediately preceding source run, owner permits,
+// upload ACK, candidate bytes and unchanged pre/post deployment. Its
+// execution revision must be newer than the immutable uploaded application.
+const Q29_RESUME=Object.freeze({runNumber:86,sourceRun:52682713643,sourceRevision:'8fb832ea73510d73788f62fc028f142928381cd1',versionHash:'ec1a7ab848b7ba5355dc4af6fb9e07f863f6c1d43e84174a853ccc7fac89dc11',activeVersion:32});
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x),hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),pos=x=>typeof x==='string'&&/^[1-9][0-9]{0,14}$/.test(x),tok=x=>typeof x==='string'&&/^\S{20,500}$/.test(x);
 const fail=c=>{throw Error('Q29_PRODUCTION_'+c)},need=(v,c)=>{if(!v)fail(c)};
 const q=(sql,...params)=>({sql,params:params.map(x=>String(x))});
@@ -38,7 +43,19 @@ function verifyPermit(c,comment,now){
 function verifyRuns(c,release,jobs,current,prior,stage){
  const i=c.inputs,own=r=>r?.repository?.id===REPO_ID&&r.repository.full_name===REPO&&r.head_repository?.id===REPO_ID&&r.head_branch==='main'&&r.run_attempt===1&&r.actor?.id===OWNER&&r.triggering_actor?.id===OWNER&&r.event==='workflow_dispatch',ok=r=>r.status==='completed'&&r.conclusion==='success';
  need(own(release)&&ok(release)&&release.id===Number(i.release_run)&&release.path===RELEASE&&release.workflow_id===442113753&&release.head_sha===i.expected_sha&&release.run_number>84,'RELEASE');
- need(jobs?.total_count===jobs?.jobs?.length&&jobs.jobs.filter(j=>j.name==='deploy_closed'&&ok(j)&&j.steps?.some(s=>s.name==='One approved normal deployment with exact pre/post witnesses'&&s.conclusion==='success')).length===1,'RELEASE_JOB');
+ const deployJobs=jobs?.jobs?.filter(j=>j.name==='deploy_closed'&&ok(j)&&j.steps?.some(s=>s.name==='One approved normal deployment with exact pre/post witnesses'&&s.conclusion==='success'));
+ need(jobs?.total_count===jobs?.jobs?.length&&deployJobs?.length===1,'RELEASE_JOB');
+ // Do not accept an arbitrary different application SHA or infer it from
+ // an input. For #86 only, the prior authenticated ACK is fixed; exact
+ // candidate version, successful owner execution on current main and
+ // runtime revision must all agree. All other releases retain the
+ // original equality rule.
+ let applicationRevision=i.expected_sha;
+ if(release.run_number===Q29_RESUME.runNumber){
+  const j=deployJobs[0];
+  need(i.expected_sha!==Q29_RESUME.sourceRevision&&release.id!==Q29_RESUME.sourceRun&&i.version_hash===Q29_RESUME.versionHash&&Number(i.active_version)===Q29_RESUME.activeVersion&&j.run_id===release.id&&j.run_attempt===1&&j.head_sha===i.expected_sha&&Number.isSafeInteger(j.id)&&j.id>0,'RESUME_RELEASE_IDENTITY');
+  applicationRevision=Q29_RESUME.sourceRevision;
+ }else need(i.version_hash!==Q29_RESUME.versionHash,'RESUME_RELEASE_IDENTITY');
  need(own(current)&&current.id===Number(c.runId)&&current.path===WORKFLOW&&current.head_sha===i.expected_sha,'CURRENT');
  // History is checked even on a different permit. Exactly one install
  // attempt per fixed revision; inspection cannot consume or replay install.
@@ -48,6 +65,7 @@ function verifyRuns(c,release,jobs,current,prior,stage){
  if(i.mode==='install')need(previous.length===0,'INSTALL_CONSUMED');
  else need(previous.length===1,'INSPECT_CONSUMED_OR_NO_INSTALL');
  need(stage?.id===BASELINE_STAGE_RUN&&stage.head_sha===BASELINE_STAGE_MAIN&&stage.status==='completed'&&stage.conclusion==='success'&&stage.path==='.github/workflows/q29-stage-ledger-install.yml'&&stage.repository?.id===REPO_ID&&stage.head_repository?.id===REPO_ID&&stage.actor?.id===OWNER&&stage.triggering_actor?.id===OWNER&&stage.run_attempt===1,'STAGE_PROOF');
+ return applicationRevision;
 }
 function fixedMain(expected){
  const git=(...a)=>cp.execFileSync('git',a,{encoding:'utf8',timeout:15000,maxBuffer:65536}).trim();
@@ -62,7 +80,7 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,measureQuota=co
  need(env.GITHUB_JOB==='execute'&&['ZS_APP_PROD_FREE_CONFIRMED','ZS_APP_PROD_SCOPE_CONFIRMED','ZS_APP_PROD_ZONE_SCOPE_CONFIRMED'].every(k=>env[k]==='true')&&/^[a-f0-9]{32}$/.test(account||'')&&account!=='5817f07a73dbb56011012074ce1b11c5'&&[token,analytics,gh].every(tok)&&new Set([token,analytics,gh]).size===3,'CONFIG');
  const window=()=>{const n=clock();need(n>=start&&n-start<600000&&new Date(n).toISOString().slice(0,10)===day,'WINDOW');return n};
  const rate=createBoundedReadRate(),root='https://api.cloudflare.com/client/v4/',base=root+'accounts/'+account+'/',github='https://api.github.com/repos/'+REPO+'/',wl='workers/workers?page=1&per_page=100',sp='workers/scripts/'+spec.worker,dp='d1/database/'+apac.database;
- let reads=0,writes=0,posted=false,sent=false,calls=0,pre,workerId,permit;
+ let reads=0,writes=0,posted=false,sent=false,calls=0,pre,workerId,permit,applicationRevision;
  async function ghGet(path){
   window();const r=await fetcher(github+path,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+gh,accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000)});
   need(r.ok===true&&r.redirected===false&&r.headers.get('retry-after')==null,'GITHUB_READ');return r.json();
@@ -81,12 +99,13 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,measureQuota=co
  async function fresh(){const {r,b}=await cf(wl);worker(b);const v=rateSample(r.headers,window());requireFresh(v,window());return v;}
  async function surface(expected){
   const active=verifyActive((await cf(sp+'/deployments?page=1&per_page=100')).b,{versionHash:i.version_hash,deploymentHash:i.deployment_hash});
-  const v=(await cf(sp+'/versions/'+active)).b.result;verifyVersion(v,active,{sourceRevision:i.expected_sha,activeVersion:Number(i.active_version)});
+  need(sha(applicationRevision),'APPLICATION_REVISION');
+  const v=(await cf(sp+'/versions/'+active)).b.result;verifyVersion(v,active,{sourceRevision:applicationRevision,activeVersion:Number(i.active_version)});
   need(!v.resources.bindings.some(b=>b.name==='APP_NATIVE_LEDGER_INTEGRITY_V1'),'CONFIG_FLAG');
   const r=await fetcher(Q29_PRODUCTION_ORIGIN+'/d1-app/v1/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(10000)});
   if(inspect&&(!r?.ok||r.redirected!==false))return 'unavailable';
   const mode=r.headers.get('x-zs-q29-ledger-mode'),b=await r.json();
-  need(r.ok===true&&r.redirected===false&&r.headers.get('retry-after')==null&&r.headers.get('x-zs-q29-ledger-bridge')===catalog.bridgeMarker&&r.headers.get('x-zs-q29-source-revision')===i.expected_sha&&['legacy','certified'].includes(mode)&&(!expected||mode===expected)&&b?.ok===true&&b.service==='production-normal-candidate'&&b.d1===true&&b.businessEnabled===true&&b.scheduleEnabled===true&&b.setupEnabled===false,'HEALTH');return mode;
+  need(r.ok===true&&r.redirected===false&&r.headers.get('retry-after')==null&&r.headers.get('x-zs-q29-ledger-bridge')===catalog.bridgeMarker&&r.headers.get('x-zs-q29-source-revision')===applicationRevision&&['legacy','certified'].includes(mode)&&(!expected||mode===expected)&&b?.ok===true&&b.service==='production-normal-candidate'&&b.d1===true&&b.businessEnabled===true&&b.scheduleEnabled===true&&b.setupEnabled===false,'HEALTH');return mode;
  }
  async function measure(){const r=await measureQuota({account,token:analytics,clock:window,fetcher:(url,o)=>{need(url===root+'graphql'&&o.method==='POST'&&o.redirect==='manual'&&o.headers.authorization==='Bearer '+analytics,'ANALYTICS_SCOPE');return response(url,o,'analytics');}});assertQuota(r,window(),day);return r;}
  async function batch(plan,write=false){
@@ -103,7 +122,7 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,measureQuota=co
  try{
   await refresh();
   const release=await ghGet('actions/runs/'+i.release_run),jobs=await ghGet('actions/runs/'+i.release_run+'/jobs?filter=latest&per_page=100'),current=await ghGet('actions/runs/'+c.runId),prior=await ghGet('actions/workflows/'+WORKFLOW.split('/').at(-1)+'/runs?branch=main&event=workflow_dispatch&head_sha='+i.expected_sha+'&per_page=100'),stage=await ghGet('actions/runs/'+BASELINE_STAGE_RUN);
-  verifyRuns(c,release,jobs,current,prior,stage);
+  applicationRevision=verifyRuns(c,release,jobs,current,prior,stage);
   const completed=Date.parse(release.updated_at),postedAt=Date.parse(permit.created_at),started=Date.parse(current.created_at);need([completed,postedAt,started].every(Number.isFinite)&&window()-completed>=120000&&postedAt>=completed&&started>=postedAt&&window()>=started,'SETTLE');
   worker((await cf(wl)).b);verifyDatabases((await cf('d1/database?page=1&per_page=100')).b);
   await measure();const mode=await surface(inspect?null:'legacy');

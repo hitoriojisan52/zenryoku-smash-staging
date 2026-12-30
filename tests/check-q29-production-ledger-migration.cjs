@@ -71,10 +71,43 @@ async function simulate({lost=false,badQuota=false,lateQuota=false,badVersion=fa
  const objects=f.inventory().length;f.close();return {value,error,writes,backup,sqlReads,objects,logs};
 }
 async function main(){
- const i=baseInputs,c=m.authorize(env,event(i));m.verifyPermit(c,comment(i),now);m.verifyRuns(c,release,jobs,current,{total_count:1,workflow_runs:[current]},stageProof);
+ const i=baseInputs,c=m.authorize(env,event(i));m.verifyPermit(c,comment(i),now);const history={total_count:1,workflow_runs:[current]};
+ assert.equal(m.verifyRuns(c,release,jobs,current,history,stageProof),rev);
+ const sourceRevision='8fb832ea73510d73788f62fc028f142928381cd1',candidateHash='ec1a7ab848b7ba5355dc4af6fb9e07f863f6c1d43e84174a853ccc7fac89dc11';
+ const resumeInputs={...i,release_run:'124',version_hash:candidateHash},resume=m.authorize(env,event(resumeInputs));
+ const resumeRelease={...release,id:124,run_number:86},resumeJob={...jobs.jobs[0],id:1001,run_id:124,run_attempt:1,head_sha:rev},resumeJobs={total_count:1,jobs:[resumeJob]};
+ assert.equal(m.verifyRuns(resume,resumeRelease,resumeJobs,current,history,stageProof),sourceRevision);
+ for(const [ctx,r,j] of [
+  [m.authorize(env,event({...resumeInputs,version_hash:i.version_hash})),resumeRelease,resumeJobs],
+  [m.authorize(env,event({...resumeInputs,active_version:'33'})),resumeRelease,resumeJobs],
+  [resume,{...resumeRelease,run_number:87},resumeJobs],
+  [resume,{...resumeRelease,head_sha:sourceRevision},resumeJobs],
+  [resume,{...resumeRelease,conclusion:'failure'},resumeJobs],
+  [resume,{...resumeRelease,triggering_actor:{id:1}},resumeJobs],
+  [resume,resumeRelease,{total_count:1,jobs:[{...resumeJob,run_id:123}]}],
+  [resume,resumeRelease,{total_count:1,jobs:[{...resumeJob,run_attempt:2}]}],
+  [resume,resumeRelease,{total_count:1,jobs:[{...resumeJob,head_sha:sourceRevision}]}]
+ ])assert.throws(()=>m.verifyRuns(ctx,r,j,current,history,stageProof));
+ assert.throws(()=>m.verifyRuns(resume,resumeRelease,resumeJobs,current,{total_count:2,workflow_runs:[current,{...current,id:788,status:'completed'}]},stageProof));
  for(const bad of [{...env,GITHUB_REF:'refs/heads/production'},{...env,GITHUB_RUN_ATTEMPT:'2'},{...env,GITHUB_ACTOR_ID:'1'}])assert.throws(()=>m.authorize(bad,event(i)));
  assert.throws(()=>m.verifyPermit(c,{...comment(i),updated_at:iso(now)},now));
  assert.throws(()=>m.verifyRuns(c,release,jobs,current,{total_count:2,workflow_runs:[current,{...current,id:788,status:'completed'}]},stageProof));
+ // Reuse the existing ordinary-resume verifier on the exact #85 stop
+ // evidence shape; no exception or relaxed live rate guard is added.
+ const exec=require('../scripts/app-native-production-normal-execution.cjs');
+ const sourcePackageDigest='cd893702117b1ecfb30b2d9b93aa3ac1093c53e8e25a0fd82351292945fd07bc',assetDigest='4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',at=1798606995950;
+ const scope={uploadRunId:52682713643,applicationRevision:sourceRevision,sourcePackageDigest,sourcePackageBytes:9138548,assetDigest,priorVersionHash:'c8b8a7bab1b98f7d6aee088a9f719f7a7887fbefbf3eb5ff552443832be46598',priorDeploymentHash:'912f6df7a225f461531505c46c8e5e363d89a0c227551198d4e2e5d600e34bbb',createdVersionHash:candidateHash,activationAt:'2026-12-16T15:00:00.000Z',miniappLinkTransition:'retain-a48',practiceRewardsTransition:'retain',practiceRewardsFrom:'2026-12-27T11:00:00.000Z'};
+ const phase=(n,v)=>'PRODUCTION_NORMAL_EXECUTION_PHASE '+n+' '+JSON.stringify(v);
+ const log=[phase('PUBLIC_PACKAGE_VERIFIED',{revision:sourceRevision,packageDigest:sourcePackageDigest,assetDigest,bytes:scope.sourcePackageBytes}),
+  phase('PUBLIC_UPLOAD_INTENT',{sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:sourcePackageDigest,assetDigest,intentAt:at,activationAt:scope.activationAt,practiceRewardsTransition:scope.practiceRewardsTransition,practiceRewardsFrom:scope.practiceRewardsFrom}),
+  phase('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:candidateHash}),
+  phase('MUTATION_RATE_SHAPE',{state:'service-only',policies:1,globalPresent:false,withinReserve:false,reason:'policy-validation-failed',checks:[{scope:'service',remaining:179999,resetSeconds:0,quota:180000,windowSeconds:300,requiredReserve:2,reasons:['reset-not-positive']}]}),
+  phase('PUBLIC_STOP_NO_RETRY',{phase:'UPLOAD',mutationAttempts:1,retryAllowed:false}),'PRODUCTION_NORMAL_EXECUTION_NO_GO_REST_POLICY_RESERVE'].join('\n');
+ const bounds={start:at-1000,end:at+2000};
+ assert.equal(exec.verifyRetainResumeUploadLog(log,scope,bounds).createdVersionHash,candidateHash);
+ assert.throws(()=>exec.verifyRetainResumeUploadLog(log.replace(candidateHash,'d'.repeat(64)),scope,bounds));
+ assert.throws(()=>exec.verifyRetainResumeUploadLog(log+'\n'+phase('PUBLIC_DEPLOY_INTENT',{}),scope,bounds));
+ assert.throws(()=>exec.verifyRetainResumeUploadLog(log.replace('"resetSeconds":0','"resetSeconds":1'),scope,bounds));
  const f=prodFixture(),legacy=await productionLedgerEnvironment(f.runtime,rev);
  assert.equal(legacy.mode,'legacy');assert.equal((await productionLedgerFetch(healthReq,f.runtime,handler,rev)).headers.get('x-zs-q29-ledger-mode'),'legacy');
  await assert.rejects(productionLedgerEnvironment({...f.runtime,ZS_APP_STAGE_AUTH_ONLY:'true'},rev));
