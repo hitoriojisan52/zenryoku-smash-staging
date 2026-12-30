@@ -73,5 +73,5 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 - MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧） — #899 #900。
 
 
-- Q29 T01 #731：本体Draft #1282（固定candidate 5ba04a46）未統合。専用経路 #1283 のみmain登録済み a94617c39bcf8119a43ae9c93cbe6441f87d485a。初回実測 [run 52769333064](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52769333064) offline合格・execute汎用例外で作成前停止、再送禁止。23:27 JST 限定読取診断 #1284 登録済み ba06d774394cb15b49d43baf0170c05c9157d8e2、旧代理permit手動起動なし。23:46 JST PO承認により同診断のみ #789実証済みコメント起点へ切替、CI・独立評価1回・条件付き登録と単回診断へ。作成・SQL・配備・LINE・権限拡大なし。#1285は実自動起動・D1集計拒否で停止済、旧手動許可消費不可、12/31包括承認の範囲で資格情報存在確認/復旧新規単回経路の試験へ。[詳細](Q29-T01-ISOLATED-PROVIDER.md)。
+- Q29 T01 #731：本体 Draft #1282 最新候補 `7d8728de06fd94120f110b03296577b863d5a4da`、未統合。#1295 実環境で版・認証合格、CPU14ms（基準<8ms）により業務未試験。巨大JSON二重解析の原因調査および厳密native Base64・認証軽量化・公開認証生成互換の最小是正、独立再評価P0/P1/P2=0。前版CI7/8の生成アンカー指摘是正済み。新候補CIは固定8本を照合、隔離専用の新世代実測は旧架空認証2行保全、旧fixture revision・新source revision・実稼働版を完全分離。専用workerd実測21件がCPU<8ms合格するまではアプリmain統合/共有検証配備はしない。実データ/LINE/本番変更なし。次工程：#731 [隔離詳細](Q29-T01-ISOLATED-PROVIDER.md) 所定条件付の固定単回実測。
 

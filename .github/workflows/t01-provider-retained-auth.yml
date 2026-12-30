@@ -1,0 +1,141 @@
+name: T01 retained-auth new-source isolated measurement
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-RETAINED-AUTH-V1 main={0} candidate=7d8728de06fd94120f110b03296577b863d5a4da stopped-run=52802953738 worker=74e310512aef4b43bf81dfc7b33de646 db=ab6aa637-0fe1-49c2-88d5-b4eedd632548', github.sha) && format('T01 retained auth new source {0}', github.event.comment.id) || 'T01 retained auth ignored / offline CI' }}"
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/t01-provider-retained-auth.yml'
+      - 'scripts/t01-provider-retained-auth.cjs'
+      - 'scripts/t01-retained-auth-baseline.cjs'
+      - 'tests/check-t01-provider-retained-auth.cjs'
+      - 'tests/check-t01-retained-auth-baseline.cjs'
+      - 'scripts/t01-provider-version-skew.cjs'
+      - 'scripts/t01-version-canary.cjs'
+      - 'tests/check-t01-provider-version-skew.cjs'
+      - 'tests/check-t01-version-canary.cjs'
+      - 'tests/check-t01-version-canary-local.cjs'
+      - 'scripts/t01-isolated-guard-diagnostic.mjs'
+      - 'scripts/t01-third-guard-proof.cjs'
+      - 'scripts/t01-guard-diagnostic-probe.cjs'
+      - 'scripts/t01-provider-guard-diagnostic.cjs'
+      - 'tests/check-t01-isolated-guard-diagnostic.cjs'
+      - 'tests/check-t01-provider-guard-diagnostic.cjs'
+      - 'tests/check-t01-guard-local-workerd.cjs'
+      - 'scripts/t01-post403-proof.cjs'
+      - 'scripts/t01-provider-post403.cjs'
+      - 'scripts/t01-private-local-relay.cjs'
+      - 'tests/check-t01-provider-post403.cjs'
+      - 'tests/check-t01-private-local-relay.cjs'
+      - 'scripts/t01-provider-new-generation.cjs'
+      - 'scripts/t01-runner-observation.cjs'
+      - 'tests/check-t01-provider-new-generation.cjs'
+      - 'tests/check-t01-runner-observation.cjs'
+      - 'scripts/t01-provider-execution.cjs'
+      - 'tests/check-t01-provider-execution.cjs'
+      - 'scripts/t01-provider-continuation.cjs'
+      - 'scripts/t01-provider-diagnose-once.cjs'
+      - 'tests/check-t01-provider-continuation.cjs'
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+jobs:
+  offline:
+    if: >-
+      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-RETAINED-AUTH-V1 main={0} candidate=7d8728de06fd94120f110b03296577b863d5a4da stopped-run=52802953738 worker=74e310512aef4b43bf81dfc7b33de646 db=ab6aa637-0fe1-49c2-88d5-b4eedd632548', github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '7d8728de06fd94120f110b03296577b863d5a4da'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed offline provider mock
+        run: |
+          node tests/check-t01-provider-execution.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-provider-recovery-once.cjs
+          node tests/check-t01-provider-diagnose-once.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-provider-continuation.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-existing-inspect.cjs
+          node tests/check-t01-runner-observation.cjs
+          node tests/check-t01-provider-new-generation.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-provider-post403.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-isolated-guard-diagnostic.cjs
+          node tests/check-t01-provider-guard-diagnostic.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-version-canary.cjs
+          node tests/check-t01-provider-version-skew.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-retained-auth-baseline.cjs "$GITHUB_WORKSPACE/candidate"
+          node tests/check-t01-provider-retained-auth.cjs "$GITHUB_WORKSPACE/candidate"
+      - name: Install pinned free local build toolchain (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Reproduce 403 and verify corrected relay in real local workerd (no Cloudflare credentials)
+        run: |
+          node tests/check-t01-private-local-relay.cjs "$RUNNER_TEMP/zs-t01-runtime"
+          node tests/check-t01-guard-local-workerd.cjs "$RUNNER_TEMP/zs-t01-runtime"
+          node tests/check-t01-version-canary-local.cjs "$RUNNER_TEMP/zs-t01-runtime"
+      - name: Build exact fixture and Worker bundle
+        id: artifact
+        run: node scripts/t01-provider-retained-auth.cjs build "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/t01-artifact.json"
+      - name: Prove new candidate source and retained fixture provenance separately
+        run: node -e 'const a=require(process.argv[1]),p=require("./scripts/t01-retained-auth-baseline.cjs"),base=require("./scripts/t01-provider-execution.cjs");if(a.revision!==p.NEW_CANDIDATE||a.fixtureRevision!==base.CANDIDATE||a.bundleDigest===p.BUNDLE||require("node:crypto").createHash("sha256").update(a.source).digest("hex")!==a.bundleDigest)process.exit(1)' "$RUNNER_TEMP/t01-artifact.json"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'issue_comment'
+        with:
+          name: t01-isolated-candidate
+          path: ${{ runner.temp }}/t01-artifact.json
+          if-no-files-found: error
+          retention-days: 1
+  execute:
+    needs: offline
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-RETAINED-AUTH-V1 main={0} candidate=7d8728de06fd94120f110b03296577b863d5a4da stopped-run=52802953738 worker=74e310512aef4b43bf81dfc7b33de646 db=ab6aa637-0fe1-49c2-88d5-b4eedd632548', github.sha)
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '7d8728de06fd94120f110b03296577b863d5a4da'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local transport (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: t01-isolated-candidate
+          path: ${{ runner.temp }}/zs-t01-artifact
+      - name: Fixed target version proof then one isolated application test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_ANALYTICS_TOKEN: ${{ secrets.ZS_ISOLATED_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          T01_ARTIFACT_DIGEST: ${{ needs.offline.outputs.digest }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/t01-provider-retained-auth.cjs execute "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/zs-t01-artifact/t01-artifact.json"
+
