@@ -78,3 +78,5 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 
 
 
+
+- 2026-12-31 07:15 JST T01：第6回 run52849018638 期待版canary一致・旧版403解消、challenge CPU4ms合格、exchange CPU20msで厳格停止（業務0、再送不可）。[固定証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8236141194)。認証exchangeの有効browser＋window読取2→1、audit HMAC鍵再利用、CAS条件・暗号・本人認証・期限・旧セッション保護維持。架空BFF82/全SHA、通常16差分、同ブラウザ再認証・CAS競合401、独立P0/P1/P2=0。Node中央値3.898→3.649ms、D1要求5→4、Workerdサンプリング改善未確認。CPU実測未達。次：本体Draft CI・固定候補の厳格照合、旧6版を保持した新限定実測経路のみ。全21合格まで本体main/通常検証/本番/実DB/LINE禁止。旧記録は[前版](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589/docs/ACTIVE_TASK.md)。

@@ -1996,6 +1996,7 @@ async function main(){
    const lastAccessState=lastAccessDeploy.fromSurface(surface);schemaMode.lastAccessState=lastAccessState;
    if(lastAccessRequested&&(lastAccessState||!complete||!memberState||!guestState||!receiptUrl||!longState||!developerState||!masterState||!entryState||!notificationCronPair(surface.cron)||liffId!=='2012771887-50YzlwL5'||!ENTRY_RELEASE_PAUSED))stop('LAST_ACCESS_ACTIVATION_SCOPE');
    if(entryUpgradeRequested){if(!entryState)stop('ENTRY_UPGRADE_NOT_INSTALLED');schemaMode.entryVersion='legacy';}
+   else if(entryState){const observed=entryDeployment.entrySchemaState(sql=>query(c,conf,sql));if(!['current','capacity'].includes(observed))stop('ENTRY_SCHEMA_UNEXPECTED');schemaMode.entryVersion=observed;}
     // The former first-install approval does not authorize the four new migrations.
     if(entryRequested)stop('ENTRY_UPGRADE_REQUIRES_SEPARATE_APPROVAL');
    const applicationNoticeState=notificationApplicationFromSurface(surface),applicationNoticeRequested=notificationApplicationRequest(process.env.ZS_APP_STAGE_APPLICATION_NOTICE,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_RUN_ATTEMPT);

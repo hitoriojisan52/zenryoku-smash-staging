@@ -9,13 +9,16 @@ const changeOne=r=>r?.success===true&&r.meta?.changes===1;
 const guardOk=r=>r?.success===true&&r.results?.[0]?.authorized===1;
 const guardSql=condition=>"SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('APP_SESSION_WINDOW_CHANGED','$.ok') END AS authorized";
 const tableOf=source=>source==='liff'?'app_liff_sessions':source==='oidc'?'app_auth_sessions':reject(503,'unavailable');
-async function fingerprint(c,sub){
- const key=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode('zs-app-session-window-v1:'+sub))),v=>v.toString(16).padStart(2,'0')).join('');
+const hex=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0'));
+async function fingerprint(c,sub,accessKey){
+ const key=accessKey??await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode('zs-app-session-window-v1:'+sub))),v=>hex[v]).join('');
 }
-export async function planLongIssue(c,{bh,sh,sub,source,at}){
- const f=await fingerprint(c,sub);
- const old=await bind(c,'SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows WHERE browser_hash=?',bh).first();
+export async function planLongIssue(c,{bh,sh,sub,source,at,previousWindow,accessKey}){
+ // LIFF may supply the row joined with the still-valid browser. The CAS
+ // below is identical, including the absent-row guard and all prior values.
+ const f=await fingerprint(c,sub,accessKey);
+ const old=previousWindow===undefined?await bind(c,'SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows WHERE browser_hash=?',bh).first():previousWindow;
  if(old&&(!/^[a-f0-9]{64}$/.test(old.session_hash)||!['oidc','liff'].includes(old.source)||!/^[a-f0-9]{64}$/.test(old.subject_fingerprint)||!Number.isSafeInteger(old.started_at)||!Number.isSafeInteger(old.last_used_at)||old.started_at<=0||old.last_used_at<old.started_at||old.last_used_at>=old.started_at+MAX||old.last_used_at>at))reject(503,'unavailable');
  // A new verified identity or a verified login after expiry starts a new
  // window. Re-exchanging the same identity before expiry never resets MAX.
@@ -50,13 +53,19 @@ export function longSessionFence(c,s,now){
 // Exact idle refresh, authenticated only, in one conditional SQL update.
 // A concurrent rotation, revocation or member binding change cannot extend
 // an obsolete session. No provider token or cookie value is persisted.
-export async function touchLongSession(c,s,now,allowApprovedStatus){
+export async function touchLongSession(c,s,now,allowApprovedStatus,roleProbe){
  const table=tableOf(s.source);
  const f=await fingerprint(c,s.sub);
  const condition=liveWindow.replaceAll('w.','');
  const sql='UPDATE app_session_windows SET last_used_at=? WHERE '+condition+
   ' AND subject_fingerprint=? AND started_at+2592000=? AND EXISTS(SELECT 1 FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash WHERE s.session_hash=? AND s.browser_hash=? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND s.member_binding=? AND s.member_binding<>\'!legacy\') AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),\'\')=? OR (?=1 AND ?=\'\'))';
- const r=await bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).run();
- if(!changeOne(r))reject();
+ const update=bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding);
+ if(roleProbe!==undefined){
+  // This is the existing independent role SELECT, sequenced after the
+  // same conditional touch within a single D1 transaction.
+  const out=await c.db.batch([update,roleProbe]);if(!Array.isArray(out)||out.length!==2||!changeOne(out[0])||out[1]?.success!==true||!Array.isArray(out[1].results)||out[1].results.length>1)reject();
+  return {expiry:Math.min(s.expiresAt,now+IDLE),roleRow:out[1].results[0]??null};
+ }
+ const r=await update.run();if(!changeOne(r))reject();
  return Math.min(s.expiresAt,now+IDLE);
 }
