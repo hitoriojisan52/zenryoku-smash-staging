@@ -50,13 +50,24 @@ const receipt=(s,a,data)=>{
  const j=JSON.parse(r[0].response_json);if(j._entryWriteVersion!==2)return false;delete j._entryWriteVersion;
  return stable(j)===stable(data);
 };
-function compareRace(before,after,{fixtureId,operations,statuses},plan){
+// Only the normal settled 200/409 pair gets this extra SELECT in the same
+// fixed snapshot batch. No arbitrary archive, and at most the 512B race file.
+function racePartPlan(id){
+ if(!/^t01-fiction-[a-z0-9]{12}$/.test(id??''))fail('RACE_SCOPE');
+ return {name:'racePart',sql:"SELECT p.operation_id,p.part_no,p.data FROM app_entry_capacity_parts p JOIN app_entry_capacity_versions v ON v.operation_id=p.operation_id WHERE v.tournament_id=? AND v.kind='guidance' AND v.version=1 AND v.size_bytes=512 AND v.part_count=1 AND p.part_no=0 AND length(p.data)=684 LIMIT 2",params:[id+'-race']};
+}
+function compareRace(before,after,{fixtureId,operations,statuses,winnerData},plan,actualParts){
  const i=statuses.indexOf(200),winner=operations[i],loser=operations[1-i];
  const docs=s=>s.documents.filter(r=>JSON.parse(r.response_json).tournamentId===fixtureId);
  const other=s=>{const ids=new Set(docs(s).map(x=>x.operation_id));return Object.fromEntries(Object.entries(s).map(([k,v])=>[k,v.filter(r=>r.tournament_id!==fixtureId&&!ids.has(r.operation_id))]));};
  const t=after.tournaments.filter(x=>x.tournament_id===fixtureId),ops=after.operations.filter(x=>x.tournament_id===fixtureId),versions=after.versions.filter(x=>x.tournament_id===fixtureId),a=plan.concurrent[i],contentHash=hash(Buffer.from(a.body.attachments[0].fileBase64,'base64'));
  const archiveDocs=docs(after).map(x=>JSON.parse(x.response_json)),guidance=archiveDocs.filter(x=>x.mode==='guidance-original'),layouts=archiveDocs.filter(x=>x.mode==='registration-layout');
- return {fixtureId,beforeVersion:before.tournaments.some(x=>x.tournament_id===fixtureId)?-1:0,afterVersion:t[0]?.version,tournamentCount:t.length,attachmentCount:versions.length,receiptCount:ops.length,inFlight:false,samePair:true,noResend:true,unrelatedUnchanged:stable(other(before))===stable(other(after)),receiptOperation:ops[0]?.operation_id,loserReceiptAbsent:!after.operations.some(r=>r.operation_id===loser),winnerHashMatched:versions[0]?.content_hash===contentHash&&guidance[0]?.operationId===versions[0]?.operation_id&&guidance[0]?.contentHash===contentHash,loserArchiveAbsent:archiveDocs.length===1&&guidance.length===1&&layouts.length===0&&versions.length===1&&after.parts.filter(r=>r.operation_id===versions[0].operation_id).length===versions[0].part_count,loserOperation:loser};
+ const bytes=Array.isArray(actualParts)&&actualParts.length===1&&typeof actualParts[0].data==='string'&&actualParts[0].data.length===684?Buffer.from(actualParts[0].data,'base64'):null;
+ const file=versions[0],doc=guidance[0],manifest=winnerData?.publicDocuments;
+ const manifestMatched=Array.isArray(manifest)&&manifest.length===1&&manifest[0].kind==='guidance'&&manifest[0].version===1&&manifest[0].contentHash===contentHash&&manifest[0].sizeBytes===512&&manifest[0].name===a.body.attachments[0].name;
+ const winnerReceiptMatched=winnerData?.operationId===winner&&winnerData?.version===1&&receipt(after,a,winnerData)&&manifestMatched;
+ const winnerHashMatched=!!bytes&&bytes.length===512&&bytes.toString('base64')===actualParts[0].data&&hash(bytes)===contentHash&&actualParts[0].operation_id===file?.operation_id&&actualParts[0].part_no===0&&file?.content_hash===contentHash&&file?.size_bytes===512&&file?.version===1&&doc?.operationId===file?.operation_id&&doc?.contentHash===contentHash&&doc?.sizeBytes===512&&doc?.version===1&&manifestMatched;
+ return {fixtureId,beforeVersion:before.tournaments.some(x=>x.tournament_id===fixtureId)?-1:0,afterVersion:t[0]?.version,tournamentCount:t.length,attachmentCount:versions.length,receiptCount:ops.length,inFlight:false,samePair:true,noResend:true,unrelatedUnchanged:stable(other(before))===stable(other(after)),receiptOperation:ops[0]?.operation_id,loserReceiptAbsent:!after.operations.some(r=>r.operation_id===loser),winnerHashMatched,winnerReceiptMatched,loserArchiveAbsent:archiveDocs.length===1&&guidance.length===1&&layouts.length===0&&versions.length===1&&after.parts.filter(r=>r.operation_id===versions[0].operation_id).length===versions[0].part_count,loserOperation:loser};
 }
 async function runIsolated({scope,pins,gate,getPlatformProxy,proveTarget,readFixed,traceOf,fixtures=load.fixture()}){
  if(!scope||!/^t01-fiction-[a-z0-9]{12}$/.test(scope.fixtureId)||scope.isolated!==true||scope.noOutboundLine!==true||pins?.origin!==load.ORIGIN||pins.worker!==load.NAME||!/^[a-f0-9]{40}$/.test(pins.revision??'')||![pins.database,pins.deployment,pins.version].every(v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v))||!(/^[a-f0-9]{64}$/.test(gate??''))||[getPlatformProxy,proveTarget,readFixed,traceOf].some(x=>typeof x!=='function'))fail('SCOPE');
@@ -114,9 +125,9 @@ async function runIsolated({scope,pins,gate,getPlatformProxy,proveTarget,readFix
     verifyIsolation:async()=>{await check();return {verified:true,origin:pins.origin,version:pins.version,deployment:pins.deployment,noOutboundLine:true,newFixtureIds:true,quota:true,memberSessionVerified:true,adminSessionVerified:true,publicationIsolated:true};},
     invoke:async a=>({...await request('tournament-entry/'+a.route,a.body,auth[a.role],true),verifiedRole:a.role}),
     readback:async(a,data)=>{const next=await take(),ok=data?receipt(next,a,data):stable(last)===stable(next);last=next;return ok;},
-    raceReadback:async a=>{if(inflight!==0)fail('RACE_INFLIGHT');const next=await take();return compareRace(last,next,a,plan);},
+    raceReadback:async a=>{if(inflight!==0||a.fixtureId!==id+'-race'||a.statuses.filter(x=>x===200).length!==1||a.statuses.filter(x=>x===409).length!==1)fail('RACE_INFLIGHT');const {racePart,...rows}=await bounded(()=>readFixed([...snapshotPlan(id),racePartPlan(id)],{account:cfg.ACCOUNT,databaseId:pins.database,revision:pins.revision,fixtureId:id}));const next=checkedSnapshot(rows,id,pins.revision);return compareRace(last,next,a,plan,racePart);},
     finish:async()=>{await check();return {verified:true,origin:pins.origin,version:pins.version,deployment:pins.deployment,noOutboundLine:true,preservation:true,quota:true,sampled:false};}});
   stopped=true;return result;
  }finally{stopped=true;try{if(proxy)await bounded(()=>proxy.dispose(),10000);}finally{fs.rmSync(dir,{recursive:true,force:true});}}
 }
-module.exports={runIsolated,snapshotPlan,checkedSnapshot,compareRace};
+module.exports={runIsolated,snapshotPlan,checkedSnapshot,compareRace,racePartPlan};

@@ -112,7 +112,7 @@ function verifyPeakEvidence(e,pins,f=fixture()){
 function classifyRace({fixtureId,operations,statuses,proof}){
  if(!/^t01-fiction-[a-z0-9]{12}-race$/.test(fixtureId??'')||!Array.isArray(operations)||operations.length!==2||new Set(operations).size!==2||!operations.every(x=>typeof x==='string'&&[fixtureId.slice(0,-5)+'-concurrent-a',fixtureId.slice(0,-5)+'-concurrent-b'].includes(x))||!Array.isArray(statuses)||statuses.length!==2||statuses.filter(s=>s===200).length!==1||!statuses.some(s=>s===409||s===503)||!proof||proof.fixtureId!==fixtureId||proof.beforeVersion!==0||proof.afterVersion!==1||proof.tournamentCount!==1||proof.attachmentCount!==1||proof.receiptCount!==1||proof.inFlight!==false||proof.samePair!==true||proof.noResend!==true||proof.unrelatedUnchanged!==true)return {classification:'RACE_UNRESOLVED_STOP',retryAllowed:false};
  const winner=operations[statuses.indexOf(200)],loser=operations[1-statuses.indexOf(200)];
- if(proof.receiptOperation!==winner||proof.loserReceiptAbsent!==true||proof.winnerHashMatched!==true||proof.loserArchiveAbsent!==true||proof.loserOperation!==loser)return {classification:'RACE_UNRESOLVED_STOP',retryAllowed:false};
+ if(proof.receiptOperation!==winner||proof.loserReceiptAbsent!==true||proof.winnerHashMatched!==true||statuses.includes(409)&&proof.winnerReceiptMatched!==true||proof.loserArchiveAbsent!==true||proof.loserOperation!==loser)return {classification:'RACE_UNRESOLVED_STOP',retryAllowed:false};
  return {classification:statuses.includes(503)?'RACE_SINGLE_COMMIT_UNKNOWN_RESPONSE_NO_RETRY':'RACE_SINGLE_COMMIT_CONFIRMED',retryAllowed:false};
 }
 // No default network transport or public test route. Future separate owner
@@ -138,7 +138,7 @@ async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,read
    if(x.status===200&&x.data.operationId!==a.body.operationId)fail('RECEIPT');
    if(x.status===409&&x.code!=='conflict')fail('REFUSAL');
    seen.add(canonicalRay(trace.ray));
-   return {...trace,name,role,knownResult:x.status!==503,...(x.status!==200?{code:x.code}:{})};
+   return {...trace,name,role,knownResult:x.status!==503,...(x.status===200?{winnerData:x.data}:{code:x.code})};
   }
   const evidence={...trace,name,role,knownResult:true};
   if(x.status===200&&readRoute(a.route)){
@@ -159,9 +159,9 @@ async function runPeak({scope,pins,splitProof,invoke,verifyIsolation,finish,read
  // Exactly one read-only proof, only after both known responses settle.
  // Its exact single-commit/receipt/archive witness replaces per-request
  // readbacks; no additional race reads are dispatched.
- const raceProof=await raceReadback({fixtureId:raceId,operations,statuses});
+ const raceProof=await raceReadback({fixtureId:raceId,operations,statuses,winnerData:results.find(x=>x.status===200).winnerData});
  if(classifyRace({fixtureId:raceId,operations,statuses,proof:raceProof}).classification!=='RACE_SINGLE_COMMIT_CONFIRMED')fail('CONCURRENT_WITNESS');
- const raceEvidence=results.map(x=>({...x,...(x.status===200?{receiptMatched:true}:{noMutation:true})}));
+ const raceEvidence=results.map(({winnerData,...x})=>({...x,...(x.status===200?{receiptMatched:true}:{noMutation:true})}));
  const raceRays=new Set();for(const x of raceEvidence)validateCase(x,pins,hashes,raceRays);
  cases.push(...raceEvidence);
  const end=await finish(pins,p.fixtureId);

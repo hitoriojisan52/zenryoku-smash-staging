@@ -51,3 +51,8 @@
 - `scripts/t01-isolated-fixture.cjs` は空D1専用の初期化SQLと設定planのみ。既存DBに適用不可。 `scripts/t01-isolated-runner.cjs` は既存private service binding方式、先にtarget/排他/初回/無料枠/非公開を照合する契約、固定した初期化・2会員認証・split seed、21件実BFF試験、固定メタデータSELECTによる成功receipt/拒否前後/競合単一成立を実装。503/timeout/証跡欠測は自動再送・後続DB読取なしで停止。実provider adapterの承認済み起動口はまだ作成していない。環境作成・対象固定・権限確認・実行回数/回復条件・実tail取得および限定SELECTの実行経路は次の別承認で固定する。
 - CPU証跡は provider の実invocation requestヘッダの一意な16hex相関ID、script/version/route/status/CPU/wallのみを保存。response echoも確認。実tailに当該headerとCPU/versionが存在するかは実測未確認。Free 10msに対して、実BFF経路と隔離ガードは余裕を取り8ms未満、wall15秒以内。BFF単体相当であり通常business-stageの全外装・本物LINE認証・実計測ではない。サンプリング/欠測/整合不一致を合格扱いしない。
 - 架空SQLiteで実BFFとservice binding protocolの模擬接続を通した21件完走、管理者/会員認証、CSRF拒否、gate・wrong target・非許可route拒否、成功receipt・読み戻しSHA・拒否時のメタデータ不変、競合1成功1拒否を確認。テレメトリは架空値であり実Worker実績ではない。従前の503前先/後先停止試験・stage移行と復旧試験も維持。共有stageの28定義適用は実CPU証明が合格するまで実行しない。
+
+## 21:43 JST 隔離経路・競合の統合独立評価と是正
+- 固定HEAD `47c85053e05cca93c28e8c11e2e68ca405378f9a` CI7/7（52751524221等）。PO承認1回の統合独立評価は P0=0/P1=0/P2=1。503先/後の両順序は追加読取0/再送0を確認、架空LIFF・役割・CSRF・21ケース合格。実provider・実CPUは未検証。
+- P2: 正常競合時、勝者のメタデータと片数だけでは、実バイトを同じ長さで変えた場合・大会操作記録応答を改変した場合に誤合格となることを実BFF/架空SQLiteで再現。正常200/409の両応答確定後に限り、既存1回の固定snapshotに512Bの専用競合fixtureファイル片を追加。正規Base64・実SHA256・サイズ・版・operation・資料receipt・成功応答の公開manifestおよび大会receipt全文を照合する。敗者のreceipt/資料/片が存在しないこと、他fixture不変も維持。503時・結果不明・trace欠測等の自動読取/再送なしを維持。
+- 改ざん2パターンの架空SQLite試験を追加。通常のsnapshotは引き続き資料本文を取得しないため、負荷や個人情報取得範囲を広げない。実環境操作は禁止のまま。最終差分の独立レビューは別承認が必要。
