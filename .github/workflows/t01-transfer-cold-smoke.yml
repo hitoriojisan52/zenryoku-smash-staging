@@ -7,7 +7,8 @@ on:
       - '.github/workflows/t01-transfer-cold-smoke.yml'
       - 'scripts/t01-transfer-cold-smoke/**'
       - 'docs/Q29-T01-ISOLATED-PROVIDER.md'
-  # Issue-comment trigger is deliberately disabled until exact bundle digest is pinned.
+  issue_comment:
+    types: [created]
 permissions:
   contents: read
   actions: read

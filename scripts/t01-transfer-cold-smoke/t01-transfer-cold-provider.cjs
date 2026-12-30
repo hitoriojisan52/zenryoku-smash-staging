@@ -2,7 +2,7 @@
 // Dedicated retained-source smoke only. No resource create/reset/delete, SQL writes, shared/prod, LINE, route or account settings. Version-only, exact old evidence.
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),crypto=require('node:crypto'),zlib=require('node:zlib'),{DatabaseSync}=require('node:sqlite');
 const previous=require('../t01-transfer-retained/old-stop-proof.cjs'),second=require('../t01-transfer-history/second-stop-proof.cjs'),third=require('./third-stop-proof.cjs'),oldBase=require('../t01-transfer-provider/t01-transfer-provider-first-use.cjs');
-const PINNED_BUNDLE=null; // Offline build only until exact reviewed digest is pinned.
+const PINNED_BUNDLE='abc783b31aa72c5a62d5aed9dceef4e7f806e0dfc64e845fb514be7fc7005858'; // Exact reviewed offline artifact source digest.
 const CANDIDATE='6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65',REPO='hitoriojisan52/zenryoku-smash-staging',REPO_ID=1459765623,OWNER=357278270,ISSUE=731;
 const ACCOUNT='5817f07a73dbb56011012074ce1b11c5',NAME='zenryoku-smash-t01-transfer-isolated',DBNAME=NAME+'-d1',ORIGIN='https://t01-capacity-isolated.invalid',WORKFLOW='.github/workflows/t01-transfer-cold-smoke.yml',TAG='zs-t01-transfer-isolated-v1';
 const fail=s=>{throw Error('T01_PROVIDER_'+s)},hash=x=>crypto.createHash('sha256').update(x).digest('hex');
