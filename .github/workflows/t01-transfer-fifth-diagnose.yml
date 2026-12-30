@@ -1,0 +1,66 @@
+name: T01 fifth read only
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-FIFTH-READ-V1 main={0} stopped-run=52844913571 version=777e7adb-30c7-4c89-860b-324e88d4682d delegate=dot read-only=confirmed', github.sha) && format('T01 fifth read only {0}', github.event.comment.id) || 'T01 fifth read only ignored / offline CI' }}"
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/t01-transfer-fifth-diagnose.yml'
+      - 'scripts/t01-transfer-fifth-diagnose/**'
+      - 'docs/Q29-T01-FIFTH-DIAGNOSE.md'
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+jobs:
+  offline:
+    if: >-
+      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-FIFTH-READ-V1 main={0} stopped-run=52844913571 version=777e7adb-30c7-4c89-860b-324e88d4682d delegate=dot read-only=confirmed', github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/t01-transfer-fifth-diagnose/test.cjs
+  execute:
+    needs: offline
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-FIFTH-READ-V1 main={0} stopped-run=52844913571 version=777e7adb-30c7-4c89-860b-324e88d4682d delegate=dot read-only=confirmed', github.sha)
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reconcile stopped isolated invocation (read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_ANALYTICS_TOKEN: ${{ secrets.ZS_ISOLATED_ANALYTICS_TOKEN }}
+        run: node scripts/t01-transfer-fifth-diagnose/entry.cjs
