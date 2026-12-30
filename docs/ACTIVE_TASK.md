@@ -70,3 +70,5 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 - QUOTA-GITHUB-READ-DIAGNOSTIC-20261203 GEN3 DONE — #878 #872 #874。
 - MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧） — #899 #900。
 
+
+- Q29 T01 #731：本体Draft #1282（実行候補固定5ba04a46）との混同禁止。2026-12-30 22:03 JST PO承認の隔離実測経路のみを別PR化。[実行条件](Q29-T01-ISOLATED-PROVIDER.md)。CI・独立評価・main登録の承認待ち、専用無料資源の条件付き単回以外は実環境操作禁止。
