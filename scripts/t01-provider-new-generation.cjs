@@ -27,9 +27,10 @@ function verifyGate(c,{main,current,workflow,runs,comment,inspection,jobs},now){
  if(main.object?.sha!==c.main||workflow.path!==WORKFLOW||workflow.state!=='active'||!runMatch(current,c.runId,c.main,WORKFLOW,workflow.id)||current.display_title!==title(c.permit)||current.status!=='in_progress'||current.conclusion!==null||!runMatch(inspection,INSPECT_RUN,INSPECT_MAIN,i.WORKFLOW,INSPECT_WID)||inspection.status!=='completed'||inspection.conclusion!=='success'||inspection.display_title!==i.title(INSPECT_PERMIT)||!Array.isArray(jobs.jobs)||jobs.total_count!==2||jobs.jobs.length!==2||jobs.jobs.some(j=>j.run_id!==INSPECT_RUN||j.status!=='completed'||j.conclusion!=='success')||jobs.jobs.find(j=>j.name==='execute')?.id!==INSPECT_JOB||!jobs.jobs.some(j=>j.name==='offline'))fail('RUN_PROOF');
  if(comment.id!==Number(c.permit)||comment.user?.id!==p.OWNER||comment.author_association!=='OWNER'||comment.issue_url!==gb+'issues/'+p.ISSUE||comment.body!==command(c.main)||comment.created_at!==c.created||comment.updated_at!==c.created||comment.minimized===true||now<Date.parse(c.created)||now-Date.parse(c.created)>1800000||!Array.isArray(runs.workflow_runs)||runs.total_count!==runs.workflow_runs.length||runs.total_count>100||new Set(runs.workflow_runs.map(x=>x.id)).size!==runs.workflow_runs.length||runs.workflow_runs.some(x=>x.event!=='issue_comment'||x.workflow_id!==workflow.id||!sha(x.head_sha))||runs.workflow_runs.filter(x=>x.display_title?.startsWith('T01 new isolated generation ')).length!==1||!runs.workflow_runs.some(x=>x.id===Number(c.runId)&&x.display_title===title(c.permit)))fail('SINGLE_USE');
 }
-function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post){
+function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post,versionSkew=false){
  const third=post!==undefined,firstPost=third?require('./t01-post403-proof.cjs'):null;
- const guard=third&&post!==firstPost,prior=guard?require('./t01-third-guard-proof.cjs'):third?firstPost:i;
+ const thirdProfile=third&&post!==firstPost,guard=thirdProfile&&!versionSkew,prior=thirdProfile?require('./t01-third-guard-proof.cjs'):third?firstPost:i;
+ if(versionSkew&&!thirdProfile)fail('TRANSPORT_PROFILE');
  if(third&&post!==prior)fail('TRANSPORT_PROFILE');
  const guardDigest='8d6c3a226c00a46b6bbaa6108e723b1a1b6d9398356cdcf4dd31c4a8dc5295e4';
  const obs=cont.observationRouter(c,fetcher,clock),ro=d.readTransport(c,fetcher,clock),gpaths=new Set(['git/ref/heads/main','actions/runs/'+c.runId,'actions/runs/'+INSPECT_RUN,workflowPath,runsPath,'issues/comments/'+c.permit,jobPath(INSPECT_RUN)]);
@@ -38,6 +39,7 @@ function transport(c,artifact,runner,fetcher=fetch,clock=Date.now,post){
   gpaths.add('actions/runs/'+prior.RUN);gpaths.add(jobPath(prior.RUN));
   gpaths.add('actions/workflows/t01-provider-post403.yml');gpaths.add('actions/workflows/t01-provider-post403.yml/runs?event=issue_comment&per_page=100');
   reads.add(cb+wu+'/versions/'+prior.V+'?include=modules');
+  if(versionSkew){gpaths.add('actions/workflows/t01-provider-version-skew.yml');gpaths.add('actions/workflows/t01-provider-version-skew.yml/runs?event=issue_comment&per_page=100');gpaths.add('actions/runs/52800507124');gpaths.add(jobPath(52800507124));}
   if(guard){gpaths.add('actions/workflows/t01-provider-guard-diagnostic.yml');gpaths.add('actions/workflows/t01-provider-guard-diagnostic.yml/runs?event=issue_comment&per_page=100');}
  }
  let uploads=0,newVersion=null,readCalls=0,oldReads=0,guardReads=0;

@@ -29,10 +29,12 @@ function verifyStoppedLog(log){
  one('STOP_NO_RETRY',x=>x.stage==='RUNNER_STOP'&&x.code==='T01_ISOLATED_RESPONSE'&&x.retryAllowed===false);
  if(m.at(-1)?.phase!=='STOP_NO_RETRY'||m.some(x=>['CREATE_WORKER','CREATE_D1','ROLLBACK_PROBE','INITIALIZE','TRACE','PASS','APP_RESPONSE_UNKNOWN'].includes(x.phase)))fail('OLD_LOG');
 }
-function rejectedInvocation(t){
+function rejectedInvocation(t,expectedVersion=V){
  if(t?.run?.accountId!==p.ACCOUNT||t.run.dry!==true||t.run.status!=='COMPLETED'||t.statistics?.abr_level!==undefined&&t.statistics.abr_level!==1||!Array.isArray(t.events?.events)||t.events.count!==1||t.events.events.length!==1)fail('INVOCATION_UNKNOWN');
  const x=t.events.events[0],w=x.$workers,q=w?.event?.request,h=q?.headers;
- if(x.dataset!=='cloudflare-workers'||x.$metadata?.service!==p.NAME||x.$metadata?.type!=='cf-worker-event'||w?.scriptName!==p.NAME||w.scriptVersion?.id!==V||w.eventType!=='fetch'||w.truncated===true||w.preview||w.outcome!=='ok'||q?.url!==p.ORIGIN+'/d1-app/v1/auth/liff/challenge'||q?.method!=='POST'||w.event.response?.status!==403||h?.origin!==p.ORIGIN||!Object.hasOwn(h??{},'authorization')||!/^[a-f0-9]{16}$/.test(h?.['x-zs-t01-trace']??'')||h?.['content-type']!=='application/json'||h?.['x-zs-request']!=='1'||h?.['sec-fetch-site']!=='same-origin')fail('INVOCATION_NOT_PROVEN');
+ if(w?.scriptVersion?.id!==expectedVersion)fail('INVOCATION_VERSION_NOT_PROVEN');
+ if(x.dataset!=='cloudflare-workers'||x.$metadata?.service!==p.NAME||x.$metadata?.type!=='cf-worker-event'||w?.scriptName!==p.NAME||w.eventType!=='fetch'||w.truncated===true||w.preview||w.outcome!=='ok'||q?.url!==p.ORIGIN+'/d1-app/v1/auth/liff/challenge'||q?.method!=='POST'||w.event.response?.status!==403||h?.origin!==p.ORIGIN||!Object.hasOwn(h??{},'authorization')||!/^[a-f0-9]{16}$/.test(h?.['x-zs-t01-trace']??'')||h?.['content-type']!=='application/json'||h?.['x-zs-request']!=='1'||h?.['sec-fetch-site']!=='same-origin')fail('INVOCATION_NOT_PROVEN');
  return true;
 }
-module.exports={W,DB,BUNDLE,V,DEP,RUN,JOB,MAIN,PERMIT,history,window,version,verifyStoppedLog,rejectedInvocation,plan:prev.plan};
+const rejectedStaleInvocation=t=>rejectedInvocation(t,prev.V);
+module.exports={W,DB,BUNDLE,V,DEP,RUN,JOB,MAIN,PERMIT,history,window,version,verifyStoppedLog,rejectedInvocation,rejectedStaleInvocation,plan:prev.plan};
