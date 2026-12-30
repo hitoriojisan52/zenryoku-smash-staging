@@ -64,6 +64,11 @@ function verifyResumedDeployment(x,version,oldVersion,oldDeployment){
  if(newId===oldDeployment||verifyDeployment({deployments:[previous]},oldVersion)!==oldDeployment)fail('RESUME_DEPLOYMENT_HISTORY');
  return newId;
 }
+function verifyFixedDeploymentHistory(x,history){
+ if(!Array.isArray(x?.deployments)||x.deployments.length!==history.length||new Set(history.map(h=>h.version)).size!==history.length||new Set(history.map(h=>h.deployment)).size!==history.length)fail('FIXED_DEPLOYMENT_HISTORY');
+ for(let n=0;n<history.length;n++)if(verifyDeployment({deployments:[x.deployments[n]]},history[n].version)!==history[n].deployment)fail('FIXED_DEPLOYMENT_HISTORY');
+ return history[0].deployment;
+}
 function telemetryQuery(from,to){if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||to<=from||to-from>900000)fail('TRACE_WINDOW');return {queryId:'t01-isolated-invocations',dry:true,view:'events',limit:40,timeframe:{from,to},parameters:{datasets:['cloudflare-workers'],filterCombination:'and',filters:[{key:'$metadata.service',operation:'eq',type:'string',value:NAME},{key:'$metadata.type',operation:'eq',type:'string',value:'cf-worker-event'}],limit:40}};}
 function extractTrace(x,trace,version){
  if(!/^[a-f0-9]{16}$/.test(trace)||x?.run?.accountId!==ACCOUNT||x.run.dry!==true||x.run.status!=='COMPLETED'||x.statistics?.abr_level!==undefined&&x.statistics.abr_level!==1||!Array.isArray(x.events?.events)||x.events.count!==x.events.events.length||x.events.events.length>34)fail('TELEMETRY_RESULT');
@@ -76,7 +81,7 @@ function extractTrace(x,trace,version){
  // No raw headers, token, IP, body or logs retained.
  return {scriptName:w.scriptName,scriptVersion:{id:w.scriptVersion.id},outcome:w.outcome,cpuTimeMs:w.cpuTimeMs,wallTimeMs:w.wallTimeMs,event:{request:{url:req.url,method:req.method,headers:{'x-zs-t01-trace':trace}},response:{status:res.status}}};
 }
-module.exports={CANDIDATE,REPO,REPO_ID,OWNER,ISSUE,ACCOUNT,NAME,DBNAME,ORIGIN,WORKFLOW,fixtureId,compileFixture,buildArtifact,authorize,permitText,verifyPermit,inventory,workerBody,verifyWorker,verifyDb,bindings,verifyVersion,verifyDeployment,verifyResumedDeployment,telemetryQuery,extractTrace,maxBudget};
+module.exports={CANDIDATE,REPO,REPO_ID,OWNER,ISSUE,ACCOUNT,NAME,DBNAME,ORIGIN,WORKFLOW,fixtureId,compileFixture,buildArtifact,authorize,permitText,verifyPermit,inventory,workerBody,verifyWorker,verifyDb,bindings,verifyVersion,verifyDeployment,verifyResumedDeployment,verifyFixedDeploymentHistory,telemetryQuery,extractTrace,maxBudget};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now,wait=sleep,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},diagnosticPermit,recoveryPermit,resumeExisting}){
  const diagnosis=typeof diagnosticPermit==='function',recovery=typeof recoveryPermit==='function';
@@ -84,7 +89,9 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  const existing=resumeExisting!==undefined;
  // A separate audited execution route supplies exactly the historically ACKed
  // resources. The original creation path cannot select these resources.
- const old=existing?require('./t01-existing-inspect.cjs'):null;
+ const first=existing?require('./t01-existing-inspect.cjs'):null;
+ const post403=existing&&resumeExisting.version!==first.V;
+ const old=post403?require('./t01-post403-proof.cjs'):first;
  if(existing&&(!recovery||diagnosis||sorted(resumeExisting)!==sorted({workerId:old.W,databaseId:old.DB,version:old.V,deployment:old.DEP,bundleDigest:old.BUNDLE})||artifact?.bundleDigest!==old.BUNDLE))fail('RESUME_SCOPE');
  const step=(name)=>{if(diagnosis||recovery)emit({phase:'DIAGNOSTIC_STEP',name});};
  step('FIXED_INPUT');
@@ -165,14 +172,21 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  if(diagnosis){emit({phase:'PREFLIGHT_READ_ONLY_PASS',createAllowed:false,retryAllowed:false});return {readOnly:true,preflightPass:true};}
  const created=(x,key,known,started)=>{if(known.some(k=>k===x?.[key])||!Number.isFinite(Date.parse(x?.[key==='id'?'created_on':'created_at']))||Date.parse(x[key==='id'?'created_on':'created_at'])<started-30000||Date.parse(x[key==='id'?'created_on':'created_at'])>clock()+30000)fail('CREATE_ACK');};
  let workerUrl,versionUrl,deployUrl,dbUrl;
+ const priorDeploy=x=>post403?verifyFixedDeploymentHistory(x,old.history):verifyDeployment(x,old.V);
+ const currentDeploy=x=>post403?((a)=>{const id=verifyDeployment({deployments:[a?.deployments?.[0]]},version);return verifyFixedDeploymentHistory(a,[{version,deployment:id},...old.history]);})(x):existing?verifyResumedDeployment(x,version,old.V,old.DEP):verifyDeployment(x,version);
  if(existing){
   workerId=old.W;databaseId=old.DB;
   workerUrl='/workers/workers/'+workerId;versionUrl=workerUrl+'/versions';deployUrl='/workers/scripts/'+NAME+'/deployments';dbUrl='/d1/database/'+databaseId;
   await fresh();verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);
-  if(old.version(await data(versionUrl+'/'+old.V+'?include=modules','GET',undefined,8*1024*1024),clock())!==true||verifyDeployment(await data(deployUrl),old.V)!==old.DEP)fail('RESUME_VERSION');
+  if(old.version(await data(versionUrl+'/'+old.V+'?include=modules','GET',undefined,8*1024*1024),clock())!==true||priorDeploy(await data(deployUrl))!==old.DEP)fail('RESUME_VERSION');
   const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');
   if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');
   emit({phase:'OLD_VERSION_REPROVEN',workerId,databaseId,version:old.V,deployment:old.DEP,bundleDigest:old.BUNDLE});
+  if(post403){
+   observed=await quotaGate();
+   if(clock()<old.window.timeframe.to||old.emptyTelemetry(await data('/workers/observability/telemetry/query','POST',old.window))!==true)fail('POST403_TELEMETRY');
+   emit({phase:'POST403_NO_TARGET_INVOCATION',count:0,expired:true});
+  }
  }else{
   await fresh();phase='CREATE_WORKER';emit({phase,attempt:1});
   let start=clock();const wk=await data('/workers/workers','POST',workerBody);workerId=wk?.id;created(wk,'id',workers.map(x=>x.id),start);verifyWorker(wk,workerId,false);
@@ -212,7 +226,8 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  await fresh();verifyWorker(await data(workerUrl),workerId,existing);await routeProof();
  const vs=await cf(versionUrl+'?page=1&per_page=100');
  if(existing){
-  if(!Array.isArray(vs.result)||vs.result.length!==1||vs.result_info?.total_count!==1||vs.result[0]?.id!==old.V||verifyDeployment(await data(deployUrl),old.V)!==old.DEP)fail('RESUME_VERSION_INVENTORY');
+  const expectedVersions=post403?old.history.map(h=>h.version):[old.V];
+  if(!Array.isArray(vs.result)||vs.result.length!==expectedVersions.length||vs.result_info?.total_count!==expectedVersions.length||new Set(vs.result.map(x=>x?.id)).size!==expectedVersions.length||expectedVersions.some(id=>!vs.result.some(x=>x?.id===id))||priorDeploy(await data(deployUrl))!==old.DEP)fail('RESUME_VERSION_INVENTORY');
   await permitCheck();observed=await quotaGate();
  }else if(!Array.isArray(vs.result)||vs.result.length||vs.result_info?.total_count!==0)fail('VERSION_EXISTS');
  const secrets=Object.fromEntries(['T01_GATE','T01_AUTH','T01_AUDIT'].map(k=>[k,crypto.randomBytes(32).toString('hex')]));
@@ -221,10 +236,10 @@ async function runProvider({c,artifact,root,runtime,fetcher=fetch,clock=Date.now
  const v=await data(versionUrl+'?deploy=true','POST',body,8*1024*1024);version=v?.id;if(!uuid(version)||existing&&version===old.V)fail('VERSION_ACK');
  emit({phase:'VERSION_ACK',version});
  verifyVersion(await data(versionUrl+'/'+version+'?include=modules','GET',undefined,8*1024*1024),version,bind,artifact.source);
- const deploymentResponse=await data(deployUrl);deployment=existing?verifyResumedDeployment(deploymentResponse,version,old.V,old.DEP):verifyDeployment(deploymentResponse,version);verifyWorker(await data(workerUrl),workerId,true);
+ const deploymentResponse=await data(deployUrl);deployment=currentDeploy(deploymentResponse);verifyWorker(await data(workerUrl),workerId,true);
  emit({phase:'READY_PRIVATE',workerId,databaseId,version,deployment});
  const pins={origin:ORIGIN,worker:NAME,revision:CANDIDATE,database:databaseId,deployment,version};
- let surfaceAt=0,quotaAt=0;const surface=async()=>{await checkedMain();if(clock()>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');await routeProof();if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');const active=await data(deployUrl);if((existing?verifyResumedDeployment(active,version,old.V,old.DEP):verifyDeployment(active,version))!==deployment)fail('DEPLOYMENT_MOVED');surfaceAt=clock();};
+ let surfaceAt=0,quotaAt=0;const surface=async()=>{await checkedMain();if(clock()>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');await routeProof();if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('ROUTE_OR_CRON');const active=await data(deployUrl);if(currentDeploy(active)!==deployment)fail('DEPLOYMENT_MOVED');surfaceAt=clock();};
  const budget=async()=>{observed=await quotaGate();quotaAt=clock();};
  const proveTarget=async p=>{if(sorted(p)!==sorted(pins))fail('PIN');await surface();await budget();return {account:ACCOUNT,worker:NAME,database:DBNAME,databaseId,revision:CANDIDATE,version,deployment,workersDev:false,previewUrls:false,routes:0,crons:0,outboundBindings:0,exclusive:true,quota:true,sampled:false,firstUse:true};};
  const readFixed=async(plan,scope)=>{
