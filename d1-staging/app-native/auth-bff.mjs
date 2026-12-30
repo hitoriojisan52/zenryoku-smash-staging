@@ -81,7 +81,8 @@ const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const bytes=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',TE.encode(s)));
-const digest=async s=>Array.from(await bytes(s),x=>x.toString(16).padStart(2,'0')).join('');
+const digestHexLookup=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0'));
+const digest=async s=>Array.from(await bytes(s),x=>digestHexLookup[x]).join('');
 const csrfFor=async session=>b64(await bytes('zs-app-csrf-v1:'+session));
 const eq=(a,b)=>{
  if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
@@ -245,12 +246,12 @@ async function callback(req,c,clock,fetchImpl){
  return redirect(c.origin+'/d1-app/',[...(plan?[cookie(B,getCookie(req,B),plan.browserExpiry-at)]:[]),cookie(S,session,(plan?plan.expiry:expiry)-at)]);
 }
 // LIFF uses a separate proof/session family. No OIDC attempt/audit is fabricated.
-async function startLiff(req,c,clock,mini=false){
+async function startLiff(req,c,clock,mini=false,isolatedBody){
  requireApi(req,c,true);
- const body=await readBody(req);if(Object.keys(body).length)deny(400,'invalid_input');
+ const body=isolatedBody??await readBody(req);if(Object.keys(body).length)deny(400,'invalid_input');
  const now=time(clock),challenge=random(),ch=await digest(mini?'miniapp:'+challenge:challenge);
  let browser,bh,row;
- try{browser=getCookie(req,B);bh=await digest(browser);}
+ try{if(req.headers.has('cookie')){browser=getCookie(req,B);bh=await digest(browser);}}
  catch(e){if(e?.status!==401)throw e;}
  if(bh)row=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,now);
  if(!row){browser=random();bh=await digest(browser);row={expires_at:now+3600};
@@ -263,11 +264,11 @@ async function startLiff(req,c,clock,mini=false){
  h.append('set-cookie',cookie(B,browser,row.expires_at-now));h.append('set-cookie',clear(S));
  return new Response(JSON.stringify({ok:true,data:{challenge}}),{status:200,headers:h});
 }
-async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null,markProofCheck){
+async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null,markProofCheck,isolatedBody){
  const mini=miniChannel!==null;
  if(mini)c={...c,clientId:miniChannel};
  requireApi(req,c,true);
- const b=await readBody(req,20000);
+ const b=isolatedBody??await readBody(req,20000);
  if(Object.keys(b).length!==3||!TOKEN.test(b.challenge||'')||typeof b.idToken!=='string'||typeof b.accessToken!=='string')deny(400,'invalid_input');
  const bh=await digest(getCookie(req,B)),ch=await digest(mini?'miniapp:'+b.challenge:b.challenge),now=time(clock);
  const claim=await run(c,"UPDATE app_liff_challenges SET claimed_at=? WHERE challenge_hash=? AND browser_hash=? AND claimed_at IS NULL AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",now,ch,bh,now,bh,now);
@@ -468,9 +469,23 @@ async function miniMenuActor(req,c,env,clock,miniMenu){
   roleSwitch:roleScreenLiffId(env)===c.liffId,tournament:entryEnabled(env,c),tournamentVisible:entryEnabled(env,c),smash,gacha:smash&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'});
  return {actor,role,developer,entries,state:'active',displayName:m.display_name};
 }
-export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu}={}){
+export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu,isolatedBodyScope}={}){
  try{
   const c=config(env,req),path=c.url.pathname;
+  // The private T01 harness already validates its fixture scope before any
+  // authentication/business write. Use this exact BFF parser once instead of
+  // decoding and parsing megabytes twice. Production and ordinary staging
+  // never receive this option; reject any attempt outside the fictional origin.
+  let isolatedBody;
+  if(isolatedBodyScope!==undefined){
+   if(PRODUCTION_NORMAL_RUNTIME||c.origin!=='https://t01-capacity-isolated.invalid'||c.clientId!=='1234567890'||req.method!=='POST'||typeof isolatedBodyScope!=='function')deny(403,'forbidden');
+   const entry=tournamentEntryRoutes.get(path);
+   const limit=path===P+'auth/liff/challenge'?4096:path===P+'auth/liff/exchange'?20000:entry&&['tournament','document-save','document-read','list','application','export'].includes(entry.name)?entry.bodyLimit:null;
+   if(!Number.isSafeInteger(limit))deny(403,'forbidden');
+   requireApi(req,c,true);
+   isolatedBody=await readBody(req,limit);
+   if(isolatedBodyScope(isolatedBody)!==true)deny(403,'forbidden');
+  }
   // Do not open the completed synthetic database even if accidentally rebound.
   // Named schema metadata lookup avoids scanning all sqlite_master records.
   // Match main-table, exact-case semantics (including virtual/shadow tables);
@@ -521,7 +536,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if([P+'auth/liff/challenge',P+'auth/liff/exchange'].includes(path)){
    if(!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.ZS_APP_STAGE_SCHEDULE_UI!=='true')deny(404,'not_found');
    if(req.method!=='POST')deny(405,'method_not_allowed');
-   return await (path.endsWith('/challenge')?startLiff(req,c,clock):exchangeLiff(req,c,clock,fetchImpl,env,waitUntil));
+   return await (path.endsWith('/challenge')?startLiff(req,c,clock,false,isolatedBody):exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,null,undefined,isolatedBody));
   }
   // Only the Tall roster can reuse a recent verified LIFF access-token binding.
   // Cookie possession alone is insufficient: match the current SDK token and
@@ -767,7 +782,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(tournamentRoutes.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');
   if(entryRoute?.developer){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   const entryActorRole=entryRoute?await entryRole(c.db,s,entryRoute):null;
-  const body=await readBody(req,entryRoute?entryRoute.bodyLimit:[P+'receipt/upload',P+'receipt/optional-stage'].includes(path)?2050000:path===P+'tournament/change'?15000:path===P+'my-smash/titles'?16384:[P+'my-smash/profile',P+'my-smash/admin/change',P+'my-smash/managed/save'].includes(path)&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?225000:4096);
+  const body=isolatedBody??await readBody(req,entryRoute?entryRoute.bodyLimit:[P+'receipt/upload',P+'receipt/optional-stage'].includes(path)?2050000:path===P+'tournament/change'?15000:path===P+'my-smash/titles'?16384:[P+'my-smash/profile',P+'my-smash/admin/change',P+'my-smash/managed/save'].includes(path)&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?225000:4096);
   if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind)){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'visitor/modify'&&body.action==='adminDelete'){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'schedule/list'&&Object.keys(body).some(k=>k!=='month'))deny(400,'invalid_input');

@@ -23,13 +23,6 @@ export function provider(clock){
   return error();
  };
 }
-async function boundedBody(req,max){
- const reader=req.body?.getReader();if(!reader)throw Error('body');
- let n=0;const chunks=[];
- try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.byteLength;if(n>max)throw Error('size');chunks.push(value);}}
- catch(e){void reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
- const data=new Uint8Array(n);let i=0;for(const c of chunks){data.set(c,i);i+=c.byteLength;}return data;
-}
 const scoped=(route,b,id)=>{
  if(!b||Array.isArray(b)||typeof b!=='object')return false;
  if(route==='auth/liff/challenge')return Object.keys(b).length===0;
@@ -53,11 +46,14 @@ export async function isolatedFetch(req,env,{clock=()=>new Date()}={}){
   // Fail before auth/business SQL when a wrong binding lacks the fixture marker.
   const marker=await env.T01_DB.prepare('SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1').first();
   if(marker?.fixture_id!==env.T01_FIXTURE||marker.revision!==env.T01_REVISION)return error();
-  let bytes;
-  if(req.method==='POST'){bytes=await boundedBody(req,4600000);if(!scoped(route,JSON.parse(new TextDecoder().decode(bytes)),env.T01_FIXTURE))return error();}
-  else if(req.body)return error();
+  if(req.method!=='POST'&&req.body)return error();
   const h=new Headers();for(const k of ['origin','sec-fetch-site','x-zs-request','content-type','cookie','x-csrf-token'])if(req.headers.has(k))h.set(k,req.headers.get(k));
-  const target=new Request(req.url,{method:req.method,headers:h,...(bytes?{body:bytes}:{})});
+  // Transfer the body stream with only the same whitelisted headers. The
+  // BFF itself performs strict UTF-8/size/JSON checks and calls the fixture
+  // predicate before opening authentication/business state.
+  const target=new Request(req,{headers:h});
+  let accepted=req.method!=='POST';
+  const isolatedBodyScope=req.method==='POST'?b=>(accepted=scoped(route,b,env.T01_FIXTURE)):undefined;
   const fake=provider(clock);
   const result=await handleAppNativeBff(target,{
    APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BUSINESS_ENABLED:'true',APP_NATIVE_BFF_DB:env.T01_DB,APP_NATIVE_BFF_ORIGIN:ORIGIN,
@@ -65,7 +61,8 @@ export async function isolatedFetch(req,env,{clock=()=>new Date()}={}){
    APP_NATIVE_AUTH_KEY_HEX:env.T01_AUTH,APP_NATIVE_AUDIT_HMAC_KEY:env.T01_AUDIT,
    APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:CHANNEL+'-T01FakeOnly',ZS_APP_STAGE_SCHEDULE_UI:'true',
    APP_NATIVE_LONG_SESSION_ENABLED:'true',APP_NATIVE_MEMBER_ENABLED:'true',APP_NATIVE_PARTICIPATION_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true'
-  },{clock,fetchImpl:fake,receiptFetchImpl:async()=>error()});
+  },{clock,fetchImpl:fake,receiptFetchImpl:async()=>error(),isolatedBodyScope});
+  if(!accepted)return error(result?.status===403?403:503);
   if(!result)return error(503);
   const response=new Response(result.body,result);response.headers.set('x-zs-t01-trace',req.headers.get('x-zs-t01-trace'));return response;
  }catch{return error(503);}

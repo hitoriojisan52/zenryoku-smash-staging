@@ -19,6 +19,35 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  assert.equal((await call('auth/liff/challenge',{}, {authorization:'Bearer '+'0'.repeat(64)})).status,403);
  assert.equal((await call('tournament-entry/notice',{},{})).status,403);
  assert.equal((await call('tournament-entry/tournament',{tournamentId:'real-tournament'})).status,403);
+ // A scope failure is rejected after the one fixture marker SELECT and
+ // before authentication state or business SQL. The ordinary BFF parser is
+ // used once; no oversized or malformed input may bypass the predicate.
+ let scopedReads=0,scopedWrites=0;
+ const scopeDb={prepare(q){scopedReads++;assert.equal(q,'SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1');return {first:async()=>({fixture_id:id,revision})};},batch(){scopedWrites++;throw Error('unexpected batch');}};
+ const scopeEnv={...env,T01_DB:scopeDb};
+ for(const [route,body] of [['auth/liff/challenge',{unexpected:true}],['auth/liff/exchange',{challenge:'fake',idToken:'real',accessToken:'real'}],['tournament-entry/tournament',{tournamentId:'outside'}],['tournament-entry/document-save',{tournamentId:id,operationId:'outside'}]]){
+  assert.equal((await call(route,body,{},scopeEnv)).status,403);
+ }
+ assert.equal(scopedReads,4);assert.equal(scopedWrites,0);
+ const malformed=new Request(ORIGIN+'/d1-app/v1/auth/liff/challenge',{method:'POST',headers:{origin:ORIGIN,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',authorization:'Bearer '+env.T01_GATE,'x-zs-t01-trace':'a'.repeat(16)},body:new Uint8Array([0xc0,0xaf])});
+ assert.equal((await isolatedFetch(malformed,scopeEnv,{clock:()=>now})).status,503);
+ assert.equal((await call('auth/liff/challenge',{x:'x'.repeat(4050)}, {},scopeEnv)).status,403);
+ assert.equal((await call('auth/liff/challenge',{x:'x'.repeat(4096)}, {},scopeEnv)).status,503);
+ assert.equal(scopedWrites,0);assert.equal(scopedReads,7);
+ // The optional parser scope cannot be enabled for any ordinary origin,
+ // even from internal code with an otherwise valid BFF configuration.
+ const {handleAppNativeBff}=await import('../d1-staging/app-native/auth-bff.mjs');
+ const ordinaryOrigin='https://ordinary.example.invalid';let ordinaryCalls=0,ordinaryScope=0;
+ const ordinaryDb={prepare(){ordinaryCalls++;throw Error('no DB');},batch(){ordinaryCalls++;throw Error('no DB');}};
+ const ordinary=await handleAppNativeBff(new Request(ordinaryOrigin+'/d1-app/v1/auth/liff/challenge',{method:'POST',headers:{origin:ordinaryOrigin,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json'},body:'{}'}),{APP_NATIVE_BFF_ENABLED:'true',APP_NATIVE_BFF_DB:ordinaryDb,APP_NATIVE_BFF_ORIGIN:ordinaryOrigin,LINE_LOGIN_CHANNEL_ID:'1234567890',APP_NATIVE_LINE_CHANNEL_SECRET:'T01-fictional-not-a-secret',APP_NATIVE_AUTH_KEY_HEX:env.T01_AUTH,APP_NATIVE_AUDIT_HMAC_KEY:env.T01_AUDIT},{clock:()=>now,isolatedBodyScope:()=>{ordinaryScope++;return true;}});
+ assert.equal(ordinary.status,403); assert.equal(ordinaryCalls,0);assert.equal(ordinaryScope,0);
+
+ const {guidanceBytes}=await import('../d1-staging/app-native/tournament-entry-originals.mjs');
+ const pdf=load.fixture().pdfMax.toString('base64'),alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+ assert.equal(guidanceBytes(pdf).length,2097152);
+ const padIndex=alphabet.indexOf(pdf.at(-2));assert.equal(padIndex%4,0);
+ for(const tampered of [pdf.slice(0,-2)+alphabet[padIndex+1]+'=',pdf.slice(0,4)+' '+pdf.slice(5),pdf.slice(0,4)+'\n'+pdf.slice(5),pdf.slice(0,4)+'-'+pdf.slice(5)])assert.throws(()=>guidanceBytes(tampered),/invalid_input/);
+
  const login=async(role)=>{
   const ch=await call('auth/liff/challenge',{}),browser=cookie(ch,'__Host-zs_app_browser'),challenge=(await data(ch,200)).challenge;
   const exchange=await call('auth/liff/exchange',{challenge,...credentials(role)},{cookie:browser});const session=cookie(exchange,'__Host-zs_app_session');await data(exchange,200);

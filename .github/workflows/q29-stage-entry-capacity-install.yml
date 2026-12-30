@@ -8,6 +8,9 @@ on:
       - 'scripts/t01-isolated-*.cjs'
       - 'scripts/t01-isolated-worker.mjs'
       - 'tests/check-t01-isolated-runtime.cjs'
+      - 'tests/check-t01-native-codec.cjs'
+      - 'd1-staging/app-native/auth-bff.mjs'
+      - 'd1-staging/app-native/tournament-entry-originals.mjs'
       - 'scripts/t01-stage-load-evidence.cjs'
       - 'tests/check-q29-stage-entry-capacity.cjs'
   workflow_dispatch:
@@ -47,6 +50,11 @@ jobs:
         run: node tests/check-q29-stage-entry-capacity.cjs
       - name: Isolated real BFF and private binding simulation (fictional only)
         run: node tests/check-t01-isolated-runtime.cjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Native strict Base64 (fictional only; explicit native branch)
+        run: node --js-base-64 tests/check-t01-native-codec.cjs
   apply:
     needs: offline
     # No push event or PR can perform migration. Separate future explicit approval.

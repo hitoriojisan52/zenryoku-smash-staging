@@ -6,11 +6,16 @@ const fail=code=>{throw Object.assign(Error(code),{code});};
 const b64Alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 function decodeCanonical(raw){
  try{
+  // Native strict decoding already verifies alphabet, padding and pad bits.
+  // Reject the five ASCII whitespace characters it otherwise permits.
+  if(typeof Uint8Array.fromBase64==='function'){
+   if(!raw.length||raw.length%4||/[\t\n\f\r ]/.test(raw))fail('invalid_input');
+   return Uint8Array.fromBase64(raw,{lastChunkHandling:'strict'});
+  }
   if(!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))fail('invalid_input');
   // Canonical pad bits, equivalent to re-encoding and comparing every byte.
   // Avoid a second full-size encoded string allocation in the Worker.
   const n=raw.length;if(raw.endsWith('==')&&(b64Alphabet.indexOf(raw[n-3])&15)||raw.endsWith('=')&&!raw.endsWith('==')&&(b64Alphabet.indexOf(raw[n-2])&3))fail('invalid_input');
-  if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(raw,{lastChunkHandling:'strict'});
   const b=atob(raw),bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);return bytes;
  }catch{fail('invalid_input')}
 }
