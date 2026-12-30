@@ -10,3 +10,8 @@
 - ローカル架空データ: 実BFF 79処理、誤cookie/CSRF、auth経路拒否、51 SQL文/論理4 INSERT、旧行・schemaの変化検出、遅延失敗時の取消、重複、ACK不明拒否を確認。模擬テレメトリは実測に数えない。
 - draft CIでは固定artifact生成を行い、実行PINが未設定なら本番の隔離実行も拒否。生成artifact SHAと独立評価を固定してから実行経路のみ統合。通常検証、本番配備、実DB/LINE、設定変更、新規リソース、追加課金は禁止。
 - 結果は businessDiagnosticPassed / authPerformanceEvidence:false / releaseGatePassed:false / full21CasePassed:false と明示。診断が合格しても #1282 は本体統合不可。認証および全21の品質基準を満たす別対策を継続。
+
+## 固定初版証跡
+- PR #1305 head 0de502d7b51b764139d3848360fc10455edda69c、独立評価是正後 P0/P1/P2=0、CI 3/3（offline run 52856137478 job 163625763025、execute skipped）。
+- artifact 18284293622：ZIP SHA-256 d38182484196dc5114b0762f2d774bcb43748e60bf71c6d7a07a89ce523861d2、JSON 728e2d84d3cb5092707169f3ef3e2a37c902953798bfc6ccf0a22327e10cd62d、実版 source 50be726c6750b40ad2c9a4670ff3251120458cfe4318a9caa468c44c91d00418、setup source 662df9868786b1f8f2bac2f17ceb3e5768af2ef72fef41c60cbbe2220ae25750。取得ZIPを独立に再ハッシュ、JSON及び両sourceを照合、fixture 251 statements。
+- 旧定義同名内部名trigger・偽造canary証跡・期限切れseed・重複traceの拒否を追加。実行経路のみの固定、認証性能/全21品質合格ではない。

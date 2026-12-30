@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),g=require('./t01-transfer-cold-gate.cjs'),p=require('./t01-transfer-cold-provider.cjs'),old=require('./seventh-stop-proof.cjs'),fs=require('node:fs'),path=require('node:path');
-const now=Date.parse('2026-12-30T22:45:00Z'),main='a'.repeat(40),created=new Date(now-1000).toISOString(),runId='52849999999',permit=9999999999;
+const now=Date.parse('2026-12-30T22:45:00Z'),main='a'.repeat(40),created=new Date(now-1000).toISOString(),runId='52859999999',permit=9999999999;
 const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:p.REPO,GITHUB_REPOSITORY_ID:String(p.REPO_ID),GITHUB_ACTOR_ID:String(p.OWNER),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'execute',GITHUB_WORKFLOW_REF:p.REPO+'/'+p.WORKFLOW+'@refs/heads/main',GITHUB_WORKFLOW_SHA:main,GITHUB_SHA:main,GITHUB_RUN_ID:runId,ZS_ISOLATED_ACCOUNT_ID:p.ACCOUNT,CLOUDFLARE_ACCOUNT_ID:p.ACCOUNT,GH_TOKEN:'g'.repeat(40),ZS_ISOLATED_PROVISION_TOKEN:'p'.repeat(40),CLOUDFLARE_API_TOKEN:'p'.repeat(40),ZS_ISOLATED_ANALYTICS_TOKEN:'r'.repeat(40)};
 const event={action:'created',repository:{id:p.REPO_ID,full_name:p.REPO},sender:{id:p.OWNER},issue:{number:p.ISSUE,state:'open'},comment:{id:permit,user:{id:p.OWNER},author_association:'OWNER',body:g.command(main),created_at:created,updated_at:created}};
 if(p.PINNED_BUNDLE===null)assert.throws(()=>g.authorize(env,event,now),/ENV/);
