@@ -14,8 +14,8 @@ function observe(t,{pins,trace,oldVersions}){
  return version;
 }
 async function bounded(f,ms){let timer;try{return await Promise.race([Promise.resolve().then(f),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('T01_SKEW_TIMEOUT_NO_RETRY')),ms)})]);}finally{clearTimeout(timer);}}
-async function open({pins,oldVersions,proxyFactory,proveTarget,canaryLogs,clock=Date.now,expires,wait,emit=()=>{}}){
- if(!uuid(pins?.version)||!Array.isArray(oldVersions)||oldVersions.length!==3||oldVersions.some(x=>!uuid(x)||x===pins.version)||new Set(oldVersions).size!==3||!Number.isSafeInteger(expires))fail('SCOPE');
+async function open({pins,oldVersions,proxyFactory,proveTarget,canaryLogs,clock=Date.now,expires,wait,emit=()=>{},retainedAuth=false}){
+ if(!uuid(pins?.version)||!Array.isArray(oldVersions)||oldVersions.length!==(retainedAuth?4:3)||retainedAuth&&JSON.stringify(oldVersions)!==JSON.stringify(require('./t01-retained-auth-baseline.cjs').history.map(h=>h.version))||oldVersions.some(x=>!uuid(x)||x===pins.version)||new Set(oldVersions).size!==oldVersions.length||!Number.isSafeInteger(expires))fail('SCOPE');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'t01-version-canary-')),f=path.join(dir,'wrangler.json');
  fs.writeFileSync(f,JSON.stringify(relay.expectedConfig),{mode:0o600,flag:'wx'});
  let proxy=null,retained=false;
