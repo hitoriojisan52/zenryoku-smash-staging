@@ -40,10 +40,14 @@ function verifyIdentity(c,{current,old,diag,manual,auto,comment,history},now){
  if(!inv(auto)||auto.workflow_runs.some(x=>x.event!=='issue_comment'||x.workflow_id!==WORKFLOW_ID||!sha(x.head_sha)))fail('RUN_INVENTORY');
  const eligible=auto.workflow_runs.filter(x=>String(x?.display_title??'').startsWith('T01 isolated recovery '));
  if(eligible.length!==1||eligible[0].id!==current.id||eligible[0].display_title!==title(c.permit))fail('RUN_REPEAT');
+ const probes=auto.workflow_runs.filter(x=>String(x?.display_title??'').startsWith('T01 analytics credential check ')),probe=probes[0],probePermit=probe?.display_title?.slice('T01 analytics credential check '.length);
+ const probeAt=Date.parse(probe?.updated_at),currentAt=Date.parse(current.created_at);
+ if(probes.length!==1||!num(probePermit)||Number(probePermit)>=Number(c.permit)||!matches(probe,p.WORKFLOW,c.main,probe?.id,'issue_comment',WORKFLOW_ID)||probe.head_repository?.id!==p.REPO_ID||probe.id>=current.id||probe.status!=='completed'||probe.conclusion!=='success'||!Number.isFinite(probeAt)||!Number.isFinite(currentAt)||probeAt>currentAt||currentAt-probeAt>30*60000)fail('CREDENTIAL_CHECK_NOT_PROVEN');
  const at=Date.parse(c.created);
  const match=x=>x?.id===Number(c.permit)&&x.user?.id===p.OWNER&&x.user?.login===OWNER_LOGIN&&x.author_association==='OWNER'&&x.issue_url==='https://api.github.com/repos/'+p.REPO+'/issues/'+p.ISSUE&&x.body===command(c.main)&&x.created_at===c.created&&x.updated_at===c.created&&x.minimized!==true;
  if(!match(comment)||!Number.isFinite(at)||!Number.isFinite(now)||at>now||now-at>30*60000)fail('PERMIT');
  if(!Array.isArray(history)||history.length>100||history.some(x=>!num(String(x?.id)))||new Set(history.map(x=>x.id)).size!==history.length||!match(history.find(x=>x.id===Number(c.permit)))||history.some(x=>x.id!==Number(c.permit)&&x.user?.id===p.OWNER&&x.body===command(c.main)))fail('COMMENT_REPEAT_OR_UNKNOWN');
+ return probe;
 }
 async function credentialCheck({e,event,fetcher=fetch,clock=Date.now}){
  const c=authorize(e,event,clock(),'credential-check'),base='https://api.github.com/repos/'+p.REPO+'/';
@@ -53,7 +57,7 @@ async function credentialCheck({e,event,fetcher=fetch,clock=Date.now}){
   return res.json();
  };
  const main=await get('git/ref/heads/main'),current=await get('actions/runs/'+c.runId),prior=await get(runs(p.WORKFLOW,'issue_comment')),comment=await get('issues/comments/'+c.permit);
- const eligible=inv(prior)&&prior.workflow_runs.filter(x=>x.head_sha===c.main&&String(x?.display_title??'').startsWith('T01 analytics credential check '));
+ const eligible=inv(prior)&&prior.workflow_runs.every(x=>x.event==='issue_comment'&&x.workflow_id===WORKFLOW_ID&&sha(x.head_sha))&&prior.workflow_runs.filter(x=>String(x?.display_title??'').startsWith('T01 analytics credential check '));
  if(main?.object?.sha!==c.main||!matches(current,p.WORKFLOW,c.main,c.runId,'issue_comment',WORKFLOW_ID)||current.head_repository?.id!==p.REPO_ID||current.status!=='in_progress'||current.conclusion!==null||current.display_title!==credentialTitle(c.permit)||!eligible||eligible.length!==1||eligible[0].id!==current.id||eligible[0].display_title!==credentialTitle(c.permit)||comment?.id!==Number(c.permit)||comment.user?.id!==p.OWNER||comment.user?.login!==OWNER_LOGIN||comment.author_association!=='OWNER'||comment.issue_url!==base+'issues/'+p.ISSUE||comment.body!==credentialCommand(c.main)||comment.created_at!==c.created||comment.updated_at!==c.created||comment.minimized===true)fail('CREDENTIAL_CHECK_PROOF');
  authorize(e,event,clock(),'credential-check');
  try{return {phase:'CREDENTIAL_METADATA_ONLY',available:true,source:selectAnalytics(e,c).source,providerCalls:0,createAllowed:false};}
@@ -68,6 +72,23 @@ function verifyPriorLogs(oldLog,diagLog){
  const expect=['FIXED_INPUT','FIXTURE','OWNER_PERMIT','D1_QUOTA'];
  if(marks.length!==5||expect.some((x,i)=>marks[i]?.phase!=='DIAGNOSTIC_STEP'||marks[i]?.name!==x)||marks[4]?.phase!=='STOP_READ_ONLY'||marks[4]?.step!=='D1_QUOTA'||marks[4]?.code!=='ZS_APP_STAGE_QUOTA_PREFLIGHT_ACCESS_DENIED'||marks[4]?.retryAllowed!==false||marks[4]?.createAllowed!==false)fail('PRIOR_LOGS');
 }
+function verifyProbeJob(probe,jobs){
+ if(!Array.isArray(jobs?.jobs)||jobs.total_count!==jobs.jobs.length||jobs.jobs.length!==3||new Set(jobs.jobs.map(x=>x.name)).size!==3)fail('CREDENTIAL_CHECK_NOT_PROVEN');
+ const job=jobs.jobs.find(x=>x.name==='credential_check');
+ if(!job||!num(String(job.id))||job.run_id!==probe.id||job.status!=='completed'||job.conclusion!=='success'||jobs.jobs.some(x=>x!==job&&(x.run_id!==probe.id||!['offline','execute'].includes(x.name)||x.conclusion!=='skipped')))fail('CREDENTIAL_CHECK_NOT_PROVEN');
+ return job.id;
+}
+function verifyProbeLog(log,source){
+ if(typeof log!=='string'||!log)fail('CREDENTIAL_CHECK_NOT_PROVEN');
+ const marks=lines(log).filter(x=>x.startsWith('T01_RECOVERY '));
+ let v;try{if(marks.length!==1)fail('CREDENTIAL_CHECK_NOT_PROVEN');v=JSON.parse(marks[0].slice('T01_RECOVERY '.length));}catch{fail('CREDENTIAL_CHECK_NOT_PROVEN');}
+ if(v.phase!=='CREDENTIAL_METADATA_ONLY'||v.available!==true||v.source!==source||v.providerCalls!==0||v.createAllowed!==false)fail('CREDENTIAL_CHECK_NOT_PROVEN');
+}
+async function readProbeLog(c,fetcher,jobId){
+ const {readPublicPushStageLog}=require('./app-native-production-normal-execution.cjs'),r=await readPublicPushStageLog({fetcher,token:c.gh,jobId});
+ if(r.requestedJobId!==jobId)fail('CREDENTIAL_CHECK_NOT_PROVEN');
+ return r.content;
+}
 // Reuse existing production's bounded signed-log reader, which follows one
 // GitHub-issued HTTPS download redirect *without* forwarding the GitHub token.
 // Fixed job IDs only. No raw log text, signed URL, or token emitted.
@@ -77,7 +98,7 @@ async function priorLogs(c,fetcher){
  if(a.requestedJobId!==OLD_JOB||b.requestedJobId!==DIAG_JOB)fail('PRIOR_LOGS');
  verifyPriorLogs(a.content,b.content);
 }
-async function recover({c,analytics,artifact,root,runtime,fetcher=fetch,clock=Date.now,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},readPriorLogs=priorLogs}){
+async function recover({c,analytics,artifact,root,runtime,fetcher=fetch,clock=Date.now,proveCurrent,quota,workerQuota,proxyFactory,runner,emit=()=>{},readPriorLogs=priorLogs,readCredentialLog=readProbeLog}){
  // Only this exact GitHub API read scope in the normal provider transport.
  const ghBase='https://api.github.com/repos/'+p.REPO+'/',ghSet=new Set(['git/ref/heads/main','actions/runs/'+c.runId,'actions/runs/'+OLD_RUN,'actions/runs/'+DIAG_RUN,runs(p.WORKFLOW,'workflow_dispatch'),runs(p.WORKFLOW,'issue_comment'),'issues/comments/'+c.permit,comments(c)]);
  const api=async(url,opt)=>{
@@ -99,12 +120,17 @@ async function recover({c,analytics,artifact,root,runtime,fetcher=fetch,clock=Da
  const result=await p.runProvider({c,artifact,root,runtime,fetcher:api,clock,proveCurrent,quota:wrap(quota),workerQuota:wrap(workerQuota),proxyFactory,runner,emit,recoveryPermit:async({gh})=>{
   const current=await gh('actions/runs/'+c.runId),old=await gh('actions/runs/'+OLD_RUN),diag=await gh('actions/runs/'+DIAG_RUN);
   const manual=await gh(runs(p.WORKFLOW,'workflow_dispatch')),auto=await gh(runs(p.WORKFLOW,'issue_comment')),comment=await gh('issues/comments/'+c.permit),history=await gh(comments(c));
-  verifyIdentity(c,{current,old,diag,manual,auto,comment,history},clock());
-  if(!priorProven){await readPriorLogs(c,fetcher);priorProven=true;emit({phase:'PREVIOUS_STOP_PROVEN',oldRun:OLD_RUN,diagnosisRun:DIAG_RUN});}
+  const probe=verifyIdentity(c,{current,old,diag,manual,auto,comment,history},clock());
+  if(!priorProven){
+   const jobPath='actions/runs/'+probe.id+'/jobs?filter=latest&per_page=100';ghSet.add(jobPath);
+   const probeJob=verifyProbeJob(probe,await gh(jobPath));
+   verifyProbeLog(await readCredentialLog(c,fetcher,probeJob),analytics.source);
+   await readPriorLogs(c,fetcher);priorProven=true;emit({phase:'PREVIOUS_STOP_PROVEN',oldRun:OLD_RUN,diagnosisRun:DIAG_RUN,credentialCheckRun:probe.id});
+  }
  }});
  return result;
 }
-module.exports={command,title,credentialCommand,credentialTitle,credentialCheck,authorize,selectAnalytics,verifyIdentity,verifyPriorLogs,recover,OLD_MAIN,OLD_RUN,OLD_JOB,OLD_PERMIT,DIAG_MAIN,DIAG_RUN,DIAG_JOB,DIAG_PERMIT,WORKFLOW_ID,DIAG_WORKFLOW_ID};
+module.exports={command,title,credentialCommand,credentialTitle,credentialCheck,authorize,selectAnalytics,verifyIdentity,verifyPriorLogs,verifyProbeJob,verifyProbeLog,recover,OLD_MAIN,OLD_RUN,OLD_JOB,OLD_PERMIT,DIAG_MAIN,DIAG_RUN,DIAG_JOB,DIAG_PERMIT,WORKFLOW_ID,DIAG_WORKFLOW_ID};
 if(require.main===module){
  let stage='OWNER_ENV';
  (async()=>{
