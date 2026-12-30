@@ -1,3 +1,4 @@
+import {prepareEntryNamespaceProof,entryNamespaceExists} from './tournament-entry-namespace-proof.mjs';
 import {crc32} from './tournament-entry-crc32.mjs';
 // Original-file validation shared by registration and the administrator archive.
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -138,16 +139,35 @@ const capacityTables={
  app_entry_copy_originals:'app_entry_capacity_links',
  app_entry_submission_marks:'app_entry_capacity_marks'
 };
-const schemaSql="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*' ORDER BY name";
-const capacitySignature='df1d0cbd71be0f9b453c4320d082d8fe681a45af2425a303693ed8daed7ba6b1';
 const digestHex=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-export async function capacityDb(db){
- if(Object.hasOwn(db,'entryCapacity'))return db;
- const r=await db.batch([db.prepare(schemaSql).bind()]);
- if(r?.length!==1||r[0]?.success!==true||!Array.isArray(r[0].results))fail('unavailable');
- const rows=r[0].results,on=rows.length!==0;
- if(on&&(rows.length!==28||await digestHex(new TextEncoder().encode(JSON.stringify(rows.map(x=>[x.type,x.name,x.tbl_name,x.sql]))))!==capacitySignature))fail('unavailable');
- return {entryCapacity:on,prepare(sql){
+// Both namespace reads are fixed, read-only and in the same D1 batch.
+export async function capacityDb(db){return (await capacityDbRead(db,false)).db;}
+export async function capacityDbAndUploadSchema(db){return capacityDbRead(db,true);}
+export async function capacityDbAndUploadBegin(db,sub,uploadId,at){
+ // Server-derived active/setup role, exact schema and bounded manifest/expiry
+ // in one read transaction. All mutations still use the original fences.
+ const actor="SELECT member_id FROM members WHERE active=1 AND is_admin=1 AND line_user_id=? AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
+ const q=(sql,...v)=>db.prepare(sql).bind(...v);
+ const reads=[q(actor,sub),
+  q("SELECT * FROM app_entry_upload_sets WHERE upload_id=? AND actor_member_id=("+actor+")",uploadId,sub),
+  q("SELECT f.*,v.content_hash AS sealed_hash FROM app_entry_upload_files f LEFT JOIN app_entry_upload_seals v USING(upload_id,file_no) JOIN app_entry_upload_sets s USING(upload_id) WHERE f.upload_id=? AND s.actor_member_id=("+actor+") ORDER BY file_no",uploadId,sub),
+  q("SELECT upload_id FROM app_entry_upload_sets WHERE state='open' AND expires_at<=? AND EXISTS("+actor+") ORDER BY expires_at LIMIT 4",at,sub)];
+ try{return await capacityDbRead(db,true,reads);}catch(e){if(['result_unknown','forbidden','unauthorized','conflict','unavailable'].includes(e?.code))throw e;fail('unavailable');}
+}
+async function capacityDbRead(db,withUpload,reads=[]){
+ const strict=reads.length>0;
+ if(Object.hasOwn(db,'entryCapacity')){
+  if(!withUpload)return {db};
+  const checks=strict?[prepareEntryNamespaceProof(db,'capacity',true),prepareEntryNamespaceProof(db,'upload',true)]:[prepareEntryNamespaceProof(db,'upload')];
+  const r=await db.batch([...checks,...reads]);
+  if(r?.length!==checks.length+reads.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');
+  if(strict&&!entryNamespaceExists(r[0].results,'capacity',fail))fail('unavailable');
+  return {db,uploadRows:r[checks.length-1].results,beginRows:r.slice(checks.length).map(x=>x.results)};
+ }
+ const r=await db.batch([prepareEntryNamespaceProof(db,'capacity',strict),...(withUpload?[prepareEntryNamespaceProof(db,'upload',strict)]:[]),...reads]);
+ if(r?.length!==(withUpload?2:1)+reads.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');
+ const on=entryNamespaceExists(r[0].results,'capacity',fail);
+ const wrapped={entryCapacity:on,prepare(sql){
    // Rewrite only internal, static read/guard FROM/JOIN table references.
    // Writes are explicit; never rewrite INSERT/UPDATE target identifiers.
    if(on&&/^\s*(?:SELECT|WITH)\b/i.test(sql))sql=sql.replace(/\b(FROM|JOIN)\s+(app_entry_(?:guidance_originals|originals|submission_copies|copy_originals|submission_marks))\b/gi,(_,cl,t)=>cl+' '+capacityTables[t]);
@@ -158,6 +178,7 @@ export async function capacityDb(db){
    const fence=db.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*')=? THEN 1 ELSE json_extract('ENTRY_CAPACITY_SCHEMA_CHANGED','$.ok') END AS capacity_guard").bind(on?28:0);
    const r=await db.batch([fence,...ss]);if(r?.length!==ss.length+1||r[0]?.success!==true||r[0].results?.[0]?.capacity_guard!==1)fail('unavailable');return r.slice(1);
   }};
+ return {db:wrapped,...(withUpload?{uploadRows:r[1].results,beginRows:r.slice(2).map(x=>x.results)}:{})};
 }
 export const entryCapacityTotal=3145728;
 // Friendly preflight; the immutable SQL budget trigger is authoritative in the

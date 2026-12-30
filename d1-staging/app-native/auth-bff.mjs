@@ -522,7 +522,9 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   }
   if(path===P+'auth/session'&&req.method==='GET')return await authSessionResponse(req,env,c,clock,waitUntil);
   // Entry route keys use the disjoint tournament-entry/ namespace. Both
-  // ordinary and entry routes still use the same authorization/write dispatcher.
+  // ordinary and entry routes preserve identical authorization and fenced writes.
+  const entryRoute=disjointEntryRoute(path);
+  if(entryRoute)return await dispatchEntryBff(req,env,c,entryRoute,isolatedBody,{fetchImpl,clock,waitUntil});
   if(tournamentEntryRoutes.has(path))return await dispatchBusinessBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu});
   return await dispatchOtherBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu});
  }catch(e){return bffError(req,e);}
@@ -790,6 +792,39 @@ async function dispatchOtherBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFe
   }
   if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete',P+'schedule/archive-list'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
   return await dispatchBusinessBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu});
+}
+
+// Specialize only the disjoint tournament-entry route family. The ordinary
+// dispatcher remains the fallback if another route map ever overlaps.
+function disjointEntryRoute(path){
+ if(!path.startsWith(P+'tournament-entry/'))return null;
+ const entry=tournamentEntryRoutes.get(path);
+ if(!entry||[routes,memberRoutes,participationRoutes,collectionRoutes,ledgerRoutes,matchRoutes,receiptRoutes,tournamentRoutes,mySmashRoutes,mySmashStoreRoutes].some(r=>r.has(path))||[developerPaths,receiptManagementRoutes,mySmashAdminPaths,optionalReceiptPaths,financeRecoveryPaths,guestPaths].some(r=>r.has(path)))return null;
+ return entry;
+}
+async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,waitUntil}){
+ if(!entryEnabled(env,c))deny(404,'not_found');
+ if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
+ if(req.method!=='POST')deny(405,'method_not_allowed');
+ requireApi(req,c,true);
+ const s=await session(req,c,clock,true,false);
+ let developerOnly=false;
+ if(entry.developer){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
+ const role=await entryRole(c.db,s,entry);
+ const body=isolatedBody??await readBody(req,entry.bodyLimit);
+ if(entry.name==='lookup'&&['profile','rank'].includes(body.kind)){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
+ const value=await entry.run({
+  entryPersonalAuthorized:developerOnly,entryTitlesEnabled:entryEnabled(env,c),
+  entryDutyEnabled:entryDutyIntegrated(env,c),retireLegacyTournamentWrites:entryDutyIntegrated(env,c),
+  session:s,db:entryRoleBoundDb(sessionBoundDb(c,s,clock,false,developerOnly),s,role),
+  developerEnabled:c.developerEnabled,verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),
+  origin:c.origin,associationFetcher:fetchImpl,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,
+  onEntryTournamentCommitted:entry.name==='tournament'?event=>{queueEntryMenuSync(env,{fetchImpl,clock,waitUntil});if(event?.affectedCount>0&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'){const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}}:undefined,
+  onEntryCommitted:entry.name==='application'&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'?event=>{const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined
+ });
+ try{const after=await session(req,c,clock,true,false);await entryRecheck(c.db,s,after,entry,role);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}
+ catch(e){if(entry.write)deny(503,'result_unknown');throw e;}
+ return json(200,value);
 }
 
 async function dispatchBusinessBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu}){

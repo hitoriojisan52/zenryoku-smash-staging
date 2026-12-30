@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {prepareEntryNamespaceProof,entryNamespaceExists} from '../d1-staging/app-native/tournament-entry-namespace-proof.mjs';
+execFileSync(process.execPath,['--experimental-sqlite',fileURLToPath(new URL('../scripts/generate-t01-entry-namespace-proof.cjs',import.meta.url))],{stdio:'inherit'});
 import {uploadBegin,uploadChunk,uploadVerify,uploadSeal,uploadStatus,loadUploadManifest,stagedCapacityInserts,uploadCommitStatements,readSealedUploadBytes,uploadChunkBytes} from '../d1-staging/app-native/tournament-entry-upload.mjs';
 import {capacityDb} from '../d1-staging/app-native/tournament-entry-originals.mjs';
 const require=createRequire(import.meta.url);
@@ -10,7 +14,8 @@ const cfg=require('../scripts/t01-transfer-isolated-fixture.cjs'),fixture=requir
 const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');sqlite.exec(cfg.fixtureSql('t01-fiction-abcdefghijkl','a'.repeat(40)));
 const sha=b=>createHash('sha256').update(b).digest('hex'),sub='U'+'a'.repeat(32),member='U'+'b'.repeat(32),key='fictional-test-key'.repeat(3),now=new Date('2026-12-31T03:00:00Z');
 const query=(s,...a)=>sqlite.prepare(s).get(...a),run=(s,...a)=>sqlite.prepare(s).run(...a),rows=(s,...a)=>sqlite.prepare(s).all(...a);
-const db={prepare(s){return {bind(...v){return {s,v,first:async()=>query(s,...v)??null}}}},async batch(ss){sqlite.exec('BEGIN IMMEDIATE');try{const result=ss.map(({s,v})=>{if(/^\s*(?:SELECT|WITH)\b/i.test(s))return {success:true,results:rows(s,...v)};run(s,...v);return {success:true,results:[]}});sqlite.exec('COMMIT');return result}catch(e){sqlite.exec('ROLLBACK');throw e}}};
+let executed=[];
+const db={prepare(s){return {bind(...v){return {s,v,first:async()=>query(s,...v)??null}}}},async batch(ss){sqlite.exec('BEGIN IMMEDIATE');try{const result=ss.map(({s,v})=>{executed.push(s);if(/^\s*(?:SELECT|WITH)\b/i.test(s))return {success:true,results:rows(s,...v)};run(s,...v);return {success:true,results:[]}});sqlite.exec('COMMIT');return result}catch(e){sqlite.exec('ROLLBACK');throw e}}};
 const args=(body,extra={})=>({db,verifiedLineSubject:sub,auditHmacKey:key,body,now,...extra});
 import {saveEntryTournament,readEntryTransferDocument} from '../d1-staging/app-native/tournament-entry-native.mjs';
 const p=require('../scripts/t01-stage-load-evidence.cjs');
@@ -67,3 +72,33 @@ for(const [mode,f] of [['original',fixture.xl],['copy',fixture.zip]]){
 }
 assert.equal(query('SELECT COUNT(*) AS n FROM app_entry_upload_chunks').n,0);
 console.log('PASS actual archive routes: 1MiB XLSX, staged layout, exact export snapshot and split ZIP, same receipt replay, exact SHA readback, admin-only and transient cleanup.');
+
+// Same canonical definitions, including count and both set directions.
+// A bad namespace must abort before any subsequent business table read.
+const failProof=()=>{throw Error('namespace refused');};
+for(const kind of ['capacity','upload']){
+ const proof=prepareEntryNamespaceProof(db,kind);
+ assert.equal(entryNamespaceExists(rows(proof.s,...proof.v),kind,failProof),true);
+ const definition=query("SELECT name,sql,tbl_name FROM sqlite_master WHERE type='trigger' AND name GLOB ? ORDER BY name LIMIT 1",'app_entry_'+kind+'_*');
+ sqlite.exec('DROP TRIGGER '+definition.name+';CREATE TRIGGER '+definition.name+' BEFORE INSERT ON '+definition.tbl_name+' BEGIN SELECT 1; END');
+ const altered=rows(proof.s,...proof.v);assert.throws(()=>entryNamespaceExists(altered,kind,failProof),/namespace refused/);
+ executed=[];
+ const badBody={uploadId:id+'-strict-'+kind,tournamentId:id,expectedVersion:2,purpose:'tournament',files:[field]};
+ await assert.rejects(()=>uploadBegin(args(badBody)),e=>e.code==='unavailable');
+ assert.equal(executed.some(q=>q.includes('FROM app_entry_upload_sets')||q.includes('FROM app_entry_upload_files')),false);
+ assert.equal(query('SELECT COUNT(*) n FROM app_entry_upload_sets WHERE upload_id=?',badBody.uploadId).n,0);
+ sqlite.exec('DROP TRIGGER '+definition.name+';'+definition.sql);
+ assert.equal(entryNamespaceExists(rows(proof.s,...proof.v),kind,failProof),true);
+ // Inject a synthetic duplicate+missing tuple into a substitute catalogue;
+ // real sqlite_master does not allow duplicate objects but equality proof
+ // must still reject the mathematical counterexample.
+ const defs=JSON.parse(proof.v[0]);sqlite.exec('CREATE TEMP TABLE schema_proof_test(type TEXT,name TEXT,tbl_name TEXT,sql TEXT)');
+ const q=sqlite.prepare('INSERT INTO schema_proof_test VALUES(?,?,?,?)');
+ for(const x of [defs[0],...defs.slice(0,-1)])q.run(...x);
+ const substitute=proof.s.replace("FROM sqlite_master WHERE name GLOB 'app_entry_"+kind+"_*'","FROM schema_proof_test");
+ const dup=rows(substitute,...proof.v);assert.equal(dup[0].n,defs.length);assert.equal(dup[0].matched,0);
+ sqlite.exec('DELETE FROM schema_proof_test');
+ const empty=rows(substitute,...proof.v);assert.equal(entryNamespaceExists(empty,kind,failProof),false);
+ sqlite.exec('DROP TABLE schema_proof_test');
+}
+console.log('PASS strict namespace equality: exact, same-count altered, duplicate/missing, empty compatibility, no post-proof business read.');

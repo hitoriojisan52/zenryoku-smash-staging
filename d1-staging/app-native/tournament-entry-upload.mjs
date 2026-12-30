@@ -1,13 +1,12 @@
+import {entryNamespaceExists} from './tournament-entry-namespace-proof.mjs';
 // T01 bounded archive transfer. Caller must use the existing session/role-fenced
 // D1 adapter and server-owned LINE subject, HMAC key and clock.
-import {capacityDb,validateEntryGuidanceBytes,validateEntrySubmissionBytes,validateEntryPreparedSubmissionBytes,validateEntryGuidanceEdges} from './tournament-entry-originals.mjs';
+import {capacityDb,capacityDbAndUploadSchema,capacityDbAndUploadBegin,validateEntryGuidanceBytes,validateEntrySubmissionBytes,validateEntryPreparedSubmissionBytes,validateEntryGuidanceEdges} from './tournament-entry-originals.mjs';
 import {initialSha256State,advanceSha256State,finishSha256State} from './tournament-entry-sha256-state.mjs';
 const fail=(code,detail)=>{throw Object.assign(Error(code),{code,detail});};
 const q=(db,s,...v)=>db.prepare(s).bind(...v),enc=new TextEncoder();
 export const uploadChunkBytes=87381,uploadBodyLimit=120000;
 const maxSet=3145728,ttl=900,definitions=21;
-const signature='e8aec28275cb1228c3308cbe2012b984bd03084dde310ba6c64806c076875f5d';
-const schemaQuery="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB 'app_entry_upload_*' ORDER BY name";
 const ready="EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)";
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x),op=x=>id(x)&&x.length>=12,hashOk=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const ver=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
@@ -21,12 +20,12 @@ const auth=(db,sub,a)=>guard(db,ready+' AND EXISTS(SELECT 1 FROM members WHERE a
 async function batch(db,ss){const r=await db.batch(ss);if(!Array.isArray(r)||r.length!==ss.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');return r.map(x=>x.results);}
 async function actor(db,sub){if(!/^U[a-f0-9]{32}$/i.test(sub??''))fail('forbidden');const a=await q(db,`SELECT member_id FROM members WHERE active=1 AND is_admin=1 AND line_user_id=? AND ${ready}`,sub).first();if(!a)fail('forbidden');return a.member_id;}
 async function hmac(key,data){if(typeof key!=='string'||key.length<32)fail('unavailable');const k=await crypto.subtle.importKey('raw',enc.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);return hex(await crypto.subtle.sign('HMAC',k,enc.encode(JSON.stringify(data))));}
-export async function entryUploadEnabled(raw){
- const db=await capacityDb(raw),[rows]=await batch(db,[q(db,schemaQuery)]);if(!rows.length)return false;
- if(db.entryCapacity!==true||rows.length!==definitions||await digest(enc.encode(JSON.stringify(rows.map(x=>[x.type,x.name,x.tbl_name,x.sql]))))!==signature)fail('unavailable');return true;
+async function uploadSchemaValid(db,rows){
+ const exists=entryNamespaceExists(rows,'upload',fail);if(!exists)return false;if(db.entryCapacity!==true)fail('unavailable');return true;
 }
+export async function entryUploadEnabled(raw){const {db,uploadRows}=await capacityDbAndUploadSchema(raw);return uploadSchemaValid(db,uploadRows);}
 export const uploadSchemaEnabled=entryUploadEnabled;
-async function checkedDb(raw){const db=await capacityDb(raw);if(!await entryUploadEnabled(db))fail('unavailable');return db;}
+async function checkedDb(raw){const {db,uploadRows}=await capacityDbAndUploadSchema(raw);if(!await uploadSchemaValid(db,uploadRows))fail('unavailable');return db;}
 const schemaFence=db=>guard(db,"(SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'app_entry_upload_*')=?",definitions);
 const purposes={tournament:['guidance','original'],'document-original':['original'],'document-guidance':['guidance'],'document-copy':['copy'],'document-layout':['original']};
 function normalizeFiles(files,purpose){
@@ -40,8 +39,12 @@ function normalizeFiles(files,purpose){
  });
 }
 const manifestValues=m=>['entry.upload.manifest.v1',m.uploadId,m.actor,m.tournamentId,m.expectedVersion,m.purpose,m.createdAt,m.expiresAt,m.files.map(f=>[f.fileNo,f.kind,f.name,f.replaceVersion,f.sizeBytes,f.contentHash,f.splitCount,f.chunkCount])];
+const manifestQueries=(db,id,owner)=>[q(db,'SELECT * FROM app_entry_upload_sets WHERE upload_id=? AND actor_member_id=?',id,owner),q(db,`SELECT f.*,v.content_hash AS sealed_hash FROM app_entry_upload_files f LEFT JOIN app_entry_upload_seals v USING(upload_id,file_no) JOIN app_entry_upload_sets s USING(upload_id) WHERE f.upload_id=? AND s.actor_member_id=? ORDER BY file_no`,id,owner)];
 async function readManifest(db,sub,a,key,id,owner=a){
- const [,ss,fs]=await batch(db,[auth(db,sub,a),q(db,'SELECT * FROM app_entry_upload_sets WHERE upload_id=? AND actor_member_id=?',id,owner),q(db,`SELECT f.*,v.content_hash AS sealed_hash FROM app_entry_upload_files f LEFT JOIN app_entry_upload_seals v USING(upload_id,file_no) JOIN app_entry_upload_sets s USING(upload_id) WHERE f.upload_id=? AND s.actor_member_id=? ORDER BY file_no`,id,owner)]);
+ const [,ss,fs]=await batch(db,[auth(db,sub,a),...manifestQueries(db,id,owner)]);
+ return decodeManifest(key,ss,fs);
+}
+async function decodeManifest(key,ss,fs){
  if(!ss.length)return null;if(ss.length!==1)fail('unavailable');const s=ss[0];
  const files=normalizeFiles(fs.map(f=>({fileNo:f.file_no,kind:f.kind,name:f.name,replaceVersion:f.replace_version,sizeBytes:f.size_bytes,contentHash:f.expected_hash,splitCount:f.split_count})),s.purpose);
  const m={uploadId:s.upload_id,actor:s.actor_member_id,tournamentId:s.target_id,purpose:s.purpose,expectedVersion:s.expected_version,createdAt:s.created_at,expiresAt:s.expires_at,manifestHash:s.manifest_hash,state:s.state,files};
@@ -52,14 +55,19 @@ const scopeMatch=(a,b)=>a.uploadId===b.uploadId&&a.actor===b.actor&&a.tournament
 const beginResponse=m=>({uploadId:m.uploadId,manifestHash:m.manifestHash,expiresAt:m.expiresAt,files:m.files.map(f=>({fileNo:f.fileNo,chunkCount:f.chunkCount,chunkBytes:uploadChunkBytes}))});
 export async function uploadBegin({db:raw,verifiedLineSubject:sub,auditHmacKey:key,body:b,now=new Date()}){
  if(!exact(b,['uploadId','tournamentId','expectedVersion','purpose','files'])||!op(b.uploadId)||!id(b.tournamentId)||!ver(b.expectedVersion)||!Object.hasOwn(purposes,b.purpose))fail('invalid_input');
- const files=normalizeFiles(b.files,b.purpose),db=await checkedDb(raw),a=await actor(db,sub),at=nowSeconds(now);
- const m={uploadId:b.uploadId,actor:a,tournamentId:b.tournamentId,purpose:b.purpose,expectedVersion:b.expectedVersion,createdAt:at,expiresAt:at+ttl,state:'open',files};
- const old=await readManifest(db,sub,a,key,m.uploadId);
+ const files=normalizeFiles(b.files,b.purpose),at=nowSeconds(now);
+ if(!/^U[a-f0-9]{32}$/i.test(sub??''))fail('forbidden');
+ const {db,uploadRows,beginRows}=await capacityDbAndUploadBegin(raw,sub,b.uploadId,at);
+ if(!await uploadSchemaValid(db,uploadRows))fail('unavailable');
+ const [actors,sets,storedFiles,expired]=beginRows;
+ if(!Array.isArray(actors)||actors.length!==1||typeof actors[0].member_id!=='string'||!actors[0].member_id)fail('forbidden');
+ const a=actors[0].member_id,m={uploadId:b.uploadId,actor:a,tournamentId:b.tournamentId,purpose:b.purpose,expectedVersion:b.expectedVersion,createdAt:at,expiresAt:at+ttl,state:'open',files};
+ const old=await decodeManifest(key,sets,storedFiles);
  if(old){if(!scopeMatch(old,m)||old.state==='expired'||old.state==='open'&&old.expiresAt<=at)fail('conflict');return beginResponse(old);}
  m.manifestHash=await hmac(key,manifestValues(m));
  // Reclaim only transient bytes of the specific expired open sets observed in
  // this bounded query. Existing business records and manifest evidence remain.
- const [,expired]=await batch(db,[auth(db,sub,a),q(db,"SELECT upload_id FROM app_entry_upload_sets WHERE state='open' AND expires_at<=? ORDER BY expires_at LIMIT 4",at)]);
+
  const ss=[schemaFence(db),auth(db,sub,a)];
  for(const x of expired){ss.push(q(db,"UPDATE app_entry_upload_sets SET state='expired' WHERE upload_id=? AND state='open' AND expires_at<=?",x.upload_id,at),q(db,"DELETE FROM app_entry_upload_proofs WHERE upload_id=? AND EXISTS(SELECT 1 FROM app_entry_upload_sets WHERE upload_id=? AND state='expired')",x.upload_id,x.upload_id),q(db,"DELETE FROM app_entry_upload_chunks WHERE upload_id=? AND EXISTS(SELECT 1 FROM app_entry_upload_sets WHERE upload_id=? AND state='expired')",x.upload_id,x.upload_id));}
  ss.push(q(db,"INSERT INTO app_entry_upload_sets(upload_id,actor_member_id,target_id,purpose,expected_version,manifest_hash,created_at,expires_at,state) VALUES(?,?,?,?,?,?,?,?,'open')",m.uploadId,a,m.tournamentId,m.purpose,m.expectedVersion,m.manifestHash,at,m.expiresAt),...files.map(f=>q(db,'INSERT INTO app_entry_upload_files(upload_id,file_no,kind,name,replace_version,split_count,size_bytes,expected_hash,chunk_count) VALUES(?,?,?,?,?,?,?,?,?)',m.uploadId,f.fileNo,f.kind,f.name,f.replaceVersion,f.splitCount,f.sizeBytes,f.contentHash,f.chunkCount)));
