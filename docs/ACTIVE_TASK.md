@@ -71,4 +71,4 @@ GitHubを正本とする。短縮前の全記録（JS文字列長38,976）は[�
 - MANAGEMENT-HEADER-ROSTER-20261204 GEN3（承認済・配備復旧） — #899 #900。
 
 
-- Q29 T01 #731：本体Draft #1282（固定candidate 5ba04a46）未統合。専用経路 #1283 のみmain登録済み a94617c39bcf8119a43ae9c93cbe6441f87d485a。初回実測 [run 52769333064](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52769333064) offline合格・execute汎用例外で作成前停止、再送禁止。23:27 JST 本人側承認の限定読取原因診断、架空試験・CI・独立評価1回・条件付き専用診断経路のみ登録へ。作成・SQL・配備・LINE・権限拡大なし。[詳細](Q29-T01-ISOLATED-PROVIDER.md)。
+- Q29 T01 #731：本体Draft #1282（固定candidate 5ba04a46）未統合。専用経路 #1283 のみmain登録済み a94617c39bcf8119a43ae9c93cbe6441f87d485a。初回実測 [run 52769333064](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52769333064) offline合格・execute汎用例外で作成前停止、再送禁止。23:27 JST 限定読取診断 #1284 登録済み ba06d774394cb15b49d43baf0170c05c9157d8e2、旧代理permit手動起動なし。23:46 JST PO承認により同診断のみ #789実証済みコメント起点へ切替、CI・独立評価1回・条件付き登録と単回診断へ。作成・SQL・配備・LINE・権限拡大なし。[詳細](Q29-T01-ISOLATED-PROVIDER.md)。
