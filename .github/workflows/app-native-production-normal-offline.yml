@@ -141,6 +141,8 @@ jobs:
           node --test tests/check-production-entry-transfer-compute.mjs tests/check-production-t01-do-transition.cjs
           node tests/check-production-t01-gate.cjs
           node tests/check-production-t01-capacity.cjs
+          node tests/check-production-t01-install.cjs
+          node tests/check-production-t01-connected.cjs
           node tests/check-q29-stage-entry-capacity.cjs
           test -n "$ZS_RECEIPT_PDF_DIST"
           node tests/check-production-t01-workerd.cjs

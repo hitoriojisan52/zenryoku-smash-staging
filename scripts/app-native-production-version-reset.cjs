@@ -159,10 +159,15 @@ function createRestBudget({clock=Date.now,budget=60,report=()=>{}}={}){
 // all previously observed policies (even across credentials); only a new
 // valid measurement can update it. All other client modes stay unchanged.
 const boundedReadRates=new WeakSet();
-function createBoundedReadRate({report=()=>{}}={}){
+function createBoundedReadRate(options){return createBoundedReadRateFor(options,120);}
+// Dedicated exact T01 migration policy; one cumulative account-rate object
+// is shared through both version phases and archive installation.
+// The provider's actual global reserve and every rate header stay unchanged.
+function createT01BoundedReadRate(options){return createBoundedReadRateFor(options,1100);}
+function createBoundedReadRateFor({report=()=>{}}={},maxCalls){
  const known=new Map();let calls=0,missing=0;
  const before=()=>{
-  if(++calls>120)fail('REST_SCOPE');
+  if(++calls>maxCalls)fail('REST_SCOPE');
   for(const x of known.values())if(x.remaining!==null){
    if(x.remaining<=70)fail('REST_LIMIT');x.remaining--;
   }
@@ -342,4 +347,4 @@ async function main(){
  console.log('PRODUCTION_VERSION_RESET_RESULT '+JSON.stringify(result));
 }
 if(require.main===module)main().catch(e=>{console.error(/^PRODUCTION_[A-Z_]+_NO_GO_[A-Z_]+$/.test(e?.message||'')?e.message:'PRODUCTION_VERSION_RESET_NO_GO_UNKNOWN');process.exitCode=1});
-module.exports={createReset,createClient,createBoundedReadRate,createAuthorization,validateVersion,inventory,remaining,parseLimits,createRestBudget,versionHash,snapshot,targetHash,pins};
+module.exports={createReset,createClient,createBoundedReadRate,createT01BoundedReadRate,createAuthorization,validateVersion,inventory,remaining,parseLimits,createRestBudget,versionHash,snapshot,targetHash,pins};
