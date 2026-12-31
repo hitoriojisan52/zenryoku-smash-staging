@@ -617,6 +617,7 @@ jobs:
           node -e 'const {requireOrdinaryQuota,ordinaryQuotaFailureCode}=require("./scripts/d1-quota-preflight.cjs"); requireOrdinaryQuota({account:process.env.ZS_APP_STAGE_ACCOUNT_ID,token:process.env.ZS_APP_STAGE_ANALYTICS_TOKEN,env:process.env}).catch(e=>{console.error(ordinaryQuotaFailureCode(e));process.exitCode=1;});'
       - name: Dedicated approved stage action
         env:
+          ZS_APP_STAGE_DO_METADATA_TOKEN: ${{ secrets.ZS_APP_STAGE_DO_METADATA_TOKEN }}
           # One read-only observation, within the existing ordinary quota/target gate.
           ZS_RECEIPT_RECOVERY_DIAGNOSE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'receipt-safe-recovery-20261203:') && 'receipt-safe-recovery-20261203' || '' }}
           GH_TOKEN: ${{ (env.ZS_APP_STAGE_OPTIONAL_RECEIPT == '20261203-optional-receipt-approved' || env.ZS_APP_STAGE_ENTRY_REV4_SYNC == 'approved-entry-rev4-sync-20261213') && github.token || '' }}
