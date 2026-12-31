@@ -18,5 +18,5 @@ const fail=x=>{throw Error('T01_DO_ENTRY_'+x+'_NO_RETRY')},head=dir=>cp.execFile
  const g=require('./t01-transfer-do-gate.cjs'),env=process.env,c=g.authorize(env,JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8')));if(head(process.cwd())!==c.main)fail('CHECKOUT');
  const source=fs.readFileSync(artifact,'utf8'),wrangler=require(require.resolve('wrangler',{paths:[runtime]})),miniflare=require(require.resolve('miniflare',{paths:[runtime]})),proxy=require('./t01-transfer-seventh-smoke/t01-transfer-local-relay.cjs');
  const r=await provider.run({c,source,fixture,cfg,quota:require(path.join(candidate,'scripts/d1-quota-preflight.cjs')).checkQuota,workerQuota:require(path.join(candidate,'scripts/shared-worker-analytics.cjs')).checkWorkerAnalytics,proxyFactory:(o,versionPin)=>proxy.makeProxy(o,{wrangler,miniflare,token:c.cf,versionPin,doProfile:true}),emit:x=>console.log('T01_DO_PROVIDER '+JSON.stringify(x))});
- if(r.actualProvider!==true||r.requests!==426||r.remainingRequests!==344||r.full21CasePassed!==true)fail('RESULT');
+ if(r.actualProvider!==true||r.plannedRequests!==426||r.verifiedRequests!==429||r.newRequests!==28||r.neverReplayedBusinessMutation!==true||r.full21CasePassed!==true)fail('RESULT');
 })().catch(e=>{console.error(/^T01_[A-Z0-9_]+$/.test(e?.message??'')?e.message:'T01_DO_STOP_RECONCILE_NO_RETRY');process.exitCode=1;});

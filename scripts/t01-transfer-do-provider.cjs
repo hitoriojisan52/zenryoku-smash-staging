@@ -10,6 +10,7 @@ const V3=Object.freeze({db:'3f76a246-6370-4ef7-a957-3daea46b7a89',version:'aaac0
 const V4=Object.freeze({...V3,version:'aad67c91-5f78-4e1c-9afe-35a66067789f',namespace:'62963dba536842eb9b2e5f418ee56338',v3Deployment:'b14ffa18-c078-420d-a655-ff03df6794ca',start:Date.parse('2026-12-31T04:47:04Z'),end:Date.parse('2026-12-31T05:02:00Z')});
 const RETAINED=Object.freeze({...V4,version:'4f8944a5-97fa-4a71-a058-ddfd5dc42a59',v4Deployment:'ddcb51aa-2772-41d5-a965-8e2feaedbd65',deployment:'cd0b8c81-63e4-46fe-8631-b5b5a8aa6d6d',start:Date.parse('2026-12-31T05:07:03Z'),end:Date.parse('2026-12-31T05:22:00Z'),witness:'d1b68fc65a95cb04b2305b1f0d3bd7a48ffeafb2528080399bbb81078f23d325'});
 const PROPAGATION_WAIT_MS=90000;
+const resume=require('./t01-transfer-do-resume.cjs');
 const hex64=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 function verifyWitness(rows,witness){
  if(!hex64(witness)||!Array.isArray(rows)||rows.length!==4+runner.snapshotPlan(p.FIXTURE).length||hash(stable(rows[0]))!==CATALOG||!Array.isArray(rows[1])||rows[1].length!==1||rows[1][0].members!==2||rows[1][0].ledger!==1||!same(rows[2],[{fixture_id:p.FIXTURE,revision:p.FIXTURE_REVISION}])||!same(rows[3],[{memberCount:2,ledgerCount:1,setupCount:2}]))fail('RETAINED_PREIMAGE');
@@ -47,7 +48,7 @@ function exactPage(b){
 function verifyVersionInventoryPlus(response,prior,version){
  const items=response?.result,old=prior?.result,i=response?.result_info;
  // Existing version inventory helper uses the documented complete page, returns IDs only.
- if(!Array.isArray(items)||!Array.isArray(old)||items.length!==old.length+1||![12,13,14,15,16,17,18].includes(old.length)||i!=null&&(i.page!==undefined&&i.page!==1||i.per_page!==undefined&&i.per_page!==100||i.count!==undefined&&i.count!==items.length||i.total_count!==undefined&&i.total_count!==items.length||i.total_pages!==undefined&&i.total_pages!==1)||items.some(x=>!uuid(x?.id))||new Set(items.map(x=>x.id)).size!==items.length||!items.some(x=>x.id===version)||old.some(x=>!items.some(y=>y.id===x.id)))fail('VERSION_INVENTORY_PLUS');
+ if(!Array.isArray(items)||!Array.isArray(old)||items.length!==old.length+1||![12,13,14,15,16,17,18,19].includes(old.length)||i!=null&&(i.page!==undefined&&i.page!==1||i.per_page!==undefined&&i.per_page!==100||i.count!==undefined&&i.count!==items.length||i.total_count!==undefined&&i.total_count!==items.length||i.total_pages!==undefined&&i.total_pages!==1)||items.some(x=>!uuid(x?.id))||new Set(items.map(x=>x.id)).size!==items.length||!items.some(x=>x.id===version)||old.some(x=>!items.some(y=>y.id===x.id)))fail('VERSION_INVENTORY_PLUS');
  return true;
 }
 function verifyStorage(dbs){
@@ -127,26 +128,26 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
  const listDb=async()=>exactPage(await cf('/d1/database?page=1&per_page=100')),listNs=async()=>exactPage(await cf('/workers/durable_objects/namespaces?page=1&per_page=100'));
  let verifiedAt=null;const verifyGate=async()=>{await g.verifyGate(c,gh,clock(),verifiedAt);verifiedAt??=clock();};
  await verifyGate();
- if(clock()<RETAINED.end)fail('RETAINED_WINDOW_ACTIVE');
+ if(clock()<resume.V6.versions.at(-1).expiry)fail('RETAINED_WINDOW_ACTIVE');
  db=RETAINED.db;priorNamespaces=await listNs();
  const owned=priorNamespaces.filter(x=>x.script===p.WORKER||x.class===p.CLASS);
  if(owned.length!==1||owned[0].script!==p.WORKER||owned[0].class!==p.CLASS||owned[0].use_sqlite!==true||owned[0].id!==RETAINED.namespace)fail('RETAINED_NAMESPACE');
  namespace=owned[0];
  const w=await surface(true),databases=await listDb();priorHistory=await cf(deploy);
  if(w.migration_tag!=null&&w.migration_tag!==p.TAG||databases.filter(x=>x.name===p.DB_NAME&&x.uuid===db).length!==1||databases.filter(x=>x.name===p.DB_NAME).length!==1||databases.filter(x=>x.uuid===p.OLD_DB).length!==1)fail('RETAINED_RESOURCE');
- const historySlice=(count)=>{const h={...priorHistory,result:{...priorHistory.result,deployments:priorHistory.result.deployments.slice(count)}};if(h.result_info)h.result_info={...h.result_info,...Object.fromEntries(['count','total_count'].filter(k=>h.result_info[k]!==undefined).map(k=>[k,15-count]))};return h;};
- const oldHistory=historySlice(3),v3History=historySlice(2),v4History=historySlice(1);
- if(history.verifyHistory(oldHistory,priorDeployment,p.OLD_VERSION)!==p.OLD_DEPLOYMENT||historyPlus(v3History,oldHistory,V3.version)!==RETAINED.v3Deployment||historyPlus(v4History,v3History,V4.version)!==RETAINED.v4Deployment)fail('PRIOR_HISTORY');
- const retainedDeployment=historyPlus(priorHistory,v4History,RETAINED.version);if(retainedDeployment!==RETAINED.deployment)fail('RETAINED_DEPLOYMENT');
+ const historySlice=(count)=>{const h={...priorHistory,result:{...priorHistory.result,deployments:priorHistory.result.deployments.slice(count)}};if(h.result_info)h.result_info={...h.result_info,...Object.fromEntries(['count','total_count'].filter(k=>h.result_info[k]!==undefined).map(k=>[k,19-count]))};return h;};
+ const oldHistory=historySlice(7),v3History=historySlice(6),v4History=historySlice(5),pdfHistory=historySlice(4);
+ if(history.verifyHistory(oldHistory,priorDeployment,p.OLD_VERSION)!==p.OLD_DEPLOYMENT||historyPlus(v3History,oldHistory,V3.version)!==RETAINED.v3Deployment||historyPlus(v4History,v3History,V4.version)!==RETAINED.v4Deployment||historyPlus(pdfHistory,v4History,RETAINED.version)!==RETAINED.deployment)fail('PRIOR_HISTORY');
+ let retainedHistory=pdfHistory,retainedDeployment;
+ for(let i=0;i<resume.V6.versions.length;i++){const pin=resume.V6.versions[i],next=historySlice(3-i);retainedDeployment=historyPlus(next,retainedHistory,pin.version);if(pin.deployment&&retainedDeployment!==pin.deployment)fail('V6_DEPLOYMENT');retainedHistory=next;}
  let priorInventory=await cf(versions+'?page=1&per_page=100');
- const inventoryWithout=(ids,count)=>{const i={...priorInventory,result:priorInventory.result.filter(x=>!ids.includes(x.id))};if(i.result_info)i.result_info={...i.result_info,...Object.fromEntries(['count','total_count'].filter(k=>i.result_info[k]!==undefined).map(k=>[k,count]))};return i;};
- const oldInventory=inventoryWithout([V3.version,V4.version,RETAINED.version],12),v3Inventory=inventoryWithout([V4.version,RETAINED.version],13),v4Inventory=inventoryWithout([RETAINED.version],14);
- history.verifyInventory(oldInventory,p.OLD_VERSION);verifyVersionInventoryPlus(v3Inventory,oldInventory,V3.version);verifyVersionInventoryPlus(v4Inventory,v3Inventory,V4.version);verifyVersionInventoryPlus(priorInventory,v4Inventory,RETAINED.version);
+ const allPins=[V3,V4,RETAINED,...resume.V6.versions],inventoryAt=n=>{const ids=allPins.slice(n).map(x=>x.version),count=12+n,i={...priorInventory,result:priorInventory.result.filter(x=>!ids.includes(x.id))};if(i.result_info)i.result_info={...i.result_info,...Object.fromEntries(['count','total_count'].filter(k=>i.result_info[k]!==undefined).map(k=>[k,count]))};return i;};
+ history.verifyInventory(inventoryAt(0),p.OLD_VERSION);for(let i=0;i<allPins.length;i++)verifyVersionInventoryPlus(inventoryAt(i+1),inventoryAt(i),allPins[i].version);
  const oldVersion=await data(versions+'/'+p.OLD_VERSION+'?include=modules','GET',undefined,8*1024*1024);
  if(hash(Buffer.from(oldVersion.modules?.[0]?.content_base64??'','base64'))!=='276c77045811f684a0360423a7d4bf41b602efe8a43be9ca08a81043379a9022')fail('PRIOR_SOURCE');
- for(const pin of [V3,V4,RETAINED]){
+ for(const pin of allPins){
   const retained=await data(versions+'/'+pin.version+'?include=modules','GET',undefined,8*1024*1024),expiry=Number(retained?.bindings?.find(x=>x.name==='T01_EXPIRES')?.text);
-  if(!Number.isSafeInteger(expiry)||expiry<pin.start+800000||expiry>pin.end||expiry>=clock())fail('RETAINED_EXPIRY');
+  if(!Number.isSafeInteger(expiry)||expiry>=clock()||(pin.expiry!==undefined?expiry!==pin.expiry:expiry<pin.start+800000||expiry>pin.end))fail('RETAINED_EXPIRY');
   verifyNewVersion(retained,pin.version,p.createVersionBody({databaseId:db,source,sourceDigest:BUNDLE,secrets:{T01_GATE:'a'.repeat(64),T01_AUTH:'b'.repeat(64),T01_AUDIT:'c'.repeat(64)},expires:expiry,now:expiry-890000,firstMigration:false}),source,namespace);
  }
  const sizes=[];
@@ -161,10 +162,10 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
  };
  const businessPlan=runner.snapshotPlan(p.FIXTURE),racePlan=[...businessPlan,require('../candidate/scripts/t01-isolated-runner.cjs').racePartPlan(p.FIXTURE)];
  const witnessPlan=retainedWitnessPlan();
- let witness=RETAINED.witness,completed=[e.order[0]],receipts=[],previousExpiry=RETAINED.end;
- verifyWitness(await query(witnessPlan),witness);
- emit({phase:'RETAINED_PDF_PROVEN',database:db,version:RETAINED.version,deployment:retainedDeployment,namespace:namespace.id,witness,reads,writes,mutationAttempts:mutation});
- for(let index=1;index<e.order.length;index++){
+ const readResume=async()=>{const rows=await query(witnessPlan),snapshot=Object.fromEntries(businessPlan.map((x,i)=>[x.name,rows[i+4]]));const [archive]=await query([resume.archivePlan]);const witness=resume.proveResume(snapshot,resume.V6.witness,archive);verifyWitness(rows,witness);return witness;};
+ let witness=await readResume(),completed=e.order.slice(0,4),receipts=[],previousExpiry=resume.V6.versions.at(-1).expiry;
+ emit({phase:'RETAINED_V6_PARTIAL_PROVEN',database:db,version:resume.V6.versions.at(-1).version,deployment:retainedDeployment,namespace:namespace.id,witness,reads,writes,mutationAttempts:mutation,priorPaired:401,priorReadOnlyUnpaired:14,notSent:11});
+ for(let index=4;index<e.order.length;index++){
  if(clock()<previousExpiry)await wait(previousExpiry-clock()+1000);
  if(clock()<previousExpiry)fail('PREVIOUS_WINDOW_ACTIVE');
  await verifyGate();await surface(true);await quotaCheck();
@@ -197,14 +198,14 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
   await prove();verifyWitness(await query(witnessPlan),witness);
   let lastBoundary=null,lastAt=0;
   const proveBoundary=async a=>{
-   if(!same(a.pins,ready.pins)||clock()+15000>=expires||a.sent>e.counts[index]||a.reads>21||a.logs>88||a.rawBytes>telemetryBytes)fail('BOUNDARY');
+   if(!same(a.pins,ready.pins)||clock()+15000>=expires||a.sent>28||a.reads>21||a.logs>88||a.rawBytes>telemetryBytes)fail('BOUNDARY');
    // Existing after-group and next before-group have identical state. Reuse only
    // within 10s and unexpired 90s proof, with no app, DB or log activity in between.
    if(lastBoundary&&same(lastBoundary.state,a)&&clock()-lastAt<=10000&&lastBoundary.receipt.validUntil>clock())return lastBoundary.receipt;
    await prove();const receipt=boundaryReceipt({database:db,version,deployment,validUntil:Math.min(expires,quotaAt+90000)});lastAt=clock();lastBoundary={state:a,receipt};return receipt;
   };
   const readSnapshot=async(plan,scope)=>{if(!same(scope,{account:p.ACCOUNT,databaseId:db,revision:p.FIXTURE_REVISION,fixtureId:p.FIXTURE})||!same(plan,businessPlan)&&!(index===4&&same(plan,racePlan)))fail('SNAPSHOT');const r=await query(plan.map(x=>sql(x.sql,...x.params)));return Object.fromEntries(plan.map((x,i)=>[x.name,r[i]]));};
-  const result=await e.executeSegment({proxy,ready,gate:secrets.T01_GATE,expires,observe,proveBoundary,readSnapshot,index,priorSnapshotSha256:witness,completed,clock,wait,emit});
+  const result=await e.executeSegment({proxy,ready,gate:secrets.T01_GATE,expires,observe,proveBoundary,readSnapshot,index,priorSnapshotSha256:witness,completed,resumeFinalRead:true,clock,wait,emit});
   await surface(true);await quotaCheck();verifyWitness(await query(witnessPlan),result.businessWitnessSha256);
   const final={...result,index,database:db,version,deployment,namespace:namespace.id,oldDatabaseUnmodified:true,reads,writes,mutationAttempts:mutation,actualProvider:true,full21CasePassed:false,retryAllowed:false};
   emit({phase:'DO_REMAINDER_SEGMENT_COMPLETE',...final});
@@ -212,7 +213,7 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
 
  }finally{try{if(proxy)await proxy.dispose();}finally{fs.rmSync(dir,{recursive:true,force:true});}}
  }
- if(!same(completed,e.order)||receipts.length!==4||receipts.reduce((n,x)=>n+x.requests,82)!==426||mutation!==4||receipts.some(x=>x.actualProvider!==true||x.pairedTelemetryPassed!==true))fail('REMAINDER_RESULT');
- const final={full21CasePassed:true,actualProvider:true,requests:426,remainingRequests:344,maxWorkerCpuMs:Math.max(4,...receipts.map(x=>x.maxWorkerCpuMs)),maxDoCpuMs:Math.max(32,...receipts.map(x=>x.maxDoCpuMs)),maxEndToEndMs:Math.max(953.5459430000046,...receipts.map(x=>x.maxEndToEndMs)),completed,receipts,witness,oldDatabaseUnmodified:true,mutationAttempts:mutation,retryAllowed:false};emit({phase:'DO_FULL21_COMPLETE',...final});return final;
+ if(!same(completed,e.order)||receipts.length!==1||receipts[0].requests!==28||mutation!==1||receipts.some(x=>x.actualProvider!==true||x.pairedTelemetryPassed!==true))fail('REMAINDER_RESULT');
+ const final={full21CasePassed:true,actualProvider:true,plannedRequests:426,verifiedRequests:429,priorVerifiedRequests:401,additionalAuthRequests:3,newRequests:28,priorReadOnlyUnpaired:14,neverReplayedBusinessMutation:true,maxWorkerCpuMs:Math.max(4,...receipts.map(x=>x.maxWorkerCpuMs)),maxDoCpuMs:Math.max(51,...receipts.map(x=>x.maxDoCpuMs)),maxEndToEndMs:Math.max(977.1584629999707,...receipts.map(x=>x.maxEndToEndMs)),completed,receipts,witness,oldDatabaseUnmodified:true,mutationAttempts:mutation,retryAllowed:false};emit({phase:'DO_FULL21_COMPLETE',...final});return final;
 }
 module.exports={BUNDLE,CATALOG,verifyWitness,retainedWitnessPlan,RETAINED,PROPAGATION_WAIT_MS,boundaryReceipt,verifyEmptyFixture,exactPage,historyPlus,verifyVersionInventoryPlus,verifyStorage,verifyNewVersion,verifyPostWorker,run};

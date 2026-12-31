@@ -39,7 +39,7 @@ function validateInvocation(event,expected,pins){
  if(event?.scriptName!==WORKER||event.scriptVersion?.id!==pins.version||event.outcome!=='ok'||req?.url!==ORIGIN+expected.path||req.method!==expected.method||req.headers?.['x-zs-t01-trace']!==expected.traceId||res?.status!==expected.status||!Number.isFinite(event.cpuTimeMs)||event.cpuTimeMs<0||event.cpuTimeMs>=8||!Number.isFinite(event.wallTimeMs)||event.wallTimeMs<0||event.wallTimeMs>15000)fail('INVOCATION');
  return {name:expected.name,traceId:expected.traceId,path:expected.path,method:expected.method,status:expected.status,cpuTimeMs:event.cpuTimeMs,wallTimeMs:event.wallTimeMs,role:expected.role};
 }
-async function runTransfer({scope,pins,request,measureGroup,readFixed,checkBoundary,fixtures=load.fixture(),clock=Date.now,mode='full',segmentId=null,priorSnapshotSha256=null,completedSegments=[]}){
+async function runTransfer({scope,pins,request,measureGroup,readFixed,checkBoundary,fixtures=load.fixture(),clock=Date.now,mode='full',segmentId=null,priorSnapshotSha256=null,completedSegments=[],resumeFinalRead=false}){
  if(!['full','pdf-smoke','segment'].includes(mode)||!scope||scope.isolated!==true||scope.noOutboundLine!==true||!/^t01-fiction-[a-z0-9]{12}$/.test(scope.fixtureId??'')||pins?.worker!==WORKER||pins.origin!==ORIGIN||!uuid(pins.database)||!uuid(pins.deployment)||!uuid(pins.version)||!/^[0-9a-f]{40}$/.test(pins.revision??'')||[request,measureGroup,readFixed,checkBoundary,clock].some(f=>typeof f!=='function'))fail('SCOPE');
  const id=scope.fixtureId,fixtureRevision=scope.fixtureRevision??pins.revision;if(!/^[a-f0-9]{40}$/.test(fixtureRevision??''))fail('FIXTURE_REVISION');const base=planModule.fixedPlan({fixtureId:id,year:scope.year},fixtures),rawPlan=load.peakPlan({...scope,pins},fixtures),started=clock(),traces=new Set(),evidence=[],pending=[],routeSeen=new Set(),open=new Map(),auth={};
  let segment,segPlan;
@@ -51,7 +51,8 @@ async function runTransfer({scope,pins,request,measureGroup,readFixed,checkBound
   segment=specs.find(x=>x.id===segmentId);
   if(!segment||segmentId==='pdf-save-read'||completedSegments.includes(segmentId)||completedSegments.some(x=>!specs.some(y=>y.id===x))||segment.requires.some(x=>!completedSegments.includes(x)))fail('SEGMENT_ID');
  }
- const plannedCalls=mode==='pdf-smoke'?3+base.actions[0].prepare.length+1+base.actions[1].read.length:mode==='segment'?segment.calls:base.calls;
+ if(resumeFinalRead&&(mode!=='segment'||segmentId!=='xlsx-split-read-race'))fail('RESUME_SCOPE');
+ const plannedCalls=resumeFinalRead?28:mode==='pdf-smoke'?3+base.actions[0].prepare.length+1+base.actions[1].read.length:mode==='segment'?segment.calls:base.calls;
  let calls=0,groups=0,snapshots=0,stopped=false,last;
  const boundary=async phase=>{
   const x=await bounded(()=>checkBoundary({phase,pins,fixtureId:id,calls,groups,snapshots,plannedCalls,mode,groupMax:GROUP,elapsedMs:clock()-started,openUploads:[...open.values()].map(x=>({uploadId:x.id,expiresAt:x.expiresAt}))}),75000);
@@ -139,7 +140,7 @@ async function runTransfer({scope,pins,request,measureGroup,readFixed,checkBound
     if(original?.version!==1||original.contentHash!==fixtures.manifest.xl||snap?.applications?.length!==2||!Array.isArray(snap.warnings)||snap.warnings.length)fail('SPLIT_SEED');
     const {applicationOrder,...s}=snap,proof={tournamentId:id+'-split',fictional:true,splitCount:2,originalVersion:1,registrationVersion:1,originalHash:original.contentHash,snapshotHash:sha(JSON.stringify({...s,generatedAt:null}))};
     const actual=planModule.fixedPlan({fixtureId:id,year:scope.year,splitProof:proof},fixtures);await final(actual.split.find(x=>x.name==='split-zip-max-save'));
-   }else for(const item of segment.items.filter(x=>!segPlan.race.some(y=>y.name===x.name))){
+   }else for(const item of segment.items.filter(x=>!segPlan.race.some(y=>y.name===x.name)&&(!resumeFinalRead||['split-zip-max-read','split-zip-plus-one'].includes(x.name)))){
     if(item.final?.body?.snapshotHash==='0'.repeat(64))fail('PLACEHOLDER');await final(item);
    }
    if(segmentId!=='xlsx-split-read-race'){
