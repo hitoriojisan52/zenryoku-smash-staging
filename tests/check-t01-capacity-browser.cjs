@@ -18,6 +18,9 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  const pdfImport="import(pdfBase+'build/pdf.mjs')";
  assert.equal(html.split(pdfImport).length,2);
  html=html.replace(pdfImport,'globalThis.fixturePdfImport()');
+ const timingGate="location.origin==='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev'";
+ assert.equal(html.split(timingGate).length,2);
+ html=html.replace(timingGate,'globalThis.fixtureStageTiming===true');
  // Exact same form function used by the registration button, isolate it from any
  // live authentication or notification navigation. No network allowed by CSP.
  const checks=`
@@ -41,7 +44,7 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  check(document.documentElement.scrollWidth<=innerWidth+1,'horizontal overflow');
  // Controlled completion: renderer setup must start before the file arrives,
  // but rendering can begin only after the verified-file callback resolves.
- let trace=[],resolveFile,resolvePdf;
+ let trace=[],resolveFile,resolvePdf;globalThis.fixtureStageTiming=true;
  const module={GlobalWorkerOptions:{},PDFWorker:{create(){trace.push('worker-start');return {promise:Promise.resolve(),destroy(){trace.push('worker-destroy')}}}},getDocument(opts){check(!!opts.worker,'worker passed');trace.push('getDocument');return {destroy:async()=>{trace.push('destroy')},promise:Promise.resolve({numPages:1,getPage:async()=>({getViewport:({scale})=>({width:100*scale,height:140*scale}),render(){trace.push('render');return {promise:Promise.resolve(),cancel(){}}}})})}}};
  globalThis.fixturePdfImport=()=>{trace.push('module-start');return new Promise(r=>{resolvePdf=r})};
  const load=()=>{trace.push('file-start');return new Promise(r=>{resolveFile=r})};
@@ -50,6 +53,7 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  resolvePdf(module);await wait();check(trace.includes('worker-start')&&!trace.includes('getDocument'),'worker starts before verified bytes');
  resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
  check(trace.includes('getDocument')&&trace.includes('render')&&document.querySelector('#entryDocumentViewer canvas'),'first page');
+ check(document.querySelector('#entryDocumentViewer').textContent.includes('検証計測：取得'),'stage-only timing');
  document.querySelector('#entryDocumentViewer').close();await wait();check(!document.querySelector('#entryDocumentViewer')&&trace.includes('destroy')&&trace.includes('worker-destroy'),'close cleanup');
  trace=[];viewing=openEntryDocument({name:'close.pdf',kind:'guidance',load});
  check(trace.join(',')==='module-start,file-start','second parallel load');
@@ -59,6 +63,9 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  resolvePdf(module);await wait();check(trace.includes('worker-start'),'worker ready before close');
  document.querySelector('#entryDocumentViewer').close();await wait();resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
  check(trace.includes('worker-destroy')&&!trace.includes('getDocument'),'prepared worker disposed on close before data');
+ trace=[];globalThis.fixtureStageTiming=false;viewing=openEntryDocument({name:'ordinary.pdf',kind:'guidance',load});resolvePdf(module);resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
+ check(!document.querySelector('#entryDocumentViewer').textContent.includes('検証計測'),'timing not in production-like fixture');
+ document.querySelector('#entryDocumentViewer').close();await wait();
  trace=[];globalThis.fixturePdfImport=()=>Promise.reject(Error('fixture import failed'));
  await openEntryDocument({name:'failed.pdf',kind:'guidance',load:async()=>{throw Error('fixture read failed')}});
  check(document.querySelector('#entryDocumentViewer').textContent.includes('資料を表示できませんでした'),'failed file+module remains handled');
