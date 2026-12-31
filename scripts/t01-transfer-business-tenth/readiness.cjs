@@ -12,7 +12,7 @@ function observe(t,{version,trace,oldVersions}){
 }
 async function bounded(f,ms){let t;try{return await Promise.race([Promise.resolve().then(f),new Promise((_,reject)=>{t=setTimeout(()=>reject(Error('T01_READINESS_TIMEOUT_NO_RETRY')),ms);})]);}finally{clearTimeout(t);}}
 async function open({factory,configPath,version,oldVersions,prove,log,clock=Date.now,expires,wait,emit=()=>{}}){
- if(!Array.isArray(oldVersions)||oldVersions.length!==9||new Set(oldVersions).size!==9||oldVersions.includes(version))fail('VERSIONS');
+ if(!Array.isArray(oldVersions)||![9,10].includes(oldVersions.length)||new Set(oldVersions).size!==oldVersions.length||oldVersions.includes(version))fail('VERSIONS');
  let proxy,keep=false,count=0,queries=0,bytes=0;
  try{
  for(const delay of [30000,45000,60000,90000]){

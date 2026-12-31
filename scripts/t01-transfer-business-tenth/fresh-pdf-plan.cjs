@@ -4,7 +4,8 @@
 const {createHash}=require('node:crypto'),{fixedPlan}=require('../../candidate/scripts/t01-transfer-plan.cjs');
 const fail=x=>{throw Error('T01_SMOKE_FRESH_'+x+'_NO_RETRY')},hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 function freshPdfBase(scope,fixtures){
- const p=fixedPlan(scope,fixtures),oldId=scope.fixtureId+'-pdf-max-save',freshId=oldId+'-r10',a=p.actions[0];
+ const suffix=scope.operationSuffix??'r10';if(!['r10','r11'].includes(suffix))fail('GENERATION');
+ const p=fixedPlan(scope,fixtures),oldId=scope.fixtureId+'-pdf-max-save',freshId=oldId+'-'+suffix,a=p.actions[0];
  if(a.name!=='pdf-max-save'||a.final.body.operationId!==oldId||a.final.body.uploadId!==oldId||a.prepare[0].body.uploadId!==oldId||p.actions[1].name!=='pdf-max-read')fail('PLAN');
  const replace=x=>typeof x==='string'?x===oldId?freshId:x:Array.isArray(x)?x.map(replace):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,replace(v)])):x;
  const next=replace(a);if(next.final.body.operationId!==freshId||next.final.body.uploadId!==freshId||next.prepare.some(x=>x.body.uploadId!==freshId)||JSON.stringify(next).includes('"'+oldId+'"'))fail('OPERATION');
@@ -17,5 +18,5 @@ function removeSnapshot(rows,baseline,state){
  if(sets.length!==1||files.length!==1||sets[0].state!==state||snapshotDigest(sets[0],files[0])!==baseline.snapshotDigest||['uploadChunks','uploadProofs','uploadSeals'].some(k=>!Array.isArray(rows[k])||rows[k].some(x=>x.upload_id===old)))fail('OLD_PRESERVATION');
  return {...rows,uploads:rows.uploads.filter(x=>x.upload_id!==old),uploadFiles:rows.uploadFiles.filter(x=>x.upload_id!==old)};
 }
-function projectSnapshot(rows,baseline,state){const former=removeSnapshot(rows,baseline,"expired");return removeSnapshot(former,{uploadId:baseline.ninthUploadId,snapshotDigest:baseline.ninthSnapshotDigest},state);}
+function projectSnapshot(rows,baseline,state){const former=removeSnapshot(rows,baseline,"expired");if(baseline.tenthUploadId===undefined)return removeSnapshot(former,{uploadId:baseline.ninthUploadId,snapshotDigest:baseline.ninthSnapshotDigest},state);const ninth=removeSnapshot(former,{uploadId:baseline.ninthUploadId,snapshotDigest:baseline.ninthSnapshotDigest},"expired");return removeSnapshot(ninth,{uploadId:baseline.tenthUploadId,snapshotDigest:baseline.tenthSnapshotDigest},state);}
 module.exports={freshPdfBase,snapshotDigest,projectSnapshot};

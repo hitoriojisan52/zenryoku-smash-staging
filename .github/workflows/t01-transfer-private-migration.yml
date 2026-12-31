@@ -1,0 +1,163 @@
+name: T01 private r11
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-R11-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed isolated-fixture-seed=4 diagnostic-only=confirmed free-plan=confirmed', github.sha) && format('T01 private r11 {0}', github.event.comment.id) || 'T01 private r11 ignored / offline CI' }}"
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/t01-transfer-private-migration.yml'
+      - 'scripts/t01-transfer-business-eleventh/**'
+      - 'scripts/t01-transfer-business-tenth/fresh-pdf-plan.cjs'
+      - 'scripts/t01-transfer-business-tenth/t01-transfer-runner.cjs'
+      - 'scripts/t01-transfer-business-tenth/seed-plan.cjs'
+      - 'scripts/t01-transfer-business-tenth/readiness.cjs'
+      - 'docs/Q29-T01-PRIVATE-MIGRATION.md'
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+jobs:
+  offline:
+    if: >-
+      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-R11-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed isolated-fixture-seed=4 diagnostic-only=confirmed free-plan=confirmed', github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'b4cd772260b5a882ce3faf8d57c4607c29db440f'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '1f7fab43471eb89087b95469ba88d10be1f25dca'
+          path: next-candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '72c84b4967dedf789a391c51720087a926efce3b'
+          path: setup-candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e8e419abfb54be42266e30ce125ed74f5e2da5ee'
+          path: previous-candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '76118c2a9cff408437cfa30baf576fcc5221c991'
+          path: retained-candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '6e16a9e5f57f45ca46ddd08e29dac4e92d8aaf65'
+          path: fourth-candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '709fae6d268ddadc0f4c7b48bc6cbc5bd8a56589'
+          path: fifth-candidate
+          persist-credentials: false
+      - name: Fixed offline runner mock
+        run: |
+          node scripts/t01-transfer-business-eleventh/test-migration-gate.cjs
+          node scripts/t01-transfer-business-tenth/test-readiness.cjs
+          node scripts/t01-transfer-business-eleventh/migration-entry.cjs offline "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/next-candidate"
+      - name: Install pinned free local build toolchain (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Rebuild exact old source locally
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-provider/t01-transfer-provider-first-use.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="3ce2ff9a30c4790827164151bca45a9c9e517b587ab941a5189edea650fa54cb")throw Error("OLD_BUNDLE");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"})}).catch(e=>{console.error(e.message);process.exitCode=1})' "$GITHUB_WORKSPACE/previous-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/old-bundle.mjs"
+      - name: Rebuild exact retained second and third source locally
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-history/t01-transfer-history-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="952e22fb5ee67220b00348cb01acf362336a70d156d77c42cdda2ccd800125bc")throw Error("RETAINED_BUNDLE");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"})}).catch(e=>{console.error(e.message);process.exitCode=1})' "$GITHUB_WORKSPACE/retained-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/retained-bundle.mjs"
+      - name: Rebuild exact retained fourth source locally
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-cold-smoke/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="abc783b31aa72c5a62d5aed9dceef4e7f806e0dfc64e845fb514be7fc7005858")throw Error("FOURTH_BUNDLE");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"})}).catch(e=>{console.error(e.message);process.exitCode=1})' "$GITHUB_WORKSPACE/fourth-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/fourth-bundle.mjs"
+      - name: Rebuild exact retained fifth Worker source
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-begin-smoke/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="b81dc1b857dcfee2d60c4f31bcd1e316d2af36552d06d75de5e2d6436a069aeb")throw Error("fifth digest");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"});});' "$GITHUB_WORKSPACE/fifth-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/fifth-bundle.mjs"
+      - name: Rebuild exact retained sixth Worker source
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-sixth-smoke/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="39d66c186e431ea1f7a2b0edf792493025ca263623e20161372e34da1dd35625")throw Error("sixth digest");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"});});' "$GITHUB_WORKSPACE/fifth-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/sixth-bundle.mjs"
+      - name: Rebuild exact retained seventh and local setup Worker source
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-seventh-smoke/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="662df9868786b1f8f2bac2f17ceb3e5768af2ef72fef41c60cbbe2220ae25750")throw Error("seventh digest");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"});});' "$GITHUB_WORKSPACE/setup-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/seventh-bundle.mjs"
+      - name: Rebuild eighth exact business diagnostic artifact
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-business-diagnostic/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="50be726c6750b40ad2c9a4670ff3251120458cfe4318a9caa468c44c91d00418")throw Error("eighth digest");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"});});' "$GITHUB_WORKSPACE/setup-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/eighth-bundle.mjs"
+      - name: Rebuild ninth exact business diagnostic artifact
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-business-linear/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2]).then(a=>{if(a.bundleDigest!=="b5880f68456cdf9b901c6006d88fa55077e6778195c8d91329b53651451e054f")throw Error("ninth digest");fs.writeFileSync(process.argv[3],a.source,{flag:"wx"});});' "$GITHUB_WORKSPACE/setup-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/ninth-bundle.mjs"
+      - name: Rebuild tenth exact source
+        run: |
+          node -e 'const p=require("./scripts/t01-transfer-business-tenth/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2],process.argv[3]).then(a=>{if(a.bundleDigest!==p.PINNED_BUNDLE)throw Error("tenth digest");fs.writeFileSync(process.argv[4],a.source,{flag:"wx"});});' "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$GITHUB_WORKSPACE/setup-candidate" "$RUNNER_TEMP/tenth-bundle.mjs"
+      - name: Build exact new r11 local artifact
+        id: artifact
+        run: node scripts/t01-transfer-business-eleventh/migration-entry.cjs build "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/next-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/t01-r11-artifact.json" "$GITHUB_WORKSPACE/setup-candidate"
+      - name: Exact ten-history fixture and combined diagnostic transport mock
+        run: |
+          node scripts/t01-transfer-business-eleventh/test-migration-plan.cjs "$RUNNER_TEMP/zs-t01-runtime" --workerd "$RUNNER_TEMP/t01-r11-artifact.json"
+          node scripts/t01-transfer-business-eleventh/test-migration-provider.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/old-bundle.mjs" "$RUNNER_TEMP/retained-bundle.mjs" "$RUNNER_TEMP/fourth-bundle.mjs" "$RUNNER_TEMP/fifth-bundle.mjs" "$RUNNER_TEMP/sixth-bundle.mjs" "$RUNNER_TEMP/seventh-bundle.mjs" "$RUNNER_TEMP/eighth-bundle.mjs" "$RUNNER_TEMP/ninth-bundle.mjs" "$RUNNER_TEMP/tenth-bundle.mjs" "$RUNNER_TEMP/t01-r11-artifact.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t01-r11-candidate
+          path: ${{ runner.temp }}/t01-r11-artifact.json
+          if-no-files-found: error
+          retention-days: 1
+  execute:
+    needs: offline
+    if: >-
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-R11-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed isolated-fixture-seed=4 diagnostic-only=confirmed free-plan=confirmed', github.sha)
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    environment: app-native-shared-role-isolated
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 'b4cd772260b5a882ce3faf8d57c4607c29db440f'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '1f7fab43471eb89087b95469ba88d10be1f25dca'
+          path: next-candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local transport (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: t01-r11-candidate
+          path: ${{ runner.temp }}/zs-t01-r11
+      - name: Fixed private target proof, exact DDL then one business diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          ZS_ISOLATED_PROVISION_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          ZS_ISOLATED_ANALYTICS_TOKEN: ${{ secrets.ZS_ISOLATED_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
+          T01_ARTIFACT_DIGEST: ${{ needs.offline.outputs.digest }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/t01-transfer-business-eleventh/migration-entry.cjs execute "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/next-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/zs-t01-r11/t01-r11-artifact.json"
