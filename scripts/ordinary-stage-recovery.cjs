@@ -4,7 +4,7 @@ const repo='hitoriojisan52/zenryoku-smash-staging',path='.github/workflows/app-n
 const fail=()=>{throw Error('ZS_APP_STAGE_RECOVERY_NOT_PROVEN')};
 const id=v=>typeof v==='string'&&/^[1-9][0-9]{0,14}$/.test(v);
 const sha=v=>typeof v==='string'&&/^[0-9a-f]{40}$/.test(v);
-const allowed=new Set(['ACCOUNT_ID','DB_ID','ORIGIN','LINE_CHANNEL_ID','READY','WORKER_TOKEN','D1_TOKEN','LINE_SECRET','KEY_SEED','SETUP_APPROVAL','SETUP_ACTIVATION','MESSAGING_CHANNEL_ID','MESSAGING_SECRET','MODE','ORDINARY_RECOVERY_PROOF'].map(x=>'ZS_APP_STAGE_'+x));
+const allowed=new Set(['ACCOUNT_ID','DB_ID','ORIGIN','LINE_CHANNEL_ID','READY','WORKER_TOKEN','DO_METADATA_TOKEN','D1_TOKEN','LINE_SECRET','KEY_SEED','SETUP_APPROVAL','SETUP_ACTIVATION','MESSAGING_CHANNEL_ID','MESSAGING_SECRET','MODE','ORDINARY_RECOVERY_PROOF'].map(x=>'ZS_APP_STAGE_'+x));
 function ordinaryScopeCommon(env){
  return env.GITHUB_REPOSITORY===repo&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_RUN_ATTEMPT==='1'&&env.GITHUB_WORKFLOW_REF===`${repo}/${path}@refs/heads/main`&&id(env.GITHUB_RUN_ID)&&sha(env.GITHUB_SHA)&&env.ZS_APP_STAGE_MODE==='update-schedule'&&env.ZS_APP_STAGE_SETUP_ACTIVATION==='20261124-schedule-test-approved'&&!Object.entries(env).some(([k,v])=>k.startsWith('ZS_APP_STAGE_')&&v&&!allowed.has(k));
 }

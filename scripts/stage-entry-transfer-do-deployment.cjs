@@ -28,6 +28,9 @@ async function listNamespaces(c,fetcher=fetch){
  if(!Array.isArray(v.result)||i?.page!==1||i.per_page!==100||i.count!==v.result.length||i.total_count!==v.result.length||v.result.length>=100)fail('NAMESPACE_PAGINATION');return v.result;
 }
 async function prepare(c,surface,fetcher=fetch){const ns=namespaceState(surface,await listNamespaces(c,fetcher));return Object.freeze({mode:ns?'keep':'create',priorNamespace:ns});}
+// Entry-enabled code cannot be uploaded without a previously proved binding or a
+// create plan. This also fails closed if the ordinary-scope classifier changes.
+function requireUploadPlan(entryEnabled,surface,plan){if(entryEnabled&&!bindingState(surface)&&(!plan||plan.mode!=='create'||plan.priorNamespace!==null))fail('PREFLIGHT_REQUIRED');}
 function addMetadata(meta,plan){if(!plan||!['create','keep'].includes(plan.mode)||!Array.isArray(meta.keep_bindings)||!meta.keep_bindings.includes('durable_object_namespace'))fail();if(plan.mode==='keep'){if(!id(plan.priorNamespace))fail();return meta;}if(plan.priorNamespace!==null||meta.bindings!==undefined||meta.migrations!==undefined)fail();return {...meta,bindings:[binding],migrations:{new_tag:TAG,new_sqlite_classes:[CLASS]}};}
 async function verify(c,surface,plan,fetcher=fetch){const n=namespaceState(surface,await listNamespaces(c,fetcher));if(!n||plan.mode==='keep'&&n!==plan.priorNamespace)fail();const r=await fetcher(c.origin+'/d1-app/v1/health',{method:'GET',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok||r.redirected!==false||r.headers.get('x-zs-entry-transfer-do')!=='active'||r.headers.get('x-zs-q29-source-revision')!==process.env.GITHUB_SHA||r.headers.get('x-zs-q29-ledger-mode')!=='certified')fail();const j=await r.json();if(j?.ok!==true||j.service!=='business-stage-schedule'||j.d1!==true||j.businessEnabled!==false)fail();return n;}
-module.exports={ACCOUNT,NAME,ORIGIN,BINDING,CLASS,TAG,binding,bindingState,namespaceState,listNamespaces,prepare,addMetadata,verify};
+module.exports={ACCOUNT,NAME,ORIGIN,BINDING,CLASS,TAG,binding,bindingState,namespaceState,listNamespaces,prepare,requireUploadPlan,addMetadata,verify};
