@@ -1,6 +1,6 @@
 'use strict';
-// Dedicated single additive migration. No Worker upload, app dispatch, seed or dynamic SQL.
-const path=require('node:path'),fs=require('node:fs'),cp=require('node:child_process'),zlib=require('node:zlib'),crypto=require('node:crypto'),old=require('../t01-transfer-business-tenth/t01-transfer-cold-provider.cjs'),ten=require('./tenth-stop-proof.cjs'),migration=require('./migration-plan.cjs');
+// Resume the exact accepted migration, preserving all prior deployments. No DDL resend; one distinct private version and first r11 diagnostic only.
+const path=require('node:path'),fs=require('node:fs'),cp=require('node:child_process'),zlib=require('node:zlib'),crypto=require('node:crypto'),old=require('../t01-transfer-business-tenth/t01-transfer-cold-provider.cjs'),ten=require('./tenth-stop-proof.cjs'),accepted=require('./r11-accepted-proof.cjs'),migration=require('./migration-plan.cjs');
 const previous=require('../t01-transfer-retained/old-stop-proof.cjs'),second=require('../t01-transfer-history/second-stop-proof.cjs'),third=require('../t01-transfer-cold-smoke/third-stop-proof.cjs'),fourth=require('../t01-transfer-begin-smoke/fourth-stop-proof.cjs'),fifth=require('../t01-transfer-sixth-smoke/fifth-stop-proof.cjs'),sixth=require('../t01-transfer-seventh-smoke/sixth-stop-proof.cjs'),seventh=require('../t01-transfer-business-diagnostic/seventh-stop-proof.cjs'),eighth=require('../t01-transfer-business-linear/eighth-stop-proof.cjs'),ninth=require('../t01-transfer-business-tenth/ninth-stop-proof.cjs');
 const {REPO,REPO_ID,OWNER,ISSUE,ACCOUNT,NAME,DBNAME,ORIGIN,readJsonBounded,inventory,verifyWorker,verifyDb,verifyVersion,bindings,telemetryQuery,compileFixture,fixtureId,fixtureRevision,maxBudget}=old;
 const TAG='zs-t01-transfer-isolated-v1',readiness=require('../t01-transfer-business-tenth/readiness.cjs'),seedSession=require('../t01-transfer-business-tenth/seed-session.cjs'),seedPlan=require('../t01-transfer-business-tenth/seed-plan.cjs'),freshPlan=require('../t01-transfer-business-tenth/fresh-pdf-plan.cjs'),seventhProvider=require('../t01-transfer-seventh-smoke/t01-transfer-cold-provider.cjs');
@@ -15,7 +15,7 @@ async function runMigration({c,root,fetcher,clock=Date.now,proveCurrent,quota,wo
  const cfg=require(path.join(root,'scripts/t01-transfer-isolated-fixture.cjs')),local=compileFixture(cfg);
  if(diagnostic){const {artifact,runner,proxyFactory}=diagnostic;if(!artifact||artifact.revision!==CANDIDATE||artifact.fixtureRevision!==fixtureRevision||artifact.bundleDigest!==hash(artifact.source??'')||artifact.bundleDigest!==PINNED_BUNDLE||artifact.setupDigest!==seventh.SEVEN.bundle||hash(artifact.setupSource??'')!==artifact.setupDigest||artifact.fixture?.inventoryDigest!==migration.NEW||typeof runner?.executeSmoke!=='function'||typeof runner.snapshotPlan!=='function'||typeof proxyFactory!=='function')fail('DIAGNOSTIC_ARTIFACT');}
  if(local.inventoryDigest!==migration.OLD||cfg.ACCOUNT!==ACCOUNT||cfg.TARGET!==NAME)fail('ARTIFACT');
- let reads=0,writes=0,telemetryBytes=0,workerId,databaseId,version,deployment,expires,traceReads=0,phase='PRECHECK';
+ let reads=0,writes=0,telemetryBytes=0,workerId,databaseId,version,deployment,acceptedDeployment,expires,traceReads=0,phase='PRECHECK';
  const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT,ghBase='https://api.github.com/repos/'+REPO+'/';
  async function request(url,method,secret,body,limit=4*1024*1024){
   let r,b;try{
@@ -76,14 +76,14 @@ async function runMigration({c,root,fetcher,clock=Date.now,proveCurrent,quota,wo
  const workerId0=workers.find(x=>x.name===NAME)?.id,databaseId0=dbs.find(x=>x.name===DBNAME)?.uuid;
  if(workerId0!==previous.OLD.worker||databaseId0!==previous.OLD.database)fail('RETAINED_RESOURCE');
  workerId=workerId0;databaseId=databaseId0;
- const workerUrl='/workers/workers/'+workerId,versionUrl=workerUrl+'/versions',deployUrl='/workers/scripts/'+NAME+'/deployments',dbUrl='/d1/database/'+databaseId;
+ const workerUrl='/workers/workers/'+workerId,versionUrl=workerUrl+'/versions',deployUrl='/workers/scripts/'+NAME+'/deployments?page=1&per_page=100',dbUrl='/d1/database/'+databaseId;
  
  const oldSurface=async()=>{
   await routeProof();verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);
   const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');
   if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length)fail('OLD_SURFACE');
-  ten.verifyHistory(await data(deployUrl));
-  ten.verifyInventory(await cf(versionUrl+'?page=1&per_page=100'));
+  const page=await cf(deployUrl);const prior=accepted.verifyAcceptedHistory(page);if(acceptedDeployment&&prior!==acceptedDeployment)fail('ACCEPTED_DEPLOYMENT_CHANGED');acceptedDeployment=prior;
+  accepted.verifyInventory(await cf(versionUrl+'?page=1&per_page=100'));
   previous.oldVersion(await data(versionUrl+'/'+previous.OLD.version+'?include=modules','GET',undefined,8*1024*1024),clock());
   second.verifyVersion(await data(versionUrl+'/'+second.SECOND.version+'?include=modules','GET',undefined,8*1024*1024),clock());
   third.verifyVersion(await data(versionUrl+'/'+third.THIRD.version+'?include=modules','GET',undefined,8*1024*1024),clock());
@@ -94,8 +94,9 @@ async function runMigration({c,root,fetcher,clock=Date.now,proveCurrent,quota,wo
   eighth.verifyVersion(await data(versionUrl+'/'+eighth.EIGHT.version+'?include=modules','GET',undefined,8*1024*1024),clock());
   ninth.verifyVersion(await data(versionUrl+'/'+ninth.NINE.version+'?include=modules','GET',undefined,8*1024*1024),clock());
   ten.verifyVersion(await data(versionUrl+'/'+ten.TEN.version+'?include=modules','GET',undefined,8*1024*1024),clock());
+  accepted.verifyVersion(await data(versionUrl+'/'+accepted.R11.version+'?include=modules','GET',undefined,8*1024*1024),clock());
  };
- await oldSurface();emit({phase:'RETAINED_TEN_VERSIONS_PROVEN',workerId,databaseId,history:ten.prior});
+ await oldSurface();emit({phase:'RETAINED_ELEVEN_VERSIONS_PROVEN',workerId,databaseId,acceptedVersion:accepted.R11.version,acceptedDeployment,history:ten.prior});
  const query=async plan=>{if(!Array.isArray(plan)||!plan.length||plan.length>300||plan.some(x=>!/^SELECT /.test(x.sql)||!Array.isArray(x.params)||x.params.some(y=>typeof y!=='string')))fail('SQL_SCOPE');
   const r=await data(dbUrl+'/query','POST',{batch:plan});if(!Array.isArray(r)||r.length!==plan.length)fail('SQL_ACK');
   for(const x of r){if(x?.success!==true||!Array.isArray(x.results)||!Number.isSafeInteger(x.meta?.rows_read)||x.meta.rows_read<0||x.meta?.rows_written!==0)fail('SQL_ACK');reads+=x.meta.rows_read;}if(reads>maxBudget.reads)fail('D1_BUDGET');return r.map(x=>x.results);
@@ -111,31 +112,28 @@ async function runMigration({c,root,fetcher,clock=Date.now,proveCurrent,quota,wo
  const eighthObs=(await observation('/workers/observability/telemetry/query','POST',eighth.window)).result;eighth.verifyTelemetry(eighthObs);emit({phase:'RETAINED_EIGHTH_SEED_PROVEN',count:1,cpuMs:0,wallMs:1,previousRequestResend:false,priorSeedLogicalRows:4});
  const ninthObs=(await observation('/workers/observability/telemetry/query','POST',ninth.window)).result;ninth.verifyTelemetry(ninthObs);emit({phase:'RETAINED_NINTH_BEGIN_PROVEN',count:2,cpuMs:[0,19],wallMs:[1,1269],previousRequestResend:false,priorSeedLogicalRows:4});
  const tenthObs=(await observation('/workers/observability/telemetry/query','POST',ten.window)).result;ten.verifyTelemetry(tenthObs);emit({phase:'RETAINED_TENTH_STOP_PROVEN',cpuMs:[1,21],wallMs:[1,631],previousRequestResend:false});
- const post=await query([q(inventorySql),state,marker]);if(hash(sorted(post[0]))!==local.inventoryDigest||sorted(post[1])!==sorted([local.state])||sorted(post[2])!==sorted([{fixture_id:fixtureId,revision:fixtureRevision}]))fail('RETAINED_FIXTURE');
- const baselineResponse=await query([...ten.countsPlan,...ten.rowsPlan,...ten.emptyPlan]),baselineRows=baselineResponse.slice(0,-ten.emptyPlan.length),emptyRows=baselineResponse.slice(-ten.emptyPlan.length);const priorAuth=ten.verifyBaseline(baselineRows,c.mode==='actual');if(emptyRows.some(x=>x?.length!==1||x[0].n!==0))fail('OLD_EMPTY');if(clock()<Math.max(priorAuth.expiresAt,priorAuth.ninthExpiresAt,priorAuth.tenthExpiresAt)*1000+15000)fail('PRIOR_UPLOAD_NOT_EXPIRED');
+ const acceptedObs=(await observation('/workers/observability/telemetry/query','POST',accepted.window)).result;accepted.verifyNoTraffic(acceptedObs);emit({phase:'ACCEPTED_R11_NO_INVOCATIONS_PROVEN',count:0,previousRequestResend:false});
+ const post=await query([q(inventorySql),state,marker]);if(hash(sorted(post[0]))!==migration.NEW||sorted(post[1])!==sorted([local.state])||sorted(post[2])!==sorted([{fixture_id:fixtureId,revision:fixtureRevision}]))fail('RETAINED_FIXTURE');
+ const baselineResponse=await query([...ten.countsPlan,...ten.rowsPlan,...ten.emptyPlan]),baselineRows=baselineResponse.slice(0,-ten.emptyPlan.length),emptyRows=baselineResponse.slice(-ten.emptyPlan.length);const priorAuth=accepted.verifyRetainedBaseline(baselineRows,emptyRows,c.mode==='actual');if(emptyRows.some(x=>x?.length!==1||x[0].n!==0))fail('OLD_EMPTY');if(clock()<Math.max(priorAuth.expiresAt,priorAuth.ninthExpiresAt,priorAuth.tenthExpiresAt)*1000+15000)fail('PRIOR_UPLOAD_NOT_EXPIRED');
  emit({phase:'RETAINED_BASELINE_PROVEN',oldAuthRows:8,oldUploadRows:6,fixtureRevision,sourceRevision:CANDIDATE,rowsRead:reads,rowsWritten:0});
  await permitCheck();await oldSurface();observed=await quotaGate();verifyBudget(observed,0);await checkedMain();
- const plan=migration.prepare({inventoryRows:post[0],baselineRows,emptyRows,actual:c.mode==='actual',now:clock()});
- if(typeof fetcher.registerMigration!=='function'||await fetcher.registerMigration({inventoryRows:post[0],baselineRows,emptyRows})!==plan.planSha256)fail('PLAN_TRANSPORT');
+ const inventoryRows=post[0];
+ if(typeof fetcher.registerRecovery!=='function'||await fetcher.registerRecovery({inventoryRows,baselineRows,emptyRows,acceptedDeployment})!==true)fail('RECOVERY_TRANSPORT');
  if(clock()-observed.at>60000||new Date(clock()).toISOString().slice(0,10)!==observed.day)fail('STALE_QUOTA');
- emit({phase:'MIGRATION_INTENT',planSha256:plan.planSha256,oldSchema:plan.oldSchema,newSchema:plan.newSchema,definitionsAdded:1,logicalBusinessWrites:0,retryAllowed:false});
- const ack=migration.verifyAck(plan,await data(dbUrl+'/query','POST',{batch:plan.batch},1024*1024));reads+=ack.rowsRead;writes+=ack.physicalRowsWritten;
- if(reads>maxBudget.reads||writes>maxBudget.writes)fail('BUDGET_RECONCILE_NO_RETRY');
- const result={phase:'MIGRATION_ACK',...ack,workerVersions:10,workerWrites:0,appRequests:0,releaseGatePassed:false};emit(result);if(!diagnostic)return result;
+ emit({phase:'RETAINED_MIGRATION_PROVEN',definitionsAdded:0,logicalBusinessWrites:0,oldSchema:migration.OLD,newSchema:migration.NEW,oldWitnessSha256:accepted.R11.witness,priorPlanSha256:accepted.R11.plan,oldVersion:accepted.R11.version,oldDeployment:acceptedDeployment,reuploadPriorVersion:false,retryAllowed:false});
+ if(!diagnostic)fail('DIAGNOSTIC_REQUIRED');
  const {artifact,runner,proxyFactory}=diagnostic;
- const inventoryRows=plan.newInventoryRows;
-
  const secrets=Object.fromEntries(['T01_GATE','T01_AUTH','T01_AUDIT'].map(k=>[k,crypto.randomBytes(32).toString('hex')]));
  expires=clock()+890000;const bind=bindings(databaseId,secrets,expires),body={main_module:'worker.mjs',compatibility_date:'2026-11-24',annotations:{'workers/tag':TAG,'workers/message':'T01 fictional capacity validation '+CANDIDATE},modules:[{name:'worker.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(artifact.source).toString('base64')}],bindings:bind};
  await fresh();phase='VERSION_UPLOAD';emit({phase,attempt:1,bundleDigest:artifact.bundleDigest,workerId,databaseId});
- const v=await data(versionUrl+'?deploy=true','POST',body,8*1024*1024);version=v?.id;if(!uuid(version)||ten.prior.some(x=>x.version===version))fail('VERSION_ACK');
+ const v=await data(versionUrl+'?deploy=true','POST',body,8*1024*1024);version=v?.id;if(!uuid(version)||accepted.priorVersionIds.includes(version))fail('VERSION_ACK');
  emit({phase:'VERSION_ACK',version});
  verifyVersion(await data(versionUrl+'/'+version+'?include=modules','GET',undefined,8*1024*1024),version,bind,artifact.source);
- deployment=ten.verifyHistory(await data(deployUrl),version);ten.verifyInventory(await cf(versionUrl+'?page=1&per_page=100'),version);verifyWorker(await data(workerUrl),workerId,true);
+ deployment=accepted.verifyHistory(await cf(deployUrl),acceptedDeployment,version);accepted.verifyInventory(await cf(versionUrl+'?page=1&per_page=100'),version);verifyWorker(await data(workerUrl),workerId,true);
  emit({phase:'READY_PRIVATE',workerId,databaseId,version,deployment});
  const pins={origin:ORIGIN,worker:NAME,revision:CANDIDATE,database:databaseId,deployment,version};
  let surfaceAt=0,quotaAt=0;
- const surface=async()=>{await checkedMain();if(clock()+15000>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');await routeProof();if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length||ten.verifyHistory(await data(deployUrl),version)!==deployment)fail('ROUTE_OR_CRON');ten.verifyInventory(await cf(versionUrl+'?page=1&per_page=100'),version);surfaceAt=clock();};
+ const surface=async()=>{await checkedMain();if(clock()+15000>=expires)fail('WINDOW_EXPIRED');verifyWorker(await data(workerUrl),workerId,true);verifyDb(await data(dbUrl),databaseId);const schedules=await data('/workers/scripts/'+NAME+'/schedules'),domains=await data('/workers/domains?service='+NAME),sub=await data('/workers/scripts/'+NAME+'/subdomain');await routeProof();if(sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(schedules?.schedules)||schedules.schedules.length||!Array.isArray(domains)||domains.length||accepted.verifyHistory(await cf(deployUrl),acceptedDeployment,version)!==deployment)fail('ROUTE_OR_CRON');accepted.verifyInventory(await cf(versionUrl+'?page=1&per_page=100'),version);surfaceAt=clock();};
  const proveBoundary=async p=>{
   if(!samePins(p.pins,pins)||p.fixtureId!==fixtureId||p.fixtureRevision!==fixtureRevision||p.expires!==expires||p.sent>79||p.reads>3||p.logs>88||p.rawBytes>maxBudget.logBytes||p.rawBytes>telemetryBytes)fail('PIN');
   await surface();observed=await quotaGate();verifyBudget(observed,p.sent);quotaAt=clock();
@@ -156,8 +154,8 @@ async function runMigration({c,root,fetcher,clock=Date.now,proveCurrent,quota,wo
  try{
   const configPath=path.join(dir,'wrangler.json');fs.writeFileSync(configPath,JSON.stringify(cfg.privateProxyConfig()),{mode:0o600,flag:'wx'});
   const prove=async()=>{await surface();observed=await quotaGate();verifyBudget(observed,0);};
-  const canaryLog=async from=>{if(++canaryQueries>16||clock()+360000>=expires||from<ten.TEN.end)fail('CANARY_LOG_SCOPE');return observation('/workers/observability/telemetry/query','POST',telemetryQuery(from,clock()+1));};
-  const ready=await readiness.open({factory:proxyFactory,configPath,version,oldVersions:ten.prior.map(x=>x.version),prove,log:canaryLog,clock,expires,wait,emit});proxy=ready.proxy;canaryCount=ready.count;
+  const canaryLog=async from=>{if(++canaryQueries>16||clock()+360000>=expires||from<accepted.R11.end)fail('CANARY_LOG_SCOPE');return observation('/workers/observability/telemetry/query','POST',telemetryQuery(from,clock()+1));};
+  const ready=await readiness.open({factory:proxyFactory,configPath,version,oldVersions:accepted.priorVersionIds,prove,log:canaryLog,clock,expires,wait,emit});proxy=ready.proxy;canaryCount=ready.count;
   if(ready.queries!==canaryQueries||canaryCount<1||canaryCount>4)fail('CANARY_RESULT');emit({phase:'READINESS_EXACT_VERSION',version,canaryCount,canaryQueries,coldFirstAppProof:false});
   if(typeof proxy?.env?.T01_TARGET?.fetch!=='function'||typeof proxy?.dispose!=='function'||ready.verifiedVersion!==version)fail('PRIVATE_TRANSPORT');
   // The local setup source is exactly the previously verified candidate BFF.
