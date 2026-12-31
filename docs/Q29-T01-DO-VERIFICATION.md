@@ -37,4 +37,8 @@ If and only if successful legitimate GraphQL rows are absent/incomplete (never e
 
 既存の単一workflowでV4のみ復旧し、V3再送、DB再作成/初期化・migrations再送は禁止。期限13:44:30 JST経過、過去13版/配備履歴と完全な旧12版、同一架空DB/SQL catalog/初期state/marker/空の業務snapshot・認証表、同一DO namespace・既存object・route閉鎖・無料枠/排他を厳格照合し、新短期版1回のみ。境界producerを共通化しローカル実D1+DO上で既存runnerに実際に渡す。V3では業務呼出前停止したので新認証キーを使用可。旧D1/本番/通常検証/LINEに変更なし。最初のPDF実測82件が対象、後続は既存試験を維持し完了前に全21条件を実証する。利用枠・境界・照合を緩和しない。
 
-補正後ローカルPDF 82要求/16群/2snapshot・実D1+DO（telemetry mock）合格。全体ローカル再試行では最後の競合1件が503 result_unknownで安全停止、従前CIの全体414合格は維持しつつ今回CIの全体再検証で確認する。実providerの性能・競合合格とは扱わない。
+## V4実測の結論とV5伝播待機（2026-12-31 13:50 JST）
+
+[実行52903582375](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52903582375)：offline合格。既存架空DB再利用の実SELECT 531 rowsRead/0 rowsWritten、空業務snapshot・認証・catalog・marker照合合格。V3配備 b14ffa18-c078-420d-a655-ff03df6794ca、namespace 62963dba536842eb9b2e5f418ee56338。V4版 aad67c91-5f78-4e1c-9afe-35a66067789f 作成ACK、再初期化なし、業務dispatchなし。readiness correlation 512c61e07f6fee57 は403で停止。Cloudflareログ閲覧で13:47:12.473 JSTに旧版 aaac09ef-8df0-4ed8-9b5f-5afecdc9c1ad が実行されたstatelessイベント、override指定は新V4、応答403、CPU2ms、wall2ms、DOイベントなしを確認。現行配備100% V4・同一DB/namespace・No URLs enabled。公式[Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/) は配備伝播の遅れで未反映版のoverrideが無視されることを明記。旧版は期限切れなので認証拒否が正しい。単なるDO性能失敗ではない。
+
+既存V4短期版の期限14:02 JST経過後、同一架空DB/namespaceをV5で再利用。旧12版＋V3/V4両版の完全配備・version履歴、source/expiry/bindingsを照合し、DDL・DB初期化・DO migration再送なし。新短期版1回のみ。配備ACK後90秒伝播待機を既存workflow内に追加し、待機そのものを版照合根拠にせず、その後も排他・無料枠・完全版/namespace照合と実paired telemetryが陽性の時のみ82業務呼出を開始する。旧版応答・不明応答を再送しない。既存アプリ、本番、LINE、旧D1の変更なし。
