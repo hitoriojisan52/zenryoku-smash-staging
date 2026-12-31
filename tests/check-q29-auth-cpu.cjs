@@ -113,7 +113,7 @@ async function issue(w,mode,fault){
  if(fault==='replay'){try{await w.exchangeLiff(bodyReq(creds,bc),ctx(),x.clock,fakeFetch(),{},null,null);assert.fail('replay allowed')}catch(e){assert.equal(e.status,401)}}
  }}
  catch(e){status=e.status??0;if(!e.status)throw e;}
- return {success,status,staleRefused,completed:x.sql.prepare('SELECT count(*) n FROM app_liff_challenges WHERE completed_at IS NOT NULL').get().n,windows:x.sql.prepare('SELECT started_at,source FROM app_session_windows ORDER BY started_at,source').all(),calls:x.snapshot().calls-before.calls};
+ return {success,status,staleRefused,completed:x.sql.prepare('SELECT count(*) n FROM app_liff_challenges WHERE completed_at IS NOT NULL').get().n,windows:x.sql.prepare('SELECT started_at,last_used_at,source,session_hash=? AS original FROM app_session_windows ORDER BY started_at,source').all(sh),calls:x.snapshot().calls-before.calls};
  }finally{x.sql.close()}
 }
 (async()=>{
@@ -153,6 +153,12 @@ async function issue(w,mode,fault){
  const r=await issue(w,mode,fault);
  if(['fresh','refresh','replay'].includes(fault)){assert.equal(r.success,true,mode+' '+fault);assert.equal(r.completed,1);if(fault!=='fresh'&&mode.endsWith('long'))assert.equal(r.staleRefused,true)}
  else{assert.equal(r.success,false,mode+' '+fault);assert.equal(r.completed,0)}
+ if(mode.endsWith('long')){
+  if(fault==='fresh')assert.deepEqual(r.windows.map(w=>[w.started_at,w.source,w.original]),[[epoch-100,'liff',1],[epoch,'liff',0]]);
+  if(['refresh','replay'].includes(fault))assert.deepEqual(r.windows.map(w=>[w.started_at,w.source,w.original]),[[epoch-100,'liff',0]]);
+  if(fault==='window-race')assert.deepEqual(r.windows.map(w=>[w.started_at,w.last_used_at,w.source,w.original]),[[epoch-100,epoch-5,'liff',1]]);
+ }
+ if(fault==='refresh')assert.equal(r.calls,mode.endsWith('long')?6:7);
  exchanges++;
  }
  console.log('PASS '+n+' session cases; OIDC precedence; 3 atomic business fence failures; '+exchanges+' exchange cases with mocked LINE');
