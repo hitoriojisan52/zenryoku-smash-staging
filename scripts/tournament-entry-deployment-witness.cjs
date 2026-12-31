@@ -58,10 +58,9 @@ function inspectEntryDeployment(read,{expect='absent',version='legacy'}={}){
        OR (p.part_no<v.part_count-1 AND instr(p.data,'=')<>0)))`,'CAPACITY_PARTS');
   zero(read,`SELECT CASE WHEN COALESCE(SUM(size_bytes),0)>262144000 THEN 1 ELSE 0 END AS bad FROM
    (SELECT size_bytes FROM app_entry_capacity_guidance UNION ALL SELECT size_bytes FROM app_entry_capacity_originals UNION ALL SELECT size_bytes FROM app_entry_capacity_copies)`,'CAPACITY_STORAGE');
-  zero(read,`WITH manifest AS (SELECT t.tournament_id,COALESCE((SELECT COALESCE(json_extract(o.response_json,'$.publicDocuments'),json_extract(o.response_json,'$.originals'),'[]')
+  zero(read,`SELECT COUNT(*) AS bad FROM (SELECT t.tournament_id,COALESCE((SELECT COALESCE(json_extract(o.response_json,'$.publicDocuments'),json_extract(o.response_json,'$.originals'),'[]')
     FROM app_entry_tournament_operations o WHERE o.tournament_id=t.tournament_id AND (json_extract(o.response_json,'$.registrationMode')='simple-v1' OR json_type(o.response_json,'$.publicDocuments')='array')
-    ORDER BY json_extract(o.response_json,'$.version') DESC LIMIT 1),'[]') AS docs FROM app_entry_tournaments t)
-    SELECT COUNT(*) AS bad FROM manifest m,json_each(m.docs) j WHERE
+    ORDER BY json_extract(o.response_json,'$.version') DESC LIMIT 1),'[]') AS docs FROM app_entry_tournaments t) m,json_each(m.docs) j WHERE
     (json_extract(j.value,'$.kind')='guidance' AND NOT EXISTS(SELECT 1 FROM app_entry_capacity_guidance v WHERE v.tournament_id=m.tournament_id AND v.version=json_extract(j.value,'$.version') AND v.content_hash=json_extract(j.value,'$.contentHash') AND v.size_bytes=json_extract(j.value,'$.sizeBytes')))
     OR (json_extract(j.value,'$.kind')='template' AND NOT EXISTS(SELECT 1 FROM app_entry_capacity_originals v WHERE v.tournament_id=m.tournament_id AND v.version=json_extract(j.value,'$.version') AND v.content_hash=json_extract(j.value,'$.contentHash') AND v.size_bytes=json_extract(j.value,'$.sizeBytes')))
     OR COALESCE(json_extract(j.value,'$.kind'),'') NOT IN ('guidance','template')`,'CAPACITY_MANIFEST');

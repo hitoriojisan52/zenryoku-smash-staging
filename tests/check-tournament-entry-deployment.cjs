@@ -41,6 +41,37 @@ try{
  console.log('PASS actual existing schema assembly + existing tournament duty journal: additive only, existing definitions and data unchanged');
 }finally{full.close();}
 
+// The real ordinary D1 stage transport accepts SELECT + no semicolon only.
+// Exercise BOTH installed capacity schema variants through that exact boundary,
+// with real old-inline metadata plus tampered published manifests, not mocks.
+const capDb=new DatabaseSync(':memory:');
+try{
+ capDb.exec(base);capDb.exec(schema);capDb.exec('BEGIN');capDb.exec(w.migrationSql());capDb.exec('COMMIT');
+ capDb.exec("INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue) VALUES('capacity-cup','架空大会','2026-11-01','架空体育館')");
+ const h='a'.repeat(64),ts='2026-11-01T00:00:00.000Z';
+ capDb.prepare('INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)').run('guide-op','fictional',h,'{"_entryWriteVersion":2}',ts);
+ capDb.prepare('INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)').run('original-op','fictional',h,'{"_entryWriteVersion":2}',ts);
+ capDb.prepare('INSERT INTO app_entry_guidance_originals VALUES(?,?,?,?,?,?)').run('capacity-cup',1,'guide-op',h,'AA==',1);
+ capDb.prepare('INSERT INTO app_entry_originals VALUES(?,?,?,?,?,?)').run('capacity-cup',1,'original-op',h,'AA==',1);
+ const insert=capDb.prepare('INSERT INTO app_entry_tournament_operations VALUES(?,?,?,?,?,?,?,?)');
+ const docs=[{kind:'guidance',version:1,contentHash:h,sizeBytes:1},{kind:'template',version:1,contentHash:h,sizeBytes:1}];
+ const record=(op,version,manifest,legacy=false)=>insert.run(op,'capacity-cup','fictional',h,ts,'{}','{}',JSON.stringify({_entryWriteVersion:2,registrationMode:'simple-v1',version,[legacy?'originals':'publicDocuments']:manifest}));
+ record('legacy-manifest',1,docs,true);
+ capDb.exec(fs.readFileSync(w.capacityMigrationFile,'utf8'));
+ const capRead=sql=>{assert.match(sql,/^SELECT /);assert(!sql.includes(';'));return capDb.prepare(sql).all();};
+ for(const version of ['capacity','capacity-upload']){
+  if(version==='capacity-upload')capDb.exec(fs.readFileSync(w.uploadMigrationFile,'utf8'));
+  assert.equal(w.entrySchemaState(capRead),version);
+  const beforeRead=JSON.stringify(capRead('SELECT total_changes() AS n'));
+  assert.equal(w.inspectEntryDeployment(capRead,{expect:'ready',version}),'ready');
+  assert.equal(JSON.stringify(capRead('SELECT total_changes() AS n')),beforeRead);
+  for(const [i,bad] of [[0,{...docs[0],sizeBytes:2}],[1,{...docs[1],contentHash:'b'.repeat(64)}],[0,{...docs[0],kind:'other'}]]){
+   capDb.exec('BEGIN');try{const changed=docs.map((x,j)=>j===i?bad:x);record('tampered-manifest',2,changed);assert.throws(()=>w.inspectEntryDeployment(capRead,{expect:'ready',version}),/CAPACITY_MANIFEST/);}finally{capDb.exec('ROLLBACK');}
+  }
+ }
+ console.log('PASS actual capacity/capacity-upload ordinary SELECT-only transport; valid old manifest and tampering refusal; no writes');
+}finally{capDb.close();}
+
 // Activation is explicit and isolated; regular deploys do not request DDL.
 assert.equal(w.entryCoreRequest('', 'push','1','refs/heads/main','update-schedule'),false);
 const marker='20261129-entry-core-approved';
