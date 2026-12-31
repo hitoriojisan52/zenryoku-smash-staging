@@ -8,6 +8,7 @@ require('./check-stage-parking-schema-shape.cjs');
 require('./check-stage-parking-history-witness.cjs');
 require('./check-miniapp-menu-return.cjs');
 (async()=>{
+ await require('./check-stage-entry-transfer-do.cjs').run();
  await import('./check-schedule-parking.mjs');
  await import('./check-stage-parking-extended.mjs');
  await import('./check-stage-parking-delete-real.mjs');
@@ -299,14 +300,14 @@ require('./check-miniapp-menu-return.cjs');
  assert.equal(d.smashMutationRequest('20261127-smash-validation-approved','push','1','20261127-smash-validation-approved'),true);
  let mutationCalls=0;const mutationConfig={...c,channel:'2012771887',messaging:{channel:'2012782629'}},mutationOptions={preserve:true,pdfAssets:{jwt:'fictional',config:{}},enableSmashMutation:true};
  for(const [cfg,opts] of [[{...mutationConfig,channel:'2012602642'},mutationOptions],[{...mutationConfig,messaging:{channel:'other'}},mutationOptions],[mutationConfig,{...mutationOptions,enableSmashExtra:true}],[mutationConfig,{...mutationOptions,preserve:false}],[mutationConfig,{...mutationOptions,pdfAssets:null}]])await assert.rejects(()=>d.upload(cfg,'export default {}',async()=>{mutationCalls++;throw Error('external call');},opts),/SMASH_MUTATION_UPLOAD_SCOPE/);assert.equal(mutationCalls,0);
- await d.upload(mutationConfig,'export default {}',async(u,o)=>{mutationCalls++;const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.smashMutationBindings());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.equal(o.method,'PUT');return Response.json({success:true,result:{}});},mutationOptions);assert.equal(mutationCalls,1);await assert.rejects(()=>d.upload({...mutationConfig,channel:'other'},'export default {}',async()=>{throw Error('external call');},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashMemberPublic:true}),/SMASH_MEMBER_PUBLIC_UPLOAD_SCOPE/);await assert.rejects(()=>d.upload(mutationConfig,'export default {}',async()=>{throw Error('external call');},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashMemberPublic:true,enableSmashManaged:true}),/SMASH_MEMBER_PUBLIC_UPLOAD_SCOPE/);await d.upload(mutationConfig,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.smashMemberPublicBindings());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true,result:{}});},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashMemberPublic:true});await assert.rejects(()=>d.upload({...mutationConfig,channel:'other'},'export default {}',async()=>{throw Error('external call');},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashManaged:true}),/SMASH_MANAGED_UPLOAD_SCOPE/);await d.upload(mutationConfig,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.smashManagedBindings());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true,result:{}});},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashManaged:true});
+ await d.upload(mutationConfig,'export default {}',async(u,o)=>{mutationCalls++;const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.smashMutationBindings());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.equal(o.method,'PUT');return Response.json({success:true,result:{}});},mutationOptions);assert.equal(mutationCalls,1);await assert.rejects(()=>d.upload({...mutationConfig,channel:'other'},'export default {}',async()=>{throw Error('external call');},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashMemberPublic:true}),/SMASH_MEMBER_PUBLIC_UPLOAD_SCOPE/);await assert.rejects(()=>d.upload(mutationConfig,'export default {}',async()=>{throw Error('external call');},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashMemberPublic:true,enableSmashManaged:true}),/SMASH_MEMBER_PUBLIC_UPLOAD_SCOPE/);await d.upload(mutationConfig,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.smashMemberPublicBindings());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);return Response.json({success:true,result:{}});},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashMemberPublic:true});await assert.rejects(()=>d.upload({...mutationConfig,channel:'other'},'export default {}',async()=>{throw Error('external call');},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashManaged:true}),/SMASH_MANAGED_UPLOAD_SCOPE/);await d.upload(mutationConfig,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.smashManagedBindings());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);return Response.json({success:true,result:{}});},{preserve:true,pdfAssets:mutationOptions.pdfAssets,enableSmashManaged:true});
  await assert.rejects(()=>d.upload(c,'export default {}',async()=>{throw Error('external call');},{preserve:true,enableSmashStore:true}),/SMASH_STORE_UPLOAD_SCOPE/);
  assert.equal(d.smashReadFromSurface({settings:{bindings:[]}}),false);assert.throws(()=>d.smashReadFromSurface({settings:{bindings:d.smashReadBindings()}}));
  // The optional bridge reuses the existing upload contract, changes exactly
  // one binding and cannot mix another activation or another channel.
  const optionalCtx={...c,channel:'2012771887',messaging:{channel:'2012782629'}},optionalPdf={jwt:'fictional',config:{}};
  let optionalUploads=0;
- const optionalUpload=async(u,o)=>{optionalUploads++;const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,[{name:'APP_NATIVE_RECEIPT_OPTIONAL_ENABLED',type:'plain_text',text:'true'}]);return Response.json({success:true,result:{}});};
+ const optionalUpload=async(u,o)=>{optionalUploads++;const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,[{name:'APP_NATIVE_RECEIPT_OPTIONAL_ENABLED',type:'plain_text',text:'true'}]);return Response.json({success:true,result:{}});};
  await d.upload(optionalCtx,'export default {}',optionalUpload,{preserve:true,pdfAssets:optionalPdf,enableOptionalReceipt:true});assert.equal(optionalUploads,1);
  for(const opts of [{preserve:false,pdfAssets:optionalPdf},{preserve:true},{preserve:true,pdfAssets:optionalPdf,enableReceiptClose:true},{preserve:true,pdfAssets:optionalPdf,tallLiffId:'fictional'}])await assert.rejects(()=>d.upload(optionalCtx,'export default {}',optionalUpload,{...opts,enableOptionalReceipt:true}),/OPTIONAL_RECEIPT_UPLOAD_SCOPE/);
  // Combined activation fails at the earlier finance guard, before any upload.
@@ -352,7 +353,7 @@ require('./check-miniapp-menu-return.cjs');
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.masterBindings());return Response.json({success:true,result:{}});},{preserve:true,enableMaster:true,pdfAssets:{jwt:'fictional',config:{}}});
  assert.equal(await d.inspectDeveloperMaster(c,async u=>u.endsWith('/health')?Response.json({developerMasterEnabled:true,developerPinEnabled:true}):new Response(null,{status:u.endsWith('/pin-change')?404:401})),true);
  await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.bindings,d.pinBindings());return Response.json({success:true,result:{}});},{preserve:true,enablePin:true,pdfAssets:{jwt:'fictional',config:{}}});
- await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.developerBindings());return Response.json({success:true,result:{}});},{preserve:true,enableDeveloper:true,pdfAssets:{jwt:'fictional',config:{}}});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,d.developerBindings());return Response.json({success:true,result:{}});},{preserve:true,enableDeveloper:true,pdfAssets:{jwt:'fictional',config:{}}});
  const dd=new DatabaseSync(':memory:');
  dd.exec("CREATE TABLE members(member_id TEXT PRIMARY KEY,active INTEGER,is_admin INTEGER,line_user_id TEXT);CREATE TABLE withdrawal_history(member_id TEXT);CREATE TABLE app_liff_sessions(member_binding TEXT,challenge_hash TEXT,browser_hash TEXT);CREATE TABLE app_liff_challenges(challenge_hash TEXT,browser_hash TEXT,completed_at INTEGER);CREATE TABLE operation_audit(operation_id TEXT,operation TEXT,actor_member_id TEXT,target_id TEXT,result_json TEXT);");
  dd.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/developer-candidate.sql'),'utf8'));
@@ -372,7 +373,7 @@ require('./check-miniapp-menu-return.cjs');
  assert.equal(d.longFromSurface({settings:{bindings:[]}}),false);
  assert.throws(()=>d.longFromSurface({settings:{bindings:d.longBindings()}}));
  await assert.rejects(()=>d.upload(c,'export default {}',async()=>{throw Error('unexpected external call');},{preserve:true,enableLong:true}),/LONG_UPLOAD_SCOPE/);
- await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.longBindings());return Response.json({success:true,result:{}});},{preserve:true,enableLong:true,pdfAssets:{jwt:'fictional',config:{}}});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,d.longBindings());return Response.json({success:true,result:{}});},{preserve:true,enableLong:true,pdfAssets:{jwt:'fictional',config:{}}});
  const sample=new DatabaseSync(':memory:');sample.exec("CREATE TABLE a(id TEXT PRIMARY KEY,value TEXT);CREATE TABLE b(n INTEGER);INSERT INTO a VALUES('x','一'),('y','二');");
  const cols=[{table_name:'a',name:'id'},{table_name:'a',name:'value'},{table_name:'b',name:'n'}];
  const snapshot=d.longBusinessSnapshotSql(cols,['a','b']);const before=JSON.stringify(sample.prepare(snapshot).all());
@@ -473,10 +474,10 @@ require('./check-miniapp-menu-return.cjs');
  });assert.equal(uploads,1);
  await d.upload(c,'export default {}',async(u,o)=>{
   assert.equal(o.method,'PUT');const m=JSON.parse(await o.body.get('metadata').text());
-  assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.equal(m.bindings,undefined);
+  assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.equal(m.bindings,undefined);
   assert.ok(!JSON.stringify(m).includes(c.lineSecret));return Response.json({success:true,result:{}});
  },{preserve:true});
- await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.setupBindings(approval));assert.ok(!JSON.stringify(m).includes(c.lineSecret));return Response.json({success:true,result:{}});},{preserve:true,approval});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,d.setupBindings(approval));assert.ok(!JSON.stringify(m).includes(c.lineSecret));return Response.json({success:true,result:{}});},{preserve:true,approval});
  await d.provisionTest(c,async(url,o)=>{assert.equal(url,c.origin+'/d1-app/v1/internal/provision-test');assert.equal(o.method,'POST');assert.match(o.headers['x-zs-provision-proof'],/^[a-f0-9]{64}$/);assert.ok(!JSON.stringify(o).includes(c.seed));return Response.json({ok:true,state:'ready'},{status:201});});
  // Fixed activation: cron before flags, exact pair, no unknown resend.
  const menuC={...c,channel:'2012771887',messaging:{channel:'2012782629'},entryRev4Sync:true,assertEntryRev4SyncMain:async()=>{}};
@@ -489,7 +490,7 @@ require('./check-miniapp-menu-return.cjs');
  await assert.rejects(d.registerEntryMenuCron(unknownCron,async(u,o)=>{if(o.method==='GET')return Response.json({success:true,result:{schedules:oldCron}});unknownWrites++;throw Error('unknown')}),/ENTRY_REV4_CRON_RESULT_UNKNOWN/);
  await assert.rejects(d.registerEntryMenuCron(unknownCron,cronProvider),/ENTRY_REV4_CRON_SCOPE/);assert.equal(unknownWrites,1);
  const fakePdf={jwt:'synthetic-jwt',config:{}};let menuUploads=0;
- const menuUpload=async(u,o)=>{menuUploads++;const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,require('../scripts/tournament-entry-deployment-witness.cjs').entryStageMenuBindings());assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true,result:{}});};
+ const menuUpload=async(u,o)=>{menuUploads++;const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,require('../scripts/tournament-entry-deployment-witness.cjs').entryStageMenuBindings());assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);return Response.json({success:true,result:{}});};
  await assert.rejects(d.upload({...menuC,entryRev4CronConfirmed:false},'export default {}',menuUpload,{preserve:true,pdfAssets:fakePdf,enableEntryMenuSync:true}),/ENTRY_REV4_SYNC_UPLOAD_SCOPE/);
  await assert.rejects(d.upload(menuC,'export default {}',menuUpload,{preserve:true,pdfAssets:fakePdf,enableEntryMenuSync:true,enableLastAccess:true}),/ENTRY_REV4_SYNC_UPLOAD_SCOPE/);
  assert.equal(menuUploads,0);
@@ -816,6 +817,15 @@ require('./check-miniapp-menu-return.cjs');
  assert.equal(Object.keys(nrTags).length,80);assert.equal(nrTag,'"'+require('node:crypto').createHash('sha256').update(Buffer.from(assets[nrName],'base64')).digest('hex')+'"');
  const nrEnv={...setupEnv,APP_NATIVE_LIFF_ENABLED:'true',APP_NATIVE_LIFF_ID:'1234567890-testABC123',LINE_LOGIN_CHANNEL_ID:'1234567890',ZS_APP_STAGE_MEMBER_ENABLED:'true',APP_NATIVE_MY_SMASH_ENABLED:'true',APP_NATIVE_MY_SMASH_STORE_ENABLED:'true'};
  const nrOpts={legacyAssets:assets,nrImageEtags:nrTags};
+ // New transfer routes traverse the actual outer stage gate before the BFF.
+ const transferEnv={...nrEnv,APP_NATIVE_BFF_DB:{...binding,async batch(){throw Error('Unexpected unauthenticated transfer batch');}},APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_LINE_CHANNEL_SECRET:'fixture-only-line-secret',APP_NATIVE_AUTH_KEY_HEX:'b'.repeat(64)};
+ const transferRoutes=['upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','upload-cancel','document-manifest','document-chunk'];
+ for(const endpoint of transferRoutes){
+  const transferReq=()=>new Request(c.origin+'/d1-app/v1/tournament-entry/'+endpoint,{method:'POST',headers:{'x-zs-request':'1',origin:c.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
+  assert.equal((await handleBusinessStage(transferReq(),transferEnv,{...nrOpts,entryReleasePaused:false})).status,401,endpoint);
+  assert.equal((await handleBusinessStage(transferReq(),{...transferEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'},{...nrOpts,entryReleasePaused:false})).status,404,endpoint);
+ }
+
  const nrReq=(value,p=nrPath)=>new Request(c.origin+p,{headers:value===undefined?{}:{'if-none-match':value}});
  const nr200=await handleBusinessStage(nrReq(),nrEnv,nrOpts);assert.equal(nr200.status,200);assert.equal(nr200.headers.get('etag'),nrTag);assert.deepEqual(Buffer.from(await nr200.arrayBuffer()),Buffer.from(assets[nrName],'base64'));
  for(const tag of [nrTag,'W/'+nrTag,'"other", W/'+nrTag,'*']){const r=await handleBusinessStage(nrReq(tag),nrEnv,nrOpts);assert.equal(r.status,304);assert.equal(r.headers.get('etag'),nrTag);assert.equal(r.headers.get('cache-control'),'public, max-age=0, must-revalidate');assert.equal((await r.arrayBuffer()).byteLength,0);}
@@ -993,7 +1003,7 @@ require('./check-miniapp-menu-return.cjs');
  assert.equal(d.liffIdFromSurface(c,{settings:liffSettings}),wanted.liffId);
  d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval,wanted.liffId);
  assert.throws(()=>d.assertBindings(c,{settings:liffSettings,secrets:setupSecrets},approval));
- await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.liffBindings(c,wanted.liffId));return Response.json({success:true,result:{}});},{preserve:true,liffId:wanted.liffId});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,d.liffBindings(c,wanted.liffId));return Response.json({success:true,result:{}});},{preserve:true,liffId:wanted.liffId});
  // Dedicated approved activation gate and exact Cron inventory; no remote network.
  d.manual({...push,ZS_APP_STAGE_SCHEDULE_ACTIVATION:'20261124-delete-cron-test-approved'},'enable-schedule-complete');
  d.manual(push,'inspect-schedule-acceptance');assert.throws(()=>d.manual({...push,GITHUB_RUN_ATTEMPT:'2'},'inspect-schedule-acceptance'));assert.throws(()=>d.manual({...push,GITHUB_REF:'refs/heads/test'},'inspect-schedule-acceptance'));
@@ -1006,7 +1016,7 @@ require('./check-miniapp-menu-return.cjs');
  assert.equal(d.completeFromSurface({settings:completedSettings,cron:[d.LEGACY_CRON]}),true);
  assert.throws(()=>d.completeFromSurface({settings:completedSettings,cron:[d.CRON,d.LEGACY_CRON]}),/PARTIAL_OR_UNKNOWN/);
  d.assertBindings(c,{settings:completedSettings,secrets:setupSecrets},approval,wanted.liffId,true);
- await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.scheduleBindings());return Response.json({success:true,result:{}});},{preserve:true,complete:true});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,d.scheduleBindings());return Response.json({success:true,result:{}});},{preserve:true,complete:true});
  let crons=[],puts=0;
  const cronApi=async(u,o)=>{assert.ok(u.endsWith('/workers/scripts/'+d.NAME+'/schedules'));assert.equal(o.redirect,'manual');if(o.method==='PUT'){puts++;assert.deepEqual(JSON.parse(o.body),[{cron:d.CRON}]);crons=[{cron:d.CRON}];}else assert.equal(o.method,'GET');return Response.json({success:true,result:{schedules:crons}});};
  await d.registerCron(c,cronApi);assert.equal(puts,1);await assert.rejects(()=>d.registerCron(c,cronApi),/CRON_NOT_EMPTY/);assert.equal(puts,1);
@@ -1095,8 +1105,8 @@ require('./check-miniapp-menu-return.cjs');
  assert.throws(()=>d.assertBindings(pinConfig,{...noticeSurface,cron:undefined},approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true),/SCHEDULE_SURFACE_INVALID/);
  assert.throws(()=>d.assertBindings(pinConfig,noticeSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true,true),/NOTIFICATION_BINDINGS_SCOPE/);
  assert.throws(()=>d.notificationFromSurface({...noticeSurface,cron:[]}),/SCHEDULE_SURFACE_PARTIAL_OR_UNKNOWN/);assert.throws(()=>d.assertBindings(pinConfig,masterSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true,false),/BINDINGS_MISMATCH/);d.assertBindings(pinConfig,pinSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,true);assert.throws(()=>d.assertBindings(pinConfig,pinSurface,approval,wanted.liffId,true,true,true,pinUrl,true,true,false),/BINDINGS_MISMATCH/);
- await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.guestBindings());return Response.json({success:true,result:{}});},{preserve:true,enableGuest:true});
- await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text']);assert.deepEqual(m.bindings,d.memberBindings());return Response.json({success:true,result:{}});},{preserve:true,enableMembers:true});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,d.guestBindings());return Response.json({success:true,result:{}});},{preserve:true,enableGuest:true});
+ await d.upload(c,'export default {}',async(u,o)=>{const m=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(m.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);assert.deepEqual(m.bindings,d.memberBindings());return Response.json({success:true,result:{}});},{preserve:true,enableMembers:true});
  db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/liff-auth-schema-candidate.sql'),'utf8'));
  db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../d1-staging/app-native/member-guards-candidate.sql'),'utf8'));
  assert.equal(d.classifySetupWitness(db.prepare(d.setupWitnessSql(postTables,true,true,true)).all(),true),'ready');
@@ -1304,3 +1314,4 @@ require('./check-miniapp-menu-return.cjs');
  }
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

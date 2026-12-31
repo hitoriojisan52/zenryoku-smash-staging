@@ -103,7 +103,7 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  assert.ok(await deployment.inspectGate(c,false,async()=>new Response(null,{status:404})));
  assert.ok(await deployment.inspectGate(c,true,async()=>new Response(null,{status:401})));
  assert.equal(await deployment.inspectGate(c,true,async()=>new Response(null,{status:200})),false);
- await stageDeploy.upload(c,'export default {}',async(u,o)=>{const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,bindings);assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text']);return Response.json({success:true});},{preserve:true,pdfAssets:{jwt:'fictional',config:{}},messagingBot:bot});
+ await stageDeploy.upload(c,'export default {}',async(u,o)=>{const meta=JSON.parse(await o.body.get('metadata').text());assert.deepEqual(meta.bindings,bindings);assert.deepEqual(meta.keep_bindings,['d1','plain_text','secret_text','durable_object_namespace']);return Response.json({success:true});},{preserve:true,pdfAssets:{jwt:'fictional',config:{}},messagingBot:bot});
  // Notification-only fictional SQLite fixture; the injected provider never
  // reaches a network. Reuse the existing fake credential/token fixture.
  const {runNotifications,thirdDay,NOTIFICATION_CRON,notificationFollowSendEnabled,notificationSendEnabled,applicationNotificationSendEnabled,notificationFollowReadinessSql,readNotificationFollowPlan}=await import('../d1-staging/app-native/notifications.mjs');

@@ -516,6 +516,18 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   // #731 intermediate production-core source candidate only. The existing
   // package builder still uses the original V12/closed generators.
   const core=require('../scripts/app-native-production-entry-core.cjs').prepareOfflineEntryCoreSources(input,read);
+  // Both authenticated entry dispatch paths MUST pass the same transformed
+  // policy helper. Neither cold optimization nor an overlap fallback may
+  // bypass the exact core route/lookup/title restrictions.
+  assert.match(core.auth,/function entryRouteGate\(env,c,entryRoute\)\{\s*if\(entryRoute&&\(!entryEnabled\(env,c\)\|\|!/);
+  assert.match(core.auth,/entryRouteGate\(env,c,entry\);/);
+  assert.match(core.auth,/entryRouteGate\(env,c,entryRoute\);/);
+  assert.match(core.auth,/async function entryLookupGate\(c,s,entryRoute,body,developerOnly\)\{\s*if\(entryRoute\?\.name==='lookup'&&!/);
+  assert.match(core.auth,/developerOnly=await entryLookupGate\(c,s,entry,body,developerOnly\);/);
+  assert.match(core.auth,/developerOnly=await entryLookupGate\(c,s,entryRoute,body,developerOnly\);/);
+  assert.match(core.auth,/const entryTitleOptions=\(env,c\)=>\(\{entryTitlesEnabled:false\}\);/);
+  assert.equal((core.auth.match(/\.\.\.entryTitleOptions\(env,c\)/g)||[]).length,2);
+
   const coreDir=path.join(dir,'entry-core-fixture');
   fs.cpSync(path.join(root,'d1-staging'),path.join(coreDir,'d1-staging'),{recursive:true});
   const coreFiles={'production-normal.generated.mjs':core.worker,'production-auth.generated.mjs':core.auth,'production-rich-menu-tabs.generated.mjs':core.tabs,'production-rich-menu.generated.mjs':core.menus,'production-line-messaging.generated.mjs':core.messaging,'line-messaging.mjs':core.messagingAlias,'runtime-identity.mjs':core.runtimeIdentity,'line-friendship.mjs':core.friendship,'tournament-entry-navigation.mjs':core.navigation,'tournament-entry-native.mjs':core.entryNative};
@@ -642,6 +654,13 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   assert.match(v16Src.auth,/entryTitlesEnabled:entryEnabled\(env,c\)/);
   assert.equal(v16Src.navigation,read(base+'tournament-entry-navigation.mjs'));
   assert.equal(v16Src.entryNative,read(base+'tournament-entry-native.mjs'));
+  for(const endpoint of ['upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','upload-cancel','document-manifest','document-chunk']){
+   const request=new Request(input.origin+'/d1-app/v1/tournament-entry/'+endpoint,{method:'POST',headers:{'x-zs-request':'1',origin:input.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
+   assert.equal((await v16Worker.handleProductionBusiness(request,v16Env)).status,401,endpoint);
+   const closedRequest=new Request(input.origin+'/d1-app/v1/tournament-entry/'+endpoint,{method:'POST',headers:{'x-zs-request':'1',origin:input.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional'},body:'{}'});
+   assert.equal((await coreWorker.handleProductionBusiness(closedRequest,coreEnv)).status,404,endpoint);
+  }
+
   const prior=[{name:'ZS_APP_PRODUCTION_REVISION',type:'plain_text',text:'a'.repeat(40)},{name:'KEEP',type:'secret_text'}];
   const delta=v16.proposeV16BindingDelta(prior,'a'.repeat(40),'b'.repeat(40),boundary);
   assert.deepEqual(delta.changes.map(x=>x.name),['ZS_APP_PRODUCTION_REVISION',...Object.keys(v16.proposedBindings(boundary))]);
@@ -1027,3 +1046,4 @@ const input={revision:'a'.repeat(40),accountId:'b'.repeat(32),databaseId:'aaaaaa
   const {gzipSync}=require('node:zlib'),raw=Buffer.from(JSON.stringify(converted));console.log('GEN129 normal candidate fictional SQLite ready gates + closed entry + full asset conversion PASS; assets='+Object.keys(converted).length+' raw='+raw.length+' gzip='+gzipSync(raw).length);
  }finally{global.fetch=oldFetch;db.close();fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
+
