@@ -150,11 +150,15 @@ async function download(call,{mode,tournamentId,version},{signal,onProgress,mime
  check(m?.version===version&&hex.test(m.contentHash)&&int(m.sizeBytes,1)&&m.sizeBytes<=cap(mode)&&m.chunkBytes===CHUNK&&m.chunkCount===count(m.sizeBytes));
  check((expectedHash==null||expectedHash===m.contentHash)&&(expectedSize==null||expectedSize===m.sizeBytes)&&(expectedSplitCount===undefined||expectedSplitCount===(m.splitCount??null)),'TRANSFER_INTEGRITY');
  const bytes=new Uint8Array(m.sizeBytes);
- for(let i=0;i<m.chunkCount;i++){
-  cancel(signal);const r=await call('document-chunk',{...key,chunkNo:i});cancel(signal);
-  const n=sizeAt(m.sizeBytes,i);
-  check(r?.version===version&&r.chunkNo===i&&r.contentHash===m.contentHash&&r.sizeBytes===n);
-  bytes.set(decode(r.data,n),i*CHUNK);notify(onProgress,{phase:'download',loadedChunks:i+1,totalChunks:m.chunkCount});
+ // Negotiate grouped reads with the authenticated manifest. Older server
+ // versions remain supported. Every read is limited to one existing part.
+ const grouped=m.readGroupChunks===3;
+ for(let i=0;i<m.chunkCount;){
+  const g=grouped?Math.min(3,m.chunkCount-i):1;
+  cancel(signal);const r=await call('document-chunk',{...key,chunkNo:i,...(grouped?{chunkCount:g}:{})});cancel(signal);
+  const n=Math.min(CHUNK*g,m.sizeBytes-i*CHUNK);
+  check(r?.version===version&&r.chunkNo===i&&(!grouped||r.chunkCount===g)&&r.contentHash===m.contentHash&&r.sizeBytes===n);
+  bytes.set(decode(r.data,n),i*CHUNK);i+=g;notify(onProgress,{phase:'download',loadedChunks:i,totalChunks:m.chunkCount});
  }
  check(await digest(bytes)===m.contentHash,'TRANSFER_INTEGRITY');cancel(signal);return new root.Blob([bytes],{type:mime});
 }

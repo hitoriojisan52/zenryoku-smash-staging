@@ -56,6 +56,26 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  // provider; no deployment, new test identity, or external network.
  const ordEnv={...legacyEnv,APP_NATIVE_BFF_ORIGIN:ordinary};
  const ordinaryCall=(route,body,headers={},method=body===undefined?'GET':'POST')=>handleAppNativeBff(new Request(ordinary+'/d1-app/v1/'+route,{method,headers:{origin:ordinary,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),ordEnv,{clock:()=>now,fetchImpl:worker.provider(()=>now),receiptFetchImpl:async()=>{throw Error('no external receipt');}});
+ // Compare authenticated reads of identical bytes through the ordinary BFF.
+ const readKey=actions.find(a=>a.route==='document-manifest').body;
+ const oldTiming=await measureRead(1),newTiming=await measureRead(3);
+ async function measureRead(group){
+  const t=performance.now(),start=events.filter(x=>x[0]==='request').length;
+  const manifest=await data(await ordinaryCall('tournament-entry/document-manifest',readKey,h)),parts=[];
+  assert.equal(manifest.readGroupChunks,3);
+  let calls=1;
+  for(let i=0;i<manifest.chunkCount;i+=group){
+   const g=Math.min(group,manifest.chunkCount-i);
+   const r=await data(await ordinaryCall('tournament-entry/document-chunk',{...readKey,chunkNo:i,...(group===3?{chunkCount:g}:{})},h));
+   assert.equal(r.chunkNo,i);assert.equal(r.contentHash,manifest.contentHash);if(group===3)assert.equal(r.chunkCount,g);
+   parts.push(Buffer.from(r.data,'base64'));calls++;
+  }
+  assert.equal(createHash('sha256').update(Buffer.concat(parts)).digest('hex'),fixtures.manifest.pdfMax);
+  return {calls,d1Requests:events.filter(x=>x[0]==='request').length-start,localMs:Math.round(performance.now()-t)};
+ }
+ assert.equal(oldTiming.calls,26);assert.equal(newTiming.calls,10);assert(newTiming.d1Requests<oldTiming.d1Requests);
+ assert.equal((await ordinaryCall('tournament-entry/document-chunk',{...readKey,chunkNo:0,chunkCount:3},{...h,'x-csrf-token':'bad'})).status,403);
+ console.log('Grouped authenticated BFF read comparison',JSON.stringify({oldTiming,newTiming}));
  // Combined entry-only role observation must not bypass the write fence
  // or the post-write role recheck when privileges change mid-request.
  const raceBody={...actions[0].body,uploadId:id+'-role-before-write'},postBody={...actions[0].body,uploadId:id+'-role-after-write'};

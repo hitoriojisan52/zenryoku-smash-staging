@@ -34,12 +34,28 @@ let b={mode:'guidance',tournamentId:save.tournamentId,version:1};
 let m=await readEntryTransferDocument(args(b));assert.equal(m.sizeBytes,2097152);
 async function read(b,m,extra={}){let out=[];for(let i=0;i<m.chunkCount;i++){let r=await readEntryTransferDocument(args({...b,chunkNo:i},{entryTransferChunk:true,...extra}));out.push(Buffer.from(r.data,'base64'));}return Buffer.concat(out);}
 assert.equal(sha(await read(b,m)),field.contentHash);
+async function readGroup(b,m,extra={}){
+ assert.equal(m.readGroupChunks,3);const chunks=[];
+ for(let i=0;i<m.chunkCount;i+=3){
+  const g=Math.min(3,m.chunkCount-i),r=await readEntryTransferDocument(args({...b,chunkNo:i,chunkCount:g},{entryTransferChunk:true,...extra}));
+  assert.equal(r.chunkCount,g);assert.equal(r.chunkNo,i);assert.equal(r.contentHash,m.contentHash);assert(r.data.length<=349524);chunks.push(Buffer.from(r.data,'base64'));
+ }
+ assert.equal(chunks.length,Math.ceil(m.chunkCount/3));return Buffer.concat(chunks);
+}
+assert.equal(sha(await readGroup(b,m)),field.contentHash);
+for(const [chunkNo,chunkCount] of [[0,4],[2,2],[24,2],[25,1],[0,0],[0,1.5]]){
+ await assert.rejects(()=>readEntryTransferDocument(args({...b,chunkNo,chunkCount},{entryTransferChunk:true})),e=>e.code==='invalid_input');
+}
+await assert.rejects(()=>readEntryTransferDocument(args({...b,chunkNo:0,chunkCount:3},{entryTransferChunk:true,verifiedLineSubject:member})),e=>e.code==='forbidden');
+await assert.rejects(()=>readEntryTransferDocument(args({...b,mode:'public-guidance',chunkNo:0,chunkCount:3},{entryTransferChunk:true,verifiedLineSubject:member})),e=>e.code==='not_found');
+
 await assert.rejects(()=>readEntryTransferDocument(args(b,{verifiedLineSubject:member})),e=>e.code==='forbidden');
 await assert.rejects(()=>readEntryTransferDocument(args({...b,mode:'public-guidance'},{verifiedLineSubject:member})),e=>e.code==='not_found');
 const pub=structuredClone(plan.actions.find(x=>x.name==='pdf-publish').body);
 await saveEntryTournament(args(pub,{requireRegistrationReview:true,requireSimpleRegistration:true}));
 b={...b,mode:'public-guidance'};m=await readEntryTransferDocument(args(b,{verifiedLineSubject:member}));
 assert.equal(sha(await read(b,m,{verifiedLineSubject:member})),field.contentHash);
+assert.equal(sha(await readGroup(b,m,{verifiedLineSubject:member})),field.contentHash);
 assert.equal(query('SELECT COUNT(*) AS n FROM app_entry_upload_chunks').n,0);
 console.log('PASS actual tournament save: 2MiB, exact receipt replay, member denial/private then published read, SHA equality, terminal transient cleanup');
 import {saveEntryDocument,entrySnapshotHash,readEntryDocument} from '../d1-staging/app-native/tournament-entry-archive.mjs';
@@ -67,7 +83,7 @@ const splitProof={tournamentId:splitId,fictional:true,splitCount:2,originalVersi
 const zip=structuredClone(plan.split(splitProof)[0].body);delete zip.fileBase64;
 const copy=await transferDoc(zip,fixture.zip,'document-copy','copy','fileRef',2);assert.equal(copy.sizeBytes,1048576);
 for(const [mode,f] of [['original',fixture.xl],['copy',fixture.zip]]){
- const req={mode,tournamentId:splitId,version:1},meta=await readEntryTransferDocument(args(req));assert.equal(meta.sizeBytes,f.length);assert.equal(sha(await read(req,meta)),sha(f));if(mode==='copy')assert.equal(meta.splitCount,2);
+ const req={mode,tournamentId:splitId,version:1},meta=await readEntryTransferDocument(args(req));assert.equal(meta.sizeBytes,f.length);assert.equal(sha(await read(req,meta)),sha(f));assert.equal(sha(await readGroup(req,meta)),sha(f));if(mode==='copy')assert.equal(meta.splitCount,2);
  await assert.rejects(()=>readEntryTransferDocument(args(req,{verifiedLineSubject:member})),e=>e.code==='forbidden');
 }
 assert.equal(query('SELECT COUNT(*) AS n FROM app_entry_upload_chunks').n,0);

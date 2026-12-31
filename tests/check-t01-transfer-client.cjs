@@ -99,5 +99,17 @@ function mock({fault,mutate}={}){
  await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,data:'A'+x.data.slice(1)}:x),{code:'TRANSFER_INTEGRITY'});
  await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,version:5}:x),{code:'TRANSFER_PROTOCOL'});
  await assert.rejects(read(Buffer.from([0]),'guidance',(r,x)=>r==='document-chunk'?{...x,data:'AB=='}:x),{code:'TRANSFER_PROTOCOL'});
+ let groupedCalls=0;
+ const groupedRead=(b,change=(_r,x)=>x)=>T.download(async(r,k)=>{
+  const h=sha(b);
+  if(r==='document-manifest')return {version:4,contentHash:h,sizeBytes:b.length,chunkCount:Math.ceil(b.length/C),chunkBytes:C,readGroupChunks:3};
+  groupedCalls++;assert(k.chunkCount>=1&&k.chunkCount<=3);assert(k.chunkNo%3===0);
+  const part=b.subarray(k.chunkNo*C,(k.chunkNo+k.chunkCount)*C);
+  return change(r,{version:4,chunkNo:k.chunkNo,chunkCount:k.chunkCount,data:part.toString('base64'),sizeBytes:part.length,contentHash:h});
+ },{mode:'guidance',tournamentId:'fictional',version:4});
+ assert.equal(sha(Buffer.from(await (await groupedRead(PDF)).arrayBuffer())),sha(PDF));assert.equal(groupedCalls,9);
+ await assert.rejects(groupedRead(PDF,(_r,x)=>({...x,chunkCount:1})),{code:'TRANSFER_PROTOCOL'});
+ await assert.rejects(groupedRead(PDF,(_r,x)=>({...x,data:'!'+x.data.slice(1)})),{code:'TRANSFER_PROTOCOL'});
+ console.log('Grouped reads: 2MiB PDF 25→9 chunk calls; exact hash and corrupt/incorrect group rejection PASS');
  console.log('Synthetic bounded upload/download: exact caps, six files, no-resend reconciliation, cancellation and integrity passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

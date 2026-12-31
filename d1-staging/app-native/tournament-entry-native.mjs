@@ -571,28 +571,33 @@ const publicEntryEvent='EXISTS(SELECT 1 FROM app_entry_tournaments t WHERE t.tou
 // Same exact version/visibility predicates as the existing document readers, but
 // each response is bounded. The UI verifies the full raw SHA before displaying.
 export async function readEntryTransferDocument({db,verifiedLineSubject:sub,body:b,entryTransferChunk=false}){
- exact(b,entryTransferChunk?['mode','tournamentId','version','chunkNo']:['mode','tournamentId','version']);
+ const grouped=entryTransferChunk&&Object.hasOwn(b,'chunkCount');
+ exact(b,entryTransferChunk?['mode','tournamentId','version','chunkNo',...(grouped?['chunkCount']:[])]:['mode','tournamentId','version']);
  if(!['public-guidance','guidance','original','copy'].includes(b.mode)||!id(b.tournamentId)||!version(b.version)||b.version===0||entryTransferChunk&&(!Number.isSafeInteger(b.chunkNo)||b.chunkNo<0||b.chunkNo>=25))deny('invalid_input');
  const pub=b.mode==='public-guidance',kind=pub?'guidance':b.mode,a=await actor(db,sub,!pub);
  db=await capacityDb(db);
  const table=kind==='guidance'?'app_entry_guidance_originals':kind==='original'?'app_entry_originals':'app_entry_submission_copies';
  const where=pub?` AND EXISTS(SELECT 1 FROM json_each(${entryAttachmentManifest('?')}) j WHERE json_extract(j.value,'$.kind')='guidance' AND json_extract(j.value,'$.version')=? AND json_extract(j.value,'$.contentHash')=c.content_hash AND json_extract(j.value,'$.sizeBytes')=c.size_bytes) AND ${publicEntryEvent} AND ${publicEntryAttachments}`:" AND NOT EXISTS(SELECT 1 FROM app_entry_tournament_operations d WHERE d.tournament_id=c.tournament_id AND json_extract(d.after_json,'$.deleted')=1 AND json_extract(d.after_json,'$.related')=1)";
  const params=[b.tournamentId,b.version,...(pub?[b.tournamentId,b.version,b.tournamentId,b.tournamentId,b.tournamentId]:[])];
- const chunkBytes=87381,chunkChars=116508,partBytes=262143,n=b.chunkNo??0;
+ const chunkBytes=87381,chunkChars=116508,partBytes=262143,n=b.chunkNo??0,g=grouped?b.chunkCount:1;
+ // One bounded stored part at most, including legacy inline files. No new
+ // data access path or authorization bypass; old clients still get one chunk.
+ if(!Number.isSafeInteger(g)||g<1||g>3||n%3+g>3)deny('invalid_input');
+ const readChars=chunkChars*g;
  const copy=kind==='copy'?",json_extract(o.response_json,'$.splitCount') AS splitCount":"",copyJoin=kind==='copy'?' JOIN app_entry_document_operations o ON o.operation_id=c.operation_id':'';
  const fields=db.entryCapacity?"c.part_count AS partCount":"0 AS partCount";
  const projection=entryTransferChunk?(db.entryCapacity?`,CASE WHEN c.part_count=0 THEN substr(c.file_base64,?,?) ELSE substr(p.data,?,?) END AS data,length(p.data) AS partChars`:",substr(c.file_base64,?,?) AS data,NULL AS partChars"):"";
- const values=entryTransferChunk?[n*chunkChars+1,chunkChars,...(db.entryCapacity?[(n%3)*chunkChars+1,chunkChars,Math.floor(n/3)]:[])]:[];
+ const values=entryTransferChunk?[n*chunkChars+1,readChars,...(db.entryCapacity?[(n%3)*chunkChars+1,readChars,Math.floor(n/3)]:[])]:[];
  const join=db.entryCapacity&&entryTransferChunk?' LEFT JOIN app_entry_capacity_parts p ON c.operation_id=p.operation_id AND p.part_no=?':'';
  const [,rows]=await batch(db,[auth(db,sub,a,!pub),q(db,`SELECT c.content_hash AS contentHash,c.size_bytes AS sizeBytes,${fields},length(c.file_base64) AS legacyChars${copy}${projection} FROM ${table} c${copyJoin}${join} WHERE c.tournament_id=? AND c.version=?${where}`,...values,...params)]);
  if(!rows.length)deny('not_found');if(rows.length!==1)deny('unavailable');const r=rows[0],size=r.sizeBytes,max=kind==='guidance'?2097152:1048576;
  if(!Number.isSafeInteger(size)||size<1||size>max||!/^([0-9a-f]{64})$/.test(r.contentHash)||!Number.isSafeInteger(r.partCount)||r.partCount===0&&r.legacyChars!==Math.ceil(size/3)*4||r.partCount!==0&&(r.legacyChars!==null||r.partCount!==Math.ceil(size/partBytes))||r.splitCount!=null&&(!Number.isSafeInteger(r.splitCount)||r.splitCount<2||r.splitCount>20))deny('unavailable');
  const count=Math.ceil(size/chunkBytes);
- if(!entryTransferChunk)return {version:b.version,contentHash:r.contentHash,sizeBytes:size,chunkBytes,chunkCount:count,...(r.splitCount!=null?{splitCount:r.splitCount}:{})};
- if(n>=count)deny('invalid_input');
- const expected=Math.min(chunkBytes,size-n*chunkBytes),expectedChars=Math.ceil(expected/3)*4;
+ if(!entryTransferChunk)return {version:b.version,contentHash:r.contentHash,sizeBytes:size,chunkBytes,chunkCount:count,readGroupChunks:3,...(r.splitCount!=null?{splitCount:r.splitCount}:{})};
+ if(n>=count||n+g>count)deny('invalid_input');
+ const expected=Math.min(chunkBytes*g,size-n*chunkBytes),expectedChars=Math.ceil(expected/3)*4;
  if(typeof r.data!=='string'||r.data.length!==expectedChars||r.partCount&&r.partChars!==Math.ceil(Math.min(partBytes,size-Math.floor(n/3)*partBytes)/3)*4)deny('unavailable');
- return {version:b.version,chunkNo:n,contentHash:r.contentHash,sizeBytes:expected,data:r.data};
+ return {version:b.version,chunkNo:n,...(grouped?{chunkCount:g}:{}),contentHash:r.contentHash,sizeBytes:expected,data:r.data};
 }
 async function readPublicEntry({db,sub,a,b,now}){
  const today=dateJst(now),at=now.toISOString();
