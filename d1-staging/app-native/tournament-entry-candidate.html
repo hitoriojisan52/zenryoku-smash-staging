@@ -456,7 +456,13 @@ async function openEntryDocument({name,kind,load,t=null,admin=false,sourceUrl=nu
    await draw(1);
    if(timing&&active()&&surface.querySelector('canvas')){
     const end=performance.now(),sec=n=>Math.max(0,n/1000).toFixed(1);
-    bar.after(e('p','検証計測：取得 '+sec(timing.fileEnd-timing.fileStart)+'秒／準備 '+sec(timing.ready-timing.start)+'秒（並行）／描画 '+sec(end-timing.paintStart)+'秒／合計 '+sec(end-timing.start)+'秒','muted'));
+    const caption=e('p','検証計測：取得 '+sec(timing.fileEnd-timing.fileStart)+'秒／準備 '+sec(timing.ready-timing.start)+'秒（並行）／描画 '+sec(end-timing.paintStart)+'秒／合計 '+sec(end-timing.start)+'秒','muted');bar.after(caption);
+    // Exact private-route Resource Timing, only for this dialog's load.
+    // The optional server duration covers the Worker-to-DO roundtrip.
+    try{
+     const entries=['list','document-read'].flatMap(route=>performance.getEntriesByName(new URL('/d1-app/v1/tournament-entry/'+route,location.origin).href,'resource')).filter(x=>x.startTime>=timing.fileStart&&x.responseStart>=x.startTime&&x.responseEnd>=x.responseStart&&x.responseEnd<=timing.fileEnd+1&&x.responseStart>0);
+     if(entries.length===1){const x=entries[0],server=x.serverTiming?.find(v=>v.name==='zsapp')?.duration;caption.after(e('p','通信：応答待ち '+sec(x.responseStart-x.startTime)+'秒／受信 '+sec(x.responseEnd-x.responseStart)+'秒'+(Number.isFinite(server)&&server>=0&&server<=15000?'／サーバー '+sec(server)+'秒':''),'muted'));}
+    }catch{}
    }
   }else{
    const x=await import('./d1-tournament-entry-export.js');if(!active())return;book=await x.openTemplate(await blob.arrayBuffer());if(!active()){book=null;return;}const sheets=x.templateSummary(book).filter(v=>!v.hidden);if(!sheets.length)throw Error('sheets');const picker=sel(sheets.map((v,i)=>[String(i),v.name]),'0'),table=e('div',undefined,'entry-document-sheet');const paint=()=>{const sh=sheets[Number(picker.value)];table.replaceChildren(...sh.cells.map(c=>e('p',c.ref+'　'+c.text)));};picker.onchange=paint;body.append(lab('シート',picker),e('p','簡易表示（先頭120件のセル値）。書式・印刷内容は原本で確認してください。','muted'),table);paint();say('');
