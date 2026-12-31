@@ -87,17 +87,25 @@ function mock({fault,mutate}={}){
  assert.equal(ab.calls.includes('final'),false);assert.equal(ab.calls.includes('upload-seal'),false);
  await assert.rejects(make([file(bytes(PDF.length+1,'%PDF'))]),{code:'TRANSFER_INPUT'});await assert.rejects(make([file(bytes(ZIP.length+1,'PK'),'original')]),{code:'TRANSFER_INPUT'});
  await assert.rejects(make([file(PDF),file(ZIP,'copy'),file(bytes(1,'P'))]),{code:'TRANSFER_INPUT'});
- const read=(b,mode='guidance',change=(_r,x)=>x)=>T.download(async (r,k)=>{
-  const h=sha(b);
-  if(r==='document-manifest')return change(r,{version:4,contentHash:h,sizeBytes:b.length,chunkCount:Math.ceil(b.length/C),chunkBytes:C});
-  const part=b.subarray(k.chunkNo*C,(k.chunkNo+1)*C);
-  return change(r,{version:4,chunkNo:k.chunkNo,data:part.toString('base64'),sizeBytes:part.length,contentHash:h});
- },{mode,tournamentId:'fictional',version:4});
- for(const [b,mode] of [[PDF,'public-guidance'],[ZIP,'original']])assert.equal(sha(Buffer.from(await (await read(b,mode)).arrayBuffer())),sha(b));
- const change=(r,x)=>r==='document-chunk'&&x.chunkNo===0;
- await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,data:'!'+x.data.slice(1)}:x),{code:'TRANSFER_PROTOCOL'});
- await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,data:'A'+x.data.slice(1)}:x),{code:'TRANSFER_INTEGRITY'});
- await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,version:5}:x),{code:'TRANSFER_PROTOCOL'});
- await assert.rejects(read(Buffer.from([0]),'guidance',(r,x)=>r==='document-chunk'?{...x,data:'AB=='}:x),{code:'TRANSFER_PROTOCOL'});
+ let calls=[];
+ const read=(b,mode='guidance',change=(_r,x)=>x,options={})=>T.download(async (r,k)=>{
+  calls.push(r);const h=sha(b);
+  if(r==='document-manifest')return change(r,{version:4,contentHash:h,sizeBytes:b.length,chunkCount:Math.ceil(b.length/C),chunkBytes:C,...(mode==='copy'?{splitCount:2}:{})});
+  assert.equal(r,mode==='public-guidance'?'list':'document-read');
+  assert.deepEqual(k,mode==='public-guidance'?{mode:'public-document',tournamentId:'fictional',kind:'guidance',version:4}:{mode:mode==='guidance'?'guidance-original':mode,tournamentId:'fictional',version:4});
+  return change(r,{fileBase64:b.toString('base64'),sizeBytes:b.length,contentHash:h,...(mode==='copy'?{splitCount:2}:{})});
+ },{mode,tournamentId:'fictional',version:4},options);
+ for(const [b,mode] of [[PDF,'public-guidance'],[PDF,'guidance'],[ZIP,'original'],[ZIP,'copy']]){
+  calls=[];assert.equal(sha(Buffer.from(await (await read(b,mode)).arrayBuffer())),sha(b));assert.equal(calls.length,2);
+ }
+ const change=(r,x)=>r!=='document-manifest';
+ await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'!'+x.fileBase64.slice(1)}:x),{code:'TRANSFER_PROTOCOL'});
+ await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'A'+x.fileBase64.slice(1)}:x),{code:'TRANSFER_INTEGRITY'});
+ await assert.rejects(read(PDF,'guidance',(r,x)=>r==='document-manifest'?{...x,version:5}:x),{code:'TRANSFER_PROTOCOL'});
+ await assert.rejects(read(Buffer.from([0]),'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'AB=='}:x),{code:'TRANSFER_PROTOCOL'});
+ await assert.rejects(read(ZIP,'copy',(r,x)=>change(r,x)?{...x,splitCount:3}:x),{code:'TRANSFER_INTEGRITY'});
+ await assert.rejects(read(PDF,'guidance',(_r,x)=>x,{expectedHash:'0'.repeat(64)}),{code:'TRANSFER_INTEGRITY'});
+ const cancelRead=new AbortController();calls=[];await assert.rejects(read(PDF,'guidance',(r,x)=>{if(r==='document-manifest')cancelRead.abort();return x},{signal:cancelRead.signal}),{code:'TRANSFER_CANCELLED'});assert.deepEqual(calls,['document-manifest']);
+ console.log('Direct authenticated read: maximum PDF/XLSX/ZIP two calls and full SHA; stale version/corruption/split mismatch/cancellation rejected');
  console.log('Synthetic bounded upload/download: exact caps, six files, no-resend reconciliation, cancellation and integrity passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

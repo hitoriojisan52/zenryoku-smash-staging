@@ -56,6 +56,17 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  // provider; no deployment, new test identity, or external network.
  const ordEnv={...legacyEnv,APP_NATIVE_BFF_ORIGIN:ordinary};
  const ordinaryCall=(route,body,headers={},method=body===undefined?'GET':'POST')=>handleAppNativeBff(new Request(ordinary+'/d1-app/v1/'+route,{method,headers:{origin:ordinary,'sec-fetch-site':'same-origin','x-zs-request':'1','content-type':'application/json',...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),ordEnv,{clock:()=>now,fetchImpl:worker.provider(()=>now),receiptFetchImpl:async()=>{throw Error('no external receipt');}});
+ // One full authenticated response after the existing immutable manifest.
+ // Compare with the old chunk path, without changing a server route or DB.
+ const readKey=actions.find(a=>a.route==='document-manifest').body;
+ const start=events.filter(x=>x[0]==='request').length,at=performance.now();
+ const manifest=await data(await ordinaryCall('tournament-entry/document-manifest',readKey,h));
+ const doc=await data(await ordinaryCall('tournament-entry/document-read',{mode:'guidance-original',tournamentId:readKey.tournamentId,version:readKey.version},h));
+ assert.equal(doc.sizeBytes,2097152);assert.equal(doc.sizeBytes,manifest.sizeBytes);assert.equal(doc.contentHash,manifest.contentHash);
+ assert.equal(createHash('sha256').update(Buffer.from(doc.fileBase64,'base64')).digest('hex'),fixtures.manifest.pdfMax);
+ const requests=events.filter(x=>x[0]==='request').length-start;assert(requests<=16);
+ assert.equal((await ordinaryCall('tournament-entry/document-read',{mode:'guidance-original',tournamentId:readKey.tournamentId,version:readKey.version},{...h,'x-csrf-token':'bad'})).status,403);
+ console.log('Direct authenticated BFF read comparison',JSON.stringify({calls:2,d1Requests:requests,localMs:Math.round(performance.now()-at),bytes:doc.fileBase64.length}));
  // Combined entry-only role observation must not bypass the write fence
  // or the post-write role recheck when privileges change mid-request.
  const raceBody={...actions[0].body,uploadId:id+'-role-before-write'},postBody={...actions[0].body,uploadId:id+'-role-after-write'};

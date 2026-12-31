@@ -149,14 +149,20 @@ async function download(call,{mode,tournamentId,version},{signal,onProgress,mime
  const key={mode,tournamentId,version},m=await call('document-manifest',key);cancel(signal);
  check(m?.version===version&&hex.test(m.contentHash)&&int(m.sizeBytes,1)&&m.sizeBytes<=cap(mode)&&m.chunkBytes===CHUNK&&m.chunkCount===count(m.sizeBytes));
  check((expectedHash==null||expectedHash===m.contentHash)&&(expectedSize==null||expectedSize===m.sizeBytes)&&(expectedSplitCount===undefined||expectedSplitCount===(m.splitCount??null)),'TRANSFER_INTEGRITY');
- const bytes=new Uint8Array(m.sizeBytes);
- for(let i=0;i<m.chunkCount;i++){
-  cancel(signal);const r=await call('document-chunk',{...key,chunkNo:i});cancel(signal);
-  const n=sizeAt(m.sizeBytes,i);
-  check(r?.version===version&&r.chunkNo===i&&r.contentHash===m.contentHash&&r.sizeBytes===n);
-  bytes.set(decode(r.data,n),i*CHUNK);notify(onProgress,{phase:'download',loadedChunks:i+1,totalChunks:m.chunkCount});
- }
- check(await digest(bytes)===m.contentHash,'TRANSFER_INTEGRITY');cancel(signal);return new root.Blob([bytes],{type:mime});
+ // DO-enabled capacity mode already routes both of these existing
+ // authenticated document readers through the internal compute binding.
+ // Keep the manifest as the immutable version/size/hash witness; retrieve
+ // the bounded complete document in ONE existing call instead of 25
+ // sequential chunk calls. No public URL or new DB access path.
+ const publicGuidance=mode==='public-guidance';
+ const route=publicGuidance?'list':'document-read';
+ const body=publicGuidance?{mode:'public-document',tournamentId,kind:'guidance',version}:{mode:mode==='guidance'?'guidance-original':mode,tournamentId,version};
+ cancel(signal);const r=await call(route,body);cancel(signal);
+ check(r?.contentHash===m.contentHash&&r.sizeBytes===m.sizeBytes&&(r.splitCount??null)===(m.splitCount??null),'TRANSFER_INTEGRITY');
+ const bytes=decode(r.fileBase64,m.sizeBytes);
+ check(await digest(bytes)===m.contentHash,'TRANSFER_INTEGRITY');cancel(signal);
+ notify(onProgress,{phase:'download',loadedChunks:m.chunkCount,totalChunks:m.chunkCount});
+ return new root.Blob([bytes],{type:mime});
 }
 
 // Only explicit local Blob fields are transformed. No binary data in final JSON.
