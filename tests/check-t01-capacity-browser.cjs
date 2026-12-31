@@ -11,8 +11,8 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  html=html.replace('<script src="date-format.js"></script>','<script>'+read('date-format.js')+'</script>').replace('<script src="d1-ui-interaction.js"></script>','<script>'+read('d1-staging/app-native/d1-ui-interaction.js')+'</script>').replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','');
  html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option value="admin">管理者</option></select><pre id="t01-result" hidden>PENDING</pre>');
  for(const [name,p] of [['style.css','style.css'],['stage-ui.css','stage-ui.css'],['d1-sky-premium.css','d1-staging/app-native/d1-sky-premium.css']])html=html.replace('<link rel="stylesheet" href="'+name+'">','<style>'+read(p)+'</style>');
- assert.equal((html.match(/async function call\(route,body\)\{[^\n]*\}/g)||[]).length,1);
- html=html.replace(/async function call\(route,body\)\{[^\n]*\}/,"async function call(route,body){if(route==='list')return {isAdmin:true,actorMemberId:'fixture',availableMembers:[],tournaments:[],documentCapacityV2:true,documentUploadV1:true};throw Error('Unexpected offline route: '+route)}");
+ assert.equal((html.match(/async function call\(route,body,\{pdfBinary=false\}=\{\}\)\{[^\n]*\}/g)||[]).length,1);
+ html=html.replace(/async function call\(route,body,\{pdfBinary=false\}=\{\}\)\{[^\n]*\}/,m=>m.replace("async function call(","async function realCall(")+"\nasync function call(route,body){if(route==='list')return {isAdmin:true,actorMemberId:'fixture',availableMembers:[],tournaments:[],documentCapacityV2:true,documentUploadV1:true};throw Error('Unexpected offline route: '+route)}");
  // Only the static renderer import is replaced by a synthetic module. The
  // actual viewer UI and authenticated-load callback ordering stay intact.
  const pdfImport="import(pdfBase+'build/pdf.mjs')";
@@ -28,6 +28,18 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  const wait=()=>new Promise(r=>setTimeout(r,10));
  const until=async(predicate,label)=>{const deadline=performance.now()+2000;while(!predicate()){if(performance.now()>=deadline)throw Error(label);await wait();}};
  const check=(ok,label)=>{if(!ok)throw Error(label)};
+ // Exercise the actual browser fetch adapter with a purely synthetic response.
+ const T=globalThis.SMD1TournamentEntryTransfer,realFetch=globalThis.fetch,identity=sessionIdentity;
+ const pdf=new Uint8Array([37,80,68,70,45,49,46,52,10,10,37,37,69,79,70,10]),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',pdf)),x=>x.toString(16).padStart(2,'0')).join('');
+ const makeEnvelope=member=>{const meta=new TextEncoder().encode(JSON.stringify({version:1,sizeBytes:pdf.length,contentHash:hash,actorMemberId:member})),head=new Uint8Array(4);new DataView(head.buffer).setUint32(0,meta.length);return new Response(new Blob([head,meta,pdf]),{headers:{'content-type':T.PDF_MEDIA}})};
+ const select={mode:'public-guidance',tournamentId:'fictional',version:1};let requests=0;
+ sessionIdentity={memberId:'fixture',csrfToken:'fixture-only'};
+ globalThis.fetch=async(url,options)=>{requests++;check(url==='/d1-app/v1/tournament-entry/list'&&options.method==='POST'&&options.credentials==='same-origin'&&options.cache==='no-store'&&options.redirect==='error'&&options.headers.accept===T.PDF_MEDIA&&options.headers['x-csrf-token']==='fixture-only','binary request auth contract');return makeEnvelope('fixture')};
+ try{
+  const out=await T.download(realCall,select,{expectedHash:hash,expectedSize:pdf.length});check(requests===1&&new Uint8Array(await out.arrayBuffer()).every((x,i)=>x===pdf[i]),'binary exact browser read');
+  globalThis.fetch=async()=>makeEnvelope('other');let denied=false;try{await T.download(realCall,select)}catch(e){denied=e.code==='forbidden'}check(denied,'binary actor mismatch');
+  globalThis.fetch=async()=>new Response(JSON.stringify({ok:true,data:{version:1,sizeBytes:pdf.length,contentHash:hash,actorMemberId:'fixture',fileBase64:btoa(String.fromCharCode(...pdf))}}),{headers:{'content-type':'application/json'}});const old=await T.download(realCall,select);check(old.size===pdf.length,'old JSON server fallback');
+ }finally{globalThis.fetch=realFetch;sessionIdentity=identity;}
  const w=()=>document.querySelector('.simple-entry-wizard');
  const button=(label)=>[...w().querySelectorAll('button')].find(x=>x.textContent.trim()===label);
  const field=(label)=>[...w().querySelectorAll('label')].find(x=>x.textContent.trim()===label)?.querySelector('input');

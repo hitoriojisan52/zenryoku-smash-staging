@@ -222,7 +222,7 @@ export const capacityFileColumns=db=>db.entryCapacity?',c.part_count AS partCoun
 export const capacityFileJoin=db=>db.entryCapacity?' LEFT JOIN app_entry_capacity_parts p ON c.operation_id=p.operation_id':'';
 export const capacityFileOrder=db=>db.entryCapacity?' ORDER BY p.part_no':'';
 
-export async function capacityFile(rows,kind){
+export async function capacityFile(rows,kind,entryPdfBinary=false){
  if(!rows.length)fail('not_found');const v=rows[0],count=v.partCount??0;
  let raw=v.fileBase64;
  if(count===0){if(rows.length!==1||typeof raw!=='string'||v.partNo!=null||v.partData!=null)fail('unavailable');}
@@ -239,5 +239,5 @@ export async function capacityFile(rows,kind){
  }
  let bytes;try{bytes=(kind==='guidance'?guidanceBytes:kind==='copy'?x=>preparedSubmissionBytes(x,v.splitCount??null):submissionBytes)(raw);}catch{fail('unavailable');}
  if(bytes.length!==v.sizeBytes||await digestHex(bytes)!==v.contentHash)fail('unavailable');
- return {fileBase64:raw,contentHash:v.contentHash,sizeBytes:v.sizeBytes,...(v.splitCount!=null?{splitCount:v.splitCount}:{})};
+ return {...(entryPdfBinary===true&&kind==='guidance'?{fileBytes:bytes}:{fileBase64:raw}),contentHash:v.contentHash,sizeBytes:v.sizeBytes,...(v.splitCount!=null?{splitCount:v.splitCount}:{})};
 }
