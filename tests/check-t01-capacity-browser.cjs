@@ -13,6 +13,11 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  for(const [name,p] of [['style.css','style.css'],['stage-ui.css','stage-ui.css'],['d1-sky-premium.css','d1-staging/app-native/d1-sky-premium.css']])html=html.replace('<link rel="stylesheet" href="'+name+'">','<style>'+read(p)+'</style>');
  assert.equal((html.match(/async function call\(route,body\)\{[^\n]*\}/g)||[]).length,1);
  html=html.replace(/async function call\(route,body\)\{[^\n]*\}/,"async function call(route,body){if(route==='list')return {isAdmin:true,actorMemberId:'fixture',availableMembers:[],tournaments:[],documentCapacityV2:true,documentUploadV1:true};throw Error('Unexpected offline route: '+route)}");
+ // Only the static renderer import is replaced by a synthetic module. The
+ // actual viewer UI and authenticated-load callback ordering stay intact.
+ const pdfImport="import(pdfBase+'build/pdf.mjs')";
+ assert.equal(html.split(pdfImport).length,2);
+ html=html.replace(pdfImport,'globalThis.fixturePdfImport()');
  // Exact same form function used by the registration button, isolate it from any
  // live authentication or notification navigation. No network allowed by CSP.
  const checks=`
@@ -34,6 +39,30 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  await upload('aggregate-excess.pdf',1048577);check(w().textContent.includes('資料 1 / 6件'),'aggregate +1 denied');
  await upload('second.pdf',1048576);check(w().textContent.includes('資料 2 / 6件'),'3MiB accepted');
  check(document.documentElement.scrollWidth<=innerWidth+1,'horizontal overflow');
+ // Controlled completion: renderer setup must start before the file arrives,
+ // but rendering can begin only after the verified-file callback resolves.
+ let trace=[],resolveFile,resolvePdf;
+ const module={GlobalWorkerOptions:{},PDFWorker:{create(){trace.push('worker-start');return {promise:Promise.resolve(),destroy(){trace.push('worker-destroy')}}}},getDocument(opts){check(!!opts.worker,'worker passed');trace.push('getDocument');return {destroy:async()=>{trace.push('destroy')},promise:Promise.resolve({numPages:1,getPage:async()=>({getViewport:({scale})=>({width:100*scale,height:140*scale}),render(){trace.push('render');return {promise:Promise.resolve(),cancel(){}}}})})}}};
+ globalThis.fixturePdfImport=()=>{trace.push('module-start');return new Promise(r=>{resolvePdf=r})};
+ const load=()=>{trace.push('file-start');return new Promise(r=>{resolveFile=r})};
+ let viewing=openEntryDocument({name:'架空.pdf',kind:'guidance',load});
+ check(trace.join(',')==='module-start,file-start','module and file concurrent');
+ resolvePdf(module);await wait();check(trace.includes('worker-start')&&!trace.includes('getDocument'),'worker starts before verified bytes');
+ resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
+ check(trace.includes('getDocument')&&trace.includes('render')&&document.querySelector('#entryDocumentViewer canvas'),'first page');
+ document.querySelector('#entryDocumentViewer').close();await wait();check(!document.querySelector('#entryDocumentViewer')&&trace.includes('destroy')&&trace.includes('worker-destroy'),'close cleanup');
+ trace=[];viewing=openEntryDocument({name:'close.pdf',kind:'guidance',load});
+ check(trace.join(',')==='module-start,file-start','second parallel load');
+ document.querySelector('#entryDocumentViewer').close();await wait();resolvePdf(module);resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
+ check(!trace.includes('worker-start')&&!trace.includes('getDocument')&&!document.querySelector('#entryDocumentViewer'),'closed viewer never starts worker or renders late');
+ trace=[];viewing=openEntryDocument({name:'prepared-close.pdf',kind:'guidance',load});
+ resolvePdf(module);await wait();check(trace.includes('worker-start'),'worker ready before close');
+ document.querySelector('#entryDocumentViewer').close();await wait();resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
+ check(trace.includes('worker-destroy')&&!trace.includes('getDocument'),'prepared worker disposed on close before data');
+ trace=[];globalThis.fixturePdfImport=()=>Promise.reject(Error('fixture import failed'));
+ await openEntryDocument({name:'failed.pdf',kind:'guidance',load:async()=>{throw Error('fixture read failed')}});
+ check(document.querySelector('#entryDocumentViewer').textContent.includes('資料を表示できませんでした'),'failed file+module remains handled');
+ document.querySelector('#entryDocumentViewer').close();await wait();
  document.querySelector('#t01-result').textContent='T01_BROWSER_PASS';
  }catch(e){document.querySelector('#t01-result').textContent='FAIL: '+e.message}
  `;
