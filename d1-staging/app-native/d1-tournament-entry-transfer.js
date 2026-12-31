@@ -24,6 +24,7 @@ async function digest(bytes){return Array.from(new Uint8Array(await root.crypto.
 function encode(v){let s='';for(let i=0;i<v.length;i+=8192)s+=String.fromCharCode(...v.subarray(i,i+8192));return root.btoa(s);}
 function decode(s,n){
  check(typeof s==='string'&&s.length===4*Math.ceil(n/3)&&/^[A-Za-z0-9+/]+={0,2}$/.test(s));
+ if(typeof Uint8Array.fromBase64==='function'){let bytes;try{bytes=Uint8Array.fromBase64(s,{lastChunkHandling:'strict'})}catch{throw error('TRANSFER_PROTOCOL')}check(bytes.length===n);return bytes;}
  let raw;try{raw=root.atob(s)}catch{throw error('TRANSFER_PROTOCOL')}
  check(raw.length===n);
  const b=Uint8Array.from(raw,c=>c.charCodeAt(0));check(encode(b)===s);return b;
