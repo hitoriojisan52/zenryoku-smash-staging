@@ -460,11 +460,24 @@ const {DatabaseSync}=require('node:sqlite');
     "const receiptManagementWrites=new Set([P+'receipt/manage-trash',P+'receipt/manage-reconcile']);"
   ],
   "entryWriteSets": [
-    "const writes=new Set(['document-save','profile','rank','notice','tournament','application','duty']);"
+    "const writes=new Set(['upload-begin','upload-chunk','upload-verify','upload-seal','upload-cancel','document-save','profile','rank','notice','tournament','application','duty']);"
   ]
 };
  assert.deepEqual(routeLiterals(auth),expected.routes,'Native route changed: verify audit projection or documented exclusion');
  assert.deepEqual(writes(auth),expected.writeSets,'Native writer set changed: review audit coverage');
  assert.deepEqual(writes(entry),expected.entryWriteSets,'Entry writer set changed: review audit coverage');
+ // The five upload writes are explicitly transient staging, not separate
+ // canonical business operations. They retain actor/manifest receipts and
+ // are committed or canceled before terminal transient data cleanup; the
+ // final tournament/document-save routes retain existing audit projection.
+ // Raw chunks and hash-state tail bytes must never enter developer audit.
+ const transferSource=fs.readFileSync('d1-staging/app-native/tournament-entry-upload.mjs','utf8');
+ assert.match(transferSource,/INSERT INTO app_entry_upload_sets/);
+ assert.match(transferSource,/app_entry_tournament_operations/);
+ assert.match(transferSource,/app_entry_document_operations/);
+ const auditSource=fs.readFileSync('d1-staging/app-native/developer-audit.mjs','utf8');
+ assert.doesNotMatch(auditSource,/app_entry_upload_(?:chunks|proofs)/);
+
  console.log('audit route inventory guard PASS: '+expected.routes.length+' route literals / '+expected.writeSets.length+' native writer sets / '+expected.entryWriteSets.length+' entry writer set');
 }
+

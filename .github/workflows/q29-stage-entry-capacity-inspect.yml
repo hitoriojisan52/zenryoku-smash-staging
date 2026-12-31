@@ -1,0 +1,56 @@
+name: Q29 T01 verification-only archive recovery inspection
+run-name: "${{ (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-RECOVERY-INSPECT-V2 main={0} stageRun=', github.sha))) && format('T01 stage inspect {0}', github.event.comment.id) || 'T01 ignored / offline CI' }}"
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-RECOVERY-INSPECT-V2 main={0} stageRun=', github.sha)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fictional archive, fixed authorization, atomic migration and compatible recovery
+        run: node tests/check-q29-stage-entry-capacity.cjs
+  apply:
+    needs: offline
+    # Restricted issue-comment operation; no PR/push application.
+    if: github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-RECOVERY-INSPECT-V2 main={0} stageRun=', github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed offline proof
+        run: node tests/check-q29-stage-entry-capacity.cjs
+      - name: Inspect uncertain archive migration result on exact verified stage target without writes
+        run: node scripts/q29-stage-entry-capacity.cjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}
+

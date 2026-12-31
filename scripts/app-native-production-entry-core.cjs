@@ -22,7 +22,7 @@ function prepareOfflineEntryCoreSources(input,read){
  worker=replace(worker,oldFence,"if(!productionEntryCoreReady(env)&&(Object.keys(env).some(k=>/^APP_NATIVE_TOURNAMENT_ENTRY.*ENABLED$/.test(k)&&env[k]!==undefined&&env[k]!=='false')||env.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED!==undefined&&env.APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED!=='true'))return false;");
  worker=replace(worker,"friendshipObservationEnabled({...env,APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'})","friendshipObservationEnabled(productionEntryCoreReady(env)?env:{...env,APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'})");
  worker=replace(worker,"\n  {\n   if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED","\n  if(!productionEntryCoreReady(env)){\n   if(liffOnly&&env.ZS_APP_STAGE_MEMBER_ENABLED");
- worker=replace(worker,"['list','profiles','profile','rank','notice','tournament','duty','application','lookup','export','history','document-read','document-save','association-list','association-detail']","['list','profiles','profile','rank','tournament','application','lookup','export','document-read','document-save','association-list','association-detail']");
+ worker=replace(worker,"['list','profiles','profile','rank','notice','tournament','duty','application','lookup','export','history','document-read','document-save','document-manifest','document-chunk','upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','upload-cancel','association-list','association-detail']","['list','profiles','profile','rank','tournament','application','lookup','export','document-read','document-save','association-list','association-detail']");
  // Keep the existing ordinary LINE/notification/friendship paths working
  // under the exact core mode, while new menu and notification flags are off.
  let menus="import {productionEntryCoreReady} from './runtime-identity.mjs';\n"+replace(g.menus,"env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'","(env.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED!=='true'||productionEntryCoreReady(env))&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED!=='true'");
@@ -53,3 +53,4 @@ function prepareOfflineEntryCoreSources(input,read){
  return Object.freeze({...g,worker,auth,menus,runtimeIdentity,friendship,navigation,entryNative,releaseAllowed:false,deploymentAllowed:false});
 }
 module.exports={prepareOfflineEntryCoreSources};
+

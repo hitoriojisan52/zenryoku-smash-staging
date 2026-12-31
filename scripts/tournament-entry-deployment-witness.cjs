@@ -3,6 +3,8 @@
 const fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 const schemaFile=path.resolve(__dirname,'../d1-staging/app-native/tournament-entry-schema-candidate.sql');
 const migrationFiles=Object.freeze(['category-claims','schedules','document','guidance-notice'].map(x=>path.join(path.dirname(schemaFile),'tournament-entry-'+x+'-migration-candidate.sql')));
+const capacityMigrationFile=path.join(path.dirname(schemaFile),'tournament-entry-capacity-migration-candidate.sql');
+const uploadMigrationFile=path.join(path.dirname(schemaFile),'tournament-entry-upload-migration-candidate.sql');
 const migrationSql=()=>migrationFiles.map(f=>fs.readFileSync(f,'utf8')).join('\n');
 const namespaceSql="SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name GLOB 'app_entry_*' AND type IN ('table','index','trigger','view') ORDER BY type,name";
 const fail=reason=>{throw Error('ENTRY_DEPLOYMENT_'+reason);};
@@ -13,9 +15,9 @@ function definitions(rows){
  return rows.map(x=>[x.type,x.name,x.tbl_name,x.sql.trim().replace(/;$/,'')]).sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
 }
 function expectedEntrySchema(version='legacy'){
- if(!['legacy','current'].includes(version))fail('VERSION');
+ if(!['legacy','current','capacity','capacity-upload'].includes(version))fail('VERSION');
  const db=new DatabaseSync(':memory:');
- try{db.exec('CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER)');db.exec(fs.readFileSync(schemaFile,'utf8'));if(version==='current'){db.exec('PRAGMA foreign_keys=ON');db.exec('BEGIN');db.exec(migrationSql());db.exec('COMMIT');}return definitions(db.prepare(namespaceSql).all());}finally{db.close();}
+ try{db.exec('CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER)');db.exec(fs.readFileSync(schemaFile,'utf8'));if(version!=='legacy'){db.exec('PRAGMA foreign_keys=ON');db.exec('BEGIN');db.exec(migrationSql());if(['capacity','capacity-upload'].includes(version))db.exec(fs.readFileSync(capacityMigrationFile,'utf8'));if(version==='capacity-upload')db.exec(fs.readFileSync(uploadMigrationFile,'utf8'));db.exec('COMMIT');}return definitions(db.prepare(namespaceSql).all());}finally{db.close();}
 }
 const rewardMismatchSql="SELECT (SELECT COUNT(*) FROM app_entry_reward_receipts r WHERE NOT EXISTS(SELECT 1 FROM app_smash_ticket_journal j WHERE j.kind='tournament_entry' AND j.member_id=r.member_id AND j.source_id=r.tournament_id AND j.operation_id='SMASH-ENTRY:'||r.tournament_id AND j.delta=5 AND j.at_raw=r.awarded_at))+(SELECT COUNT(*) FROM app_smash_ticket_journal j WHERE j.kind='tournament_entry' AND NOT EXISTS(SELECT 1 FROM app_entry_reward_receipts r WHERE r.member_id=j.member_id AND r.tournament_id=j.source_id AND j.operation_id='SMASH-ENTRY:'||r.tournament_id AND j.delta=5 AND j.at_raw=r.awarded_at)) AS bad";
 const absentRewardSql="SELECT COUNT(*) AS bad FROM app_smash_ticket_journal WHERE kind='tournament_entry'";
@@ -31,6 +33,8 @@ function entrySchemaState(read){
  const actual=definitions(read(namespaceSql));if(!actual.length)return 'absent';
  if(JSON.stringify(actual)===JSON.stringify(expectedEntrySchema('legacy')))return 'legacy';
  if(JSON.stringify(actual)===JSON.stringify(expectedEntrySchema('current')))return 'current';
+ if(JSON.stringify(actual)===JSON.stringify(expectedEntrySchema('capacity')))return 'capacity';
+ if(JSON.stringify(actual)===JSON.stringify(expectedEntrySchema('capacity-upload')))return 'capacity-upload';
  fail('SCHEMA_MISMATCH');
 }
 const seedSql="SELECT COUNT(*) AS n,COALESCE(SUM(singleton_key='entry' AND generation=1 AND desired=0 AND lease_id IS NULL AND lease_until_ms=0 AND blocked_until_ms=0),0) AS initial FROM app_entry_menu_sync";
@@ -43,8 +47,43 @@ function inspectEntryDeployment(read,{expect='absent',version='legacy'}={}){
  if(JSON.stringify(actual)!==JSON.stringify(expected))fail('SCHEMA_MISMATCH');
  if(expect==='absent')fail('ALREADY_PRESENT');
  const seed=one(read,seedSql);if(seed.n!==1)fail('MENU_SINGLETON');
- zero(read,rewardMismatchSql,'REWARD_MISMATCH');zero(read,version==='current'?currentClaimsMismatchSql:claimsMismatchSql,'CLAIM_MISMATCH');
- if(version==='current')zero(read,scheduleMismatchSql,'SCHEDULE_MISMATCH');
+ zero(read,rewardMismatchSql,'REWARD_MISMATCH');zero(read,version!=='legacy'?currentClaimsMismatchSql:claimsMismatchSql,'CLAIM_MISMATCH');
+ if(version!=='legacy')zero(read,scheduleMismatchSql,'SCHEDULE_MISMATCH');
+ if(['capacity','capacity-upload'].includes(version)){
+  // Explicit capacity-only witness; ordinary legacy/current checks are unchanged.
+  zero(read,`SELECT COUNT(*) AS bad FROM app_entry_capacity_versions v WHERE
+    (SELECT COUNT(*) FROM app_entry_capacity_parts p WHERE p.operation_id=v.operation_id)<>v.part_count
+    OR EXISTS(SELECT 1 FROM app_entry_capacity_parts p WHERE p.operation_id=v.operation_id AND
+      (p.part_no<0 OR p.part_no>=v.part_count OR length(p.data)<>CASE WHEN p.part_no=v.part_count-1 THEN ((v.size_bytes-p.part_no*262143+2)/3)*4 ELSE 349524 END
+       OR (p.part_no<v.part_count-1 AND instr(p.data,'=')<>0)))`,'CAPACITY_PARTS');
+  zero(read,`SELECT CASE WHEN COALESCE(SUM(size_bytes),0)>262144000 THEN 1 ELSE 0 END AS bad FROM
+   (SELECT size_bytes FROM app_entry_capacity_guidance UNION ALL SELECT size_bytes FROM app_entry_capacity_originals UNION ALL SELECT size_bytes FROM app_entry_capacity_copies)`,'CAPACITY_STORAGE');
+  zero(read,`WITH manifest AS (SELECT t.tournament_id,COALESCE((SELECT COALESCE(json_extract(o.response_json,'$.publicDocuments'),json_extract(o.response_json,'$.originals'),'[]')
+    FROM app_entry_tournament_operations o WHERE o.tournament_id=t.tournament_id AND (json_extract(o.response_json,'$.registrationMode')='simple-v1' OR json_type(o.response_json,'$.publicDocuments')='array')
+    ORDER BY json_extract(o.response_json,'$.version') DESC LIMIT 1),'[]') AS docs FROM app_entry_tournaments t)
+    SELECT COUNT(*) AS bad FROM manifest m,json_each(m.docs) j WHERE
+    (json_extract(j.value,'$.kind')='guidance' AND NOT EXISTS(SELECT 1 FROM app_entry_capacity_guidance v WHERE v.tournament_id=m.tournament_id AND v.version=json_extract(j.value,'$.version') AND v.content_hash=json_extract(j.value,'$.contentHash') AND v.size_bytes=json_extract(j.value,'$.sizeBytes')))
+    OR (json_extract(j.value,'$.kind')='template' AND NOT EXISTS(SELECT 1 FROM app_entry_capacity_originals v WHERE v.tournament_id=m.tournament_id AND v.version=json_extract(j.value,'$.version') AND v.content_hash=json_extract(j.value,'$.contentHash') AND v.size_bytes=json_extract(j.value,'$.sizeBytes')))
+    OR COALESCE(json_extract(j.value,'$.kind'),'') NOT IN ('guidance','template')`,'CAPACITY_MANIFEST');
+ }
+ if(version==='capacity-upload'){
+  // Only the new exact schema enters this branch. Existing capacity witness
+  // remains strict and the canonical archive checks above always run.
+  zero(read,`SELECT COUNT(*) AS bad FROM app_entry_upload_sets s WHERE
+   (s.state='committed' AND (NOT EXISTS(SELECT 1 FROM app_entry_upload_files f WHERE f.upload_id=s.upload_id) OR
+      EXISTS(SELECT 1 FROM app_entry_upload_files f LEFT JOIN app_entry_upload_seals v USING(upload_id,file_no) WHERE f.upload_id=s.upload_id AND (v.content_hash IS NULL OR v.content_hash<>f.expected_hash)) OR
+      NOT ((s.purpose='tournament' AND EXISTS(SELECT 1 FROM app_entry_tournament_operations o WHERE o.operation_id=s.upload_id AND o.actor_member_id=s.actor_member_id)) OR
+           (s.purpose<>'tournament' AND EXISTS(SELECT 1 FROM app_entry_document_operations o WHERE o.operation_id=s.upload_id AND o.actor_member_id=s.actor_member_id)))))
+   OR (s.state IN ('committed','expired') AND (EXISTS(SELECT 1 FROM app_entry_upload_chunks c WHERE c.upload_id=s.upload_id) OR EXISTS(SELECT 1 FROM app_entry_upload_proofs p WHERE p.upload_id=s.upload_id)))`,'UPLOAD_TERMINAL');
+  zero(read,`SELECT COUNT(*) AS bad FROM app_entry_upload_proofs p LEFT JOIN app_entry_upload_chunks c USING(upload_id,file_no,chunk_no)
+    WHERE c.digest IS NULL OR p.chunk_digest<>c.digest
+      OR (p.chunk_no=0 AND p.previous_mac<>printf('%064d',0))
+      OR (p.chunk_no>0 AND NOT EXISTS(SELECT 1 FROM app_entry_upload_proofs prev WHERE prev.upload_id=p.upload_id AND prev.file_no=p.file_no AND prev.chunk_no=p.chunk_no-1 AND prev.state_mac=p.previous_mac))`,'UPLOAD_PROOF_CHAIN');
+  zero(read,`SELECT CASE WHEN (SELECT COUNT(*) FROM app_entry_upload_sets WHERE state='open')>4
+    OR COALESCE((SELECT SUM(f.size_bytes) FROM app_entry_upload_files f JOIN app_entry_upload_sets s USING(upload_id) WHERE s.state='open'),0)>12582912
+    OR EXISTS(SELECT 1 FROM app_entry_upload_files f JOIN app_entry_upload_sets s USING(upload_id) WHERE s.state='open' GROUP BY f.upload_id HAVING SUM(f.size_bytes)>3145728)
+    THEN 1 ELSE 0 END AS bad`,'UPLOAD_RESERVATION');
+ }
  if(expect==='fresh'){
   if(seed.initial!==1)fail('NOT_FRESH');
   const tables=expected.filter(x=>x[0]==='table'&&x[1]!=='app_entry_menu_sync').map(x=>x[1]);
@@ -52,6 +91,23 @@ function inspectEntryDeployment(read,{expect='absent',version='legacy'}={}){
   zero(read,sql,'NOT_FRESH');
  }
  return expect;
+}
+// Pure individual-file witness for the separately authorized migration/restore
+// runner. One file at a time; no DB calls, logging, or data output here.
+function verifyCapacityArchiveFile(metadata,parts){
+ const {kind,size_bytes,content_hash,part_count}=metadata;
+ if(!['guidance','original','copy'].includes(kind)||!Number.isSafeInteger(size_bytes)||size_bytes<1||size_bytes>(kind==='guidance'?2097152:1048576)||!/^([0-9a-f]{64})$/.test(content_hash)||!Number.isSafeInteger(part_count)||part_count<0||!Array.isArray(parts)||parts.length!==(part_count||1))fail('CAPACITY_FILE');
+ if(part_count&&part_count!==Math.ceil(size_bytes/262143))fail('CAPACITY_FILE');
+ const hash=require('node:crypto').createHash('sha256');let bytes=0;
+ for(const [i,p] of parts.entries()){
+  const n=part_count?Math.min(262143,size_bytes-i*262143):size_bytes;
+  if(p.part_no!==i||typeof p.data!=='string'||p.data.length!==Math.ceil(n/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.data))fail('CAPACITY_FILE');
+  const b=Buffer.from(p.data,'base64');
+  if(b.length!==n||b.toString('base64')!==p.data)fail('CAPACITY_FILE');
+  hash.update(b);bytes+=b.length;
+ }
+ if(bytes!==size_bytes||hash.digest('hex')!==content_hash)fail('CAPACITY_FILE');
+ return true;
 }
 // The first user-check activation only mounts entry business screens. No send,
 // scheduled reward or menu switch flags may be introduced through this path.
@@ -183,4 +239,5 @@ function entryCoreRequest(marker,event,attempt,ref,mode){
  if(marker!=='20261129-entry-core-approved'||event!=='push'||attempt!=='1'||ref!=='refs/heads/main'||mode!=='update-schedule')fail('APPROVAL_REQUIRED');
  return true;
 }
-module.exports={migrationFiles,migrationSql,entrySchemaState,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};
+module.exports={migrationFiles,migrationSql,capacityMigrationFile,uploadMigrationFile,entrySchemaState,verifyCapacityArchiveFile,currentClaimsMismatchSql,scheduleMismatchSql,namespaceSql,expectedEntrySchema,inspectEntryDeployment,rewardMismatchSql,claimsMismatchSql,entryCoreBindings,entryCoreFromSurface,entryStageCoreFromSurface,entryStageMenuBindings,entryStageMenuFromSurface,entryStageBenefitsBindings,entryStageBenefitsFromSurface,entryStageBenefitsStateFromSurface,entryStageBenefitsInitialPlan,verifyEntryStageBenefitsInitialReadback,ENTRY_BENEFITS_MARKER,entryBenefitsInitialRequest,entryBenefitsRecipientsSql,inspectEntryBenefitsRecipientScope,verifyEntryBenefitsRecipientScope,entryCoreRequest};
+
