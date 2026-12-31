@@ -1,4 +1,5 @@
 'use strict';
+require('node:child_process').execFileSync(process.execPath,[require('node:path').join(__dirname,'check-q29-auth-cpu.cjs')],{stdio:'inherit'});
 const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
 const d=require('../scripts/app-native-business-stage.cjs');
 const readReduction=require('./check-stage-witness-read-reduction.cjs');

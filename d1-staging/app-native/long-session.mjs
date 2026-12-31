@@ -9,13 +9,20 @@ const changeOne=r=>r?.success===true&&r.meta?.changes===1;
 const guardOk=r=>r?.success===true&&r.results?.[0]?.authorized===1;
 const guardSql=condition=>"SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('APP_SESSION_WINDOW_CHANGED','$.ok') END AS authorized";
 const tableOf=source=>source==='liff'?'app_liff_sessions':source==='oidc'?'app_auth_sessions':reject(503,'unavailable');
-async function fingerprint(c,sub){
- const key=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode('zs-app-session-window-v1:'+sub))),v=>v.toString(16).padStart(2,'0')).join('');
+const hexByte=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0'));
+async function fingerprint(c,sub,accessKey){
+ const memo=c.requestCrypto;
+ if(memo?.windowFingerprint?.sub===sub&&memo.windowFingerprint.auditKey===c.auditKey)return memo.windowFingerprint.value;
+ const key=accessKey??await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const value=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode('zs-app-session-window-v1:'+sub))),v=>hexByte[v]).join('');
+ if(memo)memo.windowFingerprint={sub,auditKey:c.auditKey,value};
+ return value;
 }
-export async function planLongIssue(c,{bh,sh,sub,source,at}){
- const f=await fingerprint(c,sub);
- const old=await bind(c,'SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows WHERE browser_hash=?',bh).first();
+export async function planLongIssue(c,{bh,sh,sub,source,at,accessKey,previousWindow}){
+ const f=await fingerprint(c,sub,accessKey);
+ // A supplied snapshot comes only from the same indexed browser read.
+ // The original CAS checks the absent row or every captured window field.
+ const old=previousWindow===undefined?await bind(c,'SELECT session_hash,source,subject_fingerprint,started_at,last_used_at FROM app_session_windows WHERE browser_hash=?',bh).first():previousWindow;
  if(old&&(!/^[a-f0-9]{64}$/.test(old.session_hash)||!['oidc','liff'].includes(old.source)||!/^[a-f0-9]{64}$/.test(old.subject_fingerprint)||!Number.isSafeInteger(old.started_at)||!Number.isSafeInteger(old.last_used_at)||old.started_at<=0||old.last_used_at<old.started_at||old.last_used_at>=old.started_at+MAX||old.last_used_at>at))reject(503,'unavailable');
  // A new verified identity or a verified login after expiry starts a new
  // window. Re-exchanging the same identity before expiry never resets MAX.
@@ -59,4 +66,14 @@ export async function touchLongSession(c,s,now,allowApprovedStatus){
  const r=await bind(c,sql,now,s.bh,s.sh,s.source,now,now,now,now,f,s.expiresAt,s.sh,s.bh,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).run();
  if(!changeOne(r))reject();
  return Math.min(s.expiresAt,now+IDLE);
+}
+
+// Read back an already-refreshed window at the same exact clock second.
+// This is a fresh proof of every current authorization fact, not a cached
+// authorization result. A miss falls back to the full session+touch path.
+export async function readTouchedLongSession(c,s,now,allowApprovedStatus,ciphertext,csrfHash,absoluteExpiry){
+ const table=tableOf(s.source),f=await fingerprint(c,s.sub);
+ const sql="SELECT 1 AS authorized WHERE EXISTS(SELECT 1 FROM app_session_windows w JOIN "+table+" s ON s.session_hash=w.session_hash AND s.browser_hash=w.browser_hash JOIN app_auth_browsers b ON b.browser_hash=w.browser_hash WHERE "+liveWindow+" AND w.last_used_at=? AND w.subject_fingerprint=? AND w.started_at+2592000=? AND s.subject_ciphertext=? AND s.csrf_hash=? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND s.member_binding=? AND s.member_binding<>'!legacy' AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')=? OR (?=1 AND ?='')))";
+ const row=await bind(c,sql,s.bh,s.sh,s.source,now,now,now,now,now,f,absoluteExpiry,ciphertext,csrfHash,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).first();
+ return row?.authorized===1;
 }
