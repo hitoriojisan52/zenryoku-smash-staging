@@ -67,3 +67,13 @@ export async function touchLongSession(c,s,now,allowApprovedStatus){
  if(!changeOne(r))reject();
  return Math.min(s.expiresAt,now+IDLE);
 }
+
+// Read back an already-refreshed window at the same exact clock second.
+// This is a fresh proof of every current authorization fact, not a cached
+// authorization result. A miss falls back to the full session+touch path.
+export async function readTouchedLongSession(c,s,now,allowApprovedStatus,ciphertext,csrfHash,absoluteExpiry){
+ const table=tableOf(s.source),f=await fingerprint(c,s.sub);
+ const sql="SELECT 1 AS authorized WHERE EXISTS(SELECT 1 FROM app_session_windows w JOIN "+table+" s ON s.session_hash=w.session_hash AND s.browser_hash=w.browser_hash JOIN app_auth_browsers b ON b.browser_hash=w.browser_hash WHERE "+liveWindow+" AND w.last_used_at=? AND w.subject_fingerprint=? AND w.started_at+2592000=? AND s.subject_ciphertext=? AND s.csrf_hash=? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND s.member_binding=? AND s.member_binding<>'!legacy' AND (COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')=? OR (?=1 AND ?='')))";
+ const row=await bind(c,sql,s.bh,s.sh,s.source,now,now,now,now,now,f,absoluteExpiry,ciphertext,csrfHash,now,s.memberBinding,s.sub,s.memberBinding,allowApprovedStatus?1:0,s.memberBinding).first();
+ return row?.authorized===1;
+}

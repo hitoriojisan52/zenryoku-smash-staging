@@ -59,7 +59,7 @@ import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-sessi
 import {renderSetupPage} from './setup-screen.mjs';
 import {renderSchedulePage} from './schedule-screen.mjs';
 import {verifyLiffIdentity} from './liff-identity.mjs';
-import {planLongIssue,commitLongIssue,longSessionFence,touchLongSession} from './long-session.mjs';
+import {planLongIssue,commitLongIssue,longSessionFence,touchLongSession,readTouchedLongSession} from './long-session.mjs';
 
 const P='/d1-app/v1/', CB=P+'auth/callback';
 const B='__Host-zs_app_browser', S='__Host-zs_app_session';
@@ -328,6 +328,12 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
   if(memo)memo.cookie=proof;
  }
  const {bh,sh}=proof,now=time(clock);
+ const observed=proof.checked;
+ if(c.longSessionEnabled&&c.membersEnabled&&observed?.now===now&&
+    observed.keyHex===c.keyHex&&observed.auditKey===c.auditKey&&observed.liffId===c.liffId&&
+    observed.allowApprovedStatus===allowApprovedStatus&&(!requireCsrf||eq(req.headers.get('x-csrf-token'),proof.csrf))){
+  if(await readTouchedLongSession(c,observed.result,now,allowApprovedStatus,observed.ciphertext,proof.csrfHash,observed.absoluteExpiry))return {...observed.result};
+ }
  const query=table=>{
   const long=c.longSessionEnabled,source=table==='app_liff_sessions'?'liff':'oidc';
   return 'SELECT s.subject_ciphertext,s.csrf_hash,'+(long?'w.started_at+2592000 AS expires_at':'s.expires_at')+(c.membersEnabled?',s.member_binding':'')+' FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash'+
@@ -363,7 +369,10 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
   if(!c.longSessionEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding===''))deny(401,'unauthorized');}
  }
  const result={sub,sh,bh,csrf,expiresAt:row.expires_at,source,memberBinding:row.member_binding};
- if(c.longSessionEnabled)result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
+ if(c.longSessionEnabled){
+  result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
+  if(memo)proof.checked={now,keyHex:c.keyHex,auditKey:c.auditKey,liffId:c.liffId,allowApprovedStatus,ciphertext:row.subject_ciphertext,absoluteExpiry:row.expires_at,result:{...result}};
+ }
  return result;
 }
 // The approved single-D1 authority boundary requires the session to still be

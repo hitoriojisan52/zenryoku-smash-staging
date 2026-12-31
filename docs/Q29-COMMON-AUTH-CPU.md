@@ -18,3 +18,10 @@
 1. 既存全対象CI（生成物、実Worker、LINE mock、会計/集金/通知/ミニアプリ回帰）、差分の独立評価、是正。
 2. 現行/候補の実Workerによる架空cold/warm、主要既存経路/実際のD1 read/write・CPU/wall比較。T01候補と安全に合流する場合も#1282の回帰全条件を保持し、既存隔離・ログ・無料枠・排他・対象版固定・結果不明非再送の条件を遵守。同じ失敗の反復をしない。
 3. 性能基準を実証するまではmain統合・通常検証配備しない。追加課金、本番変更、実データ操作、LINE設定/通信なし。
+
+## 第二段階：同一秒の厳密な現在行再照合
+長セッションを同一HTTPリクエスト・同一秒に2回確認する場合、最初の厳密touch成功後の時刻・鍵・LIFF ID・承認状態・Cookie/CSRF・ciphertext・絶対期限の同値を候補として使う。認可状態をキャッシュせず、直接D1 bindingで最新のwindow/source・session/browser失効・現在会員binding・fingerprint・ciphertext・CSRF・絶対/idle期限・last_used_at==nowを**一括再SELECT**し、完全一致の場合のみ同じ秒への重複書込みを省略。不一致は元の完全照合・touchへ戻る。読取例外は再送せず拒否。別秒・別request・短セッションは従来処理。role/業務権限・原子的write fenceは省略・保存しない。
+- Cloudflare公式 [D1 read replication](https://developers.cloudflare.com/d1/best-practices/read-replication/) / [D1 binding](https://developers.cloudflare.com/d1/worker-api/d1-database/)：Sessions API未使用時はprimaryのみ。本体configはenv.APP_NATIVE_BFF_DBを直接使用、withSessionなし。今後のreplica利用時は本条件再評価が必要。
+- 正式架空試験：96 session、OIDC優先/invalid拒否/fallback、3 atomic fence、17発行、28 actual pre-SELECT失効/会員・source/window・暗号・CSRF・権限・read-error変更注入（fired明示）、次秒のtouch復帰・同秒1read/0write。独立局所再評価P0/P1/P2=0。
+- 同じ秒に2回認証する場合、第二回のD1 mock call 2→1、write1→0。ローカルNode paired CPU2.605→2.294ms、workerd warm active sample中央値12→9だが別経路も変動、実CPU改善の証明ではない。
+- T01との組合せのcold起動コード縮小実験：1.42MB→226KB、cold local active samples中央値63.5→59、壁時間39.55ms同値。管理・生成器複雑化に比べ改善小、採用しない。現行strict 8ms/15s、全21条件、同じ安全隔離・非再送を維持。
