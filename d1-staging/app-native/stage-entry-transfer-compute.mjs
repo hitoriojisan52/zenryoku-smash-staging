@@ -22,7 +22,17 @@ export async function dispatchStageTransfer(req,env,ctx,normal){
  let stub;try{stub=binding(env).get(objectId(env),{retry:{maxRetries:0,timeoutMs:14000}});}catch{return failure(503,'unavailable');}
  // Never retry, reissue, fall back to the old Worker, or replace the original
  // request stream, cookies, CSRF, origin or role checks after dispatch.
- try{return await stub.fetch(req);}catch{return failure(503,'result_unknown');}
+ try{
+  // Verification-only timing for an already successful private PDF. No
+  // identities, document properties, persistent logging or extra DB reads.
+  const measure=req.method==='POST'&&req.headers.get('accept')==='application/vnd.zs.entry-pdf'&&[P+'tournament-entry/list',P+'tournament-entry/document-read'].includes(new URL(req.url).pathname),start=measure?performance.now():0;
+  const result=await stub.fetch(req);
+  if(measure&&result.status===200&&result.headers.get('content-type')==='application/vnd.zs.entry-pdf'){
+   const elapsed=performance.now()-start;
+   if(Number.isFinite(elapsed)&&elapsed>=0&&elapsed<=15000){const h=new Headers(result.headers);h.set('server-timing','zsapp;dur='+elapsed.toFixed(1));return new Response(result.body,{status:result.status,statusText:result.statusText,headers:h});}
+  }
+  return result;
+ }catch{return failure(503,'result_unknown');}
 }
 export async function handleStageTransferCompute(req,env,ctx,normal){
  try{if(!isStageTransferRequest(req,env)||ctx.id.toString()!==objectId(env).toString())return failure(403,'forbidden');

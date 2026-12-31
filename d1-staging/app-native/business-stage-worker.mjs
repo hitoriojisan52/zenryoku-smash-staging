@@ -20,6 +20,13 @@ const MARK='ZS_APP_NATIVE_BUSINESS_STAGE_20261124';
 import {PRODUCTION_NORMAL_RUNTIME} from './runtime-identity.mjs';
 const P='/d1-app/v1/';
 const UI='/d1-app/live.html';
+// The private PDF response path needs the identical marker and ready checks.
+// Read both from one SQLite snapshot, only when the existing ready query
+// would run anyway. No cached state and no change to the later BFF fences.
+const entryPdfReadyRead=(req,u,env)=>req.method==='POST'&&!u.search&&req.headers.get('accept')==='application/vnd.zs.entry-pdf'&&[P+'tournament-entry/list',P+'tournament-entry/document-read'].includes(u.pathname)&&(PRODUCTION_NORMAL_RUNTIME||env.ZS_APP_STAGE_SETUP_ONLY==='true'&&setupEnabled(env));
+const stageMarkerSql='SELECT marker FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1';
+const entryReadySql="SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2";
+const entryPdfMarkerSql=stageMarkerSql.replace('SELECT marker FROM','SELECT marker,('+entryReadySql+') AS entry_pdf_ready FROM');
 const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{
  'content-type':'application/json; charset=utf-8','cache-control':'no-store',
  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
@@ -40,18 +47,18 @@ export async function handleBusinessStage(req,env,options={}){
    if(u.pathname==='/d1-app/setup/'||u.pathname.startsWith(P+'setup/')||u.pathname===LINE_WEBHOOK_PATH)return reply(404,{ok:false,error:'not_found'});
   }
   const marker=await env.APP_NATIVE_BFF_DB.prepare(
-   'SELECT marker FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1').bind(MARK).first();
+   entryPdfReadyRead(req,u,env)?entryPdfMarkerSql:stageMarkerSql).bind(MARK).first();
   if(marker?.marker!==MARK)return reply(503,{ok:false,error:'unavailable'});
   let setupOnly=false,scheduleOnly=false;
   if(PRODUCTION_NORMAL_RUNTIME){
-   const ready=await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
+   const ready=entryPdfReadyRead(req,u,env)?{generation:marker.entry_pdf_ready}:await env.APP_NATIVE_BFF_DB.prepare(entryReadySql).first();
    if(ready?.generation!==2)return reply(503,{ok:false,error:'unavailable'});
    scheduleOnly=true;
   }else{
    setupOnly=env.ZS_APP_STAGE_SETUP_ONLY==='true';
    if(setupOnly&&!setupEnabled(env))return reply(503,{ok:false,error:'unavailable'});
    if(!setupOnly&&env.ZS_APP_STAGE_SETUP_ONLY!==undefined)return reply(503,{ok:false,error:'unavailable'});
-   scheduleOnly=setupOnly&&!!(await env.APP_NATIVE_BFF_DB.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first());
+   scheduleOnly=setupOnly&&(entryPdfReadyRead(req,u,env)?marker.entry_pdf_ready===2:!!(await env.APP_NATIVE_BFF_DB.prepare(entryReadySql).first()));
   }
   const devEnabled=env.APP_NATIVE_DEVELOPER_ENABLED==='true';
   const longEnabled=env.APP_NATIVE_LONG_SESSION_ENABLED==='true',pinEnabled=env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true',masterEnabled=env.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';

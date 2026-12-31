@@ -829,6 +829,31 @@ require('./check-miniapp-menu-return.cjs');
   assert.equal((await handleBusinessStage(transferReq(),{...transferEnv,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'},{...nrOpts,entryReleasePaused:false})).status,404,endpoint);
  }
 
+ // Exact ready+marker read: compare the old and optimized unauthenticated
+ // routes using the actual stage handler and fictional SQLite. No file or
+ // session data can be released before the BFF authorizes it.
+ {
+  const qlog=[],b={...transferEnv.APP_NATIVE_BFF_DB,prepare(sql){qlog.push(sql);return binding.prepare(sql);}},scope={...transferEnv,APP_NATIVE_BFF_DB:b};
+  const request=(endpoint,accept,extra='')=>new Request(c.origin+'/d1-app/v1/tournament-entry/'+endpoint+extra,{method:'POST',headers:{'x-zs-request':'1',origin:c.origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-csrf-token':'fictional',accept},body:'{}'});
+  const invoke=async(req,env=scope)=>{qlog.length=0;const out=await handleBusinessStage(req,env,{...nrOpts,entryReleasePaused:false});return {status:out.status,queries:qlog.slice()};};
+  for(const endpoint of ['list','document-read']){
+   const old=await invoke(request(endpoint,'application/json')),fast=await invoke(request(endpoint,'application/vnd.zs.entry-pdf'));
+   assert.equal(old.status,401);assert.equal(fast.status,401);
+   assert.equal(fast.queries.length,old.queries.length-1);
+   assert.ok(fast.queries[0].includes(' AS entry_pdf_ready'));
+   assert.equal(fast.queries.filter(x=>x=== "SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").length,0);
+   const disabled=await invoke(request(endpoint,'application/vnd.zs.entry-pdf'),{...scope,APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'false'});assert.equal(disabled.status,404);
+   const closed=await invoke(request(endpoint,'application/vnd.zs.entry-pdf'),{...scope,PHASE39_BOOTSTRAP_KEY:''});assert.equal(closed.status,503);assert.ok(!closed.queries[0].includes('entry_pdf_ready'));
+  }
+  const slow=await invoke(request('document-manifest','application/vnd.zs.entry-pdf'));assert.ok(!slow.queries[0].includes('entry_pdf_ready'));
+  // Deliberately deny the fused readiness or marker without changing any DB.
+  for(const marker of [null,{marker:'ZS_APP_NATIVE_BUSINESS_STAGE_20261124',entry_pdf_ready:null}]){
+   const denied={...scope,APP_NATIVE_BFF_DB:{...b,prepare(sql){if(sql.includes(' AS entry_pdf_ready'))return {bind(){return {async first(){return marker;}};}};throw Error('no further read on denied readiness');}}};
+   const result=await invoke(request('list','application/vnd.zs.entry-pdf'),denied);assert.ok([404,503].includes(result.status));
+  }
+  console.log('PASS exact PDF marker/readiness fused, one fewer D1 roundtrip, denied auth/disabled/missing ready and unrelated route unchanged');
+ }
+
  const nrReq=(value,p=nrPath)=>new Request(c.origin+p,{headers:value===undefined?{}:{'if-none-match':value}});
  const nr200=await handleBusinessStage(nrReq(),nrEnv,nrOpts);assert.equal(nr200.status,200);assert.equal(nr200.headers.get('etag'),nrTag);assert.deepEqual(Buffer.from(await nr200.arrayBuffer()),Buffer.from(assets[nrName],'base64'));
  for(const tag of [nrTag,'W/'+nrTag,'"other", W/'+nrTag,'*']){const r=await handleBusinessStage(nrReq(tag),nrEnv,nrOpts);assert.equal(r.status,304);assert.equal(r.headers.get('etag'),nrTag);assert.equal(r.headers.get('cache-control'),'public, max-age=0, must-revalidate');assert.equal((await r.arrayBuffer()).byteLength,0);}
