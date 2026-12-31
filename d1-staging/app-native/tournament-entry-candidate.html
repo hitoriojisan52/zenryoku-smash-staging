@@ -454,7 +454,7 @@ async function openEntryDocument({name,kind,load,t=null,admin=false,sourceUrl=nu
    await draw(1);
    if(timing&&active()&&surface.querySelector('canvas')){
     const end=performance.now(),sec=n=>Math.max(0,n/1000).toFixed(1);
-    bar.append(e('p','検証計測：取得 '+sec(timing.fileEnd-timing.fileStart)+'秒／準備 '+sec(timing.ready-timing.start)+'秒（並行）／描画 '+sec(end-timing.paintStart)+'秒／合計 '+sec(end-timing.start)+'秒','muted'));
+    bar.after(e('p','検証計測：取得 '+sec(timing.fileEnd-timing.fileStart)+'秒／準備 '+sec(timing.ready-timing.start)+'秒（並行）／描画 '+sec(end-timing.paintStart)+'秒／合計 '+sec(end-timing.start)+'秒','muted'));
    }
   }else{
    const x=await import('./d1-tournament-entry-export.js');if(!active())return;book=await x.openTemplate(await blob.arrayBuffer());if(!active()){book=null;return;}const sheets=x.templateSummary(book).filter(v=>!v.hidden);if(!sheets.length)throw Error('sheets');const picker=sel(sheets.map((v,i)=>[String(i),v.name]),'0'),table=e('div',undefined,'entry-document-sheet');const paint=()=>{const sh=sheets[Number(picker.value)];table.replaceChildren(...sh.cells.map(c=>e('p',c.ref+'　'+c.text)));};picker.onchange=paint;body.append(lab('シート',picker),e('p','簡易表示（先頭120件のセル値）。書式・印刷内容は原本で確認してください。','muted'),table);paint();say('');

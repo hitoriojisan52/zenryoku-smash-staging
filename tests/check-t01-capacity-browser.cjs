@@ -54,6 +54,7 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
  check(trace.includes('getDocument')&&trace.includes('render')&&document.querySelector('#entryDocumentViewer canvas'),'first page');
  check(document.querySelector('#entryDocumentViewer').textContent.includes('検証計測：取得'),'stage-only timing');
+ const caption=[...document.querySelector('#entryDocumentViewer').children].find(x=>x.textContent.startsWith('検証計測：取得'));check(caption?.tagName==='P','timing outside action bar; preserves no-download warning');
  document.querySelector('#entryDocumentViewer').close();await wait();check(!document.querySelector('#entryDocumentViewer')&&trace.includes('destroy')&&trace.includes('worker-destroy'),'close cleanup');
  trace=[];viewing=openEntryDocument({name:'close.pdf',kind:'guidance',load});
  check(trace.join(',')==='module-start,file-start','second parallel load');
