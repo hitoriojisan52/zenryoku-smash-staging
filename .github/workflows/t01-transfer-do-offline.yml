@@ -1,0 +1,34 @@
+name: T01 DO offline regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/t01-transfer-do-offline.yml'
+      - 'scripts/t01-transfer-do-*.cjs'
+      - 'scripts/t01-transfer-do-worker.mjs'
+      - 'tests/check-t01-do-telemetry.cjs'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '1f7fab43471eb89087b95469ba88d10be1f25dca'
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Proven tools (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - name: Existing full business plan on real local workerd with DO and D1
+        run: |
+          node tests/check-t01-do-telemetry.cjs
+          node scripts/t01-transfer-do-offline.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime"
