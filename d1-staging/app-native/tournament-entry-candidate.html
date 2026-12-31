@@ -72,6 +72,7 @@ body.entry-page dialog.entry-operation:not([open]){display:none!important}
 body.entry-page dialog.entry-operation .entry-heading{position:sticky;top:0;background:var(--sky-card,#fff);z-index:2;padding:4px 0}
 body.entry-page dialog.entry-operation .admin-export-table{overflow:auto;max-width:100%}
 body.entry-page dialog.entry-document-viewer{box-sizing:border-box;width:min(920px,calc(100% - 16px));max-width:calc(100% - 16px);max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;padding:8px}
+body.entry-page .entry-document-viewer .entry-actions[hidden]{display:none}
 body.entry-page .entry-document-viewer canvas{display:block;max-width:100%;height:auto;margin:4px auto}
 body.entry-page .entry-document-viewer .entry-document-sheet{max-height:55dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 body.entry-page .entry-file-row>span{min-width:0;overflow-wrap:anywhere}
@@ -440,11 +441,12 @@ async function openEntryDocument({name,kind,load,t=null,admin=false,sourceUrl=nu
   const inLine=entryInLine(),download=btn('ダウンロード',()=>{if(!active()||!blob)return;try{if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);const a=e('a');a.href=url;a.download=name;d.append(a);a.click();a.remove();}catch{say('ダウンロードできませんでした。','error')}},'primary');
   if(!inLine)bar.append(download);
   else{
-   if(t)bar.append(btn('外部ブラウザで開く',()=>{try{entryExternalDocument(t,admin);say('外部ブラウザで認証後、同じ大会の資料を選択してください。');}catch{say('外部ブラウザを開けませんでした。','error')}},'primary'));
+   if(t&&kind!=='guidance')bar.append(btn('外部ブラウザで開く',()=>{try{entryExternalDocument(t,admin);say('外部ブラウザで認証後、同じ大会の資料を選択してください。');}catch{say('外部ブラウザを開けませんでした。','error')}},'primary'));
    if(sourceUrl)bar.append(btn('協会HPの原本',()=>openAssociationFile(sourceUrl,name),'primary'));
    if(typeof navigator.canShare==='function'&&typeof navigator.share==='function'&&typeof File==='function'){const file=new File([blob],name,{type:entryDocumentMime(kind)});if(navigator.canShare({files:[file]}))bar.append(btn('ファイルを共有・保存',async()=>{try{await navigator.share({files:[file]})}catch(err){if(err?.name!=='AbortError')say('共有できませんでした。','error')}},'primary'));}
    if(!t&&!sourceUrl&&!bar.childElementCount)say('LINE内ではダウンロードできません。元のファイルを使用してください。');
   }
+  if(kind==='guidance'&&!bar.childElementCount)bar.hidden=true;
   if(kind==='guidance'){
    const base=pdfBase,pdf=await pdfPromise;if(!active()){releasePdf();return;}if(!pdf)throw Error('PDF renderer');const bytes=new Uint8Array(await blob.arrayBuffer());if(!active()){releasePdf();return;}
    if(timing)timing.paintStart=performance.now();

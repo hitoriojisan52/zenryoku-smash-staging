@@ -61,13 +61,22 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  const module={GlobalWorkerOptions:{},PDFWorker:{create(){trace.push('worker-start');return {promise:Promise.resolve(),destroy(){trace.push('worker-destroy')}}}},getDocument(opts){check(!!opts.worker,'worker passed');trace.push('getDocument');return {destroy:async()=>{trace.push('destroy')},promise:Promise.resolve({numPages:1,getPage:async()=>({getViewport:({scale})=>({width:100*scale,height:140*scale}),render(){trace.push('render');return {promise:Promise.resolve(),cancel(){}}}})})}}};
  globalThis.fixturePdfImport=()=>{trace.push('module-start');return new Promise(r=>{resolvePdf=r})};
  const load=()=>{trace.push('file-start');return new Promise(r=>{resolveFile=r})};
- let viewing=openEntryDocument({name:'架空.pdf',kind:'guidance',load});
+ // LINE viewer with a real tournament context: the unnecessary external
+ // launch must not be offered even when LIFF exposes openWindow.
+ const originalLiff=window.liff,originalCanShare=Object.getOwnPropertyDescriptor(navigator,'canShare');
+ let externalCalls=0;window.liff={isInClient:()=>true,openWindow(){externalCalls++}};
+ Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false});
+ let viewing=openEntryDocument({name:'架空.pdf',kind:'guidance',load,t:{tournamentId:'fictional'}});
  check(trace.join(',')==='module-start,file-start','module and file concurrent');
  resolvePdf(module);await until(()=>trace.includes('worker-start'),'worker initialization');check(!trace.includes('getDocument'),'worker starts before verified bytes');
  resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
  check(trace.includes('getDocument')&&trace.includes('render')&&document.querySelector('#entryDocumentViewer canvas'),'first page');
  check(document.querySelector('#entryDocumentViewer').textContent.includes('検証計測：取得'),'stage-only timing');
  const caption=[...document.querySelector('#entryDocumentViewer').children].find(x=>x.textContent.startsWith('検証計測：取得'));check(caption?.tagName==='P','timing outside action bar; preserves no-download warning');
+ const dialog=document.querySelector('#entryDocumentViewer');
+ check(![...dialog.querySelectorAll('button')].some(b=>b.textContent==='外部ブラウザで開く'),'LINE PDF external button removed');
+ check(externalCalls===0&&caption.previousElementSibling.hidden&&getComputedStyle(caption.previousElementSibling).display==='none','empty action row hidden, no external launch');
+ window.liff=originalLiff;if(originalCanShare)Object.defineProperty(navigator,'canShare',originalCanShare);else delete navigator.canShare;
  [...document.querySelector('#entryDocumentViewer').querySelectorAll('button')].find(b=>b.textContent==='✕ 閉じる').click();await until(()=>!document.querySelector('#entryDocumentViewer')&&trace.includes('destroy')&&trace.includes('worker-destroy'),'close cleanup');
  trace=[];viewing=openEntryDocument({name:'close.pdf',kind:'guidance',load});
  check(trace.join(',')==='module-start,file-start','second parallel load');
@@ -79,6 +88,7 @@ const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'
  await until(()=>trace.includes('worker-destroy')&&!document.querySelector('#entryDocumentViewer'),'prepared worker disposed on close before data');check(!trace.includes('getDocument'),'no late render after prepared close');
  trace=[];globalThis.fixtureStageTiming=false;viewing=openEntryDocument({name:'ordinary.pdf',kind:'guidance',load});resolvePdf(module);resolveFile(new Blob(['synthetic'],{type:'application/pdf'}));await viewing;
  check(!document.querySelector('#entryDocumentViewer').textContent.includes('検証計測'),'timing not in production-like fixture');
+ check([...document.querySelector('#entryDocumentViewer').querySelectorAll('button')].some(b=>b.textContent==='ダウンロード'),'ordinary external browser PDF download retained');
  document.querySelector('#entryDocumentViewer').close();await until(()=>!document.querySelector('#entryDocumentViewer')&&trace.includes('destroy')&&trace.includes('worker-destroy'),'native close cleanup after rendering');
  trace=[];globalThis.fixturePdfImport=()=>Promise.reject(Error('fixture import failed'));
  await openEntryDocument({name:'failed.pdf',kind:'guidance',load:async()=>{throw Error('fixture read failed')}});
