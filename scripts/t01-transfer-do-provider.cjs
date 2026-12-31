@@ -51,7 +51,11 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
  };
  const gh=x=>request(gb+x,'GET',c.gh),cf=async(x,method='GET',body,limit)=>{const b=await request(base+x,method,c.cf,body,limit);if(b.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('PROVIDER_ACK');return b;},data=async(...a)=>(await cf(...a)).result;
  const obs=async(x,method='GET',body,limit=4*1024*1024)=>{const b=await request(base+x,method,c.ro,body,limit);if(b.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('OBS_ACK');const bytes=Buffer.byteLength(JSON.stringify(b));if(method==='POST'){telemetryBytes+=bytes;if(telemetryBytes>32*1024*1024)fail('LOG_BYTES');return {result:b.result,bytes};}return b.result;};
- const gql=async b=>{const v=await request(api+'/graphql','POST',c.ro,b);if(v.errors?.length||!v.data)fail('DO_GRAPHQL');return v;};
+ const gql=async b=>{
+  const phase=b?.query===q.INTROSPECTION?'INTROSPECTION':b?.query===q.USAGE?'USAGE':null;if(!phase||!b.variables||typeof b.variables!=='object'||Array.isArray(b.variables))fail('DO_GRAPHQL_SCOPE');
+  let v;try{v=await request(api+'/graphql','POST',c.ro,b,phase==='INTROSPECTION'?8*1024*1024:4*1024*1024);}catch(err){emit({phase:'DO_GRAPHQL_FAILURE',stage:phase,reason:'HTTP_OR_TRANSPORT',mutationAttempts:mutation});throw err;}
+  const category=q.classifyGraphQL(v);if(category!=='OK'){emit({phase:'DO_GRAPHQL_FAILURE',stage:phase,reason:category,mutationAttempts:mutation});fail('DO_GRAPHQL_'+phase+'_'+category);}emit({phase:'DO_GRAPHQL_OK',stage:phase,mutationAttempts:mutation});return v;
+ };
  const quotaCheck=async()=>{const now=clock(),r=await q.observeQuota({gql,observation:x=>obs(x),quota:n=>quota({account:p.ACCOUNT,token:c.ro,fetcher,now:n}),workerQuota:n=>workerQuota({account:p.ACCOUNT,token:c.ro,fetcher,now:n}),now,unit});unit=r.unit;p.gateBudget(r.q,clock());if(initialQuota&&r.q.day!==initialQuota.day)fail('DAY_CHANGED');initialQuota??=r.q;quotaAt=clock();emit({phase:'QUOTA',...r.q});return r.q;};
  const zoneRead=async x=>{const b=await request(api+x,'GET',c.cf);if(b.success!==true||!Array.isArray(b.result)||b.errors?.length)fail('ZONE');return b;};
  const surface=async(post=false)=>{

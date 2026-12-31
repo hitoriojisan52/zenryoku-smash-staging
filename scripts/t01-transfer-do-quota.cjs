@@ -10,17 +10,37 @@ function verifyFreePlan(observation,now){
  return true;
 }
 const fail=x=>{throw Error('T01_DO_QUOTA_'+x+'_NO_RETRY')};
-const INTROSPECTION='query T01DOMetricSchema { periodic: __type(name:"AccountDurableObjectsPeriodicGroupsSum") { fields { name description } } invocation: __type(name:"AccountDurableObjectsInvocationsAdaptiveGroupsSum") { fields { name description } } storage: __type(name:"AccountDurableObjectsStorageGroupsMax") { fields { name description } } }';
+// Official Cloudflare schema discovery: one root, explicit variables:{}, no guessed generated type names.
+const INTROSPECTION='query T01DOMetricSchema { __schema { types { name fields { name description type { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } }';
 const USAGE='query T01DOUsage($accountTag: string!,$day: Date!){ viewer { accounts(filter:{accountTag:$accountTag}) { inv:durableObjectsInvocationsAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day}){sum{requests}} periodic:durableObjectsPeriodicGroups(limit:1,filter:{date_geq:$day,date_leq:$day}){sum{activeTime rowsRead rowsWritten}} storage:durableObjectsStorageGroups(limit:1000,filter:{date_geq:$day,date_leq:$day}){dimensions{objectId} max{storedBytes}} } } }';
 const finite=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0,integer=x=>Number.isSafeInteger(x)&&x>=0;
 function verifyMetricSchema(r){
- const f=(obj,name)=>{const rows=obj?.fields;if(!Array.isArray(rows)||rows.filter(x=>x.name===name).length!==1)fail('SCHEMA');return rows.find(x=>x.name===name);};
- const s=r?.data,p=f(s?.periodic,'activeTime');
- // Check provider's own description; no implicit assumption of time unit.
- const desc=String(p.description??'').toLowerCase();const unit=/\bmilliseconds?\b/.test(desc)?1000:/\bmicroseconds?\b/.test(desc)?1000000:/\bnanoseconds?\b/.test(desc)?1000000000:/\bseconds?\b/.test(desc)?1:null;
+ const types=r?.data?.__schema?.types;if(!Array.isArray(types)||types.length===0||new Set(types.map(x=>x.name)).size!==types.length)fail('SCHEMA');
+ const get=n=>{const t=types.find(x=>x.name===n);if(!t||!Array.isArray(t.fields))fail('SCHEMA_TYPE');return t;};
+ const field=(obj,name)=>{const rows=obj?.fields;if(!Array.isArray(rows)||rows.filter(x=>x.name===name).length!==1)fail('SCHEMA_FIELD');return rows.find(x=>x.name===name);};
+ const ref=f=>{let t=f.type;for(let n=0;n<5&&t&&!t.name;n++)t=t.ofType;if(typeof t?.name!=='string')fail('SCHEMA_REF');return get(t.name);};
+ const account=types.filter(t=>['durableObjectsInvocationsAdaptiveGroups','durableObjectsPeriodicGroups','durableObjectsStorageGroups'].every((n,i)=>{const f=Array.isArray(t.fields)&&t.fields.find(f=>f.name===n);if(!f)return false;let rt=f.type;for(let j=0;j<5&&rt&&!rt.name;j++)rt=rt.ofType;const d=types.find(x=>x.name===rt?.name);return Array.isArray(d?.fields)&&d.fields.some(x=>x.name===(i===2?'max':'sum'));}));
+ if(account.length!==1)fail('SCHEMA_ACCOUNT');
+ const inv=ref(field(account[0],'durableObjectsInvocationsAdaptiveGroups')),periodic=ref(field(account[0],'durableObjectsPeriodicGroups')),storage=ref(field(account[0],'durableObjectsStorageGroups'));
+ const sumP=ref(field(periodic,'sum')),sumI=ref(field(inv,'sum')),maxS=ref(field(storage,'max')),dimS=ref(field(storage,'dimensions'));
+ const p=field(sumP,'activeTime'),desc=String(p.description??'').toLowerCase();
+ const unit=/\bmilliseconds?\b/.test(desc)?1000:/\bmicroseconds?\b/.test(desc)?1000000:/\bnanoseconds?\b/.test(desc)?1000000000:/\bseconds?\b/.test(desc)?1:null;
  if(!unit)fail('DURATION_UNIT');
- for(const key of ['rowsRead','rowsWritten'])f(s?.periodic,key);f(s?.invocation,'requests');const b=f(s?.storage,'storedBytes');if(!/bytes?\b/i.test(b.description??''))fail('STORAGE_UNIT');
+ for(const n of ['rowsRead','rowsWritten'])field(sumP,n);field(sumI,'requests');field(dimS,'objectId');
+ if(!/bytes?\b/i.test(field(maxS,'storedBytes').description??''))fail('STORAGE_UNIT');
  return unit;
+}
+// Fixed non-sensitive error categories; never log API response values, query content, tokens or raw errors.
+function classifyGraphQL(v){
+ if(!v||typeof v!=='object'||Array.isArray(v)||v.errors==null&&!v.data)return 'EMPTY';
+ if(v.errors==null)return v.data&&typeof v.data==='object'&&!Array.isArray(v.data)?'OK':'EMPTY';
+ if(!Array.isArray(v.errors))return 'MALFORMED';
+ if(v.errors.length===0)return v.data&&typeof v.data==='object'&&!Array.isArray(v.data)?'OK':'EMPTY';
+ const joined=v.errors.map(x=>String(x?.message??'')).join(' ').toLowerCase();
+ if(/permission|authori[sz]|access denied|forbidden|not allowed/.test(joined))return 'ACCESS';
+ if(/field|type|schema|variable|argument|validation|syntax/.test(joined))return 'SCHEMA';
+ if(/limit|rate|quota|too many/.test(joined))return 'LIMIT';
+ return 'OTHER';
 }
 function parseUsage(b,unit){
  const accounts=b?.data?.viewer?.accounts;if(!Array.isArray(accounts)||accounts.length!==1)fail('ACCOUNT');
@@ -39,9 +59,9 @@ function parseLogQuota(limit,usage,day){
 }
 async function observeQuota({gql,observation,quota,workerQuota,now,unit}){
  verifyFreePlan(FREE_OBSERVATION,now);
- const day=new Date(now).toISOString().slice(0,10),d=await quota(now),w=await workerQuota(now),u=unit??verifyMetricSchema(await gql({query:INTROSPECTION})),usage=parseUsage(await gql({query:USAGE,variables:{accountTag:ACCOUNT,day}}),u);
+ const day=new Date(now).toISOString().slice(0,10),d=await quota(now),w=await workerQuota(now),u=unit??verifyMetricSchema(await gql({query:INTROSPECTION,variables:{}})),usage=parseUsage(await gql({query:USAGE,variables:{accountTag:ACCOUNT,day}}),u);
  if(d?.withinReserve!==true||d.day!==day||w?.state!=='MEASURED_ESTIMATE'||w.periodStart?.slice(0,10)!==day)fail('EXISTING_RESERVE');
  const log=parseLogQuota(await observation('/observability/usage/limit'),await observation('/workers/observability/usage?from='+String(Date.parse(day+'T00:00:00.000Z'))+'&to='+String(now)),day);
  return {unit:u,q:{freePlan:true,day,at:now,d1Read:d.rowsRead,d1Write:d.rowsWritten,workerRequests:w.requests,...usage,...log}};
 }
-module.exports={FREE_OBSERVATION,verifyFreePlan,INTROSPECTION,USAGE,verifyMetricSchema,parseUsage,parseLogQuota,observeQuota};
+module.exports={classifyGraphQL,FREE_OBSERVATION,verifyFreePlan,INTROSPECTION,USAGE,verifyMetricSchema,parseUsage,parseLogQuota,observeQuota};
