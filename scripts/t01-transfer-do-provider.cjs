@@ -52,21 +52,44 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
  const gh=x=>request(gb+x,'GET',c.gh),cf=async(x,method='GET',body,limit)=>{const b=await request(base+x,method,c.cf,body,limit);if(b.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('PROVIDER_ACK');return b;},data=async(...a)=>(await cf(...a)).result;
  const obs=async(x,method='GET',body,limit=4*1024*1024)=>{const b=await request(base+x,method,c.ro,body,limit);if(b.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length))fail('OBS_ACK');const bytes=Buffer.byteLength(JSON.stringify(b));if(method==='POST'){telemetryBytes+=bytes;if(telemetryBytes>32*1024*1024)fail('LOG_BYTES');return {result:b.result,bytes};}return b.result;};
  const gql=async b=>{
-  const phase=b?.query===q.INTROSPECTION?'INTROSPECTION':b?.query===q.USAGE?'USAGE':null;if(!phase||!b.variables||typeof b.variables!=='object'||Array.isArray(b.variables))fail('DO_GRAPHQL_SCOPE');
+  const phase=b?.query===q.INTROSPECTION?'INTROSPECTION':Object.entries(q.Q).find(([,query])=>b?.query===query)?.[0]?.toUpperCase()??null;if(!phase||!b.variables||typeof b.variables!=='object'||Array.isArray(b.variables))fail('DO_GRAPHQL_SCOPE');
   let v;try{v=await request(api+'/graphql','POST',c.ro,b,phase==='INTROSPECTION'?8*1024*1024:4*1024*1024);}catch(err){emit({phase:'DO_GRAPHQL_FAILURE',stage:phase,reason:'HTTP_OR_TRANSPORT',mutationAttempts:mutation});throw err;}
   const category=q.classifyGraphQL(v);if(category!=='OK'){emit({phase:'DO_GRAPHQL_FAILURE',stage:phase,reason:category,mutationAttempts:mutation});fail('DO_GRAPHQL_'+phase+'_'+category);}emit({phase:'DO_GRAPHQL_OK',stage:phase,mutationAttempts:mutation});return v;
  };
- const quotaCheck=async()=>{const now=clock(),r=await q.observeQuota({gql,observation:x=>obs(x),quota:n=>quota({account:p.ACCOUNT,token:c.ro,fetcher,now:n}),workerQuota:n=>workerQuota({account:p.ACCOUNT,token:c.ro,fetcher,now:n}),now,unit});unit=r.unit;p.gateBudget(r.q,clock());if(initialQuota&&r.q.day!==initialQuota.day)fail('DAY_CHANGED');initialQuota??=r.q;quotaAt=clock();emit({phase:'QUOTA',...r.q});return r.q;};
+ const legacyId='5d5a776ed15e45bdbff8d7c4ad6d5ca7',legacyName='zenryoku-smash-shared-role-isolated',legacyVersion='77793c95-7f72-4b58-97f9-e40519147b0f',legacyNs=q.DASHBOARD.namespace;
+ let legacyCodeProven=false,legacyPlanAt=0;
+ const proveClosed=async()=>{
+  const rows=await listNs(),oldNs=rows.find(x=>x.id===legacyNs);
+  if(rows.length!==(namespace?2:1)||oldNs?.script!==legacyName||oldNs.class!=='SharedCredentialObjectCandidate'||oldNs.use_sqlite!==true||namespace&&!same(rows.find(x=>x.id===namespace.id),namespace))fail('BASELINE_NAMESPACE');
+  const w=await data('/workers/workers/'+legacyId),summary=require('./shared-role-isolated-reference-audit.cjs').summarize(w);
+  if(!summary.routeClosed||!summary.otherTargetChecks||!summary.onlySelfReferenceCandidate||w.references.durable_objects[0].namespace_id!==legacyNs)fail('BASELINE_CLOSED');
+  const d=await data('/workers/scripts/'+legacyName+'/deployments?page=1&per_page=100'),active=d?.deployments?.[0]?.versions;
+  if(!Array.isArray(active)||active.length!==1||active[0]?.version_id!==legacyVersion||active[0]?.percentage!==100)fail('BASELINE_VERSION');
+  const schedules=await data('/workers/scripts/'+legacyName+'/schedules'),sub=await data('/workers/scripts/'+legacyName+'/subdomain'),domains=await data('/workers/domains?service='+legacyName);
+  if(!Array.isArray(schedules?.schedules)||schedules.schedules.length||sub?.enabled!==false||sub?.previews_enabled!==false||!Array.isArray(domains)||domains.length)fail('BASELINE_SURFACE');
+  // Every current zone route is checked by surface; require freshness of that exact proof.
+  if(!legacyPlanAt||clock()-legacyPlanAt>90000)fail('BASELINE_ROUTE_STALE');
+  if(!legacyCodeProven){
+   const v=await data('/workers/workers/'+legacyId+'/versions/'+legacyVersion+'?include=modules','GET',undefined,8*1024*1024),m=v?.modules?.[0],src=Buffer.from(m?.content_base64??'','base64');
+   if(v?.id!==legacyVersion||v.modules?.length!==1||hash(src)!=='b2149899fe4dfc78dfb1144a412ca9178efa45b926a22e28e1af20d0a3501eed'||/setAlarm|\balarm\s*\(|WorkflowEntrypoint/.test(src.toString('utf8'))||!Array.isArray(v.urls)||v.urls.length||!v.exports||Object.keys(v.exports).some(x=>!['default','SharedCredentialObjectCandidate'].includes(x))||v.exports.SharedCredentialObjectCandidate?.storage!=='sqlite')fail('BASELINE_SOURCE');
+   const b=v.bindings;if(!Array.isArray(b)||b.length!==10||new Set(b.map(x=>x.name)).size!==10||b.some(x=>!['secret_text','plain_text','d1','durable_object_namespace'].includes(x.type)))fail('BASELINE_BINDINGS');
+   const o=b.find(x=>x.name==='SHARED_CREDENTIAL_OBJECT'),win=b.find(x=>x.name==='ISOLATED_HTTPS_WINDOW'),m0=/^(\d{13}):(\d{13})$/.exec(win?.text??'');
+   if(o?.type!=='durable_object_namespace'||o.class_name!=='SharedCredentialObjectCandidate'||o.namespace_id!=null&&o.namespace_id!==legacyNs||!m0||Number(m0[2])-Number(m0[1])!==120000||clock()-Number(m0[2])<900000)fail('BASELINE_WINDOW');
+   legacyCodeProven=true;
+  }
+  return {verified:true,account:p.ACCOUNT,oldNamespace:legacyNs,namespaceIds:rows.map(x=>x.id),at:clock()};
+ };
+ const quotaCheck=async()=>{const now=clock(),r=await q.observeQuota({gql,observation:x=>obs(x),quota:n=>quota({account:p.ACCOUNT,token:c.ro,fetcher,now:n}),workerQuota:n=>workerQuota({account:p.ACCOUNT,token:c.ro,fetcher,now:n}),now,unit,namespaces:await listNs(),proveClosed,emit});unit=r.unit;p.gateBudget(r.q,clock());if(initialQuota&&r.q.day!==initialQuota.day)fail('DAY_CHANGED');initialQuota??=r.q;quotaAt=clock();emit({phase:'QUOTA',...r.q});return r.q;};
  const zoneRead=async x=>{const b=await request(api+x,'GET',c.cf);if(b.success!==true||!Array.isArray(b.result)||b.errors?.length)fail('ZONE');return b;};
  const surface=async(post=false)=>{
   if((await gh('git/ref/heads/main'))?.object?.sha!==c.main)fail('MAIN_MOVED');
   const x=await data(worker);if(post)verifyPostWorker(x,namespace);else old.verifyWorker(x,p.WORKER_ID,true);
   const z=await zoneRead('/zones?account.id='+p.ACCOUNT+'&page=1&per_page=50&type=full,partial,secondary,internal'),i=z.result_info;
   if(i?.page!==1||i.per_page!==50||i.count!==z.result.length||i.total_count!==z.result.length||z.result.some(y=>!id(y.id)||y.account?.id!==p.ACCOUNT))fail('ZONE_INVENTORY');
-  for(const y of z.result){const r=await zoneRead('/zones/'+y.id+'/workers/routes');if(r.result.length>=1000||r.result_info&&r.result_info.total_count!==r.result.length||r.result.some(t=>t.script===p.WORKER))fail('PUBLIC_ROUTE');}
+  for(const y of z.result){const r=await zoneRead('/zones/'+y.id+'/workers/routes');if(r.result.length>=1000||r.result_info&&r.result_info.total_count!==r.result.length||r.result.some(t=>t.script===p.WORKER||t.script===legacyName))fail('PUBLIC_ROUTE');}
   const sub=await data('/workers/scripts/'+p.WORKER+'/subdomain'),domains=await data('/workers/domains?service='+p.WORKER),schedules=await data('/workers/scripts/'+p.WORKER+'/schedules');
   if(sub?.enabled!==false||sub.previews_enabled!==false||!Array.isArray(domains)||domains.length||!Array.isArray(schedules?.schedules)||schedules.schedules.length)fail('PUBLIC_SURFACE');
-  return x;
+  legacyPlanAt=clock();return x;
  };
  const listDb=async()=>exactPage(await cf('/d1/database?page=1&per_page=100')),listNs=async()=>exactPage(await cf('/workers/durable_objects/namespaces?page=1&per_page=100'));
  const verifyGate=()=>g.verifyGate(c,gh,clock());
@@ -119,7 +142,7 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
   const proveBoundary=async a=>{if(!same(a.pins,ready.pins)||clock()+15000>=expires||a.sent>82||a.reads>3||a.logs>88||a.rawBytes>telemetryBytes)fail('BOUNDARY');await prove();return {verified:true,account:p.ACCOUNT,worker:p.WORKER,databaseId:db,version,deployment,revision:p.CANDIDATE,firstUse:true,preservation:true,noProduction:true,exclusive:true,quota:true,sampled:false,observationBudgetPass:true,validUntil:Math.min(expires,quotaAt+90000)};};
   const readSnapshot=async(plan,scope)=>{if(!same(scope,{account:p.ACCOUNT,databaseId:db,revision:p.FIXTURE_REVISION,fixtureId:p.FIXTURE})||!same(plan,runner.snapshotPlan(p.FIXTURE)))fail('SNAPSHOT');const r=await query(plan.map(x=>sql(x.sql,...x.params)));return Object.fromEntries(plan.map((x,i)=>[x.name,r[i]]));};
   const pdf=await e.executeSegment({proxy,ready,gate:secrets.T01_GATE,expires,observe,proveBoundary,readSnapshot,index:0,clock,wait,emit});
-  await quotaCheck();const final={...pdf,database:db,version,deployment,namespace:namespace.id,oldDatabaseUnmodified:true,reads,writes,mutationAttempts:mutation,actualProvider:true,full21CasePassed:false,retryAllowed:false};
+  await surface(true);await quotaCheck();const final={...pdf,database:db,version,deployment,namespace:namespace.id,oldDatabaseUnmodified:true,reads,writes,mutationAttempts:mutation,actualProvider:true,full21CasePassed:false,retryAllowed:false};
   emit({phase:'DO_PDF_FIRST_SEGMENT_COMPLETE',...final});return final;
  }finally{try{if(proxy)await proxy.dispose();}finally{fs.rmSync(dir,{recursive:true,force:true});}}
 }
