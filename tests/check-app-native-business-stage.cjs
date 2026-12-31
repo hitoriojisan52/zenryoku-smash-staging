@@ -260,6 +260,9 @@ require('./check-miniapp-menu-return.cjs');
   ZS_APP_STAGE_WORKER_TOKEN:'w'.repeat(43),ZS_APP_STAGE_D1_TOKEN:'d'.repeat(43),
   ZS_APP_STAGE_LINE_SECRET:'b'.repeat(32),ZS_APP_STAGE_KEY_SEED:'c'.repeat(43),ZS_APP_STAGE_READY:'true'};
  const c=d.readConfig(env);
+ {const meta='m'.repeat(43),analytics='a'.repeat(43),gh='g'.repeat(43);
+ assert.equal(d.readConfig({...env,ZS_APP_STAGE_DO_METADATA_TOKEN:meta,ZS_APP_STAGE_ANALYTICS_TOKEN:analytics,GH_TOKEN:gh}).doMetadataToken,meta);
+ for(const v of [env.ZS_APP_STAGE_WORKER_TOKEN,env.ZS_APP_STAGE_D1_TOKEN,env.ZS_APP_STAGE_LINE_SECRET,env.ZS_APP_STAGE_KEY_SEED,analytics,gh])assert.throws(()=>d.readConfig({...env,ZS_APP_STAGE_DO_METADATA_TOKEN:v,ZS_APP_STAGE_ANALYTICS_TOKEN:analytics,GH_TOKEN:gh}),/SECRETS_NOT_SEPARATE/);}
  assert.throws(()=>d.readConfig({...env,ZS_APP_STAGE_ORIGIN:'https://old.example.workers.dev'}),/ORIGIN_MISMATCH/);
  assert.throws(()=>d.readConfig({...env,ZS_APP_STAGE_LINE_CHANNEL_ID:'2012602642'}),/EXISTING_LINE_CHANNEL_FORBIDDEN/);
  assert.throws(()=>d.manual({},'deploy'),/MANUAL_MAIN_ONLY/);

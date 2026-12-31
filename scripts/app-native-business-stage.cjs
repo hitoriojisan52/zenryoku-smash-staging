@@ -143,9 +143,9 @@ function readConfig(env){
  const d1Token=need(env,'ZS_APP_STAGE_D1_TOKEN',/^[^\s]{20,500}$/);
  const lineSecret=need(env,'ZS_APP_STAGE_LINE_SECRET',/^[a-f0-9]{32}$/i);
  const seed=need(env,'ZS_APP_STAGE_KEY_SEED',/^[A-Za-z0-9_-]{43,128}$/);
- if(workerToken===d1Token||seed===workerToken||seed===d1Token)stop('SECRETS_NOT_SEPARATE');
+ if(workerToken===d1Token||seed===workerToken||seed===d1Token||env.ZS_APP_STAGE_DO_METADATA_TOKEN&&[workerToken,d1Token,lineSecret,seed,env.ZS_APP_STAGE_ANALYTICS_TOKEN,env.GH_TOKEN].includes(env.ZS_APP_STAGE_DO_METADATA_TOKEN))stop('SECRETS_NOT_SEPARATE');
  if(env.ZS_APP_STAGE_READY!=='true')stop('USER_NEW_RESOURCES_NOT_ATTESTED');
- return {account,id,origin,channel,workerToken,d1Token,lineSecret,seed,messaging:messaging.config(env,channel,lineSecret)};
+ return {account,id,origin,channel,workerToken,d1Token,lineSecret,seed,doMetadataToken:env.ZS_APP_STAGE_DO_METADATA_TOKEN,messaging:messaging.config(env,channel,lineSecret)};
 }
 function manual(env,mode){
  if(env.GITHUB_REPOSITORY!=='hitoriojisan52/zenryoku-smash-staging'||

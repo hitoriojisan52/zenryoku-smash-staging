@@ -17,8 +17,9 @@ function namespaceState(surface,list){
 }
 async function listNamespaces(c,fetcher=fetch){
  if(c.origin!==ORIGIN||c.account!==ACCOUNT||typeof c.workerToken!=='string'||!c.workerToken)fail('TARGET');
+ if(typeof c.doMetadataToken!=='string'||!/^\S{20,500}$/.test(c.doMetadataToken)||[c.workerToken,c.d1Token,c.lineSecret,c.seed,c.analyticsToken].includes(c.doMetadataToken))fail('NAMESPACE_CREDENTIAL');
  let r,v;
- try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/durable_objects/namespaces?page=1&per_page=100',{method:'GET',headers:{authorization:'Bearer '+c.workerToken,accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(15000)});}catch{fail('NAMESPACE_TRANSPORT');}
+ try{r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+c.account+'/workers/durable_objects/namespaces?page=1&per_page=100',{method:'GET',headers:{authorization:'Bearer '+c.doMetadataToken,accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(15000)});}catch{fail('NAMESPACE_TRANSPORT');}
  if(r.status===401||r.status===403)fail('NAMESPACE_ACCESS');
  if(!r.ok||r.redirected!==false)fail('NAMESPACE_HTTP');
  try{v=await r.json();}catch{fail('NAMESPACE_RESPONSE');}
