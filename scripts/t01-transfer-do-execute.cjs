@@ -51,10 +51,11 @@ async function verifyReadiness({proxy,pins,gate,expires,observe,check,clock=Date
  emit({phase:'DO_READINESS_PROVEN',objectId,version:pins.version,retryAllowed:false});
  return {pins:fixed,known,observed,metrics,proof:result.proof[0]};
 }
-async function executeSegment({proxy,ready,gate,expires,observe,proveBoundary,readSnapshot,index,priorSnapshotSha256=null,completed=[],clock=Date.now,wait=waitDefault,emit=()=>{}}){
+async function executeSegment({proxy,ready,gate,expires,observe,proveBoundary,readSnapshot,index,priorSnapshotSha256=null,completed=[],resumeFinalRead=false,clock=Date.now,wait=waitDefault,emit=()=>{}}){
  const pins=ready?.pins;
  if(!Number.isSafeInteger(index)||index<0||index>=order.length||!same(completed,order.slice(0,index))||(index===0?priorSnapshotSha256!==null:!hex(priorSnapshotSha256,64))||!pins||pins.worker!==WORKER||pins.origin!==ORIGIN||pins.revision!==CANDIDATE||!hex(pins.objectId,64)||!hex(gate,64)||!(ready.known instanceof Map)||!(ready.observed instanceof Map)||!ready.metrics||typeof proveBoundary!=='function'||typeof readSnapshot!=='function')fail('SEGMENT_SCOPE');
- const count=counts[index],scope={fixtureId:FIXTURE,fixtureRevision:FIXTURE_REVISION,year:2027,isolated:true,noOutboundLine:true},runner=index===0?original:require('./t01-transfer-do-segment-runner.cjs'),known=ready.known,observed=ready.observed,metrics=ready.metrics,traces=new Map(),proofs=[];
+ if(resumeFinalRead&&index!==4)fail('RESUME_SCOPE');
+ const count=resumeFinalRead?28:counts[index],scope={fixtureId:FIXTURE,fixtureRevision:FIXTURE_REVISION,year:2027,isolated:true,noOutboundLine:true},runner=index===0?original:require('./t01-transfer-do-segment-runner.cjs'),known=ready.known,observed=ready.observed,metrics=ready.metrics,traces=new Map(),proofs=[];
  let validUntil=0,sent=0,reads=0,lastGroup=0,lastSnapshot=null,closed=false;
  const boundary=async state=>{
   if(closed||clock()+15000>=expires||state.calls!==sent||state.plannedCalls!==count||state.fixtureId!==FIXTURE||!same(state.pins,pins))fail('BOUNDARY_SCOPE');
@@ -90,7 +91,7 @@ async function executeSegment({proxy,ready,gate,expires,observe,proveBoundary,re
   const r=await readSnapshot(p,s);const {racePart,...r0}=r;lastSnapshot=runner.checkedSnapshot(r0,FIXTURE,FIXTURE_REVISION);return r;
  };
  try{
-  const r=await runner.runTransfer({scope,pins,request,measureGroup,readFixed,checkBoundary:boundary,clock,mode:index===0?'pdf-smoke':'segment',...(index?{segmentId:order[index],priorSnapshotSha256,completedSegments:completed}:{})});
+  const r=await runner.runTransfer({scope,pins,request,measureGroup,readFixed,checkBoundary:boundary,clock,mode:index===0?'pdf-smoke':'segment',...(index?{segmentId:order[index],priorSnapshotSha256,completedSegments:completed,resumeFinalRead}:{})});
   if(r.calls!==count||sent!==count||proofs.length!==count||r.groups!==lastGroup||r.snapshots!==reads||!lastSnapshot||r.maxCpuMs>=8||index===0&&r.pdfSmokePassed!==true||index>0&&r.segmentPassed!==true||index===4&&r.raceSingleCommit!==true)fail('RESULT');
   const witness=hash(lastSnapshot);if(index&&witness!==r.businessWitnessSha256)fail('WITNESS');
   return {segment:order[index],requests:sent,groups:lastGroup,snapshots:reads,businessWitnessSha256:witness,maxWorkerCpuMs:Math.max(...proofs.map(x=>x.workerCpuMs)),maxDoCpuMs:Math.max(...proofs.map(x=>x.doCpuMs)),maxEndToEndMs:Math.max(...proofs.map(x=>x.endToEndMs)),pairedTelemetryPassed:true,requiresVerifiedProvider:true,full21CasePassed:false,retryAllowed:false,telemetryQueries:metrics.queries,telemetryBytes:metrics.bytes};

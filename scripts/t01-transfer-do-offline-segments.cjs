@@ -15,12 +15,12 @@ const pins={origin:ORIGIN,worker:NAME,database:'11111111-1111-1111-1111-11111111
  const noTrace=await readiness({'x-zs-t01-trace':'wrong'});assert.equal(noTrace.status,403);
  let db=await mf.getD1Database('T01_DB','t01-do-local');const q=fixture.batch;for(let i=0;i<q.length;i+=25)await db.batch(q.slice(i,i+25).map(x=>db.prepare(x.sql).bind(...x.params)));
 const execute=require('./t01-transfer-do-execute.cjs'),plan=require('./t01-transfer-do-plan.cjs');
- const pp={...pins,revision:plan.CANDIDATE};let pending=[],objectId=null,n=0;
+ const pp={...pins,revision:plan.CANDIDATE};let pending=[],objectId=null,n=0,inject=false,segmentCalls=0;
  const proxy={env:{T01_TARGET:{fetch:async(url,opts)=>{
   const res=await mf.dispatchFetch(url,opts),headers=new Headers(opts.headers),trace=headers.get('x-zs-t01-trace');
-  if(new URL(url).pathname.endsWith('/t01-compute/readiness'))objectId=res.headers.get('x-zs-t01-compute-id');
+  if(new URL(url).pathname.endsWith('/t01-compute/readiness'))objectId=res.headers.get('x-zs-t01-compute-id');else segmentCalls++;
   if(!objectId)throw Error('object not available');
-  for(const model of ['stateless','durableObject'])pending.push({dataset:'cloudflare-workers',$metadata:{id:String(++n),service:NAME,type:'cf-worker-event'},$workers:{scriptName:NAME,scriptVersion:{id:pp.version},eventType:'fetch',executionModel:model,...(model==='durableObject'?{entrypoint:'T01TransferCompute',durableObjectId:objectId}:{}),outcome:'ok',cpuTimeMs:model==='stateless'?2:25,wallTimeMs:50,event:{request:{url,method:opts.method,headers:{'x-zs-t01-trace':trace}},response:{status:res.status}}}});
+  for(const model of ['stateless','durableObject'])pending.push({dataset:'cloudflare-workers',$metadata:{id:String(++n),service:NAME,type:'cf-worker-event'},$workers:{scriptName:NAME,scriptVersion:{id:pp.version},eventType:'fetch',executionModel:model,...(model==='durableObject'?{entrypoint:'T01TransferCompute',durableObjectId:objectId}:{}),outcome:inject&&segmentCalls===59&&model==='stateless'?'canceled':'ok',cpuTimeMs:model==='stateless'?2:25,wallTimeMs:50,event:{request:{url,method:opts.method,headers:{'x-zs-t01-trace':trace}},response:{status:res.status}}}});
   return res;
  }}}};
  const observe=async()=>{const events=pending;pending=[];return {bytes:Buffer.byteLength(JSON.stringify(events))||1,result:{run:{accountId:plan.ACCOUNT,dry:true,status:'COMPLETED'},statistics:{abr_level:1},events:{count:events.length,events}}};};
@@ -30,12 +30,18 @@ const execute=require('./t01-transfer-do-execute.cjs'),plan=require('./t01-trans
  let prev=null,completed=[],total=0;
  for(let index=0;index<5;index++){
  if(index){const rand=require('node:crypto').randomBytes;sec=Object.fromEntries(['T01_GATE','T01_AUTH','T01_AUDIT'].map(k=>[k,rand(32).toString('hex')]));expiry=String(Date.now()+890000);await mf.setOptions(options());db=await mf.getD1Database('T01_DB','t01-do-local');}
- const ready=await createReady();
- const result=await execute.executeSegment({proxy,ready,gate:sec.T01_GATE,expires:Number(expiry),observe,proveBoundary,readSnapshot,index,priorSnapshotSha256:prev,completed});
- assert.equal(result.requests,execute.counts[index]);assert.equal(result.pairedTelemetryPassed,true);assert.equal(result.full21CasePassed,false);
+ let ready=await createReady();segmentCalls=0;
+ if(index===4){
+  inject=true;await assert.rejects(()=>execute.executeSegment({proxy,ready,gate:sec.T01_GATE,expires:Number(expiry),observe,proveBoundary,readSnapshot,index,priorSnapshotSha256:prev,completed}),/ADAPTER_OR_WITNESS_NO_RETRY/);assert.equal(segmentCalls,61);
+  const resume=require('./t01-transfer-do-resume.cjs'),snapshot=await readSnapshot(require('./t01-transfer-do-segment-runner.cjs').snapshotPlan(id)),archive=(await db.prepare(resume.archivePlan.sql).bind(...resume.archivePlan.params).all()).results;
+  const resumed=resume.proveResume(snapshot,prev,archive,{productionTimes:false});assert.throws(()=>resume.proveResume(snapshot,'0'.repeat(64),archive,{productionTimes:false}),/PREIMAGE/);const corrupt=structuredClone(archive);corrupt[0].data='AAAA';assert.throws(()=>resume.proveResume(snapshot,prev,corrupt,{productionTimes:false}),/ARCHIVE/);
+  prev=resumed;inject=false;pending=[];const rand=require('node:crypto').randomBytes;sec=Object.fromEntries(['T01_GATE','T01_AUTH','T01_AUDIT'].map(k=>[k,rand(32).toString('hex')]));expiry=String(Date.now()+890000);await mf.setOptions(options());db=await mf.getD1Database('T01_DB','t01-do-local');ready=await createReady();segmentCalls=0;total+=47;
+ }
+ const result=await execute.executeSegment({proxy,ready,gate:sec.T01_GATE,expires:Number(expiry),observe,proveBoundary,readSnapshot,index,priorSnapshotSha256:prev,completed,resumeFinalRead:index===4});
+ assert.equal(result.requests,index===4?28:execute.counts[index]);assert.equal(result.pairedTelemetryPassed,true);assert.equal(result.full21CasePassed,false);
  prev=result.businessWitnessSha256;const witnessRows=await db.batch(provider.retainedWitnessPlan().map(x=>db.prepare(x.sql).bind(...x.params)));assert.equal(provider.verifyWitness(witnessRows.map(x=>x.results),prev),true);assert.throws(()=>provider.verifyWitness(witnessRows.map(x=>x.results),'0'.repeat(64)),/WITNESS/);completed.push(execute.order[index]);total+=result.requests;console.log(JSON.stringify({localOnly:true,mockTelemetry:true,segment:result.segment,requests:result.requests,snapshots:result.snapshots,groups:result.groups,actualProvider:false}));
  }
- assert.equal(total,426);assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
- console.log('PASS local exact adapters five segments 426 requests');
+ assert.equal(total,429);assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
+ console.log('PASS local exact adapters four completed segments plus 47 paired prior XLSX requests and 28 resumed requests (429 verified including three fresh auth requests)');
  }finally{await mf.dispose();fs.rmSync(tmp,{recursive:true,force:true});}
 })().catch(e=>{console.error('STOP',e.message,e.partial&&{calls:e.partial.calls,observed:e.partial.observed,last:e.partial.evidence?.at(-1)?.name});process.exitCode=1;});
