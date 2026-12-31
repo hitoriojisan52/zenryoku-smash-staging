@@ -6,7 +6,9 @@ const p=require('./t01-transfer-do-plan.cjs'),g=require('./t01-transfer-do-gate.
 const fail=x=>{throw Error('T01_DO_PROVIDER_'+x+'_NO_RETRY')},hash=x=>crypto.createHash('sha256').update(x).digest('hex'),stable=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v),same=(a,b)=>stable(a)===stable(b);
 const BUNDLE='d2cfe74e329e58245968e253014acfdbce62b6a681600dab9f660ec8663b779e',CATALOG='37128732279901e7d88c4511ba39b4c8209a2659ed9065d90ca0318a92cc6b3c';
 const priorDeployment='899a5854-ced1-4245-ab24-015892df6557';
-const RETAINED=Object.freeze({db:'3f76a246-6370-4ef7-a957-3daea46b7a89',version:'aaac09ef-8df0-4ed8-9b5f-5afecdc9c1ad',object:'89fac63056702632600382215dc5dc544d59c7e0621a0f5b7efe21c0e9af0f51',start:Date.parse('2026-12-31T04:29:38Z'),end:Date.parse('2026-12-31T04:44:30Z')});
+const V3=Object.freeze({db:'3f76a246-6370-4ef7-a957-3daea46b7a89',version:'aaac09ef-8df0-4ed8-9b5f-5afecdc9c1ad',object:'89fac63056702632600382215dc5dc544d59c7e0621a0f5b7efe21c0e9af0f51',start:Date.parse('2026-12-31T04:29:38Z'),end:Date.parse('2026-12-31T04:44:30Z')});
+const RETAINED=Object.freeze({...V3,version:'aad67c91-5f78-4e1c-9afe-35a66067789f',namespace:'62963dba536842eb9b2e5f418ee56338',v3Deployment:'b14ffa18-c078-420d-a655-ff03df6794ca',start:Date.parse('2026-12-31T04:47:04Z'),end:Date.parse('2026-12-31T05:02:00Z')});
+const PROPAGATION_WAIT_MS=90000;
 function boundaryReceipt({database,version,deployment,validUntil}){
  return {verified:true,account:p.ACCOUNT,worker:p.WORKER,databaseId:database,version,deployment,revision:p.CANDIDATE,workersDev:false,previewUrls:false,routes:0,crons:0,outboundBindings:0,firstUse:true,preservation:true,noProduction:true,exclusive:true,quota:true,sampled:false,observationBudgetPass:true,validUntil};
 }
@@ -34,7 +36,7 @@ function exactPage(b){
 function verifyVersionInventoryPlus(response,prior,version){
  const items=response?.result,old=prior?.result,i=response?.result_info;
  // Existing version inventory helper uses the documented complete page, returns IDs only.
- if(!Array.isArray(items)||!Array.isArray(old)||items.length!==old.length+1||![12,13].includes(old.length)||i!=null&&(i.page!==undefined&&i.page!==1||i.per_page!==undefined&&i.per_page!==100||i.count!==undefined&&i.count!==items.length||i.total_count!==undefined&&i.total_count!==items.length||i.total_pages!==undefined&&i.total_pages!==1)||items.some(x=>!uuid(x?.id))||new Set(items.map(x=>x.id)).size!==items.length||!items.some(x=>x.id===version)||old.some(x=>!items.some(y=>y.id===x.id)))fail('VERSION_INVENTORY_PLUS');
+ if(!Array.isArray(items)||!Array.isArray(old)||items.length!==old.length+1||![12,13,14].includes(old.length)||i!=null&&(i.page!==undefined&&i.page!==1||i.per_page!==undefined&&i.per_page!==100||i.count!==undefined&&i.count!==items.length||i.total_count!==undefined&&i.total_count!==items.length||i.total_pages!==undefined&&i.total_pages!==1)||items.some(x=>!uuid(x?.id))||new Set(items.map(x=>x.id)).size!==items.length||!items.some(x=>x.id===version)||old.some(x=>!items.some(y=>y.id===x.id)))fail('VERSION_INVENTORY_PLUS');
  return true;
 }
 function verifyStorage(dbs){
@@ -108,22 +110,25 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
  if(clock()<RETAINED.end)fail('RETAINED_WINDOW_ACTIVE');
  db=RETAINED.db;priorNamespaces=await listNs();
  const owned=priorNamespaces.filter(x=>x.script===p.WORKER||x.class===p.CLASS);
- if(owned.length!==1||owned[0].script!==p.WORKER||owned[0].class!==p.CLASS||owned[0].use_sqlite!==true||!id(owned[0].id))fail('RETAINED_NAMESPACE');
+ if(owned.length!==1||owned[0].script!==p.WORKER||owned[0].class!==p.CLASS||owned[0].use_sqlite!==true||owned[0].id!==RETAINED.namespace)fail('RETAINED_NAMESPACE');
  namespace=owned[0];
  const w=await surface(true),databases=await listDb();priorHistory=await cf(deploy);
  if(w.migration_tag!=null&&w.migration_tag!==p.TAG||databases.filter(x=>x.name===p.DB_NAME&&x.uuid===db).length!==1||databases.filter(x=>x.name===p.DB_NAME).length!==1||databases.filter(x=>x.uuid===p.OLD_DB).length!==1)fail('RETAINED_RESOURCE');
- const oldHistory={...priorHistory,result:{...priorHistory.result,deployments:priorHistory.result.deployments.slice(1)}};
- if(oldHistory.result_info)oldHistory.result_info={...oldHistory.result_info,...Object.fromEntries(['count','total_count'].filter(k=>oldHistory.result_info[k]!==undefined).map(k=>[k,12]))};
- if(history.verifyHistory(oldHistory,priorDeployment,p.OLD_VERSION)!==p.OLD_DEPLOYMENT)fail('PRIOR_HISTORY');
- const retainedDeployment=historyPlus(priorHistory,oldHistory,RETAINED.version);
- const priorInventory=await cf(versions+'?page=1&per_page=100'),oldInventory={...priorInventory,result:priorInventory.result.filter(x=>x.id!==RETAINED.version)};
- if(oldInventory.result_info)oldInventory.result_info={...oldInventory.result_info,...Object.fromEntries(['count','total_count'].filter(k=>oldInventory.result_info[k]!==undefined).map(k=>[k,12]))};
- history.verifyInventory(oldInventory,p.OLD_VERSION);verifyVersionInventoryPlus(priorInventory,oldInventory,RETAINED.version);
+ const historySlice=(count)=>{const h={...priorHistory,result:{...priorHistory.result,deployments:priorHistory.result.deployments.slice(count)}};if(h.result_info)h.result_info={...h.result_info,...Object.fromEntries(['count','total_count'].filter(k=>h.result_info[k]!==undefined).map(k=>[k,14-count]))};return h;};
+ const oldHistory=historySlice(2),v3History=historySlice(1);
+ if(history.verifyHistory(oldHistory,priorDeployment,p.OLD_VERSION)!==p.OLD_DEPLOYMENT||historyPlus(v3History,oldHistory,V3.version)!==RETAINED.v3Deployment)fail('PRIOR_HISTORY');
+ const retainedDeployment=historyPlus(priorHistory,v3History,RETAINED.version);
+ const priorInventory=await cf(versions+'?page=1&per_page=100');
+ const inventoryWithout=(ids,count)=>{const i={...priorInventory,result:priorInventory.result.filter(x=>!ids.includes(x.id))};if(i.result_info)i.result_info={...i.result_info,...Object.fromEntries(['count','total_count'].filter(k=>i.result_info[k]!==undefined).map(k=>[k,count]))};return i;};
+ const oldInventory=inventoryWithout([V3.version,RETAINED.version],12),v3Inventory=inventoryWithout([RETAINED.version],13);
+ history.verifyInventory(oldInventory,p.OLD_VERSION);verifyVersionInventoryPlus(v3Inventory,oldInventory,V3.version);verifyVersionInventoryPlus(priorInventory,v3Inventory,RETAINED.version);
  const oldVersion=await data(versions+'/'+p.OLD_VERSION+'?include=modules','GET',undefined,8*1024*1024);
  if(hash(Buffer.from(oldVersion.modules?.[0]?.content_base64??'','base64'))!=='276c77045811f684a0360423a7d4bf41b602efe8a43be9ca08a81043379a9022')fail('PRIOR_SOURCE');
- const retained=await data(versions+'/'+RETAINED.version+'?include=modules','GET',undefined,8*1024*1024),expiry=Number(retained?.bindings?.find(x=>x.name==='T01_EXPIRES')?.text);
- if(!Number.isSafeInteger(expiry)||expiry<RETAINED.start+800000||expiry>RETAINED.end||expiry>=clock())fail('RETAINED_EXPIRY');
- verifyNewVersion(retained,RETAINED.version,p.createVersionBody({databaseId:db,source,sourceDigest:BUNDLE,secrets:{T01_GATE:'a'.repeat(64),T01_AUTH:'b'.repeat(64),T01_AUDIT:'c'.repeat(64)},expires:expiry,now:expiry-890000,firstMigration:false}),source,namespace);
+ for(const pin of [V3,RETAINED]){
+  const retained=await data(versions+'/'+pin.version+'?include=modules','GET',undefined,8*1024*1024),expiry=Number(retained?.bindings?.find(x=>x.name==='T01_EXPIRES')?.text);
+  if(!Number.isSafeInteger(expiry)||expiry<pin.start+800000||expiry>pin.end||expiry>=clock())fail('RETAINED_EXPIRY');
+  verifyNewVersion(retained,pin.version,p.createVersionBody({databaseId:db,source,sourceDigest:BUNDLE,secrets:{T01_GATE:'a'.repeat(64),T01_AUTH:'b'.repeat(64),T01_AUDIT:'c'.repeat(64)},expires:expiry,now:expiry-890000,firstMigration:false}),source,namespace);
+ }
  const sizes=[];
  for(const d of databases){if(!uuid(d.uuid))fail('DB_INVENTORY');const metadata=Number.isSafeInteger(d.file_size)?d:await data('/d1/database/'+d.uuid);if(metadata.uuid!==d.uuid||metadata.name!==d.name)fail('DB_METADATA');sizes.push({file_size:metadata.file_size});}verifyStorage(sizes);
  await quotaCheck();
@@ -149,6 +154,13 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
  const deployment=historyPlus(await cf(deploy),priorHistory,version),pins={origin:'https://t01-capacity-isolated.invalid',worker:p.WORKER,revision:p.CANDIDATE,database:db,version,deployment};
  const prove=async()=>{await surface(true);if(historyPlus(await cf(deploy),priorHistory,version)!==deployment||!same((await listNs()).find(x=>x.id===namespace.id),namespace))fail('SURFACE_MOVED');const v=await data(dbUrl);if(v.uuid!==db||v.name!==p.DB_NAME)fail('DB_MOVED');await quotaCheck();return true;};
  const observe=async(b,{remainingBytes})=>{if(!same(b,old.telemetryQuery(b?.timeframe?.from,b?.timeframe?.to))||b.timeframe.to>clock()+1000||b.timeframe.from<expires-900000||clock()+5000>=expires)fail('LOG_SCOPE');return obs('/workers/observability/telemetry/query','POST',b,Math.min(remainingBytes,8*1024*1024));};
+ // Cloudflare version override is ignored until the destination deployment converges.
+ // V4 actual trace proved the prior expired version served a known 403 (no DO call).
+ // A fixed wait reduces propagation race; only exact paired actual telemetry proves readiness.
+ const ackAt=clock();emit({phase:'DEPLOYMENT_PROPAGATION_WAIT',milliseconds:PROPAGATION_WAIT_MS,version});
+ await wait(PROPAGATION_WAIT_MS);
+ if(clock()<ackAt+PROPAGATION_WAIT_MS||clock()+15000>=expires)fail('PROPAGATION_WINDOW');
+ await verifyGate();await prove();
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'t01-do-private-'));let proxy;
  try{
   const configPath=path.join(dir,'wrangler.json');fs.writeFileSync(configPath,JSON.stringify(cfg.privateProxyConfig()),{flag:'wx',mode:0o600});
@@ -163,4 +175,4 @@ async function run({c,source,fixture,cfg,fetcher=fetch,quota,workerQuota,proxyFa
   emit({phase:'DO_PDF_FIRST_SEGMENT_COMPLETE',...final});return final;
  }finally{try{if(proxy)await proxy.dispose();}finally{fs.rmSync(dir,{recursive:true,force:true});}}
 }
-module.exports={BUNDLE,CATALOG,RETAINED,boundaryReceipt,verifyEmptyFixture,exactPage,historyPlus,verifyVersionInventoryPlus,verifyStorage,verifyNewVersion,verifyPostWorker,run};
+module.exports={BUNDLE,CATALOG,RETAINED,PROPAGATION_WAIT_MS,boundaryReceipt,verifyEmptyFixture,exactPage,historyPlus,verifyVersionInventoryPlus,verifyStorage,verifyNewVersion,verifyPostWorker,run};
