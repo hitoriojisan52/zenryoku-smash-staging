@@ -4,8 +4,8 @@
 // zero from an empty analytics series.
 const {ACCOUNT,gateBudget}=require('./t01-transfer-do-plan.cjs');
 // Exact account dashboard observation, source in docs/Q29-T01-DO-VERIFICATION.md. Live provider quotas are still mandatory.
-const FREE_OBSERVATION=Object.freeze({account:ACCOUNT,at:Date.parse('2026-12-31T04:21:00Z'),plan:'Free',monthlyUsd:0,source:'Cloudflare dashboard Workers plans Current plan'});
-const DASHBOARD=Object.freeze({account:ACCOUNT,at:FREE_OBSERVATION.at,day:'2026-12-31',namespace:'3ab2d86f13974e01b6805dda4d310385',requests:0,duration:0,sqlRowsRead:0,sqlRowsWritten:0,sqlStorageUpperBytes:32768,storageDisplay:'24.58 kB',kvStorage:0});
+const FREE_OBSERVATION=Object.freeze({account:ACCOUNT,at:Date.parse('2026-12-31T05:20:00Z'),plan:'Free',monthlyUsd:0,source:'Cloudflare dashboard Workers plans Current plan'});
+const DASHBOARD=Object.freeze({account:ACCOUNT,at:FREE_OBSERVATION.at,day:'2026-12-31',namespace:'3ab2d86f13974e01b6805dda4d310385',requests:84,duration:6,sqlRowsRead:0,sqlRowsWritten:0,sqlStorageUpperBytes:32768,storageDisplay:'24.58 kB',kvStorage:0});
 function verifyFreePlan(observation,now){
  if(observation?.account!==ACCOUNT||observation.plan!=='Free'||observation.monthlyUsd!==0||observation.source!==FREE_OBSERVATION.source||!Number.isSafeInteger(observation.at)||now<observation.at||now-observation.at>3600000||new Date(observation.at).toISOString().slice(0,10)!==new Date(now).toISOString().slice(0,10))fail('PLAN_EVIDENCE');
  return true;
@@ -55,7 +55,7 @@ function classifyGraphQL(v){
  if(/limit|rate|quota|too many/.test(joined))return 'LIMIT';
  return 'OTHER';
 }
-function parseUsage(b,unit,namespaces,closed,now){
+function parseUsage(b,unit,namespaces,closed,now,dashboard=DASHBOARD){
  if(unit!=='GB_SECONDS')fail('DURATION_UNIT');
  const {parseMetric,parseStorage}=require('./shared-role-isolated-runtime-audit.cjs');
  const i=parseMetric(b.invocations,DATASETS[0],['requests']),p=parseMetric(b.periodic,DATASETS[1],['duration','rowsRead','rowsWritten','inboundWebsocketMsgCount']),s=parseStorage(b.storage);
@@ -70,9 +70,9 @@ function parseUsage(b,unit,namespaces,closed,now){
  // No empty series is treated as zero. A distinct, positively observed current dashboard baseline plus
  // verified complete closed legacy namespace and bounded new one-object private test is a conservative upper bound.
  if(!['NO_DATA','MEASURED_ESTIMATE'].includes(i.state)||!['NO_DATA','MEASURED_ESTIMATE'].includes(p.state)||!['NO_DATA','OBSERVED_NAMESPACE_MAXIMA'].includes(s.state))return {states,q:null};
- if(!closed||closed.verified!==true||closed.account!==ACCOUNT||closed.oldNamespace!==DASHBOARD.namespace||closed.namespaceIds?.length!==namespaces.length||JSON.stringify([...closed.namespaceIds].sort())!==JSON.stringify(namespaces.map(n=>n.id).sort())||namespaces.length<1||namespaces.length>2||!Number.isSafeInteger(closed.at)||!Number.isSafeInteger(now)||closed.at>now||now-closed.at>90000||now<DASHBOARD.at||now-DASHBOARD.at>3600000||new Date(now).toISOString().slice(0,10)!==DASHBOARD.day)return {states,q:null};
+ if(!closed||closed.verified!==true||closed.account!==ACCOUNT||closed.oldNamespace!==dashboard.namespace||closed.namespaceIds?.length!==namespaces.length||JSON.stringify([...closed.namespaceIds].sort())!==JSON.stringify(namespaces.map(n=>n.id).sort())||namespaces.length<1||namespaces.length>2||!Number.isSafeInteger(closed.at)||!Number.isSafeInteger(now)||closed.at>now||now-closed.at>90000||now<dashboard.at||now-dashboard.at>3600000||new Date(now).toISOString().slice(0,10)!==dashboard.day)return {states,q:null};
  // Reject evidence of unexpected concurrent use, rather than hiding it beneath the fixed test envelope.
- const bound={doRequests:500,doGbSeconds:1000,doRowsRead:1000,doRowsWritten:1000,doStorageBytes:DASHBOARD.sqlStorageUpperBytes+1024*1024};
+ const bound={doRequests:500,doGbSeconds:1000,doRowsRead:1000,doRowsWritten:1000,doStorageBytes:dashboard.sqlStorageUpperBytes+1024*1024};
  if(Object.keys(bound).some(k=>measured[k]>bound[k]))fail('UNEXPECTED_USAGE');
  return {states,mode:'DASHBOARD_BASELINE_BOUNDED',q:bound};
 }
@@ -80,15 +80,16 @@ function parseLogQuota(limit,usage,day){
  if(limit?.plan!=='free'||limit.status!=='normal'||limit.sample_rate!==1||!['events','bytes'].includes(limit.limit?.unit)||!integer(limit.limit?.daily)||!Array.isArray(usage?.breakdown)||!integer(usage.events)||usage.breakdown.some(x=>Date.parse(x.bin)!==Date.parse(day+'T00:00:00.000Z')||!integer(x.count)||!integer(x.eventSize))||usage.breakdown.reduce((n,x)=>n+x.count,0)!==usage.events)fail('LOG_QUOTA');
  return {logUnit:limit.limit.unit,logLimit:limit.limit.unit==='bytes'?limit.limit.daily:Math.min(limit.limit.daily,200000),logUsage:limit.limit.unit==='bytes'?usage.breakdown.reduce((n,x)=>n+x.eventSize,0):usage.events};
 }
-async function observeQuota({gql,observation,quota,workerQuota,now,unit,namespaces,proveClosed,emit=()=>{}}){
- verifyFreePlan(FREE_OBSERVATION,now);
+async function observeQuota({gql,observation,quota,workerQuota,now,unit,namespaces,proveClosed,freeObservation=FREE_OBSERVATION,dashboard=DASHBOARD,emit=()=>{}}){
+ verifyFreePlan(freeObservation,now);
+ if(dashboard.account!==ACCOUNT||dashboard.namespace!==DASHBOARD.namespace||dashboard.at!==freeObservation.at||dashboard.day!==new Date(now).toISOString().slice(0,10)||!integer(dashboard.requests)||dashboard.requests<84||dashboard.requests>500||!integer(dashboard.duration)||dashboard.duration<6||dashboard.duration>1000||dashboard.sqlRowsRead!==0||dashboard.sqlRowsWritten!==0||dashboard.sqlStorageUpperBytes!==32768||dashboard.kvStorage!==0)fail('DASHBOARD_EVIDENCE');
  const end=new Date(now).toISOString(),day=end.slice(0,10),start=day+'T00:00:00.000Z';
  const d=await quota(now),w=await workerQuota(now),u=unit??verifyMetricSchema(await gql({query:INTROSPECTION,variables:{}}),emit);
  if(d?.withinReserve!==true||d.day!==day||w?.state!=='MEASURED_ESTIMATE'||w.periodStart?.slice(0,10)!==day)fail('EXISTING_RESERVE');
  const b={};
  for(const [k,query] of Object.entries(Q))b[k]=await gql({query,variables:{accountTag:ACCOUNT,start,end}});
  let usage=parseUsage(b,u,namespaces);emit({phase:'DO_QUOTA_STATES',...usage.states});
- if(!usage.q&&['NO_DATA','MEASURED_ESTIMATE'].includes(usage.states.invocations)&&['NO_DATA','MEASURED_ESTIMATE'].includes(usage.states.periodic)&&['NO_DATA','OBSERVED_NAMESPACE_MAXIMA'].includes(usage.states.storage)&&typeof proveClosed==='function'){const proof=await proveClosed();usage=parseUsage(b,u,namespaces,proof,Math.max(now,proof?.at??now));}
+ if(!usage.q&&['NO_DATA','MEASURED_ESTIMATE'].includes(usage.states.invocations)&&['NO_DATA','MEASURED_ESTIMATE'].includes(usage.states.periodic)&&['NO_DATA','OBSERVED_NAMESPACE_MAXIMA'].includes(usage.states.storage)&&typeof proveClosed==='function'){const proof=await proveClosed();usage=parseUsage(b,u,namespaces,proof,Math.max(now,proof?.at??now),dashboard);}
  if(!usage.q)fail('NO_COMPLETE_ESTIMATE');
  emit({phase:'DO_QUOTA_MODE',mode:usage.mode,billingExact:false,actualLiveMetricsComplete:usage.mode==='MEASURED_ESTIMATE'});
  const log=parseLogQuota(await observation('/observability/usage/limit'),await observation('/workers/observability/usage?from='+String(Date.parse(start))+'&to='+String(now)),day);

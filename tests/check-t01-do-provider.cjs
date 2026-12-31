@@ -1,6 +1,6 @@
 'use strict';
 const a=require('node:assert/strict'),p=require('../scripts/t01-transfer-do-plan.cjs'),q=require('../scripts/t01-transfer-do-quota.cjs'),g=require('../scripts/t01-transfer-do-gate.cjs'),provider=require('../scripts/t01-transfer-do-provider.cjs'),relay=require('../scripts/t01-transfer-seventh-smoke/t01-transfer-local-relay.cjs');
-const now=Date.parse('2026-12-31T04:25:00Z'),day='2026-12-31',main='a'.repeat(40),version='22222222-2222-2222-2222-222222222222',db='11111111-1111-1111-1111-111111111111',ns={id:'b'.repeat(32),class:p.CLASS,script:p.WORKER,use_sqlite:true};
+const now=Date.parse('2026-12-31T05:25:00Z'),day='2026-12-31',main='a'.repeat(40),version='22222222-2222-2222-2222-222222222222',db='11111111-1111-1111-1111-111111111111',ns={id:'b'.repeat(32),class:p.CLASS,script:p.WORKER,use_sqlite:true};
 a.equal(q.verifyFreePlan(q.FREE_OBSERVATION,now),true);
 for(const p0 of [{plan:'Paid'},{monthlyUsd:5},{account:'other'},{at:now-3600001}])a.throws(()=>q.verifyFreePlan({...q.FREE_OBSERVATION,...p0},now),/PLAN_EVIDENCE/);
 a.equal(provider.verifyStorage([{file_size:1000}]),true);a.throws(()=>provider.verifyStorage([{file_size:3499999999}]),/D1_STORAGE_RESERVE/);
@@ -47,10 +47,17 @@ const allowed=relay.relayFetcher(mf,secret,false,version,true),normal=relay.rela
 const u={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:g.REPO,GITHUB_REPOSITORY_ID:String(g.RID),GITHUB_ACTOR_ID:String(g.OWNER),GITHUB_EVENT_NAME:'issue_comment',GITHUB_REF:'refs/heads/main',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'execute',GITHUB_WORKFLOW_REF:g.REPO+'/'+g.WORKFLOW+'@refs/heads/main',GITHUB_WORKFLOW_SHA:main,GITHUB_SHA:main,GITHUB_RUN_ID:'52900000000',ZS_ISOLATED_ACCOUNT_ID:p.ACCOUNT,CLOUDFLARE_ACCOUNT_ID:p.ACCOUNT,CLOUDFLARE_API_TOKEN:'b'.repeat(32),ZS_ISOLATED_PROVISION_TOKEN:'b'.repeat(32),ZS_ISOLATED_ANALYTICS_TOKEN:'c'.repeat(32),GH_TOKEN:'d'.repeat(32)};
 const time=new Date(now-1000).toISOString(),event={action:'created',repository:{id:g.RID,full_name:g.REPO},sender:{id:g.OWNER},issue:{number:731,state:'open'},comment:{id:8245000000,user:{id:g.OWNER},author_association:'OWNER',body:g.command(main),created_at:time,updated_at:time}};
 a.equal(g.authorize(u,event,now).permit,event.comment.id);
+const granted=g.authorize(u,event,now);a.equal(granted.planAt,Date.parse('2026-12-31T05:20:00Z'));
+a.throws(()=>g.authorize(u,{...event,comment:{...event.comment,body:g.command(main,now+1000,84,6)}},now),/PLAN_EVIDENCE/);
+const obsAt=now+3100000,obsAtIso=new Date(obsAt).toISOString(),proof={at:granted.planAt,requests:84,duration:6},refresh={body:g.refreshCommand(granted,obsAt,280,30),user:{id:g.OWNER},author_association:'OWNER',created_at:obsAtIso,updated_at:obsAtIso};
+a.deepEqual(g.verifyRefresh(granted,[refresh],proof,obsAt+1000),{at:obsAt,requests:280,duration:30});
+a.throws(()=>g.verifyRefresh(granted,[refresh,refresh],proof,obsAt+1000),/PLAN_REFRESH_DUPLICATE/);
+a.throws(()=>g.verifyRefresh(granted,[{...refresh,user:{id:1}}],proof,obsAt+1000),/PLAN_REFRESH/);
+a.throws(()=>g.verifyRefresh(granted,[refresh],proof,obsAt+3600001),/PLAN_REFRESH_EVIDENCE/);
 for(const z of [{GITHUB_ACTOR_ID:'1'},{GITHUB_RUN_ATTEMPT:'2'},{CLOUDFLARE_ACCOUNT_ID:'x'},{GITHUB_JOB:'offline'}])a.throws(()=>g.authorize({...u,...z},event,now),/ENV/);
-a.throws(()=>g.authorize(u,{...event,comment:{...event.comment,body:'unrelated'}},now),/EVENT/);
+a.throws(()=>g.authorize(u,{...event,comment:{...event.comment,body:'unrelated'}},now),/PLAN_EVIDENCE/);
 a.throws(()=>g.authorize(u,{...event,comment:{...event.comment,id:g.PRIOR_PERMIT}},now),/EVENT/);
-a.throws(()=>g.authorize(u,{...event,comment:{...event.comment,body:g.command(main).replace('V5 retained-run=52903582375','V1')}},now),/EVENT/);
+a.throws(()=>g.authorize(u,{...event,comment:{...event.comment,body:g.command(main).replace('V6 retained-run=52905920303','V1')}},now),/PLAN_EVIDENCE/);
 (async()=>{a.equal(await allowed(origin+'t01-compute/readiness',{method:'GET',headers,redirect:'manual'}),'passed');
  a.equal(await allowed(origin+'tournament-entry/document-save',{method:'POST',headers,redirect:'manual'}),'passed');
  await a.rejects(()=>normal(origin+'t01-compute/readiness',{method:'GET',headers,redirect:'manual'}),/REQUEST_SCOPE/);

@@ -42,3 +42,13 @@ If and only if successful legitimate GraphQL rows are absent/incomplete (never e
 [実行52903582375](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52903582375)：offline合格。既存架空DB再利用の実SELECT 531 rowsRead/0 rowsWritten、空業務snapshot・認証・catalog・marker照合合格。V3配備 b14ffa18-c078-420d-a655-ff03df6794ca、namespace 62963dba536842eb9b2e5f418ee56338。V4版 aad67c91-5f78-4e1c-9afe-35a66067789f 作成ACK、再初期化なし、業務dispatchなし。readiness correlation 512c61e07f6fee57 は403で停止。Cloudflareログ閲覧で13:47:12.473 JSTに旧版 aaac09ef-8df0-4ed8-9b5f-5afecdc9c1ad が実行されたstatelessイベント、override指定は新V4、応答403、CPU2ms、wall2ms、DOイベントなしを確認。現行配備100% V4・同一DB/namespace・No URLs enabled。公式[Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/) は配備伝播の遅れで未反映版のoverrideが無視されることを明記。旧版は期限切れなので認証拒否が正しい。単なるDO性能失敗ではない。
 
 既存V4短期版の期限14:02 JST経過後、同一架空DB/namespaceをV5で再利用。旧12版＋V3/V4両版の完全配備・version履歴、source/expiry/bindingsを照合し、DDL・DB初期化・DO migration再送なし。新短期版1回のみ。配備ACK後90秒伝播待機を既存workflow内に追加し、待機そのものを版照合根拠にせず、その後も排他・無料枠・完全版/namespace照合と実paired telemetryが陽性の時のみ82業務呼出を開始する。旧版応答・不明応答を再送しない。既存アプリ、本番、LINE、旧D1の変更なし。
+
+## V5実測合格・後続4工程一括（2026-12-31 14:20 JST）
+
+[実測 run52905920303](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52905920303) offline/execute成功。保全15版のうちV3・V4を保持し、V5版 4f8944a5-97fa-4a71-a058-ddfd5dc42a59 / 配備 cd0b8c81-63e4-46fe-8631-b5b5a8aa6d6d で伝播待機後に同一DOのready実対照合成功。PDF最大2MiBの保存・読戻し82要求/16群/2snapshots、実83対（ready含む）照合、Worker最大4ms、DO最大32ms、E2E最大953.546ms、すべて所定閾値内。証跡 witness d1b68fc65a95cb04b2305b1f0d3bd7a48ffeafb2528080399bbb81078f23d325。直接診断SQL read1110/write0、業務D1書込みは別。旧DB変更なし。成功済みPDFを再送しない。全21条件の実測はまだ未完。公式Cloudflare Free $0再確認、14:20の12/31正値 DO 84 requests / 5.48 GB-sec（上界6）/SQL行0/0、旧namespace0/24.58kB、新namespace84/0B、KV0。無料枠判定は引き続き当日ライブ照会・既存30%reserve・データ非欠損が必須。
+
+V6は既存の同じ隔離実行Workflow・同一DB/namespace/DOで残り94/95/83/72要求を固定順に一括実行。各工程終了後の業務snapshot witnessを次工程の前像に固定。各短期版の期限経過、新しい認証/監査鍵、旧12+V3/V4/V5および追加版の完全履歴、既存架空会員・台帳初期残高・操作記録・カタログ・fixture・snapshotを維持。各版の配備伝播待機と実版/DO object/CPU/応答の対照合、排他、無料枠、失敗時非再送を維持。結果不明・途中失敗は当該工程以降停止、既に確定した証跡を保存する。ローカル分割426要求で独立鍵更新つきD1/DO、証跡、最終race単一commit・FK合格（実provider CPUではない）。重複する同一前後境界の確認は、状態完全一致かつ前回証跡の有効範囲内（10秒以内）に限って再利用し、独立した次の操作・read/logの後は既存の確認を実施。
+
+無料プラン証明の鮮度1hを維持し、起動コメントに実ダッシュボード確認時刻と正値を記録。同一実行が長い場合は実ダッシュボード再照合後の同一run限定・改変不可の代理コメントで新証跡を1回更新できる（再起動・権限拡張ではない）。開始時の30分内本人委任証跡・既存run/CI/review/main/排他を維持し、同じ実行内の後工程移行では開始時証跡を再利用する。本番・通常検証への変更なし。
+
+V5実測観測880,107 bytes/40 queries。残り344要求＋4 readinessを保守的に約4.3倍と推定して約3.8MB、32MiBの既存総上限には約8倍超余裕がある（実測の保証ではない）。局所5分割の実D1/DO、証跡前後検証・陰性witness拒否・鍵更新、426要求全合格。独立評価P0/P1/P2=0（観測上限の余裕確認済）。
