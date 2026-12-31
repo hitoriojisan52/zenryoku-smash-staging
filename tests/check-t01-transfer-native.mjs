@@ -17,7 +17,7 @@ const query=(s,...a)=>sqlite.prepare(s).get(...a),run=(s,...a)=>sqlite.prepare(s
 let executed=[];
 const db={prepare(s){return {bind(...v){return {s,v,first:async()=>query(s,...v)??null}}}},async batch(ss){sqlite.exec('BEGIN IMMEDIATE');try{const result=ss.map(({s,v})=>{executed.push(s);if(/^\s*(?:SELECT|WITH)\b/i.test(s))return {success:true,results:rows(s,...v)};run(s,...v);return {success:true,results:[]}});sqlite.exec('COMMIT');return result}catch(e){sqlite.exec('ROLLBACK');throw e}}};
 const args=(body,extra={})=>({db,verifiedLineSubject:sub,auditHmacKey:key,body,now,...extra});
-import {saveEntryTournament,readEntryTransferDocument} from '../d1-staging/app-native/tournament-entry-native.mjs';
+import {saveEntryTournament,readEntryTransferDocument,readEntryTournaments} from '../d1-staging/app-native/tournament-entry-native.mjs';
 const p=require('../scripts/t01-stage-load-evidence.cjs');
 const plan=p.peakPlan({fixtureId:'t01-fiction-abcdefghijkl',year:2027,pins:{origin:p.ORIGIN},isolated:true,noOutboundLine:true});
 const save=structuredClone(plan.actions[0].body),uploadId=save.operationId,field={fileNo:0,kind:'guidance',name:save.attachments[0].name,replaceVersion:null,sizeBytes:fixture.pdfMax.length,contentHash:sha(fixture.pdfMax),splitCount:null};
@@ -34,20 +34,12 @@ let b={mode:'guidance',tournamentId:save.tournamentId,version:1};
 let m=await readEntryTransferDocument(args(b));assert.equal(m.sizeBytes,2097152);
 async function read(b,m,extra={}){let out=[];for(let i=0;i<m.chunkCount;i++){let r=await readEntryTransferDocument(args({...b,chunkNo:i},{entryTransferChunk:true,...extra}));out.push(Buffer.from(r.data,'base64'));}return Buffer.concat(out);}
 assert.equal(sha(await read(b,m)),field.contentHash);
-async function readGroup(b,m,extra={}){
- assert.equal(m.readGroupChunks,3);const chunks=[];
- for(let i=0;i<m.chunkCount;i+=3){
-  const g=Math.min(3,m.chunkCount-i),r=await readEntryTransferDocument(args({...b,chunkNo:i,chunkCount:g},{entryTransferChunk:true,...extra}));
-  assert.equal(r.chunkCount,g);assert.equal(r.chunkNo,i);assert.equal(r.contentHash,m.contentHash);assert(r.data.length<=349524);chunks.push(Buffer.from(r.data,'base64'));
- }
- assert.equal(chunks.length,Math.ceil(m.chunkCount/3));return Buffer.concat(chunks);
-}
-assert.equal(sha(await readGroup(b,m)),field.contentHash);
-for(const [chunkNo,chunkCount] of [[0,4],[2,2],[24,2],[25,1],[0,0],[0,1.5]]){
- await assert.rejects(()=>readEntryTransferDocument(args({...b,chunkNo,chunkCount},{entryTransferChunk:true})),e=>e.code==='invalid_input');
-}
-await assert.rejects(()=>readEntryTransferDocument(args({...b,chunkNo:0,chunkCount:3},{entryTransferChunk:true,verifiedLineSubject:member})),e=>e.code==='forbidden');
-await assert.rejects(()=>readEntryTransferDocument(args({...b,mode:'public-guidance',chunkNo:0,chunkCount:3},{entryTransferChunk:true,verifiedLineSubject:member})),e=>e.code==='not_found');
+ const adminDoc={mode:'guidance-original',tournamentId:b.tournamentId,version:1};
+ const publicDoc={mode:'public-document',kind:'guidance',tournamentId:b.tournamentId,version:1};
+ const verifyDirect=(r,f)=>{assert.equal(r.sizeBytes,f.length);assert.equal(r.contentHash,sha(f));assert.equal(sha(Buffer.from(r.fileBase64,'base64')),sha(f));};
+ verifyDirect(await readEntryDocument(args(adminDoc)),fixture.pdfMax);
+ await assert.rejects(()=>readEntryDocument(args(adminDoc,{verifiedLineSubject:member})),e=>e.code==='forbidden');
+ await assert.rejects(()=>readEntryTournaments(args(publicDoc,{verifiedLineSubject:member})),e=>e.code==='not_found');
 
 await assert.rejects(()=>readEntryTransferDocument(args(b,{verifiedLineSubject:member})),e=>e.code==='forbidden');
 await assert.rejects(()=>readEntryTransferDocument(args({...b,mode:'public-guidance'},{verifiedLineSubject:member})),e=>e.code==='not_found');
@@ -55,7 +47,7 @@ const pub=structuredClone(plan.actions.find(x=>x.name==='pdf-publish').body);
 await saveEntryTournament(args(pub,{requireRegistrationReview:true,requireSimpleRegistration:true}));
 b={...b,mode:'public-guidance'};m=await readEntryTransferDocument(args(b,{verifiedLineSubject:member}));
 assert.equal(sha(await read(b,m,{verifiedLineSubject:member})),field.contentHash);
-assert.equal(sha(await readGroup(b,m,{verifiedLineSubject:member})),field.contentHash);
+verifyDirect(await readEntryTournaments(args(publicDoc,{verifiedLineSubject:member})),fixture.pdfMax);
 assert.equal(query('SELECT COUNT(*) AS n FROM app_entry_upload_chunks').n,0);
 console.log('PASS actual tournament save: 2MiB, exact receipt replay, member denial/private then published read, SHA equality, terminal transient cleanup');
 import {saveEntryDocument,entrySnapshotHash,readEntryDocument} from '../d1-staging/app-native/tournament-entry-archive.mjs';
@@ -83,7 +75,7 @@ const splitProof={tournamentId:splitId,fictional:true,splitCount:2,originalVersi
 const zip=structuredClone(plan.split(splitProof)[0].body);delete zip.fileBase64;
 const copy=await transferDoc(zip,fixture.zip,'document-copy','copy','fileRef',2);assert.equal(copy.sizeBytes,1048576);
 for(const [mode,f] of [['original',fixture.xl],['copy',fixture.zip]]){
- const req={mode,tournamentId:splitId,version:1},meta=await readEntryTransferDocument(args(req));assert.equal(meta.sizeBytes,f.length);assert.equal(sha(await read(req,meta)),sha(f));assert.equal(sha(await readGroup(req,meta)),sha(f));if(mode==='copy')assert.equal(meta.splitCount,2);
+ const req={mode,tournamentId:splitId,version:1},meta=await readEntryTransferDocument(args(req));assert.equal(meta.sizeBytes,f.length);assert.equal(sha(await read(req,meta)),sha(f));const direct=await readEntryDocument(args(req));verifyDirect(direct,f);if(mode==='copy')assert.equal(direct.splitCount,2);if(mode==='copy')assert.equal(meta.splitCount,2);
  await assert.rejects(()=>readEntryTransferDocument(args(req,{verifiedLineSubject:member})),e=>e.code==='forbidden');
 }
 assert.equal(query('SELECT COUNT(*) AS n FROM app_entry_upload_chunks').n,0);
@@ -117,4 +109,22 @@ for(const kind of ['capacity','upload']){
  const empty=rows(substitute,...proof.v);assert.equal(entryNamespaceExists(empty,kind,failProof),false);
  sqlite.exec('DROP TABLE schema_proof_test');
 }
+// Synthetic pre-migration inline files. Seed fixture only, restore exact
+// original seal before reading, preserving the namespace proof.
+const legacySeal=query("SELECT sql FROM sqlite_master WHERE name='app_entry_capacity_seal_guidance_originals'").sql;
+sqlite.exec('DROP TRIGGER app_entry_capacity_seal_guidance_originals');
+const inline=[];
+for(const residue of [1,2]){
+ const file=Buffer.from(fixture.pdfMax.subarray(0,262143+residue));file.write('%%EOF',file.length-5);
+ const op=splitId+'-legacy-'+residue;inline.push(file);
+ run("INSERT INTO app_entry_document_operations VALUES(?,?,?,?,?)",op,'T01-ADMIN','a'.repeat(64),'{"_entryWriteVersion":2}',now.toISOString());
+ run("INSERT INTO app_entry_guidance_originals VALUES(?,?,?,?,?,?)",splitId,residue,op,sha(file),file.toString('base64'),file.length);
+}
+sqlite.exec(legacySeal);
+for(const residue of [1,2]){
+ const req={mode:'guidance',tournamentId:splitId,version:residue},m=await readEntryTransferDocument(args(req)),f=inline[residue-1];
+ assert.equal(sha(await read(req,m)),sha(f));
+ verifyDirect(await readEntryDocument(args({...req,mode:'guidance-original'})),f);
+}
+console.log('PASS direct authenticated reads: maximum PDF/XLSX/ZIP, public vs private, legacy inline final byte residues');
 console.log('PASS strict namespace equality: exact, same-count altered, duplicate/missing, empty compatibility, no post-proof business read.');
