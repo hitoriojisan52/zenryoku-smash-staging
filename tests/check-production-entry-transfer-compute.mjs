@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createProductionTransfer} from '../d1-staging/app-native/production-entry-transfer-compute.mjs';
+const origin='https://zenryoku-smash-app-prd.zensuma.workers.dev',revision='a'.repeat(40),target={origin,revision,login:'login'},health='/d1-app/v1/health',upload='/d1-app/v1/tournament-entry/upload-begin';
+function setup(){
+ const calls={normal:0,dispatch:0},ctx={id:'id',waitUntil(){}};
+ const env={APP_NATIVE_BFF_ORIGIN:origin,ZS_APP_PRODUCTION_REVISION:revision,LINE_LOGIN_CHANNEL_ID:'login',APP_NATIVE_TOURNAMENT_ENTRY_ENABLED:'true',APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'false',ready:true};
+ const transport=createProductionTransfer({target,initialReleaseReady:e=>e?.ready===true,normal:async(req,e,c)=>{calls.normal++;assert.equal(c,ctx);return Response.json({cookie:req.headers.get('cookie'),body:req.method==='POST'?await req.text():null},{headers:{'x-example':'ledger'}});}});
+ env.APP_NATIVE_ENTRY_TRANSFER_COMPUTE={idFromName:n=>{assert.equal(n,'entry-transfer-apac-ne-v1');return 'id'},get:(id,opt)=>{assert.equal(id,'id');assert.deepEqual(opt,{locationHint:'apac-ne',retry:{maxRetries:0,timeoutMs:14000}});return {fetch:req=>{calls.dispatch++;return transport.compute(req,env,ctx)}}}};
+ return {calls,ctx,env,transport};
+}
+const req=(path=upload,headers={},host=origin)=>new Request(host+path,{method:'POST',body:'payload',headers:{origin,'x-zs-request':'1',cookie:'fictional',...headers}});
+test('eligible original stream and headers through existing handler exactly once',async()=>{const {calls,env,ctx,transport}=setup();const r=await transport.dispatch(req(),env,ctx);assert.equal(r.status,200);assert.deepEqual(await r.json(),{cookie:'fictional',body:'payload'});assert.equal(r.headers.get('x-example'),'ledger');assert.deepEqual(calls,{normal:1,dispatch:1})});
+test('health retains ledger witness and adds DO evidence',async()=>{const {env,ctx,transport}=setup();const r=await transport.dispatch(new Request(origin+health),env,ctx);assert.equal(r.headers.get('x-example'),'ledger');assert.equal(r.headers.get('x-zs-entry-transfer-do'),'active')});
+test('missing binding does not fall through or resend',async()=>{const {calls,env,ctx,transport}=setup();delete env.APP_NATIVE_ENTRY_TRANSFER_COMPUTE;assert.equal((await transport.dispatch(req(),env,ctx)).status,503);assert.deepEqual(calls,{normal:0,dispatch:0})});
+test('unknown outcome does not fallback or retry',async()=>{const {calls,env,ctx,transport}=setup();env.APP_NATIVE_ENTRY_TRANSFER_COMPUTE.get=()=>({fetch:()=>{calls.dispatch++;throw Error()}});const r=await transport.dispatch(req(),env,ctx);assert.equal((await r.json()).error,'result_unknown');assert.deepEqual(calls,{normal:0,dispatch:1})});
+test('invalid production readiness, revision and channel denied',async()=>{for(const change of [{ready:false},{ZS_APP_PRODUCTION_REVISION:'b'.repeat(40)},{LINE_LOGIN_CHANNEL_ID:'other'},{APP_NATIVE_TOURNAMENT_ENTRY_RELEASE_PAUSED:'true'}]){const {calls,env,ctx,transport}=setup();Object.assign(env,change);assert.equal((await transport.dispatch(req(),env,ctx)).status,503);assert.deepEqual(calls,{normal:0,dispatch:0})}});
+test('invalid origins and cross-site rejected before DO',async()=>{for(const h of [{origin:'https://evil.test'},{'x-zs-request':'0'},{'sec-fetch-site':'cross-site'}]){const {calls,env,ctx,transport}=setup();assert.equal((await transport.dispatch(req(upload,h),env,ctx)).status,403);assert.deepEqual(calls,{normal:0,dispatch:0})}});
+test('direct wrong object or non-tournament routes rejected inside DO',async()=>{const {calls,env,transport,ctx}=setup();assert.equal((await transport.compute(req(),env,{id:'bad'})).status,403);assert.equal((await transport.compute(req('/d1-app/v1/line/webhook'),env,ctx)).status,403);assert.deepEqual(calls,{normal:0,dispatch:0})});
+test('non-tournament existing routes remain normal',async()=>{const {calls,env,ctx,transport}=setup();const r=await transport.dispatch(req('/d1-app/v1/line/webhook'),env,ctx);assert.equal(r.status,200);assert.deepEqual(calls,{normal:1,dispatch:0})});

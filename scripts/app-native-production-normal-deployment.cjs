@@ -1111,6 +1111,107 @@ function preparePublicOrdinaryActivationFor({candidate,observation:x}={},retainE
  publicActivations.set(plan,{p,id:x.created.id,rollback:false});
  return plan;
 }
+
+// T01 offline-only adapter: verify ordinary production predecessor/package
+// through the existing gates, then allow precisely one additional self DO
+// binding in the new phase. No ordinary caller can select this path.
+const t01Uploads=new WeakMap(),t01Activations=new WeakMap();
+function t01StripBindings(rows,namespace,expected){
+ const {BINDING,CLASS,WORKER}=require('./production-t01-do-transition.cjs');
+ if(!Array.isArray(rows))fail('T01_BINDINGS');
+ const found=rows.filter(b=>b?.type==='durable_object_namespace'||b?.name===BINDING);
+ if(expected===false&&found.length||expected===true&&found.length!==1||found.length>1)fail('T01_BINDINGS');
+ if(found.length){const b=found[0];
+  if(b.name!==BINDING||b.type!=='durable_object_namespace'||b.class_name!==CLASS||
+     b.namespace_id!=null&&b.namespace_id!==namespace||b.script_name!=null&&b.script_name!==WORKER||
+     b.environment!=null&&b.environment!=='production'||b.dispatch_namespace!=null)fail('T01_BINDINGS');
+ }
+ // Existing ordinary binding comparison is still exact, after validating
+ // the only additionally allowed binding independently against namespace.
+ return rows.filter(b=>!found.includes(b));
+}
+function t01Observation(x,mode,phase,namespace){
+ const {namespaceState}=require('./production-t01-do-transition.cjs');
+ if(!x||!Array.isArray(x.doNamespaces)||!['register','activate','retain'].includes(mode)||!['before','created','after'].includes(phase))fail('T01_OBSERVATION');
+ const active=mode==='retain'||mode==='activate'&&phase==='after',created=(mode==='activate'||mode==='retain')&&phase==='created';
+ const ns=namespaceState(x.doNamespaces,[],mode==='register'&&phase!=='after'?'before':'registered');
+ if((mode!=='register'||phase==='after')&&(!ns||namespace&&namespace!==ns))fail('T01_NAMESPACE');
+ const strip=(rows,needed)=>t01StripBindings(rows,ns,needed);
+ const version=(v,needed)=>v&&Object.hasOwn(v,'bindings')?{...v,bindings:strip(v.bindings,needed)}:v;
+ // The settings endpoint can lag following upload but not after deploy.
+ const projected={...x,bindings:strip(x.bindings,active),settings:{...x.settings,bindings:strip(x.settings?.bindings,mode==='retain'?true:created?'optional':active)},
+  version:version(x.version,active),activeVersion:{...version(x.activeVersion,active),resources:{...x.activeVersion?.resources,bindings:strip(x.activeVersion?.resources?.bindings,active)}}};
+ if(phase==='created'){projected.created=version(x.created,created);projected.createdBindings=strip(x.createdBindings,created);}
+ if(mode==='register'&&phase==='created'&&!eq(x.created?.migrations,{new_tag:'zs-entry-transfer-compute-v1',new_sqlite_classes:['EntryTransferCompute']}))fail('T01_MIGRATION');
+ if((mode==='retain'||phase==='after')&&x.version?.migration_tag!=='zs-entry-transfer-compute-v1')fail('T01_MIGRATION_TAG');
+ if(mode==='retain'){
+  // Validate all 319 exact catalog objects and certification through the
+  // existing ledger proof. Only then project the previously verified 269
+  // rows into the ordinary production verifier. No catalog changes ignored.
+  const c=require('./q29-production-entry-capacity.cjs').planCatalog(),catalog=require('./production-t01-catalog.cjs');
+  const actual=x.schema?.result?.[0]?.results;
+  if(x.schema?.success!==true||x.schema.result.length!==1||x.schema.result[0].success!==true||x.schema.result[0].meta?.rows_written!==0)fail('T01_RETAIN_CATALOG');
+  catalog.verifyInventory(c.after,actual);
+  require('./q29-production-ledger-catalog.cjs').verifyCertifiedState(x.schema.ledgerState);
+  projected.schema={...x.schema,result:[{...x.schema.result[0],results:c.before}]};
+ }
+ return {projected,namespace:ns};
+}
+async function prepareOfflineT01Upload({mode,input,workerId,before,pack,pins,activationAt}={}){
+ if(!['register','activate','retain'].includes(mode)||pins?.miniappLinkTransition!=='retain-a48'||pins?.nrRefreshTransition!=='retain'||
+    pins?.practiceRewardsTransition!=='retain'||pack?.main!=='d1-staging/app-native/production-t01.offline-candidate.mjs')fail('T01_SCOPE');
+ const {entry1121ModuleName:main}=require('./app-native-production-normal-package.cjs');
+ verifyPack(pack,pack.main);
+ const code=pack.modules[pack.main];
+ const validated={...pack,main,modules:{[main]:code}};
+ const {projected,namespace}=t01Observation(before,mode,'before',pins.t01Namespace);
+ if(mode!=='register'&&(!pins.t01Namespace||namespace!==pins.t01Namespace||before.version?.migration_tag!=='zs-entry-transfer-compute-v1'))fail('T01_REGISTERED_SCOPE');
+ // Use original exact preflight/package/binding/ledger/active predecessor
+ // and candidate generation. The ordinary request below is NEVER returned.
+ const base=prepareOffline1121RetainUpload({input,workerId,before:projected,pack:validated,pins,activationAt});
+ const p=publicUpdates.get(base),r=releaseVersionCandidates.get(base);
+ if(!p||!r||!eq(p.old.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION'),p.expected.filter(b=>b.name!=='ZS_APP_PRODUCTION_REVISION')))fail('T01_RETAIN_BINDINGS');
+ const metadata=JSON.parse(await base.form.get('metadata').text());
+ delete metadata.bindings;
+ const target=require('./app-native-production-target.cjs').validateProductionTarget(input),d=require('./production-t01-do-transition.cjs');
+ const proposal=d.proposal({mode,inventory:before.doNamespaces,bindings:mode==='retain'?[...p.old,{name:d.BINDING,type:'durable_object_namespace',class_name:d.CLASS,namespace_id:namespace}]:p.old,main,metadata,priorCode:p.priorCode.toString('utf8'),priorDigest:pins.packageDigest,
+  sourceRevision:pins.sourceRevision,targetRevision:mode==='register'?pins.sourceRevision:target.revision,...(mode!=='register'?{candidateCode:code}:{})});
+ const expected=mode==='register'?p.old:p.expected;
+ // Keep tag convention so registration becomes a positively verifiable
+ // predecessor; the separate namespace proof is never encoded as a secret.
+ const tag='zs-entry-offline-'+hash(proposal.digest+'\n'+pack.pdf.digest+'\n'+bindingHash(expected)).slice(0,40);
+ proposal.metadata.annotations={'workers/tag':tag};
+ const form=new FormData();form.append('metadata',new Blob([JSON.stringify(proposal.metadata)],{type:'application/json'}),'metadata.json');form.append(main,new Blob([proposal.code],{type:'application/javascript+module'}),main);
+ const candidate=Object.freeze({...base,form,tag,packageDigest:proposal.digest,t01Mode:mode,remoteAuthorized:false,deploymentAllowed:false,retryAllowed:false});
+ const codeBytes=Buffer.from(proposal.code);
+ publicUpdates.set(candidate,{...p,expected,code:codeBytes,tag});
+ releaseVersionCandidates.set(candidate,{...r,closed:{...r.closed,packageDigest:proposal.digest},expected,code:codeBytes});
+ t01Uploads.set(candidate,{mode,namespace});
+ return candidate;
+}
+function verifyOfflineT01Created({candidate,observation}={}){
+ const t=t01Uploads.get(candidate);if(!t)fail('T01_SCOPE');
+ const {projected}=t01Observation(observation,t.mode,'created',t.namespace);
+ return verifyOffline1121RetainCreated({candidate,observation:projected});
+}
+function prepareOfflineT01Activation({candidate,observation}={}){
+ const t=t01Uploads.get(candidate);if(!t)fail('T01_SCOPE');
+ const {projected}=t01Observation(observation,t.mode,'created',t.namespace);
+ const plan=prepareOffline1121RetainActivation({candidate,observation:projected});
+ t01Activations.set(plan,t);
+ return plan;
+}
+function verifyOfflineT01Activation({plan,observation,notBefore}={}){
+ const t=t01Activations.get(plan);if(!t)fail('T01_SCOPE');
+ const {projected,namespace}=t01Observation(observation,t.mode,'after',t.namespace);
+ const verified=verifyOffline1121RetainActivation({plan,observation:projected,notBefore});
+ // After first registration Cloudflare DO migration may prevent rollback;
+ // no unsafe rollback plan is returned here. D1 capacity migration never
+ // makes older incompatible code eligible for rollback.
+ const {rollbackPlan,...safe}=verified;
+ return Object.freeze({...safe,t01Mode:t.mode,namespaceHash:hash(namespace),automaticRollbackAllowed:false,remoteAuthorized:false,deploymentAllowed:false});
+}
+
 // Recovery is an offline verification contract only: never construct a new upload.
 // The caller must independently authorize and pin the failed upload's evidence.
 function preparePublicOrdinaryRecovery({input,workerId,observation:x,pins,recovery}={}){
@@ -1361,4 +1462,4 @@ function verifyOffline1121RetainedRollback({plan,observation:x,notBefore}={}){
  remoteAuthorized:false,deploymentAllowed:false,publicationAllowed:false,retryAllowed:false});
 }
 
-module.exports={prepareOffline1121RetainResume,prepareOffline1121RetainRollbackFromObservation,prepareOffline1121RetainPreflight,prepareOffline1121RetainUpload,verifyOffline1121RetainCreated,prepareOffline1121RetainActivation,verifyOffline1121RetainActivation,prepareOffline1121RetainedRollback,verifyOffline1121RetainedRollback,retained1121Audit,prepareOffline1121RetainedActivation,verifyOffline1121RetainedActivation,verify1121Readback,prepareOffline1121RollbackFromObservation,prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
+module.exports={prepareOfflineT01Upload,verifyOfflineT01Created,prepareOfflineT01Activation,verifyOfflineT01Activation,prepareOffline1121RetainResume,prepareOffline1121RetainRollbackFromObservation,prepareOffline1121RetainPreflight,prepareOffline1121RetainUpload,verifyOffline1121RetainCreated,prepareOffline1121RetainActivation,verifyOffline1121RetainActivation,prepareOffline1121RetainedRollback,verifyOffline1121RetainedRollback,retained1121Audit,prepareOffline1121RetainedActivation,verifyOffline1121RetainedActivation,verify1121Readback,prepareOffline1121RollbackFromObservation,prepareOffline1121Preflight,prepareOffline1121Upload,verifyOffline1121Created,prepareOffline1121Activation,verifyOffline1121Activation,prepareOfflineEntryResumeActivation,verifyEntryMenuRecoveryRuntime,ordinarySettingsEvidence,prepareOfflineEntryOrdinaryPreflight,prepareOfflineEntryOrdinaryUpload,verifyOfflineEntryOrdinaryCreated,prepareOfflineEntryOrdinaryActivation,verifyOfflineEntryOrdinaryActivation,prepareOfflineEntryReleasePreflight,prepareOfflineEntryReleaseUpload,verifyOfflineEntryReleaseCreated,prepareOfflineEntryReleaseActivation,verifyOfflineEntryReleaseActivation,prepareOfflineEntryCronTransition,verifyOfflineEntryCronTransition,observeOfflineEntryRecovery,prepareOfflineEntryRecoveryTransition,prepareOfflineEntryRecoveryRollback,verifyOfflineEntryRecoveryRollback,preparePublicOrdinaryRecovery,preparePublicOrdinaryUpdate,verifyPublicOrdinaryCreated,preparePublicOrdinaryActivation,verifyPublicOrdinaryActivation,sameNormalizedBindings:(a,b)=>eq(normalizeBindings(a),normalizeBindings(b)),apacVersionPins,apacBindingTransition,prepareApacVersionCandidate,prepareApacVersionCandidateFor,prepareExistingReleaseActivation,verifyExistingReleaseActivation,prepareExistingVersionDeployment,verifyExistingVersionDeployment,prepareInitialReleaseVersionCandidate,verifyInitialReleaseVersionCreated,verifyInitialReleaseReclosureObservation,verifyInitialReleaseFriendshipObservation,verifyInitialReleaseClosedRollbackObservation,initialReleaseClosedRecoveryInventory,initialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecoveryWitness,verifyInitialReleaseClosedRecovery,verifyOrdinaryInventoryObservation,ordinaryRecoveryWitness,verifyOrdinaryRecoveryWitness,ordinaryRecoveryInventory,verifyOrdinaryRecovery,verifyOrdinaryPriorUnchanged,ordinaryBindingPlan,verifyOrdinaryPrior,prepareOrdinaryClosedUpload,verifyOrdinaryClosedReadback,prepareInitialReleaseClosedUpload,verifyInitialReleaseClosedReadback,prepareInitialReleaseClosedAssets,verifyOrdinaryInventoryTransition,prepareAssets,completionToken,prepareClosedUpload,verifyNewVersion,verifyBindings,verifyInventoryTransition,verifyPriorSecrets,priorSecrets};
