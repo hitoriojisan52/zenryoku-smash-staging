@@ -1331,15 +1331,13 @@ throw Error('unexpected path '+path);}};`;
    }
    await evalInPage('window.liff={isInClient:()=>true,openWindow:v=>{window.entryExternal=v;}};document.querySelector(".entry-file-list button").click();true');
    await until(()=>evalInPage('!!document.querySelector("#entryDocumentViewer canvas")'));
-   assert.equal(await evalInPage('(()=>{const d=document.querySelector("#entryDocumentViewer"),b=[...d.querySelectorAll("button")];return d.open&&b.some(x=>x.textContent==="外部ブラウザで開く")&&!b.some(x=>x.textContent==="ダウンロード")})()'),true);
-   await evalInPage('[...document.querySelectorAll("#entryDocumentViewer button")].find(x=>x.textContent==="外部ブラウザで開く").click();true');
-   const opened=await evalInPage('window.entryExternal');assert.equal(opened.external,true);assert.equal(new URL(opened.url).pathname,'/d1-app/liff/tournament-entry.html');assert.equal(new URL(opened.url).searchParams.get('tournamentId'),'fixture-cup');assert.equal(new URL(opened.url).searchParams.get('view'),'events');
+   assert.equal(await evalInPage('(()=>{const d=document.querySelector("#entryDocumentViewer"),b=[...d.querySelectorAll("button")],bar=d.querySelector(".entry-actions");return d.open&&!b.some(x=>x.textContent==="外部ブラウザで開く"||x.textContent==="ダウンロード")&&typeof window.entryExternal==="undefined"&&(bar.childElementCount>0?!bar.hidden:bar.hidden&&getComputedStyle(bar).display==="none")})()'),true);
    await evalInPage('[...document.querySelectorAll("#entryDocumentViewer button")].find(x=>x.textContent==="次のページ").click();true');await until(()=>evalInPage('document.querySelector("#entryDocumentViewer").textContent.includes("2 / 2")'));
    await evalInPage('document.querySelector("#entryDocumentViewer .entry-heading button").click();true');await until(()=>evalInPage('!document.querySelector("#entryDocumentViewer")'));
    await evalInPage('window.liff={isInClient:()=>false};document.querySelector(".entry-file-list button").click();true');await until(()=>evalInPage('!!document.querySelector("#entryDocumentViewer canvas")'));
    assert.equal(await evalInPage('[...document.querySelectorAll("#entryDocumentViewer button")].some(x=>x.textContent==="ダウンロード")'),true);
    await evalInPage('document.querySelector("#entryDocumentViewer .entry-heading button").click();true');await until(()=>evalInPage('!document.querySelector("#entryDocumentViewer")'));
-   console.log('PASS actual PDF document canvas, simulated LIFF external navigation and ordinary-browser download control');
+   console.log('PASS actual PDF document canvas, LINE PDF external action absent and ordinary-browser download control');
    await evalInPage('document.querySelector(".entry-own-status summary").click()');
    assert.equal(await evalInPage('document.querySelector(".entry-own-status").textContent.includes("架空ペア本人・架空代表者")'),true);
    const ownDelete='[...document.querySelectorAll(".entry-own-status button")].find(b=>b.textContent==="削除")';
