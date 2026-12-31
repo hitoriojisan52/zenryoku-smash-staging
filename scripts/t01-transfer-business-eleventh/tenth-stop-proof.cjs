@@ -49,4 +49,17 @@ function verifyBaseline(result,actual=true){
  if(actual&&sha(JSON.stringify(former))!==TEN.oldWitness)fail('OLD_WITNESS');nine.verifyPreserved([...rows,...nine.emptyPlan.map(()=>[{n:0}])],former,'expired');
  return {...former,tenthSeedSha256:tenthSeed(result.slice(1+n,5+n),actual),...upload(result.slice(5+n),'open')};
 }
-module.exports={TEN,prior,window,verifyTelemetry,verifyVersion,verifyHistory,verifyInventory,verifyLog,counts,countsPlan:nine.countsPlan,rowsPlan,emptyPlan,verifyBaseline,oldPdf};
+
+// After the new diagnostic, all previously accepted records must match the
+// independently verified preimage. The only allowed managed transition is
+// the tenth upload's expired open set; no old payload/proof/seal may appear.
+function verifyPreserved(rows,base,preimage,state){
+ if(!Array.isArray(rows)||rows.length!==rowsPlan.length+emptyPlan.length||!Array.isArray(preimage)||preimage.length!==rows.length||!['open','expired'].includes(state))fail('PRESERVED_SHAPE');
+ if(rows.slice(rowsPlan.length).some(x=>!same(x,[{n:0}])))fail('PRESERVED_EMPTY');
+ const idx=rowsPlan.findIndex(x=>x.params.includes(oldPdf.uploadId)&&x.sql.includes('FROM app_entry_upload_sets WHERE upload_id=?'));
+ if(idx<0||preimage[idx]?.length!==1||preimage[idx][0].state!=='open')fail('PRESERVED_TENTH');
+ const expected=preimage.map((r,i)=>i===idx?[{...r[0],state}]:r);
+ if(!same(rows,expected)||!base||!same(upload(rows.slice(idx,idx+2),state),{tenthUploadId:base.tenthUploadId,tenthExpiresAt:base.tenthExpiresAt,tenthUpload:base.tenthUpload,tenthSnapshotDigest:base.tenthSnapshotDigest}))fail('PRESERVED_CHANGED');
+ return true;
+}
+module.exports={verifyPreserved,TEN,prior,window,verifyTelemetry,verifyVersion,verifyHistory,verifyInventory,verifyLog,counts,countsPlan:nine.countsPlan,rowsPlan,emptyPlan,verifyBaseline,oldPdf};

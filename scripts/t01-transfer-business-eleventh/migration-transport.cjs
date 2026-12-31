@@ -1,6 +1,7 @@
 'use strict';
 // Closed transport for one private additive DDL; no Worker/API dispatch mutation.
 const p=require('./migration-provider.cjs'),g=require('./migration-gate.cjs'),ten=require('./tenth-stop-proof.cjs'),migration=require('./migration-plan.cjs'),old=require('../t01-transfer-retained/old-stop-proof.cjs'),second=require('../t01-transfer-history/second-stop-proof.cjs'),third=require('../t01-transfer-cold-smoke/third-stop-proof.cjs'),fourth=require('../t01-transfer-begin-smoke/fourth-stop-proof.cjs'),fifth=require('../t01-transfer-sixth-smoke/fifth-stop-proof.cjs'),sixth=require('../t01-transfer-seventh-smoke/sixth-stop-proof.cjs'),seventh=require('../t01-transfer-business-diagnostic/seventh-stop-proof.cjs'),eighth=require('../t01-transfer-business-linear/eighth-stop-proof.cjs'),ninth=require('../t01-transfer-business-tenth/ninth-stop-proof.cjs');
+const seedSession=require('../t01-transfer-business-tenth/seed-session.cjs'),seedPlan=require('../t01-transfer-business-tenth/seed-plan.cjs'),readiness=require('../t01-transfer-business-tenth/readiness.cjs');
 const {createHash}=require('node:crypto'),hash=x=>createHash('sha256').update(x).digest('hex');
 const stable=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v),same=(a,b)=>stable(a)===stable(b);
 const fail=x=>{throw Error('T01_R11_TRANSPORT_'+x)},uuid=x=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x??''),id32=x=>/^[a-f0-9]{32}$/.test(x??'');
@@ -9,9 +10,11 @@ const parse=x=>{try{return JSON.parse(x)}catch{fail('JSON')}};
 const queryBody=(sql,...params)=>({sql,params:params.map(String)});
 const inventorySql=migration.inventorySql;
 const post={batch:[queryBody(inventorySql),queryBody("SELECT (SELECT COUNT(*) FROM members) members,(SELECT COUNT(*) FROM app_entry_tournaments) tournaments,(SELECT COUNT(*) FROM ledger_rows) ledger,(SELECT COUNT(*) FROM operation_audit) audit"),queryBody("SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1")]};
-function makeTransport(c,fetcher,clock=Date.now,verifyGate){
+function makeTransport(c,fetcher,clock=Date.now,verifyGate,diagnostic){
  if(!c||!['actual','mock'].includes(c.mode)||c.cf===c.ro||typeof fetcher!=='function'||typeof verifyGate!=='function')fail('SCOPE');
- const worker=old.OLD.worker,db=old.OLD.database;let attempted=false,stopped=false,baselineHash,inventoryHash,plan,oldTelemetry=0,gateChecks=0,postReads=0,baselineReads=0;
+ if(c.mode==='actual'&&!diagnostic)fail('DIAGNOSTIC_REQUIRED');
+ const artifact=diagnostic?.artifact,runner=diagnostic?.runner;if(diagnostic&&(!artifact||artifact.revision!==p.CANDIDATE||artifact.bundleDigest!==p.PINNED_BUNDLE||hash(artifact.source??'')!==artifact.bundleDigest||artifact.fixture?.inventoryDigest!==migration.NEW||typeof runner?.snapshotPlan!=='function'))fail('DIAGNOSTIC_ARTIFACT');
+ const worker=old.OLD.worker,db=old.OLD.database;let attempted=false,stopped=false,baselineHash,inventoryHash,plan,oldTelemetry=0,gateChecks=0,postReads=0,baselineReads=0,migrationAck=false,version,versionExpires,readyReceipt,canaryProofs=0,versionAttempted=false,seedAttempted=false,seedAck=false,seedSpec,newSecrets,queries=0,canaryQueries=0,snapshots=0,preservedReads=0;const canaryTraces=new Set();
  const zoneIds=new Set(),ghPaths=new Set(['git/ref/heads/main','actions/runs/'+c.runId,'actions/runs/'+ten.TEN.run,'actions/runs/'+ten.TEN.run+'/jobs?filter=latest&per_page=100','actions/runs/'+g.DIAG.run,'actions/runs/'+g.DIAG.run+'/jobs?filter=latest&per_page=100','actions/runs/'+g.READ.run,'actions/runs/'+g.READ.run+'/jobs?filter=latest&per_page=100','actions/workflows/'+p.WORKFLOW.split('/').at(-1),'actions/workflows/'+p.WORKFLOW.split('/').at(-1)+'/runs?event=issue_comment&per_page=100','issues/comments/'+c.permit,'pulls/'+p.APP_PR,'actions/runs?event=pull_request&head_sha='+p.CANDIDATE+'&per_page=100']);
  const ot=async (url,opt)=>{
   if(stopped||opt?.redirect!=='manual'||!['GET','POST'].includes(opt.method))fail('STOP_OR_METHOD');
@@ -30,7 +33,22 @@ function makeTransport(c,fetcher,clock=Date.now,verifyGate){
    if(read&&url.startsWith(cb+'/workers/observability/usage?from=')){if([...u.searchParams.keys()].join()!=='from,to'||Number(u.searchParams.get('from'))!==Date.parse(new Date(clock()).toISOString().slice(0,10)+'T00:00:00Z')||Number(u.searchParams.get('to'))>clock()+1000||Number(u.searchParams.get('to'))<clock()-30000)fail('USAGE_SCOPE');return fetcher(url,opt);}
    if(url===cb+'/workers/observability/telemetry/query'&&opt.method==='POST'){
     const b=parse(opt.body);
-    if(attempted||++oldTelemetry>10||clock()<ten.TEN.end||!same(b,[old.window,second.window,third.window,fourth.window,fifth.window,sixth.window,seventh.window,eighth.window,ninth.window,ten.window][oldTelemetry-1]))fail('OLD_OBS_SCOPE');return fetcher(url,opt);
+    if(!version){if(attempted||++oldTelemetry>10||clock()<ten.TEN.end||!same(b,[old.window,second.window,third.window,fourth.window,fifth.window,sixth.window,seventh.window,eighth.window,ninth.window,ten.window][oldTelemetry-1]))fail('OLD_OBS_SCOPE');return fetcher(url,opt);}
+    if((snapshots===0?++canaryQueries>16:++queries>88)||!same(b,p.telemetryQuery(b?.timeframe?.from,b?.timeframe?.to))||b.timeframe.from<ten.TEN.end||b.timeframe.to>clock()+1000||b.timeframe.to<clock()-30000)fail('OBS_SCOPE');
+    const r=await fetcher(url,opt);
+    if(snapshots===0){
+     if(seedSpec||!r.ok||r.redirected!==false)fail('CANARY_ACK');
+     const j=await p.readJsonBounded(r.clone(),256*1024);
+     if(j.success!==true||j.errors!=null&&(!Array.isArray(j.errors)||j.errors.length))fail('CANARY_ACK');
+     const t=j.result,trace=t?.events?.events?.[0]?.$workers?.event?.request?.headers?.['x-zs-t01-trace'];
+     if(t?.events?.count>0&&!/^[a-f0-9]{16}$/.test(trace??''))fail('CANARY_TRACE');
+     const event=readiness.observe(t,{version,trace,oldVersions:ten.prior.map(x=>x.version)});
+     if(event){
+      if(readyReceipt||canaryTraces.has(trace)||++canaryProofs>4)fail('CANARY_DUPLICATE');canaryTraces.add(trace);
+      if(event.version===version)readyReceipt={trace,from:b.timeframe.from,...event,observed:clock()};
+     }
+    }
+    return r;
    }
    fail('RO_SCOPE');
   }
@@ -40,7 +58,7 @@ function makeTransport(c,fetcher,clock=Date.now,verifyGate){
    const r=await fetcher(url,opt);if(r.ok){let j;try{j=await p.readJsonBounded(r.clone(),4*1024*1024);}catch(e){stopped=true;void r.body?.cancel().catch(()=>{});throw e;}zoneIds.clear();if(Array.isArray(j.result)&&j.result.length<=50&&j.result.every(z=>id32(z.id)&&z.account?.id===p.ACCOUNT))for(const z of j.result)zoneIds.add(z.id);}return r;
   }
   if(read&&[...zoneIds].some(z=>url===base+'/zones/'+z+'/workers/routes'))return fetcher(url,opt);
-  const reads=[cb+'/workers/workers?page=1&per_page=100',cb+'/d1/database?page=1&per_page=100',w,w+'/versions?page=1&per_page=100',d,w+'/versions/'+old.OLD.version+'?include=modules',w+'/versions/'+second.SECOND.version+'?include=modules',w+'/versions/'+third.THIRD.version+'?include=modules',w+'/versions/'+fourth.FOURTH.version+'?include=modules',w+'/versions/'+fifth.F.version+'?include=modules',w+'/versions/'+sixth.SIX.version+'?include=modules',w+'/versions/'+seventh.SEVEN.version+'?include=modules',w+'/versions/'+eighth.EIGHT.version+'?include=modules',w+'/versions/'+ninth.NINE.version+'?include=modules',cb+'/workers/scripts/'+p.NAME+'/deployments',cb+'/workers/scripts/'+p.NAME+'/schedules',cb+'/workers/domains?service='+p.NAME,cb+'/workers/scripts/'+p.NAME+'/subdomain',w+'/versions/'+ten.TEN.version+'?include=modules'];
+  const reads=[cb+'/workers/workers?page=1&per_page=100',cb+'/d1/database?page=1&per_page=100',w,w+'/versions?page=1&per_page=100',d,w+'/versions/'+old.OLD.version+'?include=modules',w+'/versions/'+second.SECOND.version+'?include=modules',w+'/versions/'+third.THIRD.version+'?include=modules',w+'/versions/'+fourth.FOURTH.version+'?include=modules',w+'/versions/'+fifth.F.version+'?include=modules',w+'/versions/'+sixth.SIX.version+'?include=modules',w+'/versions/'+seventh.SEVEN.version+'?include=modules',w+'/versions/'+eighth.EIGHT.version+'?include=modules',w+'/versions/'+ninth.NINE.version+'?include=modules',cb+'/workers/scripts/'+p.NAME+'/deployments',cb+'/workers/scripts/'+p.NAME+'/schedules',cb+'/workers/domains?service='+p.NAME,cb+'/workers/scripts/'+p.NAME+'/subdomain',w+'/versions/'+ten.TEN.version+'?include=modules',...(version?[w+'/versions/'+version+'?include=modules']:[])];
   if(read&&reads.includes(url))return fetcher(url,opt);
   if(opt.method!=='POST'||typeof opt.body!=='string')fail('MUTATION_SCOPE');
   const b=parse(opt.body);
@@ -55,16 +73,41 @@ function makeTransport(c,fetcher,clock=Date.now,verifyGate){
     if(!r.ok||r.redirected!==false||j.success!==true||!Array.isArray(j.result)||j.result.length!==1+ten.rowsPlan.length+ten.emptyPlan.length||j.result.some(x=>x.success!==true||x.meta?.rows_written!==0||!Array.isArray(x.results)))fail('BASELINE_ACK');
     baselineHash=hash(stable(j.result.map(x=>x.results)));return r;
    }
+   if(diagnostic&&version){
+   const snap={batch:runner.snapshotPlan(p.fixtureId).map(x=>queryBody(x.sql,...x.params))};
+   if(version&&gateChecks===2&&seedSpec&&!seedAttempted&&same(b,{batch:seedSpec.batch})){
+    if(clock()>=versionExpires-360000||clock()-seedSpec.seedFinished>30000)fail('SEED_EXPIRED');
+    seedAttempted=true;
+    try{const r=await fetcher(url,opt);if(!r.ok||r.redirected!==false){stopped=true;return r;}const j=await p.readJsonBounded(r.clone(),1024*1024);if(j.success!==true)fail('SEED_ACK');try{seedPlan.verifyAck(seedSpec,j.result);}catch(e){const code=e?.message??'';if(/^T01_DIAGNOSTIC_PLAN_[A-Z_]+$/.test(code))fail('SEED_ACK_VERIFICATION_'+code.split('T01_DIAGNOSTIC_PLAN_')[1]);throw e;}seedAck=true;return r;}catch(e){stopped=true;throw e;}
+   }
+   if(version&&gateChecks===2&&seedAck&&same(b,snap)&&++snapshots<=3)return fetcher(url,opt);
+   if(version&&gateChecks===2&&seedAck&&snapshots>=2&&same(b,{batch:[...ten.rowsPlan,...ten.emptyPlan,...seedSpec.newRows]})&&++preservedReads===1)return fetcher(url,opt);
+   fail('SQL_SCOPE');}
    if(gateChecks!==2||!plan||attempted||!same(b,{batch:plan.batch})||clock()-plan.registered>60000||new Date(clock()).toISOString().slice(0,10)!==plan.day)fail('SQL_SCOPE');
-   attempted=true;stopped=true; // Close before the only mutation, irrespective of ACK.
+   attempted=true;stopped=true; // Seal before mutation, even if the response is lost.
    const r=await fetcher(url,opt);if(!r.ok||r.redirected!==false)return r;
-   const j=await p.readJsonBounded(r.clone(),1024*1024);if(j.success!==true)fail('MIGRATION_ACK');migration.verifyAck(plan,j.result);return r;
+   const j=await p.readJsonBounded(r.clone(),1024*1024);if(j.success!==true)fail('MIGRATION_ACK');migration.verifyAck(plan,j.result);
+   migrationAck=true;inventoryHash=hash(stable(plan.newInventoryRows));
+   // Only an exact positive DDL ACK can unlock the next distinct fixed phase.
+   if(diagnostic)stopped=false;return r;
   }
-  fail('MUTATION_SCOPE');
+  if(url!==w+'/versions?deploy=true'||gateChecks!==2||!migrationAck||!diagnostic||versionAttempted||version||clock()<ten.TEN.end||oldTelemetry!==10||postReads!==1||baselineReads!==1)fail('MUTATION_SCOPE');
+  const exp=b.bindings?.find(x=>x.name==='T01_EXPIRES')?.text,keys=['T01_GATE','T01_AUTH','T01_AUDIT'],secrets=Object.fromEntries(keys.map(k=>[k,b.bindings?.find(x=>x.name===k)?.text]));
+  if(!/^\d{13}$/.test(exp??'')||Number(exp)<clock()+800000||Number(exp)>clock()+900000||Object.values(secrets).some(v=>!/^([a-f0-9]{64})$/.test(v??''))||new Set(Object.values(secrets)).size!==3||!same(b.bindings,p.bindings(db,secrets,Number(exp)))||Object.keys(b).sort().join()!=='annotations,bindings,compatibility_date,main_module,modules'||!same(b.annotations,{'workers/tag':'zs-t01-transfer-isolated-v1','workers/message':'T01 fictional capacity validation '+p.CANDIDATE})||b.main_module!=='worker.mjs'||b.compatibility_date!=='2026-11-24'||b.modules?.length!==1||b.modules[0].name!=='worker.mjs'||b.modules[0].content_type!=='application/javascript+module'||hash(Buffer.from(b.modules[0].content_base64??'','base64'))!==artifact.bundleDigest||artifact.bundleDigest!==p.PINNED_BUNDLE)fail('VERSION_SCOPE');
+  versionAttempted=true;newSecrets=secrets;versionExpires=Number(exp);
+  try{
+   const r=await fetcher(url,opt);if(!r?.ok||r.redirected!==false){stopped=true;return r;}
+   let j;try{j=await p.readJsonBounded(r.clone(),256*1024);}catch(e){void r.body?.cancel().catch(()=>{});throw e;}
+   if(j.success!==true||!uuid(j.result?.id)||ten.prior.some(x=>x.version===j.result.id)){stopped=true;fail('VERSION_ACK');}version=j.result.id;return r;
+  }catch(e){stopped=true;throw e;}
  };
  ot.registerMigration=async({inventoryRows,baselineRows,emptyRows})=>{
   if(stopped||attempted||plan||gateChecks!==2||oldTelemetry!==10||postReads!==1||baselineReads!==1||hash(stable(inventoryRows))!==inventoryHash||hash(stable([...baselineRows,...emptyRows]))!==baselineHash)fail('PLAN_REGISTRATION');
   const now=clock();plan=migration.prepare({inventoryRows,baselineRows,emptyRows,actual:c.mode==='actual',now});plan.registered=now;plan.day=new Date(now).toISOString().slice(0,10);return plan.planSha256;
+ };
+ ot.registerSeed=async({ready,baselineRows,emptyRows,inventoryRows,seed})=>{
+  if(stopped||!version||gateChecks!==2||!migrationAck||!versionAttempted||seedSpec||seedAttempted||snapshots!==0||!newSecrets||ready?.verifiedVersion!==version||ready.count<1||ready.count>4||ready.count!==canaryProofs||ready.queries!==canaryQueries||ready.queries<ready.count||!readyReceipt||!same(ready.proof,{trace:readyReceipt.trace,from:readyReceipt.from,version:readyReceipt.version,cpuMs:readyReceipt.cpuMs,wallMs:readyReceipt.wallMs})||clock()-readyReceipt.observed>90000||seed.started<readyReceipt.observed||clock()+360000>=versionExpires||ready.coldFirstAppProof!==false||hash(stable([...baselineRows,...emptyRows]))!==baselineHash||hash(stable(inventoryRows))!==inventoryHash||clock()-seed.finished>30000||clock()<seed.finished)fail('SEED_REGISTRATION');
+  seedSession.verifySeedCrypto(seed,newSecrets);seedSpec=seedPlan.prepare({baselineRows,emptyRows,inventoryRows,expectedInventoryDigest:migration.NEW,seedData:seed,actual:c.mode==='actual',history:ten});seedSpec.seedFinished=seed.finished;return seedSpec.planSha256;
  };
  ot.verifyGate=async args=>{if(stopped||gateChecks>=2||attempted||args?.c!==c||await verifyGate(args)!==true)fail('GATE');gateChecks++;return true;};
  return ot;

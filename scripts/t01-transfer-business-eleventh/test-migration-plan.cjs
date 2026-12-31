@@ -47,5 +47,18 @@ if(require.main===module&&process.argv.includes('--workerd'))(async()=>{
   console.log('PASS actual local workerd D1 binding',JSON.stringify(ack));
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='app_entry_upload_expire_payload'").first()).n,1);
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM app_entry_upload_sets").first()).n,3);
+  if(process.argv[4]){
+   const artifact=JSON.parse(fs.readFileSync(process.argv[4],'utf8')),seedSession=require('../t01-transfer-business-tenth/seed-session.cjs'),seedPlan=require('../t01-transfer-business-tenth/seed-plan.cjs'),now=Date.parse('2026-12-31T01:00:00Z'),secrets={T01_GATE:'ab'.repeat(32),T01_AUTH:'af'.repeat(32),T01_AUDIT:'ac'.repeat(32)};
+   const crypto=require('node:crypto');assert.equal(crypto.createHash('sha256').update(artifact.setupSource).digest('hex'),artifact.setupDigest);
+   const tmp=path.join(require('node:os').tmpdir(),'r11-local-setup-'+crypto.randomBytes(8).toString('hex')+'.mjs');fs.writeFileSync(tmp,artifact.setupSource,{flag:'wx'});
+   let setup;try{setup=await import(require('node:url').pathToFileURL(tmp).href)}finally{fs.unlinkSync(tmp)}
+   const seed=await seedSession.createSeed({worker:setup,cfg,fixtureId:old.OLD.fixtureId,fixtureRevision:old.OLD.candidate,secrets,expires:now+890000,clock:()=>now});
+   const read=q=>sql.prepare(q.sql).all(...q.params),baselineRows=[...ten.countsPlan,...ten.rowsPlan].map(read),emptyRows=ten.emptyPlan.map(read);
+   const sp=seedPlan.prepare({baselineRows,emptyRows,inventoryRows:plan.newInventoryRows,expectedInventoryDigest:m.NEW,seedData:seed,actual:false,history:ten});
+   const sr=await db.batch(sp.batch.map(x=>db.prepare(x.sql).bind(...x.params))),sa=seedPlan.verifyAck(sp,sr);assert.equal(sa.logicalInserted,4);assert.equal(sa.retryAllowed,false);
+   assert.equal((await db.prepare("SELECT COUNT(*) n FROM app_entry_upload_sets").first()).n,3);
+   console.log('PASS actual local workerd compact seed '+JSON.stringify({statements:sp.batch.length,bytes:Buffer.byteLength(JSON.stringify({batch:sp.batch})),logicalRows:sa.logicalInserted,rowsRead:sa.rowsRead,physicalRowsWritten:sa.physicalRowsWritten,retryAllowed:false}));
+  }
+
  }finally{await mf.dispose();sql.close()}
 })().catch(e=>{console.error(e.stack);process.exitCode=1});

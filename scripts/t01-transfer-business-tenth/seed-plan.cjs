@@ -23,6 +23,14 @@ function rowGuard(stmt,rows){
  const sub=stmt.sql,expr='json_array('+cols.map(x=>'"'+x+'"').join(',')+')';
  return guard('(SELECT COUNT(*) FROM ('+sub+'))=1 AND (SELECT '+expr+' FROM ('+sub+'))=json(?)',...stmt.params,...stmt.params,JSON.stringify(cols.map(c=>row[c])));
 }
+// Canonical ordered result array proves exactly one row, including all values,
+// without repeating the same SELECT or its bound parameters.
+function compactRowGuard(stmt,rows){
+ if(!/^SELECT /.test(stmt.sql)||stmt.sql.includes(';')||!Array.isArray(stmt.params)||stmt.params.some(x=>typeof x!=='string')||!Array.isArray(rows)||rows.length!==1)fail('ROW_SCOPE');
+ const row=rows[0],cols=Object.keys(row);if(!cols.length||cols.some(x=>!ns(x)))fail('COLUMN');
+ const expr='json_array('+cols.map(x=>'"'+x+'"').join(',')+')';
+ return guard("(SELECT json_group_array("+expr+") FROM ("+stmt.sql+"))=json(?) COLLATE BINARY",...stmt.params,JSON.stringify([cols.map(c=>row[c])]));
+}
 const idCol={app_auth_browsers:'browser_hash',app_liff_challenges:'challenge_hash',app_liff_sessions:'session_hash',app_session_windows:'browser_hash'};
 const integer=new Set(['expires_at','revoked_at','claimed_at','completed_at','started_at','last_used_at']);
 function insert(t,r){
@@ -35,18 +43,20 @@ function insert(t,r){
  return q('INSERT INTO '+t+'('+fields.join(',')+') VALUES('+slots.join(',')+')',...bound);
 }
 function rowsFromSeed(seedData){return Object.fromEntries(seed.keys.map(t=>[t,seedData.rows[t][0]]));}
-function prepare({baselineRows,emptyRows,inventoryRows,expectedInventoryDigest,seedData,actual=true}){
- if(!Array.isArray(baselineRows)||!Array.isArray(emptyRows)||emptyRows.length!==6||emptyRows.some(x=>x?.length!==1||x[0].n!==0))fail('BASELINE');
- const base=old.verifyBaseline(baselineRows,actual);
+function prepare({baselineRows,emptyRows,inventoryRows,expectedInventoryDigest,seedData,actual=true,history=old}){
+ if(history!==old&&history!==require('../t01-transfer-business-eleventh/tenth-stop-proof.cjs'))fail('HISTORY_SCOPE');
+ if(!Array.isArray(baselineRows)||!Array.isArray(emptyRows)||emptyRows.length!==history.emptyPlan.length||emptyRows.some(x=>x?.length!==1||x[0].n!==0))fail('BASELINE');
+ const base=history.verifyBaseline(baselineRows,actual);
  seed.verifySeed(seedData,{started:seedData.started,finished:seedData.finished});
- const r=rowsFromSeed(seedData),authTables=seed.keys,afterCounts={...old.counts};for(const t of authTables)afterCounts[t]++;
- const oldRows=baselineRows.slice(1),proof=[...old.rowsPlan,...old.emptyPlan].map((x,i)=>rowGuard(x,[...oldRows,...emptyRows][i]));
+ const r=rowsFromSeed(seedData),authTables=seed.keys,afterCounts={...history.counts};for(const t of authTables)afterCounts[t]++;
+ const oldRows=baselineRows.slice(1),rawProof=[...history.rowsPlan,...history.emptyPlan].map((x,i)=>(history===old?rowGuard:compactRowGuard)(x,[...oldRows,...emptyRows][i]));
+ const proof=history===old?rawProof:rawProof.reduce((out,x,i)=>{if(i%2===0){const pair=rawProof.slice(i,i+2);out.push(guard(pair.map(y=>'(SELECT authorized FROM ('+y.sql+'))=1').join(' AND '),...pair.flatMap(y=>y.params)));}return out;},[]);
  const noCollision=guard(authTables.map(t=>'(SELECT COUNT(*) FROM '+t+' WHERE '+idCol[t]+'=?)=0').join(' AND ')+" AND (SELECT COUNT(*) FROM app_liff_sessions WHERE access_hash=?)=0",...authTables.map(t=>r[t][idCol[t]]),r.app_liff_sessions.access_hash);
  const newRows=authTables.map(t=>q('SELECT '+seed.cols[t].join(',')+' FROM '+t+' WHERE '+idCol[t]+'=?',r[t][idCol[t]]));
- const newProof=newRows.map((x,i)=>rowGuard(x,[r[authTables[i]]]));
+ const newProof=newRows.map((x,i)=>(history===old?rowGuard:compactRowGuard)(x,[r[authTables[i]]]));
  const foreign=authTables.map(t=>guard("(SELECT COUNT(*) FROM pragma_foreign_key_check('"+t+"'))=0"));
  const catalog=schemaGuards(inventoryRows,expectedInventoryDigest);
- const batch=[marker,...catalog,countsSql(old.counts),...proof,noCollision,...authTables.map(t=>insert(t,r[t])),marker,...catalog,countsSql(afterCounts),...proof,...newProof,...foreign];
+ const batch=[marker,...catalog,countsSql(history.counts),...proof,noCollision,...authTables.map(t=>insert(t,r[t])),marker,...catalog,countsSql(afterCounts),...proof,...newProof,...foreign];
  if(batch.length>80||Buffer.byteLength(JSON.stringify({batch}))>256*1024||batch.some(x=>x.params.some(v=>Buffer.byteLength(v)>100000))||batch.filter(x=>/^INSERT /.test(x.sql)).length!==4||batch.some(x=>!/^SELECT |^INSERT INTO app_(?:auth_browsers|liff_challenges|liff_sessions|session_windows)\(/.test(x.sql)))fail('BATCH_SCOPE');
  const mutations=batch.map((x,i)=>/^INSERT /.test(x.sql)?i:null).filter(x=>x!==null);
  return {batch,mutations,oldWitnessSha256:sha(JSON.stringify(base)),newWitnessSha256:sha(JSON.stringify(r)),planSha256:sha(JSON.stringify(batch)),newRows,base};

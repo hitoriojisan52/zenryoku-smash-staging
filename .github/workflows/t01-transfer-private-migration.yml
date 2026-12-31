@@ -1,5 +1,5 @@
-name: T01 private migration
-run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-MIGRATION-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed business-writes=0 free-plan=confirmed', github.sha) && format('T01 private migration {0}', github.event.comment.id) || 'T01 private migration ignored / offline CI' }}"
+name: T01 private r11
+run-name: "${{ github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-R11-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed isolated-fixture-seed=4 diagnostic-only=confirmed free-plan=confirmed', github.sha) && format('T01 private r11 {0}', github.event.comment.id) || 'T01 private r11 ignored / offline CI' }}"
 on:
   issue_comment:
     types: [created]
@@ -8,6 +8,10 @@ on:
     paths:
       - '.github/workflows/t01-transfer-private-migration.yml'
       - 'scripts/t01-transfer-business-eleventh/**'
+      - 'scripts/t01-transfer-business-tenth/fresh-pdf-plan.cjs'
+      - 'scripts/t01-transfer-business-tenth/t01-transfer-runner.cjs'
+      - 'scripts/t01-transfer-business-tenth/seed-plan.cjs'
+      - 'scripts/t01-transfer-business-tenth/readiness.cjs'
       - 'docs/Q29-T01-PRIVATE-MIGRATION.md'
 permissions:
   contents: read
@@ -17,9 +21,11 @@ permissions:
 jobs:
   offline:
     if: >-
-      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-MIGRATION-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed business-writes=0 free-plan=confirmed', github.sha))
+      github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-R11-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed isolated-fixture-seed=4 diagnostic-only=confirmed free-plan=confirmed', github.sha))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.artifact.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +72,7 @@ jobs:
       - name: Fixed offline runner mock
         run: |
           node scripts/t01-transfer-business-eleventh/test-migration-gate.cjs
+          node scripts/t01-transfer-business-tenth/test-readiness.cjs
           node scripts/t01-transfer-business-eleventh/migration-entry.cjs offline "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/next-candidate"
       - name: Install pinned free local build toolchain (no provider credentials)
         run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
@@ -96,14 +103,23 @@ jobs:
       - name: Rebuild tenth exact source
         run: |
           node -e 'const p=require("./scripts/t01-transfer-business-tenth/t01-transfer-cold-provider.cjs"),fs=require("fs");p.buildArtifact(process.argv[1],process.argv[2],process.argv[3]).then(a=>{if(a.bundleDigest!==p.PINNED_BUNDLE)throw Error("tenth digest");fs.writeFileSync(process.argv[4],a.source,{flag:"wx"});});' "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/zs-t01-runtime" "$GITHUB_WORKSPACE/setup-candidate" "$RUNNER_TEMP/tenth-bundle.mjs"
-      - name: Exact ten-history fixture and single DDL transport mock
+      - name: Build exact new r11 local artifact
+        id: artifact
+        run: node scripts/t01-transfer-business-eleventh/migration-entry.cjs build "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/next-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/t01-r11-artifact.json" "$GITHUB_WORKSPACE/setup-candidate"
+      - name: Exact ten-history fixture and combined diagnostic transport mock
         run: |
-          node scripts/t01-transfer-business-eleventh/test-migration-plan.cjs "$RUNNER_TEMP/zs-t01-runtime" --workerd
-          node scripts/t01-transfer-business-eleventh/test-migration-provider.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/old-bundle.mjs" "$RUNNER_TEMP/retained-bundle.mjs" "$RUNNER_TEMP/fourth-bundle.mjs" "$RUNNER_TEMP/fifth-bundle.mjs" "$RUNNER_TEMP/sixth-bundle.mjs" "$RUNNER_TEMP/seventh-bundle.mjs" "$RUNNER_TEMP/eighth-bundle.mjs" "$RUNNER_TEMP/ninth-bundle.mjs" "$RUNNER_TEMP/tenth-bundle.mjs"
+          node scripts/t01-transfer-business-eleventh/test-migration-plan.cjs "$RUNNER_TEMP/zs-t01-runtime" --workerd "$RUNNER_TEMP/t01-r11-artifact.json"
+          node scripts/t01-transfer-business-eleventh/test-migration-provider.cjs "$GITHUB_WORKSPACE/candidate" "$RUNNER_TEMP/old-bundle.mjs" "$RUNNER_TEMP/retained-bundle.mjs" "$RUNNER_TEMP/fourth-bundle.mjs" "$RUNNER_TEMP/fifth-bundle.mjs" "$RUNNER_TEMP/sixth-bundle.mjs" "$RUNNER_TEMP/seventh-bundle.mjs" "$RUNNER_TEMP/eighth-bundle.mjs" "$RUNNER_TEMP/ninth-bundle.mjs" "$RUNNER_TEMP/tenth-bundle.mjs" "$RUNNER_TEMP/t01-r11-artifact.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t01-r11-candidate
+          path: ${{ runner.temp }}/t01-r11-artifact.json
+          if-no-files-found: error
+          retention-days: 1
   execute:
     needs: offline
     if: >-
-      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-MIGRATION-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed business-writes=0 free-plan=confirmed', github.sha)
+      github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && github.event.comment.body == format('Q29-T01-PRIVATE-R11-V1 main={0} candidate=1f7fab43471eb89087b95469ba88d10be1f25dca stopped-run=52867347048 worker=zenryoku-smash-t01-transfer-isolated db=zenryoku-smash-t01-transfer-isolated-d1 fixture-revision=e8e419abfb54be42266e30ce125ed74f5e2da5ee previous-version=0cbdf5c6-719d-4687-89fb-7ab04296acde delegate=dot prior-seed-preserved=12 exact-trigger-only=confirmed isolated-fixture-seed=4 diagnostic-only=confirmed free-plan=confirmed', github.sha)
     concurrency:
       group: app-native-business-stage
       cancel-in-progress: false
@@ -128,7 +144,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fixed private target proof then single additive DDL
+      - name: Install pinned local transport (no provider credentials)
+        run: npm install --prefix "$RUNNER_TEMP/zs-t01-runtime" --no-audit --no-fund wrangler@4.166.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: t01-r11-candidate
+          path: ${{ runner.temp }}/zs-t01-r11
+      - name: Fixed private target proof, exact DDL then one business diagnostic
         env:
           GH_TOKEN: ${{ github.token }}
           ZS_ISOLATED_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
@@ -136,4 +158,6 @@ jobs:
           ZS_ISOLATED_ANALYTICS_TOKEN: ${{ secrets.ZS_ISOLATED_ANALYTICS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.ZS_ISOLATED_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.ZS_ISOLATED_PROVISION_TOKEN }}
-        run: node scripts/t01-transfer-business-eleventh/migration-entry.cjs execute "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/next-candidate"
+          T01_ARTIFACT_DIGEST: ${{ needs.offline.outputs.digest }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/t01-transfer-business-eleventh/migration-entry.cjs execute "$GITHUB_WORKSPACE/candidate" "$GITHUB_WORKSPACE/next-candidate" "$RUNNER_TEMP/zs-t01-runtime" "$RUNNER_TEMP/zs-t01-r11/t01-r11-artifact.json"

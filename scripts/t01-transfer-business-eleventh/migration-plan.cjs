@@ -32,7 +32,7 @@ function prepare({inventoryRows,baselineRows,emptyRows,actual=true,now=Date.now(
  const proof=[...ten.rowsPlan,...ten.emptyPlan].map((x,i)=>rowGuard(x,[...baselineRows.slice(1),...emptyRows][i]));
  const batch=[marker,...pre,countGuard,...proof,fk,q(trigger),marker,...post,countGuard,...proof,fk],mutation=1+pre.length+1+proof.length+1;
  if(batch.length>100||Buffer.byteLength(JSON.stringify({batch}))>256*1024||batch.some(x=>x.params.some(v=>Buffer.byteLength(v)>100000))||batch.filter(x=>!/^SELECT /.test(x.sql)).length!==1||batch[mutation].sql!==trigger||batch[mutation].params.length)fail('BATCH_SCOPE');
- return {batch,mutation,oldWitnessSha256:sha(JSON.stringify(base)),planSha256:sha(JSON.stringify(batch)),oldSchema:OLD,newSchema:NEW};
+ return {batch,mutation,newInventoryRows:newRows,oldWitnessSha256:sha(JSON.stringify(base)),planSha256:sha(JSON.stringify(batch)),oldSchema:OLD,newSchema:NEW};
 }
 function verifyAck(plan,result){
  if(!Array.isArray(result)||result.length!==plan.batch.length)fail('ACK_UNKNOWN');
