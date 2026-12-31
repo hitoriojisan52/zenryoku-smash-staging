@@ -11,7 +11,7 @@ import {preflightReceipt,uploadReceipt,stageOptionalReceipt,attachOptionalReceip
 import {createReceiptGasStore} from './receipt-gas-store.mjs';
 import {inspectFinanceRecovery,closeFinanceRecovery} from './finance-recovery.mjs';
 import {changeTournament,lookupTournament,readTournaments,tournamentErrorDetails} from './tournament-native.mjs';
-import {entryRoutes,entryEnabled,entryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails,entryAssociationErrorDetail} from './tournament-entry-routes.mjs';
+import {entryRoutes,entryEnabled,entryRole,prepareEntryRole,entryRoleBoundDb,entryRecheck,entryErrorDetails,entryAssociationErrorDetail} from './tournament-entry-routes.mjs';
 import {observeEntryLiff,sendFreeEntryNotice} from './tournament-entry-line.mjs';
 import {friendshipObservationEnabled,friendshipLinkState} from './line-friendship.mjs';
 const memberFriendshipEnabled=(env,c)=>friendshipObservationEnabled(env)&&c.membersEnabled===true&&c.participationEnabled===true;
@@ -59,7 +59,7 @@ import {setupEnabled,readSetupStatus,writeSetup,lookupSetup} from './setup-sessi
 import {renderSetupPage} from './setup-screen.mjs';
 import {renderSchedulePage} from './schedule-screen.mjs';
 import {verifyLiffIdentity} from './liff-identity.mjs';
-import {planLongIssue,commitLongIssue,longSessionFence,touchLongSession} from './long-session.mjs';
+import {planLongIssue,commitLongIssue,longSessionFence,touchLongSession,readTouchedLongSession,entrySessionFingerprint,prepareEntrySessionTouch,verifyEntrySessionPost,MAX,IDLE} from './long-session.mjs';
 
 const P='/d1-app/v1/', CB=P+'auth/callback';
 const B='__Host-zs_app_browser', S='__Host-zs_app_session';
@@ -81,7 +81,8 @@ const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const bytes=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',TE.encode(s)));
-const digest=async s=>Array.from(await bytes(s),x=>x.toString(16).padStart(2,'0')).join('');
+const digestHexLookup=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0'));
+const digest=async s=>Array.from(await bytes(s),x=>digestHexLookup[x]).join('');
 const csrfFor=async session=>b64(await bytes('zs-app-csrf-v1:'+session));
 const eq=(a,b)=>{
  if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
@@ -115,7 +116,7 @@ function config(env,request){
   deny(403,'forbidden_origin');
  if(env.APP_NATIVE_LONG_SESSION_ENABLED==='true'&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'))deny(503,'unavailable');
  if(PRODUCTION_NORMAL_RUNTIME?(!developerEnabled(env)||env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_PIN_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_MASTER_ENABLED!=='true'):(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true')))deny(503,'unavailable');
- return {developerEnabled:developerEnabled(env),ledgerIntegrityV1:env.APP_NATIVE_LEDGER_INTEGRITY_V1==='true',pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
+ return {developerEnabled:developerEnabled(env),requestCrypto:{},ledgerIntegrityV1:env.APP_NATIVE_LEDGER_INTEGRITY_V1==='true',pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
   receiptEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_ENABLED==='true',
@@ -123,8 +124,13 @@ function config(env,request){
   liffId:env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')?env.APP_NATIVE_LIFF_ID:null};
 }
 async function key(c){
- return crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),
+ // Only config()'s per-request object is reused; no cross-request cache.
+ const make=()=>crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),
   'AES-GCM',false,['encrypt','decrypt']);
+ const memo=c.requestCrypto;
+ if(!memo)return make();
+ if(!memo.aes||memo.aes.keyHex!==c.keyHex)memo.aes={keyHex:c.keyHex,value:make()};
+ return memo.aes.value;
 }
 async function encrypt(c,plaintext,aad){
  const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -245,14 +251,12 @@ async function callback(req,c,clock,fetchImpl){
  return redirect(c.origin+'/d1-app/',[...(plan?[cookie(B,getCookie(req,B),plan.browserExpiry-at)]:[]),cookie(S,session,(plan?plan.expiry:expiry)-at)]);
 }
 // LIFF uses a separate proof/session family. No OIDC attempt/audit is fabricated.
-async function startLiff(req,c,clock,mini=false){
+async function startLiff(req,c,clock,mini=false,isolatedBody){
  requireApi(req,c,true);
- const body=await readBody(req);if(Object.keys(body).length)deny(400,'invalid_input');
+ const body=isolatedBody??await readBody(req);if(Object.keys(body).length)deny(400,'invalid_input');
  const now=time(clock),challenge=random(),ch=await digest(mini?'miniapp:'+challenge:challenge);
  let browser,bh,row;
- try{browser=getCookie(req,B);bh=await digest(browser);}
- catch(e){if(e?.status!==401)throw e;}
- if(bh)row=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,now);
+ if(req.headers.has('cookie'))({browser,bh,row}=await existingLiffBrowser(req,c,now));
  if(!row){browser=random();bh=await digest(browser);row={expires_at:now+3600};
   await batch(c,[stmt(c,'INSERT INTO app_auth_browsers(browser_hash,expires_at) VALUES(?,?)',bh,row.expires_at),
    stmt(c,'INSERT INTO app_liff_challenges(challenge_hash,browser_hash,expires_at) VALUES(?,?,?)',ch,bh,now+300)]);
@@ -263,11 +267,18 @@ async function startLiff(req,c,clock,mini=false){
  h.append('set-cookie',cookie(B,browser,row.expires_at-now));h.append('set-cookie',clear(S));
  return new Response(JSON.stringify({ok:true,data:{challenge}}),{status:200,headers:h});
 }
-async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null,markProofCheck){
+async function existingLiffBrowser(req,c,now){
+ let browser,bh,row;
+ try{if(req.headers.has('cookie')){browser=getCookie(req,B);bh=await digest(browser);}}
+ catch(e){if(e?.status!==401)throw e;}
+ if(bh)row=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,now);
+ return {browser,bh,row};
+}
+async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null,markProofCheck,isolatedBody){
  const mini=miniChannel!==null;
  if(mini)c={...c,clientId:miniChannel};
  requireApi(req,c,true);
- const b=await readBody(req,20000);
+ const b=isolatedBody??await readBody(req,20000);
  if(Object.keys(b).length!==3||!TOKEN.test(b.challenge||'')||typeof b.idToken!=='string'||typeof b.accessToken!=='string')deny(400,'invalid_input');
  const bh=await digest(getCookie(req,B)),ch=await digest(mini?'miniapp:'+b.challenge:b.challenge),now=time(clock);
  const claim=await run(c,"UPDATE app_liff_challenges SET claimed_at=? WHERE challenge_hash=? AND browser_hash=? AND claimed_at IS NULL AND expires_at>? AND EXISTS(SELECT 1 FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL)",now,ch,bh,now,bh,now);
@@ -275,13 +286,21 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  markProofCheck?.(true);
  const proof=await verifyLiffIdentity({idToken:b.idToken,accessToken:b.accessToken,channelId:c.clientId,fetchImpl,clock});
  markProofCheck?.(false);
- const at=time(clock),browser=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
+ const at=time(clock);
+ // One indexed read observes browser expiry and the previous window together.
+ // The original window/claim CAS guards still execute in the issuance batch.
+ const browser=await one(c,c.longSessionEnabled?
+  'SELECT b.expires_at,w.browser_hash AS window_browser,w.session_hash,w.source,w.subject_fingerprint,w.started_at,w.last_used_at FROM app_auth_browsers b LEFT JOIN app_session_windows w ON w.browser_hash=b.browser_hash WHERE b.browser_hash=? AND b.expires_at>? AND b.revoked_at IS NULL':
+  'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
  if(!browser)deny(401,'unauthorized');
  const accessKey=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>x.toString(16).padStart(2,'0')).join('');
+ const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>digestHexLookup[x]).join('');
  const sessionRaw=random(),sh=await digest(sessionRaw),csrf=await csrfFor(sessionRaw);
+ if(c.longSessionEnabled&&browser.window_browser!==null&&browser.window_browser!==bh)deny(503,'unavailable');
+ const previousWindow=browser.window_browser===null?null:{session_hash:browser.session_hash,source:browser.source,subject_fingerprint:browser.subject_fingerprint,started_at:browser.started_at,last_used_at:browser.last_used_at};
  const enc=await encrypt(c,proof.subject,'session:'+sh+':'+bh);
- const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh,sub:proof.subject,source:'liff',at}):null;
+ const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh,sub:proof.subject,source:'liff',at,previousWindow,accessKey}):null;
+ const csrfHash=await digest(csrf);
  const expiry=Math.min(at+900,proof.expiry,browser.expires_at);
  if(expiry<=at)deny(401,'unauthorized');
  // Claim/browser/expiry and token-to-browser ownership are checked inside the
@@ -289,7 +308,7 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  const guard="SELECT CASE WHEN EXISTS(SELECT 1 FROM app_liff_challenges c JOIN app_auth_browsers b ON b.browser_hash=c.browser_hash WHERE c.challenge_hash=? AND c.browser_hash=? AND c.claimed_at IS NOT NULL AND c.completed_at IS NULL AND c.expires_at>? AND b.expires_at>? AND b.revoked_at IS NULL) AND NOT EXISTS(SELECT 1 FROM app_liff_sessions WHERE access_hash=? AND (browser_hash<>? OR revoked_at IS NOT NULL)) THEN 1 ELSE json_extract('LIFF_EXCHANGE_DENIED','$.ok') END AS authorized";
  const core=[
   stmt(c,guard,ch,bh,at,at,accessHash,bh),
-  c.membersEnabled?stmt(c,"INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at,member_binding=excluded.member_binding WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL",sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry,proof.subject):stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,await digest(csrf),expiry),
+  c.membersEnabled?stmt(c,"INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at,member_binding) VALUES(?,?,?,?,?,?,?,COALESCE((SELECT member_id FROM members WHERE line_user_id=?),'')) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at,member_binding=excluded.member_binding WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL",sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,csrfHash,expiry,proof.subject):stmt(c,'INSERT INTO app_liff_sessions(session_hash,challenge_hash,browser_hash,access_hash,subject_ciphertext,csrf_hash,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(access_hash) DO UPDATE SET session_hash=excluded.session_hash,challenge_hash=excluded.challenge_hash,subject_ciphertext=excluded.subject_ciphertext,csrf_hash=excluded.csrf_hash,expires_at=excluded.expires_at WHERE browser_hash=excluded.browser_hash AND revoked_at IS NULL',sh,ch,bh,accessHash,enc.iv+'.'+enc.ciphertext,csrfHash,expiry),
   stmt(c,'UPDATE app_liff_challenges SET completed_at=? WHERE challenge_hash=? AND browser_hash=? AND completed_at IS NULL',at,ch,bh)];
  if(plan)await commitLongIssue(c,plan,core);
  else{let out;try{out=await c.db.batch(core);}catch{deny(401,'unauthorized');}
@@ -304,12 +323,33 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  }
  return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
 }
-async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
- const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),now=time(clock);
+// Hash only immutable request cookies. Entry dispatch keeps this object
+// local to that single request, never trusts an external or shared cache.
+async function entryRequestProof(req){
+ const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),csrf=await csrfFor(raw);
+ return {bh,sh,csrf,csrfHash:await digest(csrf)};
+}
+async function session(req,c,clock,requireCsrf,allowApprovedStatus=false,requestProof,deferEntryTouch=false){
+ // The database and current time are checked on EVERY call (including
+ // post-operation checks). Reuse only results of identical pure crypto inputs.
+ const raw=getCookie(req,S),browser=getCookie(req,B),memo=c.requestCrypto;
+ let proof=memo?.cookie;
+ if(!proof||proof.raw!==raw||proof.browser!==browser){
+  const [bh,sh]=requestProof?[requestProof.bh,requestProof.sh]:await Promise.all([digest(browser),digest(raw)]);
+  proof={raw,browser,bh,sh};
+  if(memo)memo.cookie=proof;
+ }
+ const {bh,sh}=proof,now=time(clock);
+ const observed=proof.checked;
+ if(!requestProof&&c.longSessionEnabled&&c.membersEnabled&&observed?.now===now&&
+    observed.keyHex===c.keyHex&&observed.auditKey===c.auditKey&&observed.liffId===c.liffId&&
+    observed.allowApprovedStatus===allowApprovedStatus&&(!requireCsrf||eq(req.headers.get('x-csrf-token'),proof.csrf))){
+  if(await readTouchedLongSession(c,observed.result,now,allowApprovedStatus,observed.ciphertext,proof.csrfHash,observed.absoluteExpiry))return {...observed.result};
+ }
  const query=table=>{
   const long=c.longSessionEnabled,source=table==='app_liff_sessions'?'liff':'oidc';
-  return 'SELECT s.subject_ciphertext,s.csrf_hash,'+(long?'w.started_at+2592000 AS expires_at':'s.expires_at')+(c.membersEnabled?',s.member_binding':'')+' FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash'+
-   (long?" JOIN app_session_windows w ON w.browser_hash=s.browser_hash AND w.session_hash=s.session_hash AND w.source='"+source+"'":"")+
+  return 'SELECT s.subject_ciphertext,s.csrf_hash,'+(long?'w.started_at+2592000 AS expires_at':'s.expires_at')+(c.membersEnabled?',s.member_binding':'')+(deferEntryTouch?',m.line_user_id AS current_subject,m.member_id AS current_member,m.active AS current_active,m.is_admin AS current_role,w.started_at AS window_start,w.last_used_at AS window_idle':'')+' FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash'+
+   (long?" JOIN app_session_windows w ON w.browser_hash=s.browser_hash AND w.session_hash=s.session_hash AND w.source='"+source+"'":"")+(deferEntryTouch?' LEFT JOIN members m ON m.member_id=s.member_binding':'')+
    ' WHERE s.session_hash=? AND s.browser_hash=? AND '+(long?'w.started_at+2592000':'s.expires_at')+'>? AND s.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL';
  };
  // Preserve OIDC precedence, including refusal of an invalid OIDC row.
@@ -317,16 +357,46 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
  const row=c.liffId?await one(c,"SELECT 0 AS source_order,a.* FROM ("+query('app_auth_sessions')+") a UNION ALL SELECT 1 AS source_order,l.* FROM ("+query('app_liff_sessions')+") l ORDER BY source_order LIMIT 1",sh,bh,now,now,sh,bh,now,now):await one(c,query('app_auth_sessions'),sh,bh,now,now);
  if(!row)deny(401,'unauthorized');
  const source=row.source_order===1?'liff':'oidc';
- const csrf=await csrfFor(raw);
- if(!eq(await digest(csrf),row.csrf_hash))deny(401,'unauthorized');
+ const csrf=proof.csrf??(proof.csrf=requestProof?.csrf??await csrfFor(raw));
+ const csrfHash=proof.csrfHash??(proof.csrfHash=requestProof?.csrfHash??await digest(csrf));
+ if(!eq(csrfHash,row.csrf_hash))deny(401,'unauthorized');
  if(requireCsrf&&!eq(req.headers.get('x-csrf-token'),csrf))deny(403,'forbidden_csrf');
  const parts=row.subject_ciphertext.split('.');
  if(parts.length!==2)deny(401,'unauthorized');
- const sub=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
+ // Changed ciphertext or key must be decrypted again; no cached validation
+ // of a DB row, membership, expiry, revocation or authorization.
+ let decrypted=proof.decrypted;
+ if(!decrypted||decrypted.ciphertext!==row.subject_ciphertext||decrypted.keyHex!==c.keyHex){
+  const value=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
+  decrypted={ciphertext:row.subject_ciphertext,keyHex:c.keyHex,value};
+  proof.decrypted=decrypted;
+ }
+ const sub=decrypted.value;
  if(!SUB.test(sub))deny(401,'unauthorized');
- if(c.membersEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(typeof row.member_binding!=='string'||row.member_binding==='!legacy'||(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding==='')))deny(401,'unauthorized');}
+ if(c.membersEnabled){
+  if(typeof row.member_binding!=='string'||row.member_binding==='!legacy')deny(401,'unauthorized');
+  // The long-session UPDATE checks the exact same current member binding
+  // inside the atomic refresh, against the currently live session/browser.
+  // A short session has no such refresh and retains its separate SELECT.
+  if(!c.longSessionEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding===''))deny(401,'unauthorized');}
+ }
  const result={sub,sh,bh,csrf,expiresAt:row.expires_at,source,memberBinding:row.member_binding};
- if(c.longSessionEnabled)result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
+ if(deferEntryTouch){
+  if(!c.longSessionEnabled||!c.membersEnabled||!requestProof||allowApprovedStatus||!row.member_binding||row.current_member!==row.member_binding||row.current_subject!==sub||!Number.isSafeInteger(row.window_start)||!Number.isSafeInteger(row.window_idle)||row.window_start>now||row.window_idle>now||row.window_idle+IDLE<=now||row.window_start+MAX<=now)deny(401,'unauthorized');
+  result.entryRoleObservation=row.current_active===1?{is_admin:row.current_role}:null;
+  result.entryPostProof={ciphertext:row.subject_ciphertext,absoluteExpiry:row.expires_at,fingerprint:await entrySessionFingerprint(c,sub),checkedAt:now};
+  result.expiresAt=Math.min(row.expires_at,now+IDLE);
+  return result;
+ }
+ if(c.longSessionEnabled){
+  if(requestProof&&c.membersEnabled&&result.memberBinding){
+   const observed=await touchLongSession(c,result,now,allowApprovedStatus,prepareEntryRole(c.db,result));
+   result.expiresAt=observed.expiry;result.entryRoleObservation=observed.roleRow;
+  }else{
+   result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
+   if(memo)proof.checked={now,keyHex:c.keyHex,auditKey:c.auditKey,liffId:c.liffId,allowApprovedStatus,ciphertext:row.subject_ciphertext,absoluteExpiry:row.expires_at,result:{...result}};
+  }
+ }
  return result;
 }
 // The approved single-D1 authority boundary requires the session to still be
@@ -468,17 +538,110 @@ async function miniMenuActor(req,c,env,clock,miniMenu){
   roleSwitch:roleScreenLiffId(env)===c.liffId,tournament:entryEnabled(env,c),tournamentVisible:entryEnabled(env,c),smash,gacha:smash&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'});
  return {actor,role,developer,entries,state:'active',displayName:m.display_name};
 }
-export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu}={}){
+export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchImpl=fetch,clock=()=>new Date(),waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu,isolatedBodyScope,isolatedFixture}={}){
  try{
   const c=config(env,req),path=c.url.pathname;
+  // The private T01 harness already validates its fixture scope before any
+  // authentication/business write. Use this exact BFF parser once instead of
+  // decoding and parsing megabytes twice. Production and ordinary staging
+  // never receive this option; reject any attempt outside the fictional origin.
+  const integrationGuardSQL="SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')";
+  let fixtureGuardVerified=false;
+  // Dedicated transfer harness only. Check the fixture marker and the exact
+  // existing integration protection in one read before any body/auth/business
+  // work. A missing or wrong marker, or forbidden integration DB, still fails
+  // closed. Ordinary/production callers retain the existing guard unchanged.
+  if(isolatedFixture!==undefined){
+   if(PRODUCTION_NORMAL_RUNTIME||c.origin!=='https://t01-capacity-isolated.invalid'||c.clientId!=='1234567890'||!isolatedFixture||Object.keys(isolatedFixture).sort().join()!=='id,revision'||!/^t01-fiction-[a-z0-9]{12}$/.test(isolatedFixture.id)||!/^[a-f0-9]{40}$/.test(isolatedFixture.revision)||!(req.method==='POST'&&typeof isolatedBodyScope==='function'||req.method==='GET'&&path===P+'auth/session'&&isolatedBodyScope===undefined))deny(403,'forbidden');
+   const proof=await one(c,"SELECT 1 AS authorized WHERE EXISTS(SELECT 1 FROM main.t01_isolated_fixture WHERE singleton=1 AND fixture_id=? COLLATE BINARY AND revision=? COLLATE BINARY) AND NOT EXISTS("+integrationGuardSQL+")",isolatedFixture.id,isolatedFixture.revision);
+   if(proof?.authorized!==1)deny(503,'unavailable');
+   fixtureGuardVerified=true;
+  }
+  let isolatedBody;
+  if(isolatedBodyScope!==undefined){
+   if(PRODUCTION_NORMAL_RUNTIME||c.origin!=='https://t01-capacity-isolated.invalid'||c.clientId!=='1234567890'||req.method!=='POST'||typeof isolatedBodyScope!=='function')deny(403,'forbidden');
+   const entry=tournamentEntryRoutes.get(path);
+   const limit=path===P+'auth/liff/challenge'?4096:path===P+'auth/liff/exchange'?20000:entry&&['tournament','document-save','document-read','list','application','export','upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','document-manifest','document-chunk'].includes(entry.name)?entry.bodyLimit:null;
+   if(!Number.isSafeInteger(limit))deny(403,'forbidden');
+   requireApi(req,c,true);
+   isolatedBody=await readBody(req,limit);
+   if(isolatedBodyScope(isolatedBody)!==true)deny(403,'forbidden');
+  }
   // Do not open the completed synthetic database even if accidentally rebound.
   // Named schema metadata lookup avoids scanning all sqlite_master records.
   // Match main-table, exact-case semantics (including virtual/shadow tables);
   // lookup errors still fail closed through the existing outer catch.
+  // The isolated fixture proof applies only to its fixed routes. Preserve
+  // the ordinary OIDC/guard block exactly for the frozen source generator.
+  if(!fixtureGuardVerified){
   if(await one(c,"SELECT name FROM pragma_table_list('zs_app_native_integration_guard') WHERE schema='main' AND name='zs_app_native_integration_guard' COLLATE BINARY AND type IN ('table','virtual','shadow')"))
    deny(503,'unavailable');
   if(path===P+'auth/start')return await start(req,c,clock);
   if(path===CB)return await callback(req,c,clock,fetchImpl);
+  }
+  if([P+'auth/liff/challenge',P+'auth/liff/exchange'].includes(path)){
+   if(!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.ZS_APP_STAGE_SCHEDULE_UI!=='true')deny(404,'not_found');
+   if(req.method!=='POST')deny(405,'method_not_allowed');
+   return await (path.endsWith('/challenge')?startLiff(req,c,clock,false,isolatedBody):exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,null,undefined,isolatedBody));
+  }
+  if(path===P+'auth/session'&&req.method==='GET')return await authSessionResponse(req,env,c,clock,waitUntil);
+  // Entry route keys use the disjoint tournament-entry/ namespace. Both
+  // ordinary and entry routes preserve identical authorization and fenced writes.
+  const entryRoute=disjointEntryRoute(path);
+  if(entryRoute)return await dispatchEntryBff(req,env,c,entryRoute,isolatedBody,{fetchImpl,clock,waitUntil});
+  if(tournamentEntryRoutes.has(path))return await dispatchBusinessBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu});
+  return await dispatchOtherBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu});
+ }catch(e){return bffError(req,e);}
+}
+
+async function authSessionResponse(req,env,c,clock,waitUntil){
+   requireApi(req,c);
+   const s=await session(req,c,clock,false,c.membersEnabled);
+   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySql(c.pinAuthorityEnabled===true)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
+   const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
+   const capabilities=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1?await developerCapabilities(c.db,s.sub,s.memberBinding):null;
+   const developerAvailable=capabilities?.authorized===true;
+   const developerEnrollmentAvailable=s.source==='liff'&&capabilities?.enrollmentPending===true;
+   if(req.headers.get('x-zs-foreground')==='1'&&bound&&m?.active===1&&s.memberBinding===m.member_id)queueLastAccess(env,{db:sessionBoundDb(c,s,clock),subject:s.sub,memberBinding:s.memberBinding,now:clock(),waitUntil});
+   return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable,developerPinAvailable:developerPinEnabled(env)&&!!developerAvailable,developerMasterAvailable:developerMasterEnabled(env)&&!!developerAvailable}:{}),...(notificationEnabled(env)?{notificationAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),...(entryEnabled(env,c)?{tournamentEntryAvailable:bound&&m?.active===1}:{}),...(tournamentEnabled(env,c)?{tournamentAvailable:bound&&m?.active===1&&m?.is_admin===1&&!entryDutyIntegrated(env,c)}:{}),authenticated:true,active:bound&&m?.active===1,...(lastAccessEnabled(env)&&bound&&m?.active===1?{lastAccessAvailable:true}:{}),admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
+    ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled,...(c.receiptEnabled&&receiptRecoveryStage(env,c)?{receiptPreflightAvailable:true}:{}),...(receiptOptionalStage(env,c)?{receiptOptionalAvailable:true}:{}),...(c.receiptEnabled&&m.is_admin===1&&env.APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED==='true'?{receiptManagementAvailable:true}:{}),...(m.is_admin===1&&receiptLegacyCloseStage(env,c)&&(!c.developerEnabled||developerAvailable)?{receiptLegacyCloseAvailable:true}:{}) ,...(m.is_admin===1&&financeRecoveryStage(env,c)&&(!c.developerEnabled||developerAvailable)?{financeRecoveryAvailable:true}:{})}:{}),
+    ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
+    ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
+    ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
+    ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
+}
+
+function bffError(req,e){
+  const mapping={invalid_input:400,forbidden:403,gacha_stopped:409,insufficient_tickets:409,schedule_read_forbidden:403,
+   schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,pin_locked:429,result_unknown:503};
+  const known=new Set(['invalid_input','unauthorized','forbidden_origin','forbidden_csrf','forbidden','not_found',
+   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','pin_locked','result_unknown','gacha_stopped','insufficient_tickets',
+   'callback_format','callback_state','line_access_denied','line_login_required','line_authorization_failed','line_token_failed','line_identity_failed']);
+  const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,429,503].includes(e.status)?e.status:(mapping[e?.code]||503);
+  const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
+   known.has(e?.code)?e.code:'unavailable';
+  // Only fixed diagnostic enums; never serialize exception text or input values.
+  const errorPath=new URL(req.url).pathname;
+  const reasonByGroup={
+   attendance:['PARTICIPATION_LOCKED','FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','UNDECIDED_TODAY','PARTICIPANT_STATE','PAID_CATEGORY','DUTY_CATEGORY'],
+   participant:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_DELETE_ROUTE','PARTICIPANT_PAID_DELETE','PARTICIPANT_STATE'],
+   visitor:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_STATE','PARTICIPANT_STATE','PAST_PRACTICE','VISITOR_NAME','VISITOR_KANA','PARTICIPATION_MEMO','VISITOR_CONTACT'],
+   schedule:['OPERATION_MISMATCH','SCHEDULE_DUPLICATE','SCHEDULE_DATE','SCHEDULE_TEXT','SCHEDULE_TIME','SCHEDULE_ALREADY_PUBLISHED','VERSION_CHANGED','SCHEDULE_EDIT_CONDITIONS','SCHEDULE_DELETE_LOCKED'],
+   member:['MEMBER_NAME','MEMBER_KANA','MEMBER_KANA_OPTIONAL','MEMBER_REQUEST_STATE','MEMBER_DEVELOPER_PROTECTED','MEMBER_SELF_ROLE','MEMBER_WITHDRAW_PROTECTED','VERSION_CHANGED'],
+   receipt:['RECEIPT_ROW','FINANCE_CONFIRMED','VERSION_CHANGED'],
+   notification:['NOTICE_GROUP_MISSING','VERSION_CHANGED'],
+   developer:['MANUAL_LINE_ID','MANUAL_IDENTITY','MANUAL_MEMBER_EXISTS','MANUAL_REQUEST_EXISTS','MEMBER_NAME','MEMBER_KANA_OPTIONAL','OPERATION_MISMATCH','NOTICE_GROUP_NAME','VERSION_CHANGED'],
+   'my-smash':['SMASH_REWARDS_PENDING','SMASH_STATE_CHANGED','SMASH_PROGRAM_STATE','SMASH_REFRESH_CONDITIONS','SMASH_CARD_CHANGED','VERSION_CHANGED']
+  };
+  const group=errorPath.startsWith(P)?errorPath.slice(P.length).split('/')[0]:'';
+  const newReason=['invalid_input','conflict','forbidden'].includes(code)&&Object.hasOwn(reasonByGroup,group)&&reasonByGroup[group].includes(e?.detail);
+  const receiptStorageReason=group==='receipt'&&(['result_unknown','unavailable'].includes(code)&&['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.detail)||code==='conflict'&&e?.detail==='RECEIPT_PENDING');
+  const auditReason=errorPath===P+'developer/audit-history'&&code==='unavailable'&&['AUDIT_SCHEMA_READ','AUDIT_SCHEMA_STATE','AUDIT_HISTORY_READ','AUDIT_ROW_SHAPE','AUDIT_ROW_PROJECTION'].includes(e?.detail);
+  const detail=entryAssociationErrorDetail(tournamentEntryRoutes.get(errorPath),code,e?.detail)??(auditReason||receiptStorageReason||newReason||['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(collectionRoutes.has(errorPath)&&collectionErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail))||(tournamentEntryRoutes.has(errorPath)&&entryErrorDetails.includes(e?.detail)))?e.detail:null);
+  return json(status,{ok:false,error:code,...(detail?{detail}:{})});
+}
+
+async function dispatchOtherBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu}){
   if(path.startsWith(P+'miniapp-menu/')){
    if(PRODUCTION_NORMAL_RUNTIME||!miniMenu?.menuEnabled(env,c.origin)||!c.liffId||!c.membersEnabled||c.url.search)deny(404,'not_found');
    const kind=path.slice((P+'miniapp-menu/').length);
@@ -518,11 +681,6 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(after.sh!==actor.sh||after.bh!==actor.bh||after.sub!==actor.sub||after.memberBinding!==actor.memberBinding)deny(403,'forbidden');
    return json(200,{ok:true,data:{...miniMenu.nextPractice(mine?.data??mine,now),tournament}});
   }
-  if([P+'auth/liff/challenge',P+'auth/liff/exchange'].includes(path)){
-   if(!c.liffId||env.APP_NATIVE_BUSINESS_ENABLED!=='true'||env.ZS_APP_STAGE_SCHEDULE_UI!=='true')deny(404,'not_found');
-   if(req.method!=='POST')deny(405,'method_not_allowed');
-   return await (path.endsWith('/challenge')?startLiff(req,c,clock):exchangeLiff(req,c,clock,fetchImpl,env,waitUntil));
-  }
   // Only the Tall roster can reuse a recent verified LIFF access-token binding.
   // Cookie possession alone is insufficient: match the current SDK token and
   // verify that LINE still accepts it. Never mint or expand a session here.
@@ -549,22 +707,6 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    await queueMemberFriendship(env,c,a.sub,b.accessToken,fetchImpl,clock,waitUntil);
    if(req.headers.get('x-zs-foreground')==='1'&&value?.ok===true)queueLastAccess(env,{db:sessionBoundDb(c,after,clock),subject:after.sub,memberBinding:after.memberBinding,now:clock(),waitUntil});
    return json(200,value);
-  }
-  if(path===P+'auth/session'&&req.method==='GET'){
-   requireApi(req,c);
-   const s=await session(req,c,clock,false,c.membersEnabled);
-   const m=await one(c,"SELECT m.member_id,m.active,m.is_admin,CASE WHEN "+effectiveDutySql(c.pinAuthorityEnabled===true)+" THEN 1 ELSE 0 END AS duty FROM members m WHERE m.line_user_id=?",s.sub);
-   const bound=!c.membersEnabled||s.memberBinding===m?.member_id;
-   const capabilities=c.developerEnabled&&bound&&m?.active===1&&m?.is_admin===1?await developerCapabilities(c.db,s.sub,s.memberBinding):null;
-   const developerAvailable=capabilities?.authorized===true;
-   const developerEnrollmentAvailable=s.source==='liff'&&capabilities?.enrollmentPending===true;
-   if(req.headers.get('x-zs-foreground')==='1'&&bound&&m?.active===1&&s.memberBinding===m.member_id)queueLastAccess(env,{db:sessionBoundDb(c,s,clock),subject:s.sub,memberBinding:s.memberBinding,now:clock(),waitUntil});
-   return json(200,{ok:true,data:{...(c.developerEnabled?{developerFeaturesEnabled:true,developerAvailable:!!developerAvailable,developerEnrollmentAvailable:!!developerEnrollmentAvailable,developerPinAvailable:developerPinEnabled(env)&&!!developerAvailable,developerMasterAvailable:developerMasterEnabled(env)&&!!developerAvailable}:{}),...(notificationEnabled(env)?{notificationAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),...(entryEnabled(env,c)?{tournamentEntryAvailable:bound&&m?.active===1}:{}),...(tournamentEnabled(env,c)?{tournamentAvailable:bound&&m?.active===1&&m?.is_admin===1&&!entryDutyIntegrated(env,c)}:{}),authenticated:true,active:bound&&m?.active===1,...(lastAccessEnabled(env)&&bound&&m?.active===1?{lastAccessAvailable:true}:{}),admin:bound&&m?.active===1&&m?.is_admin===1,csrfToken:s.csrf,expiresAt:s.expiresAt,...(c.membersEnabled?{memberManagementAvailable:bound&&m?.active===1&&m?.is_admin===1}:{}),
-    ...(c.collectionEnabled&&bound&&m?.active===1&&(m.is_admin===1||m.duty===1)?{collectionAvailable:true,ledgerAvailable:c.ledgerEnabled,receiptAvailable:c.receiptEnabled,...(c.receiptEnabled&&receiptRecoveryStage(env,c)?{receiptPreflightAvailable:true}:{}),...(receiptOptionalStage(env,c)?{receiptOptionalAvailable:true}:{}),...(c.receiptEnabled&&m.is_admin===1&&env.APP_NATIVE_RECEIPT_MANAGEMENT_ENABLED==='true'?{receiptManagementAvailable:true}:{}),...(m.is_admin===1&&receiptLegacyCloseStage(env,c)&&(!c.developerEnabled||developerAvailable)?{receiptLegacyCloseAvailable:true}:{}) ,...(m.is_admin===1&&financeRecoveryStage(env,c)&&(!c.developerEnabled||developerAvailable)?{financeRecoveryAvailable:true}:{})}:{}),
-    ...(c.participationEnabled&&bound&&m?.active===1?{participationAvailable:true,matchAvailable:c.matchEnabled,guestShareAvailable:c.guestShareEnabled,memberId:m.member_id,role:m.is_admin===1?'admin':m.duty===1?'duty':'member'}:{}),
-    ...(env.ZS_APP_STAGE_SCHEDULE_UI==='true'&&env.APP_NATIVE_BUSINESS_ENABLED==='true'?{scheduleAvailable:bound&&m?.active===1&&m?.is_admin===1,scheduleDeleteAvailable:bound&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED==='true'&&m?.active===1&&m?.is_admin===1}:{}),
-    ...(env.ZS_APP_STAGE_AUTH_ONLY==='true'&&m==null?{bootstrapFingerprint:await digest(s.sub)}:{}),
-    ...(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_AUTOMATED_PROVISION!=='true'&&setupEnabled(env)?{setupAvailable:(m?.active===1&&m?.is_admin===1)||(m==null&&eq(await digest(s.sub),env.PHASE39_BOOTSTRAP_SUB_SHA256))}:{})}});
   }
   if([P+'notification/settings',P+'notification/history',P+'notification/follow-plan'].includes(path)){
    if(!notificationEnabled(env)||!c.membersEnabled||env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(404,'not_found');
@@ -713,6 +855,70 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    return json(result.status,{ok:true,data:result.body});
   }
   if([P+'schedule/delete-preview',P+'schedule/delete',P+'schedule/lookup-delete',P+'schedule/archive-list'].includes(path)&&env.APP_NATIVE_SCHEDULE_DELETE_ENABLED!=='true')deny(404,'not_found');
+  return await dispatchBusinessBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu});
+}
+
+// Specialize only the disjoint tournament-entry route family. The ordinary
+// dispatcher remains the fallback if another route map ever overlaps.
+function disjointEntryRoute(path){
+ if(!path.startsWith(`${P}tournament-entry/`))return null;
+ const entry=tournamentEntryRoutes.get(path);
+ if(!entry||[routes,memberRoutes,participationRoutes,collectionRoutes,ledgerRoutes,matchRoutes,receiptRoutes,tournamentRoutes,mySmashRoutes,mySmashStoreRoutes].some(r=>r.has(path))||[developerPaths,receiptManagementRoutes,mySmashAdminPaths,optionalReceiptPaths,financeRecoveryPaths,guestPaths].some(r=>r.has(path)))return null;
+ return entry;
+}
+// Keep all production generator anchors in shared policy helpers so both
+// dispatchers apply the same closed/core/full release transformations.
+function entryRouteGate(env,c,entryRoute){
+ if(entryRoute&&!entryEnabled(env,c))deny(404,'not_found');
+}
+async function entryLookupGate(c,s,entryRoute,body,developerOnly){
+ if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind)){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
+ return developerOnly;
+}
+const entryTitleOptions=(env,c)=>({entryTitlesEnabled:entryEnabled(env,c)});
+function entryUploadBeginDb(c,s,role,clock,requestProof){
+ let first=true;
+ if(!requestProof||!s.entryPostProof||!c.longSessionEnabled||!c.membersEnabled||role!==1||typeof s.memberBinding!=='string'||!s.memberBinding||s.memberBinding==='!legacy')deny(403,'forbidden');
+ const table=s.source==='liff'?'app_liff_sessions':s.source==='oidc'?'app_auth_sessions':deny(503,'unavailable');
+ const query="SELECT CASE WHEN EXISTS(SELECT 1 FROM "+table+" a JOIN app_auth_browsers b ON b.browser_hash=a.browser_hash JOIN members m ON m.member_id=a.member_binding JOIN app_session_windows w ON w.browser_hash=a.browser_hash AND w.session_hash=a.session_hash WHERE a.session_hash=? AND a.browser_hash=? AND a.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND a.member_binding=? AND a.member_binding<>'!legacy' AND m.line_user_id=? AND m.active=1 AND m.is_admin=? AND w.source=? AND w.started_at<=? AND w.last_used_at<=? AND w.started_at+2592000>? AND w.last_used_at+604800>? AND a.subject_ciphertext=? AND a.csrf_hash=? AND w.subject_fingerprint=? AND w.started_at+2592000=?) THEN 1 ELSE json_extract('ENTRY_AUTH_CHANGED','$.ok') END AS authorized";
+ return {prepare:sql=>c.db.prepare(sql),async batch(statements){
+  const now=time(clock),pre=first;
+  // Until D1 acknowledges the exact transaction, never re-dispatch a touch.
+  first=false;
+  const fence=pre?[prepareEntrySessionTouch(c,s,requestProof,role,now),stmt(c,"SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('ENTRY_INITIAL_TOUCH','$.ok') END AS authorized")]:
+    [stmt(c,query,s.sh,s.bh,now,s.memberBinding,s.sub,role,s.source,now,now,now,now,s.entryPostProof.ciphertext,requestProof.csrfHash,s.entryPostProof.fingerprint,s.entryPostProof.absoluteExpiry)];
+  const out=await c.db.batch([...fence,...statements]);
+  if(!Array.isArray(out)||out.length!==statements.length+fence.length||(pre?(out[0]?.success!==true||out[0]?.meta?.changes!==1||out[1]?.success!==true||out[1]?.results?.[0]?.authorized!==1):(out[0]?.success!==true||out[0]?.results?.[0]?.authorized!==1)))deny(503,'result_unknown');
+  return out.slice(fence.length);
+ }};
+}
+async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,waitUntil}){
+ entryRouteGate(env,c,entry);
+ if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
+ if(req.method!=='POST')deny(405,'method_not_allowed');
+ requireApi(req,c,true);
+ const requestProof=entry.developer?undefined:await entryRequestProof(req),deferTouch=entry.name==='upload-begin'&&entry.admin&&!entry.developer&&c.longSessionEnabled&&c.membersEnabled,
+  s=await session(req,c,clock,true,false,requestProof,deferTouch);
+ let developerOnly=false;
+ if(entry.developer){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
+ const role=await entryRole(c.db,s,entry,s.entryRoleObservation);
+ const body=isolatedBody??await readBody(req,entry.bodyLimit);
+ developerOnly=await entryLookupGate(c,s,entry,body,developerOnly);
+ const value=await entry.run({
+  entryPersonalAuthorized:developerOnly,...entryTitleOptions(env,c),
+  entryDutyEnabled:entryDutyIntegrated(env,c),retireLegacyTournamentWrites:entryDutyIntegrated(env,c),
+  session:s,db:deferTouch&&!developerOnly?entryUploadBeginDb(c,s,role,clock,requestProof):entryRoleBoundDb(sessionBoundDb(c,s,clock,false,developerOnly),s,role),
+  developerEnabled:c.developerEnabled,verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),
+  origin:c.origin,associationFetcher:fetchImpl,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,
+  onEntryTournamentCommitted:entry.name==='tournament'?event=>{queueEntryMenuSync(env,{fetchImpl,clock,waitUntil});if(event?.affectedCount>0&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'){const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}}:undefined,
+  onEntryCommitted:entry.name==='application'&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'?event=>{const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined
+ });
+ try{if(!deferTouch||developerOnly||!await verifyEntrySessionPost(c,s,requestProof,role,time(clock))){const after=await session(req,c,clock,true,false,requestProof);await entryRecheck(c.db,s,after,entry,role);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}}
+ catch(e){if(entry.write)deny(503,'result_unknown');throw e;}
+ return json(200,value);
+}
+
+async function dispatchBusinessBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu}){
   if(memberRoutes.has(path)&&!c.membersEnabled)deny(404,'not_found');
   if(participationRoutes.has(path)&&!c.participationEnabled)deny(404,'not_found');
   if([P+'developer/audit-members',P+'developer/audit-history'].includes(path)&&!c.developerEnabled)deny(404,'not_found');
@@ -724,7 +930,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    if(mySmashWrites.has(path)&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED!=='true')deny(404,'not_found');
    if(tournamentRoutes.has(path)&&!tournamentEnabled(env,c))deny(404,'not_found');
    const entryRoute=tournamentEntryRoutes.get(path);
-   if(entryRoute&&!entryEnabled(env,c))deny(404,'not_found');
+   entryRouteGate(env,c,entryRoute);
   if(collectionRoutes.has(path)&&!c.collectionEnabled)deny(404,'not_found');
   if(ledgerRoutes.has(path)&&!c.ledgerEnabled)deny(404,'not_found');
   if(receiptRoutes.has(path)&&!c.receiptEnabled)deny(404,'not_found');
@@ -767,8 +973,8 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   if(tournamentRoutes.has(path)&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');
   if(entryRoute?.developer){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   const entryActorRole=entryRoute?await entryRole(c.db,s,entryRoute):null;
-  const body=await readBody(req,entryRoute?entryRoute.bodyLimit:[P+'receipt/upload',P+'receipt/optional-stage'].includes(path)?2050000:path===P+'tournament/change'?15000:path===P+'my-smash/titles'?16384:[P+'my-smash/profile',P+'my-smash/admin/change',P+'my-smash/managed/save'].includes(path)&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?225000:4096);
-  if(entryRoute?.name==='lookup'&&['profile','rank'].includes(body.kind)){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
+  const body=isolatedBody??await readBody(req,entryRoute?entryRoute.bodyLimit:[P+'receipt/upload',P+'receipt/optional-stage'].includes(path)?2050000:path===P+'tournament/change'?15000:path===P+'my-smash/titles'?16384:[P+'my-smash/profile',P+'my-smash/admin/change',P+'my-smash/managed/save'].includes(path)&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true'?225000:4096);
+  if(entryRoute)developerOnly=await entryLookupGate(c,s,entryRoute,body,developerOnly);
   if(path===P+'visitor/modify'&&body.action==='adminDelete'){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
   if(path===P+'schedule/list'&&Object.keys(body).some(k=>k!=='month'))deny(400,'invalid_input');
   let store;
@@ -793,7 +999,7 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
   // The existing native adapters recheck live D1 membership, and writes include
   // current admin + setup state in their transaction SQL. No client role/subject.
   const groupTarget=path===P+'member/manage/list'&&notificationEnabled(env)?await notificationGroupTarget(env,c.db):null;
-  const value=await action({entryPersonalAuthorized:developerOnly,entryTitlesEnabled:entryEnabled(env,c),entryDutyEnabled:entryDutyIntegrated(env,c),retireLegacyTournamentWrites:entryDutyIntegrated(env,c),mySmashAutoInitEnabled:mySmashAutoInitEnabled(env,c),session:smashRoute?{...s,mySmashMemberPublic:memberPublic}:s,mySmashStoreEnabled:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',mySmashMutationsEnabled:mySmashEnabled(env,c)&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashManagedEnabled:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashNrRefreshAssets:(path===P+'my-smash/admin/read'||path===P+'my-smash/admin/change'&&body?.action==='nrCatalogRefresh')&&c.developerEnabled&&memberPublic&&env.APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED==='true'?(nrInitialAssetOverrides&&Object.keys(nrInitialAssetOverrides).length?{...legacyAssets,...nrInitialAssetOverrides}:legacyAssets):null,mySmashMarksEnabled:false,mySmashSamplesEnabled:mySmashSamplesEnabled(env),mySmashValidationOnly:env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true',db:entryRoute?entryRoleBoundDb(sessionBoundDb(c,s,clock,allowStatus,developerOnly),s,entryActorRole):sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,lastAccessEnabled:path===P+'developer/audit-members'&&lastAccessEnabled(env),notificationEnabled:notificationEnabled(env),notificationGroupConfigured:!!groupTarget,notificationSendEnabled:notificationSendEnabled(env)||!!groupTarget&&notificationFollowSendEnabled(env),applicationNotificationSendEnabled:applicationNotificationSendEnabled(env),entryProfilesEnabled:path===P+'member/manage/list'&&entryEnabled(env,c),lineFriendshipScope:path===P+'member/manage/list'&&memberFriendshipEnabled(env,c)?{key:c.auditKey,bot:env.APP_NATIVE_MESSAGING_BOT_ID,linkState:friendshipLinkState(env)}:null,verifiedLineSubject:s.sub,body:path===P+'receipt/lookup'&&receiptOptionalStage(env,c)?{...body,readOnly:true}:body,auditHmacKey:c.auditKey,now:clock(),...(optionalReceiptPaths.has(path)?{receiptOptionalEnabled:true,clock:()=>clock().getTime()}:{}),origin:c.origin,associationFetcher:fetchImpl,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,receiptRecoveryDiagnostics:receiptRecoveryStage(env,c),receiptLegacyCloseEnabled:receiptLegacyCloseStage(env,c),financeRecoveryEnabled:financeRecoveryStage(env,c),receiptRecoveryV2:receiptRecoveryStage(env,c)&&env.APP_NATIVE_RECEIPT_RECOVERY_V2==='true',onEntryTournamentCommitted:entryRoute?.name==='tournament'?event=>{queueEntryMenuSync(env,{fetchImpl,clock,waitUntil});if(event?.affectedCount>0&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'){const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}}:undefined,onEntryCommitted:entryRoute?.name==='application'&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'?event=>{const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
+  const value=await action({entryPersonalAuthorized:developerOnly,...entryTitleOptions(env,c),entryDutyEnabled:entryDutyIntegrated(env,c),retireLegacyTournamentWrites:entryDutyIntegrated(env,c),mySmashAutoInitEnabled:mySmashAutoInitEnabled(env,c),session:smashRoute?{...s,mySmashMemberPublic:memberPublic}:s,mySmashStoreEnabled:env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true',mySmashMutationsEnabled:mySmashEnabled(env,c)&&env.APP_NATIVE_MY_SMASH_STORE_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_MUTATIONS_ENABLED==='true',mySmashImageEnabled:env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashManagedEnabled:env.APP_NATIVE_MY_SMASH_MANAGED_ENABLED==='true'&&env.APP_NATIVE_MY_SMASH_IMAGE_ENABLED==='true',mySmashNrRefreshAssets:(path===P+'my-smash/admin/read'||path===P+'my-smash/admin/change'&&body?.action==='nrCatalogRefresh')&&c.developerEnabled&&memberPublic&&env.APP_NATIVE_MY_SMASH_NR_REFRESH_ENABLED==='true'?(nrInitialAssetOverrides&&Object.keys(nrInitialAssetOverrides).length?{...legacyAssets,...nrInitialAssetOverrides}:legacyAssets):null,mySmashMarksEnabled:false,mySmashSamplesEnabled:mySmashSamplesEnabled(env),mySmashValidationOnly:env.APP_NATIVE_MY_SMASH_VALIDATION_ONLY==='true',db:entryRoute?entryRoleBoundDb(sessionBoundDb(c,s,clock,allowStatus,developerOnly),s,entryActorRole):sessionBoundDb(c,s,clock,allowStatus,developerOnly),developerEnabled:c.developerEnabled,lastAccessEnabled:path===P+'developer/audit-members'&&lastAccessEnabled(env),notificationEnabled:notificationEnabled(env),notificationGroupConfigured:!!groupTarget,notificationSendEnabled:notificationSendEnabled(env)||!!groupTarget&&notificationFollowSendEnabled(env),applicationNotificationSendEnabled:applicationNotificationSendEnabled(env),entryProfilesEnabled:path===P+'member/manage/list'&&entryEnabled(env,c),lineFriendshipScope:path===P+'member/manage/list'&&memberFriendshipEnabled(env,c)?{key:c.auditKey,bot:env.APP_NATIVE_MESSAGING_BOT_ID,linkState:friendshipLinkState(env)}:null,verifiedLineSubject:s.sub,body:path===P+'receipt/lookup'&&receiptOptionalStage(env,c)?{...body,readOnly:true}:body,auditHmacKey:c.auditKey,now:clock(),...(optionalReceiptPaths.has(path)?{receiptOptionalEnabled:true,clock:()=>clock().getTime()}:{}),origin:c.origin,associationFetcher:fetchImpl,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,store,receiptRecoveryDiagnostics:receiptRecoveryStage(env,c),receiptLegacyCloseEnabled:receiptLegacyCloseStage(env,c),financeRecoveryEnabled:financeRecoveryStage(env,c),receiptRecoveryV2:receiptRecoveryStage(env,c)&&env.APP_NATIVE_RECEIPT_RECOVERY_V2==='true',onEntryTournamentCommitted:entryRoute?.name==='tournament'?event=>{queueEntryMenuSync(env,{fetchImpl,clock,waitUntil});if(event?.affectedCount>0&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'){const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}}:undefined,onEntryCommitted:entryRoute?.name==='application'&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'?event=>{const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onMemberCommitted:path===P+'member/apply'&&notificationEnabled(env)?notice=>{const task=sendMemberApplicationNotification(env,notice,{fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}:undefined,onVisitorCommitted:[P+'visitor/request',P+'visitor/decide'].includes(path)?notice=>sendVisitorNotification(env,notice,{fetchImpl,deliver:notificationEnabled(env)?delivery=>sendCommittedBusinessNotice(env,{...notice,kind:notice.kind==='request'?'visitor':'decision'},delivery,{fetchImpl,clock}):undefined}):undefined});
   if(menuSubject&&value?.ok===true)queueRichMenu(env,menuSubject,{fetchImpl,waitUntil});
   // Recheck session before returning reads and receipts, including replay results.
   try{const after=await session(req,c,clock,true,allowStatus);if(entryRoute)await entryRecheck(c.db,s,after,entryRoute,entryActorRole);if(path===P+'member/manage/list'&&(entryEnabled(env,c)||memberFriendshipEnabled(env,c)))await entryRole(c.db,after,{admin:true});if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');if((tournamentRoutes.has(path)||path===P+'receipt/review-close'||path===P+'parking/list'||path===P+'parking/lookup'||path===P+'parking/change'||financeRecoveryPaths.has(path))&&!await one(c,'SELECT member_id FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1',s.memberBinding,s.sub))deny(403,'forbidden');}catch(e){
@@ -802,35 +1008,6 @@ export async function handleAppNativeBff(req,env,{fetchImpl=fetch,receiptFetchIm
    throw e;
   }
   return json(200,value);
- }catch(e){
-  const mapping={invalid_input:400,forbidden:403,gacha_stopped:409,insufficient_tickets:409,schedule_read_forbidden:403,
-   schedule_read_unauthenticated:401,setup_incomplete:409,conflict:409,not_found:404,pin_locked:429,result_unknown:503};
-  const known=new Set(['invalid_input','unauthorized','forbidden_origin','forbidden_csrf','forbidden','not_found',
-   'json_required','method_not_allowed','authentication_state_changed','setup_incomplete','conflict','pin_locked','result_unknown','gacha_stopped','insufficient_tickets',
-   'callback_format','callback_state','line_access_denied','line_login_required','line_authorization_failed','line_token_failed','line_identity_failed']);
-  const status=Number.isInteger(e?.status)&&[400,401,403,404,405,409,415,429,503].includes(e.status)?e.status:(mapping[e?.code]||503);
-  const code=e?.code==='schedule_read_forbidden'?'forbidden':e?.code==='schedule_read_unauthenticated'?'unauthorized':
-   known.has(e?.code)?e.code:'unavailable';
-  // Only fixed diagnostic enums; never serialize exception text or input values.
-  const errorPath=new URL(req.url).pathname;
-  const reasonByGroup={
-   attendance:['PARTICIPATION_LOCKED','FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','UNDECIDED_TODAY','PARTICIPANT_STATE','PAID_CATEGORY','DUTY_CATEGORY'],
-   participant:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_DELETE_ROUTE','PARTICIPANT_PAID_DELETE','PARTICIPANT_STATE'],
-   visitor:['FINANCE_CONFIRMED','FINANCE_STATE','ARCHIVE_IN_PROGRESS','VERSION_CHANGED','OPERATION_MISMATCH','VISITOR_STATE','PARTICIPANT_STATE','PAST_PRACTICE','VISITOR_NAME','VISITOR_KANA','PARTICIPATION_MEMO','VISITOR_CONTACT'],
-   schedule:['OPERATION_MISMATCH','SCHEDULE_DUPLICATE','SCHEDULE_DATE','SCHEDULE_TEXT','SCHEDULE_TIME','SCHEDULE_ALREADY_PUBLISHED','VERSION_CHANGED','SCHEDULE_EDIT_CONDITIONS','SCHEDULE_DELETE_LOCKED'],
-   member:['MEMBER_NAME','MEMBER_KANA','MEMBER_KANA_OPTIONAL','MEMBER_REQUEST_STATE','MEMBER_DEVELOPER_PROTECTED','MEMBER_SELF_ROLE','MEMBER_WITHDRAW_PROTECTED','VERSION_CHANGED'],
-   receipt:['RECEIPT_ROW','FINANCE_CONFIRMED','VERSION_CHANGED'],
-   notification:['NOTICE_GROUP_MISSING','VERSION_CHANGED'],
-   developer:['MANUAL_LINE_ID','MANUAL_IDENTITY','MANUAL_MEMBER_EXISTS','MANUAL_REQUEST_EXISTS','MEMBER_NAME','MEMBER_KANA_OPTIONAL','OPERATION_MISMATCH','NOTICE_GROUP_NAME','VERSION_CHANGED'],
-   'my-smash':['SMASH_REWARDS_PENDING','SMASH_STATE_CHANGED','SMASH_PROGRAM_STATE','SMASH_REFRESH_CONDITIONS','SMASH_CARD_CHANGED','VERSION_CHANGED']
-  };
-  const group=errorPath.startsWith(P)?errorPath.slice(P.length).split('/')[0]:'';
-  const newReason=['invalid_input','conflict','forbidden'].includes(code)&&Object.hasOwn(reasonByGroup,group)&&reasonByGroup[group].includes(e?.detail);
-  const receiptStorageReason=group==='receipt'&&(['result_unknown','unavailable'].includes(code)&&['RECEIPT_SHARING','RECEIPT_TARGET','RECEIPT_PERMISSION','RECEIPT_CHECK'].includes(e?.detail)||code==='conflict'&&e?.detail==='RECEIPT_PENDING');
-  const auditReason=errorPath===P+'developer/audit-history'&&code==='unavailable'&&['AUDIT_SCHEMA_READ','AUDIT_SCHEMA_STATE','AUDIT_HISTORY_READ','AUDIT_ROW_SHAPE','AUDIT_ROW_PROJECTION'].includes(e?.detail);
-  const detail=entryAssociationErrorDetail(tournamentEntryRoutes.get(errorPath),code,e?.detail)??(auditReason||receiptStorageReason||newReason||['invalid_input','conflict'].includes(code)&&((errorPath.startsWith(P+'ledger')&&ledgerErrorDetails.includes(e?.detail))||(collectionRoutes.has(errorPath)&&collectionErrorDetails.includes(e?.detail))||(matchRoutes.has(errorPath)&&matchErrorDetails.includes(e?.detail))||(tournamentRoutes.has(errorPath)&&tournamentErrorDetails.includes(e?.detail))||(tournamentEntryRoutes.has(errorPath)&&entryErrorDetails.includes(e?.detail)))?e.detail:null);
-  return json(status,{ok:false,error:code,...(detail?{detail}:{})});
- }
 }
 
 /** Minimal login/status shell, not the operational UI. No membership or amount

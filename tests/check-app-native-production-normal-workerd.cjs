@@ -85,12 +85,13 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
   const {buildPinnedPack}=require('../scripts/app-native-production-apac-version.cjs');
   const pinned=buildPinnedPack({root,input:{...input,revision:'fdded946e2b460e18ccfc5411cbea626c7a66460'},env:process.env,builtAt:'2026-12-09T00:00:00.000Z'});
   assert.equal(pinned.main,release.main);assert.equal(pinned.pdf.digest,release.pdf.digest);
-  // The APAC pin is immutable. This candidate adds just the shared scoreboard
-  // script; the Mini App menu and automatic reward entry stay stage-only.
+  // The APAC pin is immutable. The current closed package adds the shared
+  // scoreboard and T01 bounded-transfer helper only; unrelated stage-only assets stay excluded.
   assert.equal(pinned.assets,187,'unchanged APAC pin inventory');
-  assert.equal(release.assets,188,'the current package adds only match-scoreboard.js');
+  assert.equal(release.assets,189,'the current package adds only scoreboard and tournament transfer helper');
   const releaseBody=release.modules[release.main];
   assert.match(releaseBody,/match-scoreboard\.js/);
+  assert.match(releaseBody,/d1-tournament-entry-transfer\.js/);
   const menuLogoPrefix=fs.readFileSync(path.join(root,'d1-staging/app-native/miniapp-menu-logo.webp')).toString('base64').slice(0,160);
   assert.ok(!releaseBody.includes(menuLogoPrefix),'verification-only Mini App logo bytes excluded');
   assert.doesNotMatch(releaseBody,/ZS_APP_STAGE_PRACTICE_REWARDS_ENABLED/);
@@ -259,3 +260,4 @@ function request(socketPath,p,method='GET'){return new Promise((resolve,reject)=
  }catch(e){if(stderr)console.error(stderr);throw e}
  finally{if(child&&child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await Promise.race([exited.catch(()=>{}),delay(1000)]);if(child.exitCode===null&&child.signalCode===null){child.kill('SIGKILL');await exited.catch(()=>{})}}fs.rmSync(tmp,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
+
