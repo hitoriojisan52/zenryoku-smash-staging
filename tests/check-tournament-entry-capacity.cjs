@@ -40,11 +40,33 @@ assert.equal((await adminSave({mode:'submitted',operationId:op(),expectedVersion
 const prior=legacySnapshot();
 sql.exec("CREATE TABLE zs_app_business_stage_guard(marker TEXT,auth_only INTEGER);INSERT INTO zs_app_business_stage_guard VALUES('ZS_APP_NATIVE_BUSINESS_STAGE_20261124',1);CREATE TABLE app_smash_ticket_journal(kind TEXT,member_id TEXT,source_id TEXT,operation_id TEXT,delta INTEGER,at_raw TEXT)");
 const migration=require('../scripts/q29-stage-entry-capacity.cjs');
-const migrationRead=async plan=>plan.map(p=>sql.prepare(p.sql).all(...p.params));
-const stagePlan=await migration.prepare(migrationRead);
-sql.exec('BEGIN');try{for(const p of stagePlan.plan){const s=sql.prepare(p.sql);s.columns().length?s.all(...p.params):s.run(...p.params);}sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}
-assert.equal((await migration.snapshot(migrationRead,'capacity')).digest,stagePlan.before.digest);
-const m=script('capacity-migration-candidate');
+// Exercise the actual current -> capacity-upload atomic stage plan on a copy
+// of this populated legacy fixture. Leave the original for historical writer
+// and receipt compatibility tests before its later upload-schema transition.
+const migrationDir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'t01-stage-migration-'));
+try{
+ const migrationFile=path.join(migrationDir,'fixture.sqlite');
+ sql.exec("VACUUM INTO '"+migrationFile.replace(/'/g,"''")+"'");
+ const migrationDb=new DatabaseSync(migrationFile);
+ try{
+  migrationDb.exec('PRAGMA foreign_keys=ON');
+  const migrationRead=async plan=>plan.map(p=>migrationDb.prepare(p.sql).all(...p.params));
+  const oldTables=sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'app_entry_*' ORDER BY name").all().map(r=>r.name);
+  const historical=db=>JSON.stringify(oldTables.map(t=>db.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
+  const oldData=historical(sql);assert.equal(historical(migrationDb),oldData);
+  const stagePlan=await migration.prepare(migrationRead);
+  assert.equal(stagePlan.version,'current');
+  migrationDb.exec('BEGIN');
+  try{for(const p of stagePlan.plan){const st=migrationDb.prepare(p.sql);st.columns().length?st.all(...p.params):st.run(...p.params);}migrationDb.exec('COMMIT');}
+  catch(e){if(migrationDb.isTransaction)migrationDb.exec('ROLLBACK');throw e;}
+  const after=await migration.snapshot(migrationRead,'capacity-upload','current',{digestOnly:true});
+  assert.equal(after.digest,stagePlan.before.digest);assert.equal(after.count,stagePlan.before.count);assert.equal(after.raw,stagePlan.before.raw);
+  assert.equal(historical(migrationDb),oldData);
+  assert.equal(migrationDb.prepare('PRAGMA foreign_key_check').all().length,0);
+  assert.equal(require('../scripts/tournament-entry-deployment-witness.cjs').entrySchemaState(q=>migrationDb.prepare(q).all()),'capacity-upload');
+ }finally{migrationDb.close();}
+}finally{fs.rmSync(migrationDir,{recursive:true,force:true});}
+sql.exec(script('capacity-migration-candidate'));
 assert.equal(legacySnapshot(),prior);const witness=require('../scripts/tournament-entry-deployment-witness.cjs');assert.equal(witness.entrySchemaState(q=>sql.prepare(q).all()),'capacity');assert.equal((await format.capacityDb(db)).entryCapacity,true);assert.equal((await publicRead({},'admin')).documentCapacityV2,true);
 assert.equal((await publicRead({mode:'public-document',tournamentId:simple.tournamentId,kind:'guidance',version:1})).fileBase64,old.fileBase64);
 assert.deepEqual(await tournament(initial),await tournament(initial)); // original receipt replay
