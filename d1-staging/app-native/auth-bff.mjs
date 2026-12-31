@@ -876,9 +876,10 @@ async function entryLookupGate(c,s,entryRoute,body,developerOnly){
  return developerOnly;
 }
 const entryTitleOptions=(env,c)=>({entryTitlesEnabled:entryEnabled(env,c)});
-function entryUploadBeginDb(c,s,role,clock,requestProof){
+function entryUploadBeginDb(c,s,role,clock,requestProof){return entryExactSessionDb(c,s,role,clock,requestProof,false);}
+function entryExactSessionDb(c,s,role,clock,requestProof,pdfRead){
  let first=true;
- if(!requestProof||!s.entryPostProof||!c.longSessionEnabled||!c.membersEnabled||role!==1||typeof s.memberBinding!=='string'||!s.memberBinding||s.memberBinding==='!legacy')deny(403,'forbidden');
+ if(!requestProof||!s.entryPostProof||!c.longSessionEnabled||!c.membersEnabled||!(pdfRead?[0,1].includes(role):role===1)||typeof s.memberBinding!=='string'||!s.memberBinding||s.memberBinding==='!legacy')deny(403,'forbidden');
  const table=s.source==='liff'?'app_liff_sessions':s.source==='oidc'?'app_auth_sessions':deny(503,'unavailable');
  const query="SELECT CASE WHEN EXISTS(SELECT 1 FROM "+table+" a JOIN app_auth_browsers b ON b.browser_hash=a.browser_hash JOIN members m ON m.member_id=a.member_binding JOIN app_session_windows w ON w.browser_hash=a.browser_hash AND w.session_hash=a.session_hash WHERE a.session_hash=? AND a.browser_hash=? AND a.revoked_at IS NULL AND b.expires_at>? AND b.revoked_at IS NULL AND a.member_binding=? AND a.member_binding<>'!legacy' AND m.line_user_id=? AND m.active=1 AND m.is_admin=? AND w.source=? AND w.started_at<=? AND w.last_used_at<=? AND w.started_at+2592000>? AND w.last_used_at+604800>? AND a.subject_ciphertext=? AND a.csrf_hash=? AND w.subject_fingerprint=? AND w.started_at+2592000=?) THEN 1 ELSE json_extract('ENTRY_AUTH_CHANGED','$.ok') END AS authorized";
  return {prepare:sql=>c.db.prepare(sql),async batch(statements){
@@ -897,17 +898,25 @@ async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,wa
  if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
  if(req.method!=='POST')deny(405,'method_not_allowed');
  requireApi(req,c,true);
- const requestProof=entry.developer?undefined:await entryRequestProof(req),deferTouch=entry.name==='upload-begin'&&entry.admin&&!entry.developer&&c.longSessionEnabled&&c.membersEnabled,
+ // Inspect only the two read-only routes to select the exact PDF optimization.
+ // The original body limit, origin/CSRF, role, session, schema and file guards
+ // still apply. Non-PDF list/document reads keep the ordinary auth path.
+ const preRead=entry.name==='list'||entry.name==='document-read';
+ let readBodyFirst,readBodyError;
+ if(preRead)try{readBodyFirst=isolatedBody??await readBody(req,entry.bodyLimit);}catch(e){readBodyError=e;}
+ const pdfRead=preRead&&!readBodyError&&((entry.name==='list'&&readBodyFirst?.mode==='public-document'&&readBodyFirst.kind==='guidance')||(entry.name==='document-read'&&readBodyFirst?.mode==='guidance-original')),
+  requestProof=entry.developer?undefined:await entryRequestProof(req),deferTouch=(pdfRead||entry.name==='upload-begin'&&entry.admin)&&!entry.developer&&c.longSessionEnabled&&c.membersEnabled,
   s=await session(req,c,clock,true,false,requestProof,deferTouch);
  let developerOnly=false;
  if(entry.developer){if(!c.developerEnabled||!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');developerOnly=true;}
  const role=await entryRole(c.db,s,entry,s.entryRoleObservation);
- const body=isolatedBody??await readBody(req,entry.bodyLimit);
+ if(readBodyError)throw readBodyError;
+ const body=preRead?readBodyFirst:isolatedBody??await readBody(req,entry.bodyLimit);
  developerOnly=await entryLookupGate(c,s,entry,body,developerOnly);
  const value=await entry.run({
   entryPersonalAuthorized:developerOnly,...entryTitleOptions(env,c),
   entryDutyEnabled:entryDutyIntegrated(env,c),retireLegacyTournamentWrites:entryDutyIntegrated(env,c),
-  session:s,db:deferTouch&&!developerOnly?entryUploadBeginDb(c,s,role,clock,requestProof):entryRoleBoundDb(sessionBoundDb(c,s,clock,false,developerOnly),s,role),
+  session:s,db:deferTouch&&!developerOnly?(pdfRead?entryExactSessionDb(c,s,role,clock,requestProof,true):entryUploadBeginDb(c,s,role,clock,requestProof)):entryRoleBoundDb(sessionBoundDb(c,s,clock,false,developerOnly),s,role),
   developerEnabled:c.developerEnabled,verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),
   origin:c.origin,associationFetcher:fetchImpl,membersEnabled:c.membersEnabled,participationEnabled:c.participationEnabled,ledgerEnabled:c.ledgerEnabled,
   onEntryTournamentCommitted:entry.name==='tournament'?event=>{queueEntryMenuSync(env,{fetchImpl,clock,waitUntil});if(event?.affectedCount>0&&env.APP_NATIVE_TOURNAMENT_ENTRY_SEND_ENABLED==='true'){const task=sendFreeEntryNotice(env,event,{messagingReady,readQuota:readMessageQuota,issueToken:issueMessagingToken,fetchImpl,clock});if(typeof waitUntil==='function'){waitUntil(task);return;}return task;}}:undefined,

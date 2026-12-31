@@ -2,7 +2,7 @@
 // verified subject, server clock and audit key. Never trust a body role/subject.
 import {normalizeFields,normalizeFee,normalizeAnswers,externalRegistrationYear,TKA_FIELD_ID,isTrioCategory,teamComposition,validateTeamDefinition} from './tournament-entry-fields.mjs';
 import {uploadSchemaEnabled,loadUploadManifest,readSealedUploadBytes,stagedCapacityInserts,uploadCommitStatements} from './tournament-entry-upload.mjs';
-import {submissionBytes,guidanceBytes,validateRegistrationWorkbook,validateRegistrationWorkbookBytes,capacityDb,capacityInserts,assertCapacityBytes,capacityFile,capacityFileColumns,capacityFileJoin,capacityFileOrder,entryCapacityTotal,capacityStorageQuery,checkCapacityStorage} from './tournament-entry-originals.mjs';
+import {submissionBytes,guidanceBytes,validateRegistrationWorkbook,validateRegistrationWorkbookBytes,capacityDb,capacityDbAndGuidanceActor,capacityInserts,assertCapacityBytes,capacityFile,capacityFileColumns,capacityFileJoin,capacityFileOrder,entryCapacityTotal,capacityStorageQuery,checkCapacityStorage} from './tournament-entry-originals.mjs';
 import {associationUrl} from './tournament-entry-association.mjs';
 import {entryDutyListStatement,projectEntryDuties,entryDutyDeleteSafeSql,entryDutyScheduleSafeSql,lookupEntryDuty} from './tournament-native.mjs';
 function guidanceUrl(value){if(value===null||value==='')return null;try{if(typeof value!=='string'||!value.startsWith('https://'))throw Error();const u=associationUrl(value);if(!/\.pdf$/i.test(new URL(u).pathname))throw Error();return u;}catch{deny('invalid_input','ENTRY_GUIDANCE_URL');}}
@@ -619,7 +619,7 @@ async function readPublicEntry({db,sub,a,b,now}){
 
 export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,now=new Date(),entryDutyEnabled=false}){
  if(b?.mode==='delete-preview'){const a=await actor(db,sub,true);db=await capacityDb(db);return readRelatedDeletePreview({db,sub,a,b,now});}
- if(b&&Object.hasOwn(b,'mode')){const a=await actor(db,sub);if(b.mode==='public-document')db=await capacityDb(db);return {...await readPublicEntry({db,sub,a,b,now}),actorMemberId:a.member_id};}
+ if(b&&Object.hasOwn(b,'mode')){let a;if(b.mode==='public-document'&&b.kind==='guidance'){const r=await capacityDbAndGuidanceActor(db,sub,false);db=r.db;a=r.actor;}else{a=await actor(db,sub);if(b.mode==='public-document')db=await capacityDb(db);}return {...await readPublicEntry({db,sub,a,b,now}),actorMemberId:a.member_id};}
  exact(b,[]);const a=await actor(db,sub),admin=a.is_admin===1,at=now.toISOString(),today=dateJst(now);const capacity=await capacityDb(db),documentUploadV1=await uploadSchemaEnabled(capacity);if(admin)db=capacity;
  // Keep all projections in the original authorization-fenced batch. For a
  // member, drive child lookups from visible tournaments and relevant apps,

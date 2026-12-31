@@ -154,10 +154,18 @@ export async function capacityDbAndUploadBegin(db,sub,uploadId,at){
   q("SELECT upload_id FROM app_entry_upload_sets WHERE state='open' AND expires_at<=? AND EXISTS("+actor+") ORDER BY expires_at LIMIT 4",at,sub)];
  try{return await capacityDbRead(db,true,reads);}catch(e){if(['result_unknown','forbidden','unauthorized','conflict','unavailable'].includes(e?.code))throw e;fail('unavailable');}
 }
-async function capacityDbRead(db,withUpload,reads=[]){
- const strict=reads.length>0;
+// Combine the existing ready/actor query and namespace proof for PDF read
+// only. No caching, same legacy/partial-schema decision and later schema fence.
+export async function capacityDbAndGuidanceActor(db,sub,admin){
+ if(typeof sub!=='string'||!/^U[a-f0-9]{32}$/i.test(sub)||typeof admin!=='boolean')fail('forbidden');
+ const q=db.prepare("SELECT member_id,is_admin FROM members WHERE line_user_id=? AND active=1 AND EXISTS(SELECT 1 FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation>=2)"+(admin?" AND is_admin=1":"")).bind(sub);
+ const r=await capacityDbRead(db,false,[q],false),rows=r.beginRows?.[0];
+ if(!Array.isArray(rows)||rows.length!==1||![0,1].includes(rows[0].is_admin)||admin&&rows[0].is_admin!==1)fail('forbidden');
+ return {db:r.db,actor:rows[0]};
+}
+async function capacityDbRead(db,withUpload,reads=[],strict=reads.length>0){
  if(Object.hasOwn(db,'entryCapacity')){
-  if(!withUpload)return {db};
+  if(!withUpload){if(!reads.length)return {db};const r=await db.batch(reads);if(r?.length!==reads.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');return {db,beginRows:r.map(x=>x.results)};}
   const checks=strict?[prepareEntryNamespaceProof(db,'capacity',true),prepareEntryNamespaceProof(db,'upload',true)]:[prepareEntryNamespaceProof(db,'upload')];
   const r=await db.batch([...checks,...reads]);
   if(r?.length!==checks.length+reads.length||r.some(x=>x?.success!==true||!Array.isArray(x.results)))fail('unavailable');
@@ -178,7 +186,7 @@ async function capacityDbRead(db,withUpload,reads=[]){
    const fence=db.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'app_entry_capacity_*')=? THEN 1 ELSE json_extract('ENTRY_CAPACITY_SCHEMA_CHANGED','$.ok') END AS capacity_guard").bind(on?28:0);
    const r=await db.batch([fence,...ss]);if(r?.length!==ss.length+1||r[0]?.success!==true||r[0].results?.[0]?.capacity_guard!==1)fail('unavailable');return r.slice(1);
   }};
- return {db:wrapped,...(withUpload?{uploadRows:r[1].results,beginRows:r.slice(2).map(x=>x.results)}:{})};
+ return {db:wrapped,...(withUpload?{uploadRows:r[1].results}:{}),...(reads.length||withUpload?{beginRows:r.slice(withUpload?2:1).map(x=>x.results)}:{})};
 }
 export const entryCapacityTotal=3145728;
 // Friendly preflight; the immutable SQL budget trigger is authoritative in the
