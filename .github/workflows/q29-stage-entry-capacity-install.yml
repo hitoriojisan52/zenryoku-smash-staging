@@ -1,0 +1,87 @@
+name: Q29 T01 verification-only archive installation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/q29-stage-entry-capacity-*.yml'
+      - 'scripts/q29-stage-entry-capacity.cjs'
+      - 'scripts/t01-isolated-*.cjs'
+      - 'scripts/t01-isolated-worker.mjs'
+      - 'tests/check-t01-isolated-runtime.cjs'
+      - 'tests/check-t01-native-codec.cjs'
+      - 'd1-staging/app-native/auth-bff.mjs'
+      - 'd1-staging/app-native/tournament-entry-originals.mjs'
+      - 'scripts/t01-stage-load-evidence.cjs'
+      - 'tests/check-q29-stage-entry-capacity.cjs'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed main revision (validation Worker already running T01 compatibility code)
+        required: true
+      stage_run_id:
+        description: Prior successful stage deployment run for the exact revision
+        required: true
+      expected_deployment:
+        description: Exact active stage deployment UUID
+        required: true
+      expected_version:
+        description: Exact active stage Worker version UUID
+        required: true
+      permit_record:
+        description: One-use owner approval comment ID from issue 731
+        required: true
+permissions:
+  contents: read
+  actions: read
+  issues: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fictional archive, fixed authorization, atomic migration and compatible recovery
+        run: node tests/check-q29-stage-entry-capacity.cjs
+      - name: Isolated real BFF and private binding simulation (fictional only)
+        run: node tests/check-t01-isolated-runtime.cjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Native strict Base64 (fictional only; explicit native branch)
+        run: node --js-base-64 tests/check-t01-native-codec.cjs
+  apply:
+    needs: offline
+    # No push event or PR can perform migration. Separate future explicit approval.
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.ref == 'refs/heads/main' && github.actor_id == '357278270' && github.run_attempt == 1 && inputs.expected_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: app-native-business-stage
+    concurrency:
+      group: app-native-business-stage
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed offline proof
+        run: node tests/check-q29-stage-entry-capacity.cjs
+      - name: Install exact archive overlay once on the exact verified stage target
+        run: node scripts/q29-stage-entry-capacity.cjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZS_APP_STAGE_ACCOUNT_ID: ${{ vars.ZS_APP_STAGE_ACCOUNT_ID }}
+          ZS_APP_STAGE_DB_ID: ${{ vars.ZS_APP_STAGE_DB_ID }}
+          ZS_APP_STAGE_ORIGIN: ${{ vars.ZS_APP_STAGE_ORIGIN }}
+          ZS_APP_STAGE_READY: ${{ vars.ZS_APP_STAGE_READY }}
+          ZS_APP_STAGE_D1_TOKEN: ${{ secrets.ZS_APP_STAGE_D1_TOKEN }}
+          ZS_APP_STAGE_WORKER_TOKEN: ${{ secrets.ZS_APP_STAGE_WORKER_TOKEN }}
+          ZS_APP_STAGE_ANALYTICS_TOKEN: ${{ secrets.ZS_APP_STAGE_ANALYTICS_TOKEN }}

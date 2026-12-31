@@ -34,7 +34,7 @@ function prepareOffline1121Sources(input,read,activationAt){
  // Only the exact two new entry boolean keys may pass the prior allowlist.
  runtimeIdentity=replace(runtimeIdentity,"||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||productionEntryMenuPair(env)", "||k==='APP_NATIVE_TOURNAMENT_ENTRY_ENABLED'||production1121BenefitsReady(env)&&"+JSON.stringify(benefitNames.slice(0,2))+".includes(k)||productionEntryMenuPair(env)");
  const oldRoutes="['list','profiles','profile','rank','tournament','application','lookup','export','document-read','document-save','association-list','association-detail']";
- const approvedRoutes="['list','profiles','profile','rank','notice','tournament','duty','application','lookup','export','history','document-read','document-save','association-list','association-detail']";
+ const approvedRoutes="['list','profiles','profile','rank','notice','tournament','duty','application','lookup','export','history','document-read','document-save','document-manifest','document-chunk','upload-begin','upload-chunk','upload-verify','upload-seal','upload-status','upload-cancel','association-list','association-detail']";
  let worker=replace(g.worker,oldRoutes,approvedRoutes);
  worker=replace(worker,'export const initialReleaseReady=env=>{','export const initialReleaseReady=env=>{\n if(!productionEntryMenuReady(env))return false;');
  // Only the existing daily cron may keep the approved reward group. Other
@@ -64,3 +64,4 @@ function verifySampleCatalog(body){
  return Object.freeze({...x,rowsRead:r.meta.rows_read,rowsWritten:0});
 }
 module.exports={prepareOffline1121Sources,proposedBindings,proposeV16BindingDelta,sampleCatalogQuery,verifySampleCatalog};
+
