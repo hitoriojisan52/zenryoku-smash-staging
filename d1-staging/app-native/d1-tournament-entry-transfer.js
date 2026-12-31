@@ -2,6 +2,7 @@
 ((root)=>{
 'use strict';
 const CHUNK=87381, PDF=2097152, ZIP=1048576, TOTAL=3145728, MAX=6;
+const PDF_MEDIA='application/vnd.zs.entry-pdf', PDF_META_MAX=1024;
 const purposeKinds={tournament:['guidance','original','copy'],'document-original':['original'],'document-guidance':['guidance'],'document-copy':['copy'],'document-layout':['original']};
 const hex=/^[0-9a-f]{64}$/;
 const kinds=['guidance','original','copy'];
@@ -28,6 +29,20 @@ function decode(s,n){
  let raw;try{raw=root.atob(s)}catch{throw error('TRANSFER_PROTOCOL')}
  check(raw.length===n);
  const b=Uint8Array.from(raw,c=>c.charCodeAt(0));check(encode(b)===s);return b;
+}
+// Consume at most the established PDF size plus bounded metadata; do not
+// trust content-length or hand partial/unverified bytes to the renderer.
+async function readPdfEnvelope(response){
+ check(response?.ok===true&&response.status===200&&!response.redirected&&response.headers.get('content-type')===PDF_MEDIA&&response.body,'TRANSFER_PROTOCOL');
+ const max=PDF+PDF_META_MAX+4,declared=response.headers.get('content-length'),expected=declared!==null&&!response.headers.get('content-encoding')?Number(declared):null;
+ if(!(expected===null||(/^\d+$/.test(declared)&&int(expected,5)&&expected<=max))){try{await response.body.cancel()}catch{}throw error('TRANSFER_PROTOCOL');}
+ const all=new Uint8Array(expected??max),reader=response.body.getReader();let length=0,complete=false;
+ try{for(;;){const x=await reader.read();if(x.done){complete=true;break;}check(x.value instanceof Uint8Array&&length+x.value.length<=all.length,'TRANSFER_PROTOCOL');all.set(x.value,length);length+=x.value.length;}}finally{if(!complete)try{await reader.cancel()}catch{}reader.releaseLock();}
+ check(length>4&&(expected===null||length===expected),'TRANSFER_PROTOCOL');
+ const n=new DataView(all.buffer).getUint32(0);check(n>0&&n<=PDF_META_MAX&&4+n<length,'TRANSFER_PROTOCOL');
+ let meta;try{meta=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(all.subarray(4,4+n)))}catch{throw error('TRANSFER_PROTOCOL')}
+ check(meta&&typeof meta==='object'&&!Array.isArray(meta)&&Object.keys(meta).every(k=>['version','sizeBytes','contentHash','actorMemberId'].includes(k))&&int(meta.version,1)&&int(meta.sizeBytes,1)&&meta.sizeBytes<=PDF&&meta.sizeBytes===length-4-n&&typeof meta.contentHash==='string'&&hex.test(meta.contentHash)&&(!Object.hasOwn(meta,'actorMemberId')||present(meta.actorMemberId)),'TRANSFER_PROTOCOL');
+ return {...meta,fileBytes:all.subarray(4+n,length)};
 }
 function notify(o,value){try{o?.(Object.freeze(value));}catch{/* observers cannot change transfer */}}
 async function prepareUpload({uploadId,tournamentId,expectedVersion,purpose,files},options={}){
@@ -156,14 +171,15 @@ async function download(call,{mode,tournamentId,version},{signal,onProgress,mime
  if(mode==='guidance'||mode==='public-guidance'){
   const publicGuidance=mode==='public-guidance',route=publicGuidance?'list':'document-read';
   const body=publicGuidance?{mode:'public-document',tournamentId,kind:'guidance',version}:{mode:'guidance-original',tournamentId,version};
-  const r=await call(route,body);cancel(signal);
+  const r=await call(route,body,{pdfBinary:true});cancel(signal);
   check(r&&hex.test(r.contentHash)&&int(r.sizeBytes,1)&&r.sizeBytes<=cap(mode)&&(r.splitCount??null)===null,'TRANSFER_INTEGRITY');
   check((expectedHash==null||expectedHash===r.contentHash)&&(expectedSize==null||expectedSize===r.sizeBytes)&&(expectedSplitCount===undefined||expectedSplitCount===null),'TRANSFER_INTEGRITY');
+  if(Object.hasOwn(r,'fileBytes'))check(r.version===version&&r.fileBytes instanceof Uint8Array&&r.fileBytes.byteLength===r.sizeBytes&&!Object.hasOwn(r,'fileBase64'),'TRANSFER_INTEGRITY');
   if(!Object.hasOwn(r,'version')){
    const m=await call('document-manifest',key);cancel(signal);
    check(m?.version===version&&m.contentHash===r.contentHash&&m.sizeBytes===r.sizeBytes&&m.chunkBytes===CHUNK&&m.chunkCount===count(r.sizeBytes)&&(m.splitCount??null)===null,'TRANSFER_INTEGRITY');
   }else check(r.version===version,'TRANSFER_INTEGRITY');
-  const bytes=decode(r.fileBase64,r.sizeBytes);check(await digest(bytes)===r.contentHash,'TRANSFER_INTEGRITY');cancel(signal);
+  const bytes=Object.hasOwn(r,'fileBytes')?r.fileBytes:decode(r.fileBase64,r.sizeBytes);check(await digest(bytes)===r.contentHash,'TRANSFER_INTEGRITY');cancel(signal);
   const totalChunks=count(r.sizeBytes);notify(onProgress,{phase:'download',loadedChunks:totalChunks,totalChunks});return new root.Blob([bytes],{type:mime});
  }
  const m=await call('document-manifest',key);cancel(signal);
@@ -211,6 +227,6 @@ async function prepareMutation(route,body,operationId,enabled){
  clean.uploadId=operationId;
  return {body:clean,plan,bind(refs){check(refs.length===fields.length);for(let i=0;i<refs.length;i++)fields[i](refs[i]);}};
 }
-root.SMD1TournamentEntryTransfer=Object.freeze({prepareUpload,prepareMutation,download,CHUNK});
+root.SMD1TournamentEntryTransfer=Object.freeze({prepareUpload,prepareMutation,download,CHUNK,PDF_MEDIA,readPdfEnvelope});
 
 })(globalThis);

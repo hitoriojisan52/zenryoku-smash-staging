@@ -893,6 +893,18 @@ function entryExactSessionDb(c,s,role,clock,requestProof,pdfRead){
   return out.slice(fence.length);
  }};
 }
+// Private, bounded envelope: four-byte big-endian metadata length, UTF-8
+// JSON metadata (same existing actor/immutable version/hash/size), then PDF.
+// This is never navigated or cached and contains no member identifier in HTTP headers.
+const ENTRY_PDF_MEDIA='application/vnd.zs.entry-pdf';
+function entryPdfBinaryResponse(value,s,entry,body){
+ const d=value?.data,bytes=d?.fileBytes,member=entry.name==='list';
+ if(value?.ok!==true||!(bytes instanceof Uint8Array)||d.version!==body.version||!Number.isSafeInteger(d.version)||d.version<1||!Number.isSafeInteger(d.sizeBytes)||d.sizeBytes!==bytes.byteLength||d.sizeBytes<1||d.sizeBytes>2097152||!(/^[a-f0-9]{64}$/.test(d.contentHash??''))||d.splitCount!=null||member&&d.actorMemberId!==s.memberBinding)deny(503,'unavailable');
+ const meta=TE.encode(JSON.stringify({version:d.version,sizeBytes:d.sizeBytes,contentHash:d.contentHash,...(member?{actorMemberId:d.actorMemberId}:{})}));
+ if(meta.length<1||meta.length>1024)deny(503,'unavailable');
+ const header=new Uint8Array(4);new DataView(header.buffer).setUint32(0,meta.length);
+ return new Response(new Blob([header,meta,bytes]),{status:200,headers:{...safe,'content-type':ENTRY_PDF_MEDIA,'vary':'Accept'}});
+}
 async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,waitUntil}){
  entryRouteGate(env,c,entry);
  if(env.APP_NATIVE_BUSINESS_ENABLED!=='true')deny(503,'unavailable');
@@ -912,9 +924,10 @@ async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,wa
  const role=await entryRole(c.db,s,entry,s.entryRoleObservation);
  if(readBodyError)throw readBodyError;
  const body=preRead?readBodyFirst:isolatedBody??await readBody(req,entry.bodyLimit);
+ const entryPdfBinary=pdfRead&&req.headers.get('accept')===ENTRY_PDF_MEDIA;
  developerOnly=await entryLookupGate(c,s,entry,body,developerOnly);
  const value=await entry.run({
-  entryPersonalAuthorized:developerOnly,...entryTitleOptions(env,c),
+  entryPersonalAuthorized:developerOnly,entryPdfBinary,...entryTitleOptions(env,c),
   entryDutyEnabled:entryDutyIntegrated(env,c),retireLegacyTournamentWrites:entryDutyIntegrated(env,c),
   session:s,db:deferTouch&&!developerOnly?(pdfRead?entryExactSessionDb(c,s,role,clock,requestProof,true):entryUploadBeginDb(c,s,role,clock,requestProof)):entryRoleBoundDb(sessionBoundDb(c,s,clock,false,developerOnly),s,role),
   developerEnabled:c.developerEnabled,verifiedLineSubject:s.sub,body,auditHmacKey:c.auditKey,now:clock(),
@@ -924,7 +937,7 @@ async function dispatchEntryBff(req,env,c,entry,isolatedBody,{fetchImpl,clock,wa
  });
  try{if(!deferTouch||developerOnly||!await verifyEntrySessionPost(c,s,requestProof,role,time(clock))){const after=await session(req,c,clock,true,false,requestProof);await entryRecheck(c.db,s,after,entry,role);if(developerOnly&&!await developerAuthorized(c.db,s.sub,s.memberBinding))deny(403,'forbidden');}}
  catch(e){if(entry.write)deny(503,'result_unknown');throw e;}
- return json(200,value);
+ return entryPdfBinary?entryPdfBinaryResponse(value,s,entry,body):json(200,value);
 }
 
 async function dispatchBusinessBff(req,env,c,path,isolatedBody,{fetchImpl,receiptFetchImpl,clock,waitUntil,legacyAssets,nrInitialAssetOverrides,buildInfo,miniMenu}){

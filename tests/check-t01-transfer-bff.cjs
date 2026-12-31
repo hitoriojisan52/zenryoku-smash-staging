@@ -67,6 +67,8 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  const readKey=actions.find(a=>a.route==='document-manifest').body;
  const start=events.filter(x=>x[0]==='request').length,at=performance.now();
  const manifest=await data(await ordinaryCall('tournament-entry/document-manifest',readKey,h));
+ require('../d1-staging/app-native/d1-tournament-entry-transfer.js');
+ const T=globalThis.SMD1TournamentEntryTransfer,acceptPdf={accept:T.PDF_MEDIA};
  const directStart=events.filter(x=>x[0]==='request').length,directAt=performance.now();
  const doc=await data(await ordinaryCall('tournament-entry/document-read',{mode:'guidance-original',tournamentId:readKey.tournamentId,version:readKey.version},h));
  assert.equal(doc.version,readKey.version);assert.equal(doc.sizeBytes,2097152);assert.equal(doc.sizeBytes,manifest.sizeBytes);assert.equal(doc.contentHash,manifest.contentHash);
@@ -77,12 +79,27 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  // Combined entry-only role observation must not bypass the write fence
  // or the post-write role recheck when privileges change mid-request.
  const raceBody={...actions[0].body,uploadId:id+'-role-before-write'},postBody={...actions[0].body,uploadId:id+'-role-after-write'};
+ const binaryAdminBody={mode:'guidance-original',tournamentId:readKey.tournamentId,version:readKey.version};
+ const binaryStart=events.filter(x=>x[0]==='request').length,binaryAt=performance.now();
+ const binaryResponse=await ordinaryCall('tournament-entry/document-read',binaryAdminBody,{...h,...acceptPdf});
+ assert.equal(binaryResponse.status,200);assert.equal(binaryResponse.headers.get('content-type'),T.PDF_MEDIA);
+ assert.equal(binaryResponse.headers.get('cache-control'),'no-store');assert.equal(binaryResponse.headers.get('x-content-type-options'),'nosniff');assert.equal(binaryResponse.headers.get('cross-origin-resource-policy'),'same-origin');
+ const binaryWireSize=(await binaryResponse.clone().arrayBuffer()).byteLength,decoded=await T.readPdfEnvelope(binaryResponse);
+ assert.equal(events.filter(x=>x[0]==='request').length-binaryStart,5);assert.equal(decoded.version,readKey.version);assert.equal(decoded.sizeBytes,doc.sizeBytes);assert.equal(decoded.contentHash,doc.contentHash);assert.equal(createHash('sha256').update(decoded.fileBytes).digest('hex'),doc.contentHash);assert.equal(Object.hasOwn(decoded,'actorMemberId'),false);
+ const originalWireSize=Buffer.byteLength(JSON.stringify({ok:true,data:doc}));assert.ok(binaryWireSize<originalWireSize*0.76);
+ console.log('Private PDF binary comparison',JSON.stringify({jsonWireBytes:originalWireSize,binaryWireBytes:binaryWireSize,binaryD1Requests:5,localMs:Math.round(performance.now()-binaryAt)}));
+ const noCsrf=await ordinaryCall('tournament-entry/document-read',binaryAdminBody,{...h,...acceptPdf,'x-csrf-token':'bad'});
+ assert.equal(noCsrf.status,403);assert.match(noCsrf.headers.get('content-type'),/^application\/json/);assert.ok(!(await noCsrf.text()).includes('fileBytes'));
+ const wrongVersion=await ordinaryCall('tournament-entry/document-read',{...binaryAdminBody,version:999},{...h,...acceptPdf});assert.notEqual(wrongVersion.status,200);assert.match(wrongVersion.headers.get('content-type'),/^application\/json/);
+ // Accept cannot change the format of non-PDF routes.
+ const manifestResponse=await ordinaryCall('tournament-entry/document-manifest',readKey,{...h,...acceptPdf});assert.equal(manifestResponse.status,200);assert.match(manifestResponse.headers.get('content-type'),/^application\/json/);
+
  const role=on=>sql.prepare("UPDATE members SET is_admin=? WHERE member_id='T01-ADMIN'").run(on);
  const existingUpload=key=>sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets WHERE upload_id=?').get(key).n;
  const pdfBody={mode:'guidance-original',tournamentId:readKey.tournamentId,version:readKey.version},pdfRead=()=>ordinaryCall('tournament-entry/document-read',pdfBody,h);
  // Role loss in the file batch and after reading must never disclose PDF data.
  beforePdfBatch=()=>role(0);let denial=await pdfRead();assert.notEqual(denial.status,200);assert.equal(beforePdfBatch,null);assert.ok(!(await denial.text()).includes('fileBase64'));role(1);
- beforePdfPost=()=>role(0);denial=await pdfRead();assert.notEqual(denial.status,200);assert.equal(beforePdfPost,null);assert.ok(!(await denial.text()).includes('fileBase64'));role(1);
+ beforePdfPost=()=>role(0);denial=await ordinaryCall('tournament-entry/document-read',pdfBody,{...h,...acceptPdf});assert.match(denial.headers.get('content-type'),/^application\/json/);assert.notEqual(denial.status,200);assert.equal(beforePdfPost,null);assert.ok(!(await denial.text()).includes('fileBase64'));role(1);
  const liveSh=createHash('sha256').update(session.split('=')[1]).digest('hex');
  beforePdfBatch=()=>sql.prepare('UPDATE app_liff_sessions SET revoked_at=? WHERE session_hash=?').run(Math.floor(+now/1000),liveSh);
  denial=await pdfRead();assert.notEqual(denial.status,200);assert.equal(beforePdfBatch,null);assert.ok(!(await denial.text()).includes('fileBase64'));
@@ -123,9 +140,13 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  const memberStart=events.filter(x=>x[0]==='request').length,mp=await data(await ordinaryCall('tournament-entry/list',publicPdf,mh));
  assert.equal(events.filter(x=>x[0]==='request').length-memberStart,5,'exact public PDF D1 round trips');
  assert.equal(mp.actorMemberId,memberSession.memberId);assert.equal(mp.version,readKey.version);assert.equal(mp.contentHash,manifest.contentHash);assert.equal(createHash('sha256').update(Buffer.from(mp.fileBase64,'base64')).digest('hex'),manifest.contentHash);
+ const mBinaryStart=events.filter(x=>x[0]==='request').length,mBinaryResponse=await ordinaryCall('tournament-entry/list',publicPdf,{...mh,...acceptPdf}),mBinary=await T.readPdfEnvelope(mBinaryResponse);
+ assert.equal(events.filter(x=>x[0]==='request').length-mBinaryStart,5);assert.equal(mBinary.actorMemberId,memberSession.memberId);assert.equal(mBinary.version,readKey.version);assert.equal(createHash('sha256').update(mBinary.fileBytes).digest('hex'),manifest.contentHash);assert.ok(![...mBinaryResponse.headers.values()].includes(memberSession.memberId));
+ const privateBinary=await ordinaryCall('tournament-entry/document-read',pdfBody,{...mh,...acceptPdf});assert.equal(privateBinary.status,403);assert.match(privateBinary.headers.get('content-type'),/^application\/json/);
+
  const memberSh=createHash('sha256').update(cookie(memberExchange,'__Host-zs_app_session').split('=')[1]).digest('hex');
  beforePdfPost=()=>sql.prepare("UPDATE app_liff_sessions SET revoked_at=? WHERE session_hash=?").run(Math.floor(+now/1000),memberSh);
- denial=await ordinaryCall('tournament-entry/list',publicPdf,mh);assert.notEqual(denial.status,200);assert.equal(beforePdfPost,null);assert.ok(!(await denial.text()).includes('fileBase64'));sql.prepare('UPDATE app_liff_sessions SET revoked_at=NULL WHERE session_hash=?').run(memberSh);
+ denial=await ordinaryCall('tournament-entry/list',publicPdf,{...mh,...acceptPdf});assert.notEqual(denial.status,200);assert.match(denial.headers.get('content-type'),/^application\/json/);assert.equal(beforePdfPost,null);assert.ok(!(await denial.text()).includes('fileBase64'));sql.prepare('UPDATE app_liff_sessions SET revoked_at=NULL WHERE session_hash=?').run(memberSh);
  const uploadCount=sql.prepare('SELECT COUNT(*) n FROM app_entry_upload_sets').get().n;
  assert.equal((await ordinaryCall('tournament-entry/upload-begin',{}, {...memberHeaders,'x-csrf-token':'bad'})).status,403);
  assert.equal((await ordinaryCall('tournament-entry/upload-begin',{}, {...memberHeaders,'x-csrf-token':memberSession.csrfToken})).status,403);

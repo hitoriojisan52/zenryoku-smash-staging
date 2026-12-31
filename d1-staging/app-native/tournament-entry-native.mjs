@@ -594,7 +594,7 @@ export async function readEntryTransferDocument({db,verifiedLineSubject:sub,body
  if(typeof r.data!=='string'||r.data.length!==expectedChars||r.partCount&&r.partChars!==Math.ceil(Math.min(partBytes,size-Math.floor(n/3)*partBytes)/3)*4)deny('unavailable');
  return {version:b.version,chunkNo:n,contentHash:r.contentHash,sizeBytes:expected,data:r.data};
 }
-async function readPublicEntry({db,sub,a,b,now}){
+async function readPublicEntry({db,sub,a,b,now,entryPdfBinary=false}){
  const today=dateJst(now),at=now.toISOString();
  if(b.mode==='past-index'){
   optional(b,['mode'],['before']);if(b.before!==undefined){exact(b.before,['date','id']);if(!day(b.before.date)||!id(b.before.id))deny('invalid_input');}
@@ -608,7 +608,7 @@ async function readPublicEntry({db,sub,a,b,now}){
   const table='app_entry_guidance_originals';
   const [,rows]=await batch(db,[auth(db,sub,a),q(db,`SELECT c.version AS version,c.file_base64 AS fileBase64,c.content_hash AS contentHash,c.size_bytes AS sizeBytes${capacityFileColumns(db)} FROM ${table} c${capacityFileJoin(db)} WHERE c.tournament_id=? AND c.version=? AND EXISTS(SELECT 1 FROM json_each(${entryAttachmentManifest('?')}) j WHERE json_extract(j.value,'$.kind')=? AND json_extract(j.value,'$.version')=? AND json_extract(j.value,'$.contentHash')=c.content_hash AND json_extract(j.value,'$.sizeBytes')=c.size_bytes) AND ${publicEntryEvent} AND ${publicEntryAttachments}${capacityFileOrder(db)}`,b.tournamentId,b.version,b.tournamentId,b.kind,b.version,b.tournamentId,b.tournamentId,b.tournamentId)]);
   if(rows.some(r=>r.version!==b.version))deny('unavailable');
-  return {...await capacityFile(rows,'guidance'),version:b.version};
+  return {...await capacityFile(rows,'guidance',entryPdfBinary),version:b.version};
  }
  exact(b,['mode','tournamentId']);if(b.mode!=='public-roster'||!id(b.tournamentId))deny('invalid_input');const tid=b.tournamentId;
  const [,ts,cs,options,counts,roster,docs,shared]=await batch(db,[auth(db,sub,a),q(db,`SELECT t.* FROM app_entry_tournaments t WHERE t.tournament_id=? AND ${publicEntryEvent}`,tid,tid,tid),q(db,'SELECT * FROM app_entry_categories WHERE tournament_id=? ORDER BY rowid LIMIT 21',tid),q(db,'SELECT * FROM app_entry_schedule_options WHERE tournament_id=? ORDER BY category_id,rank_key LIMIT 601',tid),q(db,"SELECT category_id AS categoryId,COUNT(*) AS count FROM app_entry_applications WHERE tournament_id=? AND status='pending' GROUP BY category_id",tid),q(db,`SELECT a.application_id,a.category_id,a.final_rank,a.approved_rank,p.slot,p.member_id,p.external_name,m.display_name,m.name_kana,json_extract(a.answers_json,'$.externalKanas['||(p.slot-1)||']') AS external_kana,json_extract(a.answers_json,'$.players['||(p.slot-1)||']."entry-tka-role"') AS tka,CASE WHEN json_type(a.answers_json,'$.team."entry-team-name"')='text' AND EXISTS(SELECT 1 FROM app_entry_categories c JOIN json_each(c.fields_json) f WHERE c.tournament_id=a.tournament_id AND c.category_id=a.category_id AND json_extract(f.value,'$.id')='entry-team-name' AND json_extract(f.value,'$.scope')='team' AND json_extract(f.value,'$.type')='text') THEN json_extract(a.answers_json,'$.team."entry-team-name"') END AS team_name FROM app_entry_applications a JOIN app_entry_players p USING(application_id,tournament_id) LEFT JOIN members m ON m.member_id=p.member_id AND m.active=1 WHERE a.tournament_id=? AND a.status='approved' ORDER BY a.rowid,p.slot LIMIT 3001`,tid),q(db,`SELECT json_extract(value,'$.kind') AS kind,json_extract(value,'$.version') AS version,json_extract(value,'$.sizeBytes') AS sizeBytes,json_extract(value,'$.name') AS name FROM json_each(${entryAttachmentManifest('?')})`,tid),q(db,'SELECT CASE WHEN '+publicEntryAttachments+' THEN 1 ELSE 0 END AS allowed',tid)]);
@@ -617,9 +617,9 @@ async function readPublicEntry({db,sub,a,b,now}){
  return {tournamentId:tid,name:t.name,recruitmentDeadline:t.recruitment_deadline,associationDeadlineAt:t.association_deadline_at,eligibilityNotice:shared[0]?.allowed===1?t.eligibility_notice:'',guidanceUrl:t.guidance_url,past:options.length>0&&options.every(o=>o.event_date<today),categories,approved:[...groups.values()],pendingCounts:Object.fromEntries(counts.map(c=>[c.categoryId,c.count])),documents:shared[0]?.allowed===1?docs.filter(d=>d.kind==='guidance'):[]};
 }
 
-export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,now=new Date(),entryDutyEnabled=false}){
+export async function readEntryTournaments({db,verifiedLineSubject:sub,body:b,now=new Date(),entryDutyEnabled=false,entryPdfBinary=false}){
  if(b?.mode==='delete-preview'){const a=await actor(db,sub,true);db=await capacityDb(db);return readRelatedDeletePreview({db,sub,a,b,now});}
- if(b&&Object.hasOwn(b,'mode')){let a;if(b.mode==='public-document'&&b.kind==='guidance'){const r=await capacityDbAndGuidanceActor(db,sub,false);db=r.db;a=r.actor;}else{a=await actor(db,sub);if(b.mode==='public-document')db=await capacityDb(db);}return {...await readPublicEntry({db,sub,a,b,now}),actorMemberId:a.member_id};}
+ if(b&&Object.hasOwn(b,'mode')){let a;if(b.mode==='public-document'&&b.kind==='guidance'){const r=await capacityDbAndGuidanceActor(db,sub,false);db=r.db;a=r.actor;}else{a=await actor(db,sub);if(b.mode==='public-document')db=await capacityDb(db);}return {...await readPublicEntry({db,sub,a,b,now,entryPdfBinary}),actorMemberId:a.member_id};}
  exact(b,[]);const a=await actor(db,sub),admin=a.is_admin===1,at=now.toISOString(),today=dateJst(now);const capacity=await capacityDb(db),documentUploadV1=await uploadSchemaEnabled(capacity);if(admin)db=capacity;
  // Keep all projections in the original authorization-fenced batch. For a
  // member, drive child lookups from visible tournaments and relevant apps,

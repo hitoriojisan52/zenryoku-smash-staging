@@ -98,6 +98,19 @@ function mock({fault,mutate}={}){
  for(const [b,mode] of [[PDF,'public-guidance'],[PDF,'guidance'],[ZIP,'original'],[ZIP,'copy']]){
   calls=[];assert.equal(sha(Buffer.from(await (await read(b,mode)).arrayBuffer())),sha(b));assert.equal(calls.length,mode.includes('guidance')?1:2);
  }
+ // Raw binary has bounded metadata and verified complete bytes, no second request.
+ const envelope=(meta,bytes=PDF)=>{const j=Buffer.from(JSON.stringify(meta)),h=Buffer.alloc(4);h.writeUInt32BE(j.length);return new Response(Buffer.concat([h,j,bytes]),{headers:{'content-type':T.PDF_MEDIA}})};
+ const pdfMeta={version:4,sizeBytes:PDF.length,contentHash:sha(PDF),actorMemberId:'fixture'};
+ const binary=await T.readPdfEnvelope(envelope(pdfMeta));assert.equal(binary.actorMemberId,'fixture');assert.deepEqual(Buffer.from(binary.fileBytes),PDF);
+ calls=[];const binaryResult=await T.download(async(r,k,o)=>{calls.push(r);assert.equal(o.pdfBinary,true);return binary;},{mode:'public-guidance',tournamentId:'fictional',version:4});
+ assert.deepEqual(Buffer.from(await binaryResult.arrayBuffer()),PDF);assert.deepEqual(calls,['list']);
+ for(const bad of [envelope({...pdfMeta,sizeBytes:PDF.length-1}),envelope({...pdfMeta,version:0}),envelope({...pdfMeta,contentHash:'bad'}),envelope({...pdfMeta,extra:'no'}),envelope({...pdfMeta,actorMemberId:'x'.repeat(1200)}),envelope(pdfMeta,Buffer.alloc(PDF.length+1029)),new Response(new Uint8Array(2),{headers:{'content-type':T.PDF_MEDIA}}),new Response(new Uint8Array(2)),new Response(null,{status:403,headers:{'content-type':T.PDF_MEDIA}})])await assert.rejects(T.readPdfEnvelope(bad),{code:'TRANSFER_PROTOCOL'});
+ let cancelled=false;
+ const oversizedResponse=new Response(new ReadableStream({cancel(){cancelled=true}}),{headers:{'content-type':T.PDF_MEDIA,'content-length':String(PDF.length+1029)}});
+ await assert.rejects(T.readPdfEnvelope(oversizedResponse),{code:'TRANSFER_PROTOCOL'});assert.equal(cancelled,true);
+ const corrupt=Uint8Array.from(PDF);corrupt[0]^=1;const rejectedBytes=await T.readPdfEnvelope(envelope(pdfMeta,corrupt));
+ calls=[];await assert.rejects(T.download(async r=>{calls.push(r);return rejectedBytes;},{mode:'guidance',tournamentId:'fictional',version:4}),{code:'TRANSFER_INTEGRITY'});assert.deepEqual(calls,['document-read']);
+ calls=[];await assert.rejects(T.download(async r=>{calls.push(r);return {...binary,version:5};},{mode:'guidance',tournamentId:'fictional',version:4}),{code:'TRANSFER_INTEGRITY'});assert.deepEqual(calls,['document-read']);
  const change=(r,x)=>r!=='document-manifest';
  await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'!'+x.fileBase64.slice(1)}:x),{code:'TRANSFER_PROTOCOL'});
  await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'A'+x.fileBase64.slice(1)}:x),{code:'TRANSFER_INTEGRITY'});

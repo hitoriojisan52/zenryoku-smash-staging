@@ -11,7 +11,7 @@ html=html.replace('<script src="d1-tournament-entry-transfer.js"></script>','<sc
 # Use the exact existing shared date formatter in the offline HTML fixture.
 html=html.replace('<script src="date-format.js"></script>','<script>'+(root/'date-format.js').read_text()+'</script>')
 html=html.replace('<!-- FIXTURE TOOLBAR -->','<select id="fixture-role"><option value="admin">管理者</option></select>')
-html,n=re.subn(r'async function call\(route,body\)\{[^\n]*\}',"async function call(route,body){const v=await window.fixtureDispatch(route,body);if(!v.ok)throw Object.assign(Error(v.code),v);return v.data}",html);assert n==1
+html,n=re.subn(r'async function call\(route,body,\{pdfBinary=false\}=\{\}\)\{[^\n]*\}',"async function call(route,body){const v=await window.fixtureDispatch(route,body);if(!v.ok)throw Object.assign(Error(v.code),v);return v.data}",html);assert n==1
 html=html.replace('<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" async></script>','').replace('<script src="d1-ui-interaction.js"></script>','')
 # Embed the real common CSS; the fixture does not access a live asset server.
 for name,path in [('style.css',root/'style.css'),('stage-ui.css',root/'stage-ui.css'),('d1-sky-premium.css',root/'d1-staging/app-native/d1-sky-premium.css')]:
