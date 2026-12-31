@@ -53,8 +53,8 @@ async function verifyReadiness({proxy,pins,gate,expires,observe,check,clock=Date
 }
 async function executeSegment({proxy,ready,gate,expires,observe,proveBoundary,readSnapshot,index,priorSnapshotSha256=null,completed=[],clock=Date.now,wait=waitDefault,emit=()=>{}}){
  const pins=ready?.pins;
- if(!Number.isSafeInteger(index)||index!==0||!same(completed,order.slice(0,index))||(index===0?priorSnapshotSha256!==null:!hex(priorSnapshotSha256,64))||!pins||pins.worker!==WORKER||pins.origin!==ORIGIN||pins.revision!==CANDIDATE||!hex(pins.objectId,64)||!hex(gate,64)||!(ready.known instanceof Map)||!(ready.observed instanceof Map)||!ready.metrics||typeof proveBoundary!=='function'||typeof readSnapshot!=='function')fail('SEGMENT_SCOPE');
- const count=counts[index],scope={fixtureId:FIXTURE,fixtureRevision:FIXTURE_REVISION,year:2027,isolated:true,noOutboundLine:true},runner=original,known=ready.known,observed=ready.observed,metrics=ready.metrics,traces=new Map(),proofs=[];
+ if(!Number.isSafeInteger(index)||index<0||index>=order.length||!same(completed,order.slice(0,index))||(index===0?priorSnapshotSha256!==null:!hex(priorSnapshotSha256,64))||!pins||pins.worker!==WORKER||pins.origin!==ORIGIN||pins.revision!==CANDIDATE||!hex(pins.objectId,64)||!hex(gate,64)||!(ready.known instanceof Map)||!(ready.observed instanceof Map)||!ready.metrics||typeof proveBoundary!=='function'||typeof readSnapshot!=='function')fail('SEGMENT_SCOPE');
+ const count=counts[index],scope={fixtureId:FIXTURE,fixtureRevision:FIXTURE_REVISION,year:2027,isolated:true,noOutboundLine:true},runner=index===0?original:require('./t01-transfer-do-segment-runner.cjs'),known=ready.known,observed=ready.observed,metrics=ready.metrics,traces=new Map(),proofs=[];
  let validUntil=0,sent=0,reads=0,lastGroup=0,lastSnapshot=null,closed=false;
  const boundary=async state=>{
   if(closed||clock()+15000>=expires||state.calls!==sent||state.plannedCalls!==count||state.fixtureId!==FIXTURE||!same(state.pins,pins))fail('BOUNDARY_SCOPE');
