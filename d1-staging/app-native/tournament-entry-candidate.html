@@ -407,16 +407,36 @@ function entryInLine(){try{return !!window.liff?.isInClient?.()||/\bLine\//i.tes
 function entryExternalDocument(t,admin){const id=document.body.dataset.liffId;if(!/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(id??'')||!t||!/^[A-Za-z0-9_-]{1,100}$/.test(t.tournamentId??''))throw Error('document launch');const u=new URL('/d1-app/liff/tournament-entry.html',location.origin);u.search=new URLSearchParams({tournamentId:t.tournamentId,view:admin?'manage':'events'});if(typeof window.liff?.openWindow==='function')window.liff.openWindow({url:u.href,external:true});else window.open(u.href,'_blank','noopener,noreferrer');}
 async function openEntryDocument({name,kind,load,t=null,admin=false,sourceUrl=null}){
  if(busy||pending||reloading||document.querySelector('#entryDocumentViewer'))return;
+ // Verification-only elapsed durations. No identifiers, file contents, network
+ // logging, persistence, or production UI. Renderer prep overlaps file fetch.
+ const timing=kind==='guidance'&&location.origin==='https://zenryoku-smash-app-native-business-stage.hitori-ojisan-52.workers.dev'?{start:performance.now(),fileStart:0,fileEnd:0,ready:0,paintStart:0}:null;
  const d=e('dialog',undefined,'entry-document-viewer'),body=e('section',undefined,'stack'),status=e('p','資料を読み込んでいます…','stage-system-message stage-system-message--processing'),bar=actions();
  d.id='entryDocumentViewer';const title=e('h2',name);title.id='entryDocumentTitle';d.setAttribute('aria-labelledby',title.id);
- let closed=false,blob=null,task=null,render=null,book=null,page=1,drawing=false,url=null;const active=()=>!closed&&d.open&&d.isConnected;
+ let closed=false,blob=null,task=null,render=null,book=null,page=1,drawing=false,url=null,pdfWorker=null,pdfCancelled=false;const active=()=>!closed&&d.open&&d.isConnected;
  const say=(v,mode='info')=>{if(active()){status.className='stage-system-message stage-system-message--'+mode;status.textContent=v;status.hidden=!v;}};
- const cleanup=()=>{if(closed)return;closed=true;if(render)try{render.cancel()}catch{}if(task)Promise.resolve(task.destroy()).catch(()=>{});if(url)URL.revokeObjectURL(url);for(const c of body.querySelectorAll('canvas')){c.width=0;c.height=0;}blob=null;book=null;d.remove();};
- const close=btn('✕ 閉じる',()=>d.close());d.append(add(e('div',undefined,'entry-heading'),title,close),status,bar,body);
- d.addEventListener('close',cleanup,{once:true});d.addEventListener('cancel',ev=>{ev.preventDefault();d.close();});document.body.append(d);
+ const releasePdf=()=>{pdfCancelled=true;const worker=pdfWorker;pdfWorker=null;const destroyWorker=()=>{try{worker?.destroy()}catch{}};if(task){const old=task;task=null;Promise.resolve().then(()=>old.destroy()).catch(()=>{}).finally(destroyWorker);}else destroyWorker();};
+ const cleanup=()=>{if(closed)return;closed=true;if(render)try{render.cancel()}catch{}releasePdf();if(url)URL.revokeObjectURL(url);for(const c of body.querySelectorAll('canvas')){c.width=0;c.height=0;}blob=null;book=null;d.remove();};
+ const closeDialog=()=>{if(d.open)d.close();cleanup();};const close=btn('✕ 閉じる',closeDialog);d.append(add(e('div',undefined,'entry-heading'),title,close),status,bar,body);
+ d.addEventListener('close',cleanup,{once:true});d.addEventListener('cancel',ev=>{ev.preventDefault();closeDialog();});document.body.append(d);
  try{d.showModal()}catch{cleanup();note('資料画面を開けませんでした。','error');return;}
  try{
-  blob=await load();if(!active()){blob=null;return;}if(!(blob instanceof Blob)||!blob.size||blob.size>2097152)throw Error('document size');
+  const pdfBase='/d1-app/receipt-pdf-6.5.438/';
+  // Start static renderer module and authentic file read together. Do not
+  // render or export anything before the full verified document is present.
+  const pdfPromise=kind==='guidance'?import(pdfBase+'build/pdf.mjs').then(async m=>{
+   if(!active()||pdfCancelled)return null;
+   m.GlobalWorkerOptions.workerSrc=pdfBase+'build/pdf.worker.mjs';
+   if(typeof m.PDFWorker?.create==='function'){
+    // One private worker per dialog, initialized while the file loads.
+    // It receives no document bytes until the authorized SHA check succeeds.
+    const worker=m.PDFWorker.create({});pdfWorker=worker;await worker.promise;
+    if(!active()||pdfCancelled){releasePdf();return null;}
+   }
+   if(timing)timing.ready=performance.now();
+   return m;
+  }).catch(()=>null):null;
+  if(timing)timing.fileStart=performance.now();
+  blob=await load();if(timing)timing.fileEnd=performance.now();if(!active()){blob=null;releasePdf();return;}if(!(blob instanceof Blob)||!blob.size||blob.size>2097152)throw Error('document size');
   const inLine=entryInLine(),download=btn('ダウンロード',()=>{if(!active()||!blob)return;try{if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);const a=e('a');a.href=url;a.download=name;d.append(a);a.click();a.remove();}catch{say('ダウンロードできませんでした。','error')}},'primary');
   if(!inLine)bar.append(download);
   else{
@@ -426,16 +446,21 @@ async function openEntryDocument({name,kind,load,t=null,admin=false,sourceUrl=nu
    if(!t&&!sourceUrl&&!bar.childElementCount)say('LINE内ではダウンロードできません。元のファイルを使用してください。');
   }
   if(kind==='guidance'){
-   const base='/d1-app/receipt-pdf-6.5.438/',pdf=await import(base+'build/pdf.mjs');if(!active())return;pdf.GlobalWorkerOptions.workerSrc=base+'build/pdf.worker.mjs';const bytes=new Uint8Array(await blob.arrayBuffer());if(!active())return;
-   task=pdf.getDocument({data:bytes,cMapUrl:base+'web/cmaps/',cMapPacked:true,standardFontDataUrl:base+'web/standard_fonts/',wasmUrl:base+'web/wasm/',iccUrl:base+'web/iccs/',enableXfa:false,isEvalSupported:false,isOffscreenCanvasSupported:false,canvasMaxAreaInBytes:32*1024*1024,stopAtErrors:true});const doc=await task.promise;if(!active())return;if(!Number.isSafeInteger(doc.numPages)||doc.numPages<1||doc.numPages>30)throw Error('PDF pages');
+   const base=pdfBase,pdf=await pdfPromise;if(!active()){releasePdf();return;}if(!pdf)throw Error('PDF renderer');const bytes=new Uint8Array(await blob.arrayBuffer());if(!active()){releasePdf();return;}
+   if(timing)timing.paintStart=performance.now();
+   task=pdf.getDocument({data:bytes,...(pdfWorker?{worker:pdfWorker}:{}),cMapUrl:base+'web/cmaps/',cMapPacked:true,standardFontDataUrl:base+'web/standard_fonts/',wasmUrl:base+'web/wasm/',iccUrl:base+'web/iccs/',enableXfa:false,isEvalSupported:false,isOffscreenCanvasSupported:false,canvasMaxAreaInBytes:32*1024*1024,stopAtErrors:true});const doc=await task.promise;if(!active())return;if(!Number.isSafeInteger(doc.numPages)||doc.numPages<1||doc.numPages>30)throw Error('PDF pages');
    const counter=e('p'),nav=actions(),prev=btn('前のページ',()=>void draw(page-1)),next=btn('次のページ',()=>void draw(page+1)),surface=e('div');nav.append(prev,next);body.append(counter,nav,surface);
    async function draw(target){if(!active()||drawing||target<1||target>doc.numPages)return;drawing=true;prev.disabled=next.disabled=true;let canvas=null;try{const p=await doc.getPage(target);if(!active())return;const one=p.getViewport({scale:1}),width=Math.max(240,Math.min(660,surface.clientWidth||innerWidth-40)),scale=Math.min(width/one.width*Math.min(2,devicePixelRatio||1),Math.sqrt(3500000/(one.width*one.height)),4096/Math.max(one.width,one.height));if(!Number.isFinite(scale)||scale<=0)throw Error('page');const v=p.getViewport({scale});canvas=e('canvas');canvas.width=Math.max(1,Math.ceil(v.width));canvas.height=Math.max(1,Math.ceil(v.height));canvas.style.width=Math.min(width,v.width)+'px';canvas.setAttribute('aria-label',name+' '+target+' ページ');const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)throw Error('canvas');render=p.render({canvas,canvasContext:ctx,viewport:v,background:'rgb(255,255,255)'});await render.promise;if(!active())return;for(const old of surface.querySelectorAll('canvas')){old.width=0;old.height=0;}surface.replaceChildren(canvas);canvas=null;page=target;counter.textContent=page+' / '+doc.numPages;say('');}catch{say('PDFを表示できませんでした。','error')}finally{if(canvas){canvas.width=0;canvas.height=0;}drawing=false;render=null;if(active()){prev.disabled=page<=1;next.disabled=page>=doc.numPages;}}}
    await draw(1);
+   if(timing&&active()&&surface.querySelector('canvas')){
+    const end=performance.now(),sec=n=>Math.max(0,n/1000).toFixed(1);
+    bar.after(e('p','検証計測：取得 '+sec(timing.fileEnd-timing.fileStart)+'秒／準備 '+sec(timing.ready-timing.start)+'秒（並行）／描画 '+sec(end-timing.paintStart)+'秒／合計 '+sec(end-timing.start)+'秒','muted'));
+   }
   }else{
    const x=await import('./d1-tournament-entry-export.js');if(!active())return;book=await x.openTemplate(await blob.arrayBuffer());if(!active()){book=null;return;}const sheets=x.templateSummary(book).filter(v=>!v.hidden);if(!sheets.length)throw Error('sheets');const picker=sel(sheets.map((v,i)=>[String(i),v.name]),'0'),table=e('div',undefined,'entry-document-sheet');const paint=()=>{const sh=sheets[Number(picker.value)];table.replaceChildren(...sh.cells.map(c=>e('p',c.ref+'　'+c.text)));};picker.onchange=paint;body.append(lab('シート',picker),e('p','簡易表示（先頭120件のセル値）。書式・印刷内容は原本で確認してください。','muted'),table);paint();say('');
   }
   if(active()&&inLine&&!t&&!sourceUrl&&!bar.childElementCount)say('LINE内ではダウンロードできません。元のファイルを使用してください。');
- }catch{say('資料を表示できませんでした。ダウンロードまたは原本をご確認ください。','error')}
+ }catch{releasePdf();say('資料を表示できませんでした。ダウンロードまたは原本をご確認ください。','error')}
 }
 function openAssociationFile(value,name){
  try{const u=new URL(value);if(u.origin!=='https://ichikawabad.cloudfree.jp'||u.username||u.password||!(/\.pdf$/i.test(name)&&/\.pdf$/i.test(u.pathname)||/\.xlsx$/i.test(name)&&/\.xlsx$/i.test(u.pathname)))throw Error('document origin');const link=e('a');link.href=u.href;link.target='_blank';link.rel='noopener noreferrer';document.body.append(link);link.click();link.remove();}catch{note('協会HPの資料を開けませんでした。','error');}

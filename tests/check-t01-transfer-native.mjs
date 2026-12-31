@@ -37,7 +37,7 @@ assert.equal(sha(await read(b,m)),field.contentHash);
  const adminDoc={mode:'guidance-original',tournamentId:b.tournamentId,version:1};
  const publicDoc={mode:'public-document',kind:'guidance',tournamentId:b.tournamentId,version:1};
  const verifyDirect=(r,f)=>{assert.equal(r.sizeBytes,f.length);assert.equal(r.contentHash,sha(f));assert.equal(sha(Buffer.from(r.fileBase64,'base64')),sha(f));};
- verifyDirect(await readEntryDocument(args(adminDoc)),fixture.pdfMax);
+ const adminPdf=await readEntryDocument(args(adminDoc));assert.equal(adminPdf.version,1);verifyDirect(adminPdf,fixture.pdfMax);
  await assert.rejects(()=>readEntryDocument(args(adminDoc,{verifiedLineSubject:member})),e=>e.code==='forbidden');
  await assert.rejects(()=>readEntryTournaments(args(publicDoc,{verifiedLineSubject:member})),e=>e.code==='not_found');
 
@@ -47,7 +47,7 @@ const pub=structuredClone(plan.actions.find(x=>x.name==='pdf-publish').body);
 await saveEntryTournament(args(pub,{requireRegistrationReview:true,requireSimpleRegistration:true}));
 b={...b,mode:'public-guidance'};m=await readEntryTransferDocument(args(b,{verifiedLineSubject:member}));
 assert.equal(sha(await read(b,m,{verifiedLineSubject:member})),field.contentHash);
-verifyDirect(await readEntryTournaments(args(publicDoc,{verifiedLineSubject:member})),fixture.pdfMax);
+const memberPdf=await readEntryTournaments(args(publicDoc,{verifiedLineSubject:member}));assert.equal(memberPdf.version,1);verifyDirect(memberPdf,fixture.pdfMax);
 assert.equal(query('SELECT COUNT(*) AS n FROM app_entry_upload_chunks').n,0);
 console.log('PASS actual tournament save: 2MiB, exact receipt replay, member denial/private then published read, SHA equality, terminal transient cleanup');
 import {saveEntryDocument,entrySnapshotHash,readEntryDocument} from '../d1-staging/app-native/tournament-entry-archive.mjs';
@@ -124,7 +124,7 @@ sqlite.exec(legacySeal);
 for(const residue of [1,2]){
  const req={mode:'guidance',tournamentId:splitId,version:residue},m=await readEntryTransferDocument(args(req)),f=inline[residue-1];
  assert.equal(sha(await read(req,m)),sha(f));
- verifyDirect(await readEntryDocument(args({...req,mode:'guidance-original'})),f);
+ const legacyPdf=await readEntryDocument(args({...req,mode:'guidance-original'}));assert.equal(legacyPdf.version,residue);verifyDirect(legacyPdf,f);
 }
 console.log('PASS direct authenticated reads: maximum PDF/XLSX/ZIP, public vs private, legacy inline final byte residues');
 console.log('PASS strict namespace equality: exact, same-count altered, duplicate/missing, empty compatibility, no post-proof business read.');

@@ -93,19 +93,25 @@ function mock({fault,mutate}={}){
   if(r==='document-manifest')return change(r,{version:4,contentHash:h,sizeBytes:b.length,chunkCount:Math.ceil(b.length/C),chunkBytes:C,...(mode==='copy'?{splitCount:2}:{})});
   assert.equal(r,mode==='public-guidance'?'list':'document-read');
   assert.deepEqual(k,mode==='public-guidance'?{mode:'public-document',tournamentId:'fictional',kind:'guidance',version:4}:{mode:mode==='guidance'?'guidance-original':mode,tournamentId:'fictional',version:4});
-  return change(r,{fileBase64:b.toString('base64'),sizeBytes:b.length,contentHash:h,...(mode==='copy'?{splitCount:2}:{})});
+  return change(r,{fileBase64:b.toString('base64'),sizeBytes:b.length,contentHash:h,...(mode.includes('guidance')?{version:4}:{}),...(mode==='copy'?{splitCount:2}:{})});
  },{mode,tournamentId:'fictional',version:4},options);
  for(const [b,mode] of [[PDF,'public-guidance'],[PDF,'guidance'],[ZIP,'original'],[ZIP,'copy']]){
-  calls=[];assert.equal(sha(Buffer.from(await (await read(b,mode)).arrayBuffer())),sha(b));assert.equal(calls.length,2);
+  calls=[];assert.equal(sha(Buffer.from(await (await read(b,mode)).arrayBuffer())),sha(b));assert.equal(calls.length,mode.includes('guidance')?1:2);
  }
  const change=(r,x)=>r!=='document-manifest';
  await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'!'+x.fileBase64.slice(1)}:x),{code:'TRANSFER_PROTOCOL'});
  await assert.rejects(read(PDF,'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'A'+x.fileBase64.slice(1)}:x),{code:'TRANSFER_INTEGRITY'});
- await assert.rejects(read(PDF,'guidance',(r,x)=>r==='document-manifest'?{...x,version:5}:x),{code:'TRANSFER_PROTOCOL'});
+ calls=[];await assert.rejects(read(PDF,'guidance',(r,x)=>({...x,version:5})),{code:'TRANSFER_INTEGRITY'});assert.deepEqual(calls,['document-read']);
+ // A successful response from an older server, without the new version
+ // evidence, must still match its authenticated manifest. No retries.
+ const old=(r,x)=>{if(r!=='document-manifest')delete x.version;return x;};
+ calls=[];assert.equal(sha(Buffer.from(await (await read(PDF,'guidance',old)).arrayBuffer())),sha(PDF));assert.deepEqual(calls,['document-read','document-manifest']);
+ calls=[];await assert.rejects(read(PDF,'guidance',(r,x)=>r==='document-manifest'?{...x,version:5}:old(r,x)),{code:'TRANSFER_INTEGRITY'});assert.deepEqual(calls,['document-read','document-manifest']);
+ calls=[];await assert.rejects(read(PDF,'guidance',()=>{throw Error('network failure')}),/network failure/);assert.deepEqual(calls,['document-read']);
  await assert.rejects(read(Buffer.from([0]),'guidance',(r,x)=>change(r,x)?{...x,fileBase64:'AB=='}:x),{code:'TRANSFER_PROTOCOL'});
  await assert.rejects(read(ZIP,'copy',(r,x)=>change(r,x)?{...x,splitCount:3}:x),{code:'TRANSFER_INTEGRITY'});
  await assert.rejects(read(PDF,'guidance',(_r,x)=>x,{expectedHash:'0'.repeat(64)}),{code:'TRANSFER_INTEGRITY'});
- const cancelRead=new AbortController();calls=[];await assert.rejects(read(PDF,'guidance',(r,x)=>{if(r==='document-manifest')cancelRead.abort();return x},{signal:cancelRead.signal}),{code:'TRANSFER_CANCELLED'});assert.deepEqual(calls,['document-manifest']);
- console.log('Direct authenticated read: maximum PDF/XLSX/ZIP two calls and full SHA; stale version/corruption/split mismatch/cancellation rejected');
+ const cancelRead=new AbortController();calls=[];await assert.rejects(read(PDF,'guidance',(r,x)=>{cancelRead.abort();return x},{signal:cancelRead.signal}),{code:'TRANSFER_CANCELLED'});assert.deepEqual(calls,['document-read']);
+ console.log('Direct authenticated read: maximum PDF one call; XLSX/ZIP two calls and full SHA; stale version/corruption/split mismatch/cancellation rejected');
  console.log('Synthetic bounded upload/download: exact caps, six files, no-resend reconciliation, cancellation and integrity passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

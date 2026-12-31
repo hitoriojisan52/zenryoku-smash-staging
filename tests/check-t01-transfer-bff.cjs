@@ -61,12 +61,13 @@ const load=require('../scripts/t01-stage-load-evidence.cjs'),cfg=require('../scr
  const readKey=actions.find(a=>a.route==='document-manifest').body;
  const start=events.filter(x=>x[0]==='request').length,at=performance.now();
  const manifest=await data(await ordinaryCall('tournament-entry/document-manifest',readKey,h));
+ const directStart=events.filter(x=>x[0]==='request').length,directAt=performance.now();
  const doc=await data(await ordinaryCall('tournament-entry/document-read',{mode:'guidance-original',tournamentId:readKey.tournamentId,version:readKey.version},h));
- assert.equal(doc.sizeBytes,2097152);assert.equal(doc.sizeBytes,manifest.sizeBytes);assert.equal(doc.contentHash,manifest.contentHash);
+ assert.equal(doc.version,readKey.version);assert.equal(doc.sizeBytes,2097152);assert.equal(doc.sizeBytes,manifest.sizeBytes);assert.equal(doc.contentHash,manifest.contentHash);
  assert.equal(createHash('sha256').update(Buffer.from(doc.fileBase64,'base64')).digest('hex'),fixtures.manifest.pdfMax);
- const requests=events.filter(x=>x[0]==='request').length-start;assert(requests<=16);
+ const requests=events.filter(x=>x[0]==='request').length-start;assert(requests<=16);const directRequests=events.filter(x=>x[0]==='request').length-directStart;assert(directRequests<=8);const directMs=Math.round(performance.now()-directAt);
  assert.equal((await ordinaryCall('tournament-entry/document-read',{mode:'guidance-original',tournamentId:readKey.tournamentId,version:readKey.version},{...h,'x-csrf-token':'bad'})).status,403);
- console.log('Direct authenticated BFF read comparison',JSON.stringify({calls:2,d1Requests:requests,localMs:Math.round(performance.now()-at),bytes:doc.fileBase64.length}));
+ console.log('Direct authenticated BFF read comparison',JSON.stringify({calls:2,d1Requests:requests,localMs:Math.round(performance.now()-at),bytes:doc.fileBase64.length,singleCallD1Requests:directRequests,singleCallLocalMs:directMs}));
  // Combined entry-only role observation must not bypass the write fence
  // or the post-write role recheck when privileges change mid-request.
  const raceBody={...actions[0].body,uploadId:id+'-role-before-write'},postBody={...actions[0].body,uploadId:id+'-role-after-write'};

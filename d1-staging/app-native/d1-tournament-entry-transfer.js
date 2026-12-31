@@ -146,7 +146,26 @@ async function prepareUpload({uploadId,tournamentId,expectedVersion,purpose,file
 }
 async function download(call,{mode,tournamentId,version},{signal,onProgress,mime='application/octet-stream',expectedHash=null,expectedSize=null,expectedSplitCount=undefined}={}){
  check(typeof call==='function'&&readModes.includes(mode)&&present(tournamentId)&&int(version),'TRANSFER_INPUT');cancel(signal);
- const key={mode,tournamentId,version},m=await call('document-manifest',key);cancel(signal);
+ const key={mode,tournamentId,version};
+ // PDF viewers use the existing authenticated full reader, which now binds
+ // the selected immutable row version to its server-verified hash and size.
+ // No extra round trip is needed on the current server. Old-server success
+ // without a version still uses the original authenticated manifest witness;
+ // explicit invalid version or failed/unknown read never gets retried.
+ if(mode==='guidance'||mode==='public-guidance'){
+  const publicGuidance=mode==='public-guidance',route=publicGuidance?'list':'document-read';
+  const body=publicGuidance?{mode:'public-document',tournamentId,kind:'guidance',version}:{mode:'guidance-original',tournamentId,version};
+  const r=await call(route,body);cancel(signal);
+  check(r&&hex.test(r.contentHash)&&int(r.sizeBytes,1)&&r.sizeBytes<=cap(mode)&&(r.splitCount??null)===null,'TRANSFER_INTEGRITY');
+  check((expectedHash==null||expectedHash===r.contentHash)&&(expectedSize==null||expectedSize===r.sizeBytes)&&(expectedSplitCount===undefined||expectedSplitCount===null),'TRANSFER_INTEGRITY');
+  if(!Object.hasOwn(r,'version')){
+   const m=await call('document-manifest',key);cancel(signal);
+   check(m?.version===version&&m.contentHash===r.contentHash&&m.sizeBytes===r.sizeBytes&&m.chunkBytes===CHUNK&&m.chunkCount===count(r.sizeBytes)&&(m.splitCount??null)===null,'TRANSFER_INTEGRITY');
+  }else check(r.version===version,'TRANSFER_INTEGRITY');
+  const bytes=decode(r.fileBase64,r.sizeBytes);check(await digest(bytes)===r.contentHash,'TRANSFER_INTEGRITY');cancel(signal);
+  const totalChunks=count(r.sizeBytes);notify(onProgress,{phase:'download',loadedChunks:totalChunks,totalChunks});return new root.Blob([bytes],{type:mime});
+ }
+ const m=await call('document-manifest',key);cancel(signal);
  check(m?.version===version&&hex.test(m.contentHash)&&int(m.sizeBytes,1)&&m.sizeBytes<=cap(mode)&&m.chunkBytes===CHUNK&&m.chunkCount===count(m.sizeBytes));
  check((expectedHash==null||expectedHash===m.contentHash)&&(expectedSize==null||expectedSize===m.sizeBytes)&&(expectedSplitCount===undefined||expectedSplitCount===(m.splitCount??null)),'TRANSFER_INTEGRITY');
  // DO-enabled capacity mode already routes both of these existing
