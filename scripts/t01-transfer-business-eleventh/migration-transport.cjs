@@ -1,0 +1,72 @@
+'use strict';
+// Closed transport for one private additive DDL; no Worker/API dispatch mutation.
+const p=require('./migration-provider.cjs'),g=require('./migration-gate.cjs'),ten=require('./tenth-stop-proof.cjs'),migration=require('./migration-plan.cjs'),old=require('../t01-transfer-retained/old-stop-proof.cjs'),second=require('../t01-transfer-history/second-stop-proof.cjs'),third=require('../t01-transfer-cold-smoke/third-stop-proof.cjs'),fourth=require('../t01-transfer-begin-smoke/fourth-stop-proof.cjs'),fifth=require('../t01-transfer-sixth-smoke/fifth-stop-proof.cjs'),sixth=require('../t01-transfer-seventh-smoke/sixth-stop-proof.cjs'),seventh=require('../t01-transfer-business-diagnostic/seventh-stop-proof.cjs'),eighth=require('../t01-transfer-business-linear/eighth-stop-proof.cjs'),ninth=require('../t01-transfer-business-tenth/ninth-stop-proof.cjs');
+const {createHash}=require('node:crypto'),hash=x=>createHash('sha256').update(x).digest('hex');
+const stable=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v),same=(a,b)=>stable(a)===stable(b);
+const fail=x=>{throw Error('T01_R11_TRANSPORT_'+x)},uuid=x=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x??''),id32=x=>/^[a-f0-9]{32}$/.test(x??'');
+const gb='https://api.github.com/repos/'+p.REPO+'/',base='https://api.cloudflare.com/client/v4',cb=base+'/accounts/'+p.ACCOUNT;
+const parse=x=>{try{return JSON.parse(x)}catch{fail('JSON')}};
+const queryBody=(sql,...params)=>({sql,params:params.map(String)});
+const inventorySql=migration.inventorySql;
+const post={batch:[queryBody(inventorySql),queryBody("SELECT (SELECT COUNT(*) FROM members) members,(SELECT COUNT(*) FROM app_entry_tournaments) tournaments,(SELECT COUNT(*) FROM ledger_rows) ledger,(SELECT COUNT(*) FROM operation_audit) audit"),queryBody("SELECT fixture_id,revision FROM t01_isolated_fixture WHERE singleton=1")]};
+function makeTransport(c,fetcher,clock=Date.now,verifyGate){
+ if(!c||!['actual','mock'].includes(c.mode)||c.cf===c.ro||typeof fetcher!=='function'||typeof verifyGate!=='function')fail('SCOPE');
+ const worker=old.OLD.worker,db=old.OLD.database;let attempted=false,stopped=false,baselineHash,inventoryHash,plan,oldTelemetry=0,gateChecks=0,postReads=0,baselineReads=0;
+ const zoneIds=new Set(),ghPaths=new Set(['git/ref/heads/main','actions/runs/'+c.runId,'actions/runs/'+ten.TEN.run,'actions/runs/'+ten.TEN.run+'/jobs?filter=latest&per_page=100','actions/runs/'+g.DIAG.run,'actions/runs/'+g.DIAG.run+'/jobs?filter=latest&per_page=100','actions/runs/'+g.READ.run,'actions/runs/'+g.READ.run+'/jobs?filter=latest&per_page=100','actions/workflows/'+p.WORKFLOW.split('/').at(-1),'actions/workflows/'+p.WORKFLOW.split('/').at(-1)+'/runs?event=issue_comment&per_page=100','issues/comments/'+c.permit,'pulls/'+p.APP_PR,'actions/runs?event=pull_request&head_sha='+p.CANDIDATE+'&per_page=100']);
+ const ot=async (url,opt)=>{
+  if(stopped||opt?.redirect!=='manual'||!['GET','POST'].includes(opt.method))fail('STOP_OR_METHOD');
+  const u=new URL(url),auth=opt.headers?.authorization,read=opt.method==='GET'&&opt.body===undefined;
+  if(url.startsWith(gb)){if(!read||auth!=='Bearer '+c.gh||!ghPaths.has(url.slice(gb.length)))fail('GH_SCOPE');const r=await fetcher(url,opt);if(r?.ok===true&&r.headers?.get('link'))fail('GH_PAGINATION');return r;}
+  const ro=auth==='Bearer '+c.ro;
+  if(ro&&url===base+'/graphql'&&opt.method==='POST'){
+   const b=parse(opt.body),day=new Date(clock()).toISOString().slice(0,10);
+   if(Object.keys(b).sort().join()!=='query,variables'||b.variables?.accountTag!==p.ACCOUNT)fail('GRAPH_SCOPE');
+   const allowed=[['query EntryQuota($accountTag: string!, $day: Date!) { viewer { accounts(filter:{accountTag:$accountTag}) { d1AnalyticsAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day},orderBy:[date_DESC]) { dimensions { date } sum { rowsRead rowsWritten } } } } }',b.variables.day===day&&Object.keys(b.variables).sort().join()==='accountTag,day'],['query StageWorkerUsage($accountTag: string!, $start: Time!, $end: Time!) { viewer { accounts(filter:{accountTag:$accountTag}) { workersInvocationsAdaptive(limit:1,filter:{datetime_geq:$start,datetime_lt:$end}) { sum { requests } } } } }',Object.keys(b.variables).sort().join()==='accountTag,end,start'&&b.variables.start===day+'T00:00:00.000Z'&&Date.parse(b.variables.end)<=clock()+1000&&Date.parse(b.variables.end)>=clock()-30000]];
+   if(!allowed.some(([q,v])=>q===b.query&&v))fail('GRAPH_SCOPE');
+   return fetcher(url,opt);
+  }
+  if(ro){
+   if(read&&url===cb+'/observability/usage/limit')return fetcher(url,opt);
+   if(read&&url.startsWith(cb+'/workers/observability/usage?from=')){if([...u.searchParams.keys()].join()!=='from,to'||Number(u.searchParams.get('from'))!==Date.parse(new Date(clock()).toISOString().slice(0,10)+'T00:00:00Z')||Number(u.searchParams.get('to'))>clock()+1000||Number(u.searchParams.get('to'))<clock()-30000)fail('USAGE_SCOPE');return fetcher(url,opt);}
+   if(url===cb+'/workers/observability/telemetry/query'&&opt.method==='POST'){
+    const b=parse(opt.body);
+    if(attempted||++oldTelemetry>10||clock()<ten.TEN.end||!same(b,[old.window,second.window,third.window,fourth.window,fifth.window,sixth.window,seventh.window,eighth.window,ninth.window,ten.window][oldTelemetry-1]))fail('OLD_OBS_SCOPE');return fetcher(url,opt);
+   }
+   fail('RO_SCOPE');
+  }
+  if(auth!=='Bearer '+c.cf)fail('CF_TOKEN');
+  const w=worker?cb+'/workers/workers/'+worker:null,d=db?cb+'/d1/database/'+db:null;
+  if(read&&url===base+'/zones?account.id='+p.ACCOUNT+'&page=1&per_page=50&type=full,partial,secondary,internal'){
+   const r=await fetcher(url,opt);if(r.ok){let j;try{j=await p.readJsonBounded(r.clone(),4*1024*1024);}catch(e){stopped=true;void r.body?.cancel().catch(()=>{});throw e;}zoneIds.clear();if(Array.isArray(j.result)&&j.result.length<=50&&j.result.every(z=>id32(z.id)&&z.account?.id===p.ACCOUNT))for(const z of j.result)zoneIds.add(z.id);}return r;
+  }
+  if(read&&[...zoneIds].some(z=>url===base+'/zones/'+z+'/workers/routes'))return fetcher(url,opt);
+  const reads=[cb+'/workers/workers?page=1&per_page=100',cb+'/d1/database?page=1&per_page=100',w,w+'/versions?page=1&per_page=100',d,w+'/versions/'+old.OLD.version+'?include=modules',w+'/versions/'+second.SECOND.version+'?include=modules',w+'/versions/'+third.THIRD.version+'?include=modules',w+'/versions/'+fourth.FOURTH.version+'?include=modules',w+'/versions/'+fifth.F.version+'?include=modules',w+'/versions/'+sixth.SIX.version+'?include=modules',w+'/versions/'+seventh.SEVEN.version+'?include=modules',w+'/versions/'+eighth.EIGHT.version+'?include=modules',w+'/versions/'+ninth.NINE.version+'?include=modules',cb+'/workers/scripts/'+p.NAME+'/deployments',cb+'/workers/scripts/'+p.NAME+'/schedules',cb+'/workers/domains?service='+p.NAME,cb+'/workers/scripts/'+p.NAME+'/subdomain',w+'/versions/'+ten.TEN.version+'?include=modules'];
+  if(read&&reads.includes(url))return fetcher(url,opt);
+  if(opt.method!=='POST'||typeof opt.body!=='string')fail('MUTATION_SCOPE');
+  const b=parse(opt.body);
+  if(url===d+'/query'){
+   if(!attempted&&gateChecks===1&&oldTelemetry===10&&same(b,post)&&++postReads===1){
+    const r=await fetcher(url,opt);let j;try{j=await p.readJsonBounded(r.clone(),4*1024*1024);}catch(e){stopped=true;throw e;}
+    if(!r.ok||r.redirected!==false||j.success!==true||!Array.isArray(j.result)||j.result.length!==3||j.result.some(x=>x.success!==true||x.meta?.rows_written!==0||!Array.isArray(x.results)))fail('INVENTORY_ACK');
+    inventoryHash=hash(stable(j.result[0].results));if(inventoryHash!==migration.OLD)fail('INVENTORY');return r;
+   }
+   if(!attempted&&gateChecks===1&&postReads===1&&same(b,{batch:[...ten.countsPlan,...ten.rowsPlan,...ten.emptyPlan]})&&++baselineReads===1){
+    const r=await fetcher(url,opt);let j;try{j=await p.readJsonBounded(r.clone(),4*1024*1024);}catch(e){stopped=true;throw e;}
+    if(!r.ok||r.redirected!==false||j.success!==true||!Array.isArray(j.result)||j.result.length!==1+ten.rowsPlan.length+ten.emptyPlan.length||j.result.some(x=>x.success!==true||x.meta?.rows_written!==0||!Array.isArray(x.results)))fail('BASELINE_ACK');
+    baselineHash=hash(stable(j.result.map(x=>x.results)));return r;
+   }
+   if(gateChecks!==2||!plan||attempted||!same(b,{batch:plan.batch})||clock()-plan.registered>60000||new Date(clock()).toISOString().slice(0,10)!==plan.day)fail('SQL_SCOPE');
+   attempted=true;stopped=true; // Close before the only mutation, irrespective of ACK.
+   const r=await fetcher(url,opt);if(!r.ok||r.redirected!==false)return r;
+   const j=await p.readJsonBounded(r.clone(),1024*1024);if(j.success!==true)fail('MIGRATION_ACK');migration.verifyAck(plan,j.result);return r;
+  }
+  fail('MUTATION_SCOPE');
+ };
+ ot.registerMigration=async({inventoryRows,baselineRows,emptyRows})=>{
+  if(stopped||attempted||plan||gateChecks!==2||oldTelemetry!==10||postReads!==1||baselineReads!==1||hash(stable(inventoryRows))!==inventoryHash||hash(stable([...baselineRows,...emptyRows]))!==baselineHash)fail('PLAN_REGISTRATION');
+  const now=clock();plan=migration.prepare({inventoryRows,baselineRows,emptyRows,actual:c.mode==='actual',now});plan.registered=now;plan.day=new Date(now).toISOString().slice(0,10);return plan.planSha256;
+ };
+ ot.verifyGate=async args=>{if(stopped||gateChecks>=2||attempted||args?.c!==c||await verifyGate(args)!==true)fail('GATE');gateChecks++;return true;};
+ return ot;
+}
+module.exports={makeTransport};
