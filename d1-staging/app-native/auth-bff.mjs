@@ -81,7 +81,8 @@ const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const bytes=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',TE.encode(s)));
-const digest=async s=>Array.from(await bytes(s),x=>x.toString(16).padStart(2,'0')).join('');
+const hexByte=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0'));
+const digest=async s=>Array.from(await bytes(s),x=>hexByte[x]).join('');
 const csrfFor=async session=>b64(await bytes('zs-app-csrf-v1:'+session));
 const eq=(a,b)=>{
  if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
@@ -115,7 +116,7 @@ function config(env,request){
   deny(403,'forbidden_origin');
  if(env.APP_NATIVE_LONG_SESSION_ENABLED==='true'&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'))deny(503,'unavailable');
  if(PRODUCTION_NORMAL_RUNTIME?(!developerEnabled(env)||env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_PIN_ENABLED!=='true'||env.APP_NATIVE_DEVELOPER_MASTER_ENABLED!=='true'):(developerEnabled(env)&&(env.APP_NATIVE_MEMBER_ENABLED!=='true'||env.APP_NATIVE_LIFF_ENABLED!=='true'||env.ZS_APP_STAGE_MESSAGING_ENABLED!=='true')))deny(503,'unavailable');
- return {developerEnabled:developerEnabled(env),ledgerIntegrityV1:env.APP_NATIVE_LEDGER_INTEGRITY_V1==='true',pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
+ return {developerEnabled:developerEnabled(env),requestCrypto:{},ledgerIntegrityV1:env.APP_NATIVE_LEDGER_INTEGRITY_V1==='true',pinAuthorityEnabled:developerPinEnabled(env),longSessionEnabled:env.APP_NATIVE_LONG_SESSION_ENABLED==='true',db:env.APP_NATIVE_BFF_DB,origin:o.origin,redirectUri:o.origin+CB,clientId:env.LINE_LOGIN_CHANNEL_ID,
   clientSecret:env.APP_NATIVE_LINE_CHANNEL_SECRET,keyHex:env.APP_NATIVE_AUTH_KEY_HEX,
   auditKey:env.APP_NATIVE_AUDIT_HMAC_KEY,url:u,membersEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true',participationEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true',collectionEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true',ledgerEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true',matchEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_MATCH_ENABLED==='true',
   receiptEnabled:env.APP_NATIVE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_PARTICIPATION_ENABLED==='true'&&env.APP_NATIVE_COLLECTION_ENABLED==='true'&&env.APP_NATIVE_LEDGER_ENABLED==='true'&&env.APP_NATIVE_RECEIPT_ENABLED==='true',
@@ -123,8 +124,13 @@ function config(env,request){
   liffId:env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&/^\d{5,20}-[A-Za-z0-9]{6,40}$/.test(env.APP_NATIVE_LIFF_ID)&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')?env.APP_NATIVE_LIFF_ID:null};
 }
 async function key(c){
- return crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),
+ // Only config()'s per-request object is reused; no cross-request cache.
+ const make=()=>crypto.subtle.importKey('raw',Uint8Array.from(c.keyHex.match(/../g),s=>parseInt(s,16)),
   'AES-GCM',false,['encrypt','decrypt']);
+ const memo=c.requestCrypto;
+ if(!memo)return make();
+ if(!memo.aes||memo.aes.keyHex!==c.keyHex)memo.aes={keyHex:c.keyHex,value:make()};
+ return memo.aes.value;
 }
 async function encrypt(c,plaintext,aad){
  const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -275,13 +281,20 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  markProofCheck?.(true);
  const proof=await verifyLiffIdentity({idToken:b.idToken,accessToken:b.accessToken,channelId:c.clientId,fetchImpl,clock});
  markProofCheck?.(false);
- const at=time(clock),browser=await one(c,'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
+ const at=time(clock);
+ // One indexed snapshot for browser expiry and prior window. The issuance
+ // batch still checks the captured window and claim/browser/token exactly.
+ const browser=await one(c,c.longSessionEnabled?
+  'SELECT b.expires_at,w.browser_hash AS window_browser,w.session_hash,w.source,w.subject_fingerprint,w.started_at,w.last_used_at FROM app_auth_browsers b LEFT JOIN app_session_windows w ON w.browser_hash=b.browser_hash WHERE b.browser_hash=? AND b.expires_at>? AND b.revoked_at IS NULL':
+  'SELECT expires_at FROM app_auth_browsers WHERE browser_hash=? AND expires_at>? AND revoked_at IS NULL',bh,at);
  if(!browser)deny(401,'unauthorized');
  const accessKey=await crypto.subtle.importKey('raw',TE.encode(c.auditKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>x.toString(16).padStart(2,'0')).join('');
+ const accessHash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',accessKey,TE.encode('zs-liff-access-v1:'+b.accessToken))),x=>hexByte[x]).join('');
  const sessionRaw=random(),sh=await digest(sessionRaw),csrf=await csrfFor(sessionRaw);
  const enc=await encrypt(c,proof.subject,'session:'+sh+':'+bh);
- const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh,sub:proof.subject,source:'liff',at}):null;
+ if(c.longSessionEnabled&&browser.window_browser!==null&&browser.window_browser!==bh)deny(503,'unavailable');
+ const previousWindow=browser.window_browser===null?null:{session_hash:browser.session_hash,source:browser.source,subject_fingerprint:browser.subject_fingerprint,started_at:browser.started_at,last_used_at:browser.last_used_at};
+ const plan=c.longSessionEnabled?await planLongIssue(c,{bh,sh,sub:proof.subject,source:'liff',at,previousWindow,accessKey}):null;
  const expiry=Math.min(at+900,proof.expiry,browser.expires_at);
  if(expiry<=at)deny(401,'unauthorized');
  // Claim/browser/expiry and token-to-browser ownership are checked inside the
@@ -305,7 +318,16 @@ async function exchangeLiff(req,c,clock,fetchImpl,env,waitUntil,miniChannel=null
  return new Response(JSON.stringify({ok:true}),{status:200,headers:h});
 }
 async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
- const raw=getCookie(req,S),bh=await digest(getCookie(req,B)),sh=await digest(raw),now=time(clock);
+ // The database and current time are checked on EVERY call (including
+ // post-operation checks). Reuse only results of identical pure crypto inputs.
+ const raw=getCookie(req,S),browser=getCookie(req,B),memo=c.requestCrypto;
+ let proof=memo?.cookie;
+ if(!proof||proof.raw!==raw||proof.browser!==browser){
+  const [bh,sh]=await Promise.all([digest(browser),digest(raw)]);
+  proof={raw,browser,bh,sh};
+  if(memo)memo.cookie=proof;
+ }
+ const {bh,sh}=proof,now=time(clock);
  const query=table=>{
   const long=c.longSessionEnabled,source=table==='app_liff_sessions'?'liff':'oidc';
   return 'SELECT s.subject_ciphertext,s.csrf_hash,'+(long?'w.started_at+2592000 AS expires_at':'s.expires_at')+(c.membersEnabled?',s.member_binding':'')+' FROM '+table+' s JOIN app_auth_browsers b ON b.browser_hash=s.browser_hash'+
@@ -317,14 +339,29 @@ async function session(req,c,clock,requireCsrf,allowApprovedStatus=false){
  const row=c.liffId?await one(c,"SELECT 0 AS source_order,a.* FROM ("+query('app_auth_sessions')+") a UNION ALL SELECT 1 AS source_order,l.* FROM ("+query('app_liff_sessions')+") l ORDER BY source_order LIMIT 1",sh,bh,now,now,sh,bh,now,now):await one(c,query('app_auth_sessions'),sh,bh,now,now);
  if(!row)deny(401,'unauthorized');
  const source=row.source_order===1?'liff':'oidc';
- const csrf=await csrfFor(raw);
- if(!eq(await digest(csrf),row.csrf_hash))deny(401,'unauthorized');
+ const csrf=proof.csrf??(proof.csrf=await csrfFor(raw));
+ const csrfHash=proof.csrfHash??(proof.csrfHash=await digest(csrf));
+ if(!eq(csrfHash,row.csrf_hash))deny(401,'unauthorized');
  if(requireCsrf&&!eq(req.headers.get('x-csrf-token'),csrf))deny(403,'forbidden_csrf');
  const parts=row.subject_ciphertext.split('.');
  if(parts.length!==2)deny(401,'unauthorized');
- const sub=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
+ // Changed ciphertext or key must be decrypted again; no cached validation
+ // of a DB row, membership, expiry, revocation or authorization.
+ let decrypted=proof.decrypted;
+ if(!decrypted||decrypted.ciphertext!==row.subject_ciphertext||decrypted.keyHex!==c.keyHex){
+  const value=await decrypt(c,parts[0],parts[1],'session:'+sh+':'+bh);
+  decrypted={ciphertext:row.subject_ciphertext,keyHex:c.keyHex,value};
+  proof.decrypted=decrypted;
+ }
+ const sub=decrypted.value;
  if(!SUB.test(sub))deny(401,'unauthorized');
- if(c.membersEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(typeof row.member_binding!=='string'||row.member_binding==='!legacy'||(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding==='')))deny(401,'unauthorized');}
+ if(c.membersEnabled){
+  if(typeof row.member_binding!=='string'||row.member_binding==='!legacy')deny(401,'unauthorized');
+  // The long-session UPDATE checks the exact same current member binding
+  // inside the atomic refresh, against the currently live session/browser.
+  // A short session has no such refresh and retains its separate SELECT.
+  if(!c.longSessionEnabled){const current=await one(c,'SELECT member_id FROM members WHERE line_user_id=?',sub);if(row.member_binding!==(current?.member_id||'')&&!(allowApprovedStatus&&row.member_binding===''))deny(401,'unauthorized');}
+ }
  const result={sub,sh,bh,csrf,expiresAt:row.expires_at,source,memberBinding:row.member_binding};
  if(c.longSessionEnabled)result.expiresAt=await touchLongSession(c,result,now,allowApprovedStatus);
  return result;
