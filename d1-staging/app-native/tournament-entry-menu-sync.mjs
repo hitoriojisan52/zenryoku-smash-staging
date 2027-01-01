@@ -8,6 +8,10 @@ const subject=s=>typeof s==='string'&&/^U[0-9a-f]{32}$/i.test(s);
 // identity fence below; do not write progress for or auto-link invalid IDs.
 const subjectSql="typeof(m.line_user_id)='text' AND length(m.line_user_id)=33 AND length(CAST(m.line_user_id AS BLOB))=33 AND substr(m.line_user_id,1,1) IN ('U','u') AND lower(substr(m.line_user_id,2)) NOT GLOB '*[^0-9a-f]*'";
 export const ENTRY_MENU_CRON='*/5 * * * *';
+// Private scheduled proof only. Ordinary synchronization never returns this
+// identity and a probe may not authorize a later mutation.
+export const ENTRY_MENU_IDLE_PROOF=Object.freeze({ok:true,processed:0,failed:0,unlinked:0,changed:0});
+export const entryMenuIdleSql=`SELECT s.generation,s.desired,s.lease_until_ms,s.blocked_until_ms,EXISTS(SELECT 1 FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation WHERE m.active=1 AND ${subjectSql} AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2)) AS pending FROM app_entry_menu_sync s WHERE singleton_key='entry'`;
 export const entryMenuSyncEnabled=env=>env?.APP_NATIVE_TOURNAMENT_ENTRY_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_ENABLED==='true'&&env.APP_NATIVE_TOURNAMENT_ENTRY_MENU_SYNC_ENABLED==='true';
 const valid=(r,n)=>{if(!Array.isArray(r)||r.length!==n||r.some(x=>x?.success!==true||!Array.isArray(x.results)))throw Error('ENTRY_MENU_SYNC_DB');return r.map(x=>x.results)};
 const batch=async(db,ss)=>valid(await db.batch(ss),ss.length);
@@ -35,9 +39,9 @@ export async function recordEntryMenuProviderStop(db,until){
 }
 // Scheduler and post-commit callback share this lease. Always read actual link
 // through syncMenu before a write, including after an uncertain earlier call.
-export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fetch,menuReady,issueToken,syncUser,stageCatalogEpoch=null}={}){
- if(!entryMenuSyncEnabled(env)||!menuReady?.(env))return {ok:true,skipped:true};
- const db=env.APP_NATIVE_BFF_DB,now=clock().getTime(),lease=crypto.randomUUID();
+export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fetch,menuReady,issueToken,syncUser,stageCatalogEpoch=null,probeOnly=false}={}){
+ if(!entryMenuSyncEnabled(env)||!menuReady?.(env))return probeOnly?null:{ok:true,skipped:true};
+ const db=env.APP_NATIVE_BFF_DB,now=clock().getTime();
  if(!Number.isSafeInteger(now)||now<0)throw Error('ENTRY_MENU_SYNC_TIME');
  const mode=Number(await entryMenuVisible(db,new Date(now)));
  // The existing progress generation also names the stage-only catalog epoch.
@@ -51,8 +55,14 @@ export async function reconcileEntryMenus({env,clock=()=>new Date(),fetchImpl=fe
 
  // Idle runs are read-only. Newly registered users are picked up on a later
  // tick even if the global recruitment mode did not change.
- const [idle]=await batch(db,[q(db,`SELECT s.generation,s.desired,s.lease_until_ms,s.blocked_until_ms,EXISTS(SELECT 1 FROM members m LEFT JOIN app_entry_menu_progress p ON p.member_id=m.member_id AND p.generation=s.generation WHERE m.active=1 AND ${subjectSql} AND (p.member_id IS NULL OR p.status='unknown' AND p.attempts<2)) AS pending FROM app_entry_menu_sync s WHERE singleton_key='entry'`)]);
- if(idle[0]?.desired===mode&&!idle[0].pending&&!epochChanged(idle[0].generation))return {ok:true,processed:0,failed:0,unlinked:0,changed:0};
+ const [idle]=await batch(db,[q(db,entryMenuIdleSql)]);
+ const idleMatch=idle[0]?.desired===mode&&!idle[0].pending&&!epochChanged(idle[0].generation);
+ if(probeOnly){
+  const row=idle[0],nonnegative=n=>Number.isSafeInteger(n)&&n>=0;
+  return idleMatch&&idle.length===1&&row.pending===0&&nonnegative(row.generation)&&row.generation>=1&&nonnegative(row.lease_until_ms)&&nonnegative(row.blocked_until_ms)?ENTRY_MENU_IDLE_PROOF:null;
+ }
+ if(idleMatch)return {ok:true,processed:0,failed:0,unlinked:0,changed:0};
+ const lease=crypto.randomUUID();
  // The lease is longer than the bounded external requests; a crashed invocation
  // cannot leave an indefinite lock. Generation changes only on desired-state transitions.
  const epoch=stageCatalogEpoch;

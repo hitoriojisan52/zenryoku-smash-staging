@@ -1,7 +1,7 @@
 // Fixed production-only bridge. An exact certified overlay is the sole
 // activation signal; no settings changes, user toggles or migration API.
 import {ledgerEpoch,ledgerGuard} from './ledger-integrity.mjs';
-import {inspectLedgerOverlay,ledgerNamespaceSql,ledgerAbsentSql,isLedgerIndependentAsset,ledgerIndependentAssetEnvironment} from './stage-ledger-rollout.mjs';
+import {inspectLedgerOverlay,ledgerNamespaceSql,ledgerAbsentSql,isLedgerIndependentAsset,isLedgerIndependentPublicMenu,ledgerIndependentAssetEnvironment,tryLedgerIdleProbe} from './stage-ledger-rollout.mjs';
 export const Q29_PRODUCTION_ORIGIN='https://zenryoku-smash-app-prd.zensuma.workers.dev';
 const fail=()=>{throw Error('Q29_PRODUCTION_LEDGER_SCOPE');};
 function assertProductionLedgerScope(env,revision){
@@ -24,11 +24,12 @@ export async function productionLedgerEnvironment(env,revision){
  }};
  return {env:{...env,APP_NATIVE_BFF_DB:wrapped,...(enabled?{APP_NATIVE_LEDGER_INTEGRITY_V1:'true'}:{})},mode:enabled?'certified':'legacy'};
 }
-export async function productionLedgerFetch(req,env,handler,revision,assets){
+export async function productionLedgerFetch(req,env,handler,revision,assets,menuAssets){
  if(new URL(req.url).origin!==Q29_PRODUCTION_ORIGIN)return new Response(null,{status:503});
  try{
   assertProductionLedgerScope(env,revision);
   if(isLedgerIndependentAsset(req,assets))return await handler(req,ledgerIndependentAssetEnvironment(env,'production'));
+  if(isLedgerIndependentPublicMenu(req,menuAssets))return await handler(req,ledgerIndependentAssetEnvironment(env,'production',{publicMenu:true}));
   const {env:ready,mode}=await productionLedgerEnvironment(env,revision),u=new URL(req.url),
    health=req.method==='GET'&&u.pathname==='/d1-app/v1/health'&&!u.search;
   if(health&&mode==='certified')await ledgerEpoch(ready.APP_NATIVE_BFF_DB);
@@ -38,7 +39,10 @@ export async function productionLedgerFetch(req,env,handler,revision,assets){
   return new Response(result.body,{status:result.status,headers:h});
  }catch{return Response.json({ok:false,error:'unavailable'},{status:503,headers:{'cache-control':'no-store'}});}
 }
-export async function productionLedgerScheduled(controller,env,handler,revision){
+export async function productionLedgerScheduled(controller,env,handler,revision,probe){
+ assertProductionLedgerScope(env,revision);
+ const idle=await tryLedgerIdleProbe(controller,env,'production',probe);
+ if(idle)return idle;
  const ready=await productionLedgerEnvironment(env,revision);
  return handler(controller,ready.env);
 }

@@ -178,7 +178,7 @@ export async function handleBusinessStageScheduled(controller,env,options={}){
  if(marker?.marker!==MARK)noGo();
  const ready=await db.prepare("SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2").first();
  if(ready?.generation!==2)noGo();
- if(controller.cron===ENTRY_MENU_CRON){if(!stageMenu&&entryReleasePaused(env,options)||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl});}
+ if(controller.cron===ENTRY_MENU_CRON){if(!stageMenu&&entryReleasePaused(env,options)||env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env)||!entryMenuSyncEnabled(env))noGo();return runEntryMenuSync(env,{clock,fetchImpl,probeOnly:options.entryMenuIdleProbe===true});}
  if(controller.cron===BUSINESS_STAGE_NOTIFICATION_CRON){if(env.ZS_APP_STAGE_MEMBER_ENABLED!=='true'||!messagingReady(env))noGo();return runNotifications(controller,env,{clock,fetchImpl});}
  // Use actual JST execution day; a delayed event must not publish past dates.
  const now=clock(),auditHmacKey=env.APP_NATIVE_AUDIT_HMAC_KEY;

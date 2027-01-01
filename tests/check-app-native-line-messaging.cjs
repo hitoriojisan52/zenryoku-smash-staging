@@ -268,6 +268,21 @@ const assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite')
  nd.exec("UPDATE app_notification_preferences SET follow_enabled=0 WHERE member_id='M-N4'; UPDATE members SET active=1 WHERE member_id IN ('M-N4','M-N5'); INSERT INTO participant_action_archive VALUES('M-N1','pending')");
  const exclusions=(await readNotificationFollowPlan(planArgs)).data;
  assert.deepEqual(exclusions.days[0].recipients,[{name:'架空会員0',missing:[0]}]);
+ nd.exec('SAVEPOINT recipient_shape');
+ // Completed history and NULL keys in the deliberately permissive fixture must not affect valid recipients.
+ nd.exec("INSERT INTO participant_action_archive VALUES('M-N0','completed'),('M-N0','completed'),('M-N0',NULL),(NULL,'pending'),('M-N1','unknown'),('m-n0','pending'),(X'4d2d4e30','pending'),(0,'pending')");
+ const shapeReadiness=notificationFollowReadinessSql('2026-12-25');
+ const beforeShape=shapeReadiness.replace("(m.member_id IS NULL OR m.member_id NOT IN (SELECT x.participant_id FROM participant_action_archive x WHERE x.status<>'completed' AND x.participant_id IS NOT NULL))","NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed')");
+ assert.notEqual(shapeReadiness,beforeShape);assert.deepEqual(nd.prepare(shapeReadiness).all(),nd.prepare(beforeShape).all());
+ assert.deepEqual((await readNotificationFollowPlan(planArgs)).data.days, exclusions.days);
+ nd.exec("INSERT INTO participant_action_archive VALUES('M-N0','unknown'),('M-N0','Completed')");
+ assert.deepEqual(nd.prepare(shapeReadiness).all(),nd.prepare(beforeShape).all());
+ assert.deepEqual((await readNotificationFollowPlan(planArgs)).data.days[0].recipients,[]);
+ nd.exec("INSERT INTO members(member_id,line_user_id,active,display_name) VALUES(NULL,'U00000000000000000000000000000000',1,'invalid')");
+ assert.deepEqual(nd.prepare(shapeReadiness).all(),nd.prepare(beforeShape).all());
+ await assert.rejects(()=>readNotificationFollowPlan(planArgs),/unavailable/);
+ nd.exec('ROLLBACK TO recipient_shape; RELEASE recipient_shape');
+
  // All upcoming published dates, beyond seven days, with the same eligibility rules.
  for(let i=1;i<=8;i++)practice('PR-PLAN-FUTURE'+i,'2027-01-'+String(i+10).padStart(2,'0'));
  const planAt=async t=>(await readNotificationFollowPlan({...planArgs,now:new Date(t)})).data.days;
