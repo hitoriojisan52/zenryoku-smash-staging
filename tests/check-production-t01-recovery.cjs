@@ -52,6 +52,26 @@ const r=require('../scripts/production-t01-recovery.cjs'),d=require('../scripts/
  for(const [e,n,u,next] of [[3,32,32,'registration-result-unresolved-no-replay'],[3,32,33,'registration-deploy-only-candidate'],[5,32,33,'registration-deploy-unresolved-no-replay'],[5,33,33,'activation-only-candidate'],[8,33,33,'activation-upload-unresolved-no-replay'],[8,33,34,'activation-deploy-only-candidate'],[10,33,34,'activation-deploy-unresolved-no-replay'],[10,34,34,'first-capacity-install-candidate']]){
   const x=fixture(e,n,u);assert.equal(x.runtime.activeNumber,n);assert.equal(r.nextCandidate(x.runtime,{state:'not-installed'},x.witness).nextCandidate,next);
  }
+ // Same optional pagination fields as the proven ordinary readback.
+ const absentWitness=r.parse(logs.slice(0,3).join('\n'),scope),v32=vi(ns),d32=deps(hist),dInfo={page:1,count:hist.length,total_count:hist.length,total_pages:1};
+ const checked=(v=v32,d=d32)=>r.verifyInventory({versions:v,deployments:d,scope,witness:absentWitness,now:now+6000});
+ for(const info of [{page:1,count:ns.length,total_count:ns.length},{total_count:ns.length},{page:1,count:ns.length,total_pages:1},{total_count:ns.length,per_page:100}]){
+  assert.equal(checked({...v32,result_info:info}).activeNumber,32);
+ }
+ for(const info of [{total_count:hist.length},{page:1,count:hist.length,total_pages:1},dInfo])assert.equal(checked(v32,{...d32,result_info:info}).activeNumber,32);
+ for(const info of [undefined,null,{}, {page:1,count:ns.length},{total_count:ns.length-1},{total_count:ns.length,page:2},{total_count:ns.length,count:ns.length-1},{total_count:ns.length,total_pages:2},{total_count:ns.length,cursor:'next'},{total_count:ns.length,per_page:ns.length-1}])assert.throws(()=>checked({...v32,result_info:info}),/T01_RECOVERY_INVENTORY_VERSION_PAGE/);
+ for(const info of [null,{}, {total_count:hist.length+1},{total_count:hist.length,total_pages:2},{total_count:hist.length,cursor:'next'},{total_count:hist.length,count:hist.length-1}])assert.throws(()=>checked(v32,{...d32,result_info:info}),/T01_RECOVERY_INVENTORY_DEPLOYMENT_PAGE/);
+ assert.throws(()=>checked(vi(ns.slice(1))),/VERSION_COUNT/);assert.throws(()=>checked(v32,deps(hist.slice(1))),/DEPLOYMENT_COUNT/);
+ assert.throws(()=>checked({...v32,result:[v32.result[0],...v32.result.slice(0,-1)]}),/VERSION_IDENTITY/);
+ assert.throws(()=>checked(v32,deps([hist[0],...hist.slice(0,-1)])),/DEPLOYMENT_IDENTITY/);
+ assert.throws(()=>checked(v32,deps([{...hist[0],strategy:'gradual'},...hist.slice(1)])),/DEPLOYMENT_TRAFFIC/);
+ assert.throws(()=>checked(v32,deps([{...hist[0],versions:[{...hist[0].versions[0],percentage:50}]},...hist.slice(1)])),/DEPLOYMENT_TRAFFIC/);
+ assert.throws(()=>checked({...v32,errors:[{}]}),/INVENTORY_ENVELOPE/);
+ const v33=vi([33,...ns]);assert.equal(checked({...v33,result_info:{total_count:32}},d32).extra.length,1);
+ // An actual extra V33 artifact is not an absence proof and requires the
+ // original code/migration/binding verification before a new candidate.
+ assert.equal(fixture(3,32,33).runtime.artifacts.length,2);
+ assert.throws(()=>checked(v33,deps([regD,...hist])),/PHASE_MISMATCH/);
  const x=fixture(11,34,34),active={revision,activeVersion:34,versionHash:x.runtime.versionHash,deploymentHash:x.runtime.deploymentHash,packageDigest:pack.digest,assetDigest:pdf.digest,namespaceHash:x.runtime.namespaceHash},baseline={digest:'e'.repeat(64),count:5,raw:3200000};
  const l=[...logs,log('T01_PRODUCTION_ACTIVE_CODE_VERIFIED',active),log('T01_PRODUCTION_PRE_FENCE_BASELINE',baseline),log('T01_PRODUCTION_FENCE_INTENT',{digest:'a'.repeat(64),statements:100})];
  const f=r.parse(l.join('\n'),scope);assert.deepEqual(f.preFence,baseline);assert.equal(r.nextCandidate(x.runtime,{state:'fenced-not-installed'},f).nextCandidate,'fenced-archive-recovery-candidate');

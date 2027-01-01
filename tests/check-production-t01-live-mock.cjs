@@ -99,7 +99,7 @@ function provider(fault){
   assert.ok(url.startsWith(prefix));const p=url.slice(prefix.length),live=versions.get(active);
   if(o.method==='GET'){
    if(p===workerList)return page([before.worker]);if(p===dbList)return page(databases);if(p===wp)return wrap(before.worker);
-   if(p===wp+'/versions?page=1&per_page=100')return page(vi(Array.from({length:number-1},(_,i)=>number-i)).result);
+   if(p===wp+'/versions?page=1&per_page=100'){const a=vi(Array.from({length:number-1},(_,i)=>number-i)).result;return response({success:true,errors:[],result:a,result_info:{page:1,per_page:100,count:a.length,total_count:a.length}});}
    if(p===sp+'/deployments?page=1&per_page=100')return wrap({deployments:depsLive});
    if(p===sp+'/subdomain')return wrap(before.subdomain);if(p.startsWith('workers/domains?'))return wrap([]);if(p===sp+'/schedules')return wrap({schedules:before.schedules});
    if(p==='workers/scripts')return wrap(before.scripts);if(p.startsWith('pages/projects?'))return page([]);if(p===sp+'/settings')return wrap({bindings:live.resources.bindings});
