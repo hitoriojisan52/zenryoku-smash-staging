@@ -367,11 +367,17 @@ function verifySchema(c,conf,{initial=false,setupState=false,scheduleState=false
   const tournament=fs.readFileSync(path.join(ROOT,TOURNAMENT_SCHEMA),'utf8').match(/CREATE (?:TABLE|(?:UNIQUE )?INDEX) app_(?:smash|tournament)_[\s\S]*?;/g)||[];
   const read=smashReadState?(fs.readFileSync(path.join(ROOT,SMASH_READ_SCHEMA),'utf8').match(/CREATE TABLE app_smash_publication[\s\S]*?;/g)||[]):[];
   const store=smashStoreState?smashStoreDefinitions():[];
-  const expected=tournament.concat(read,store,smashExtraState?smashExtraDefinitions():[],smashManagedState?[smashManagedDefinition()]:[],smashSamplesState?smashSampleDefinitions():[]),actual=query(c,conf,"SELECT sql FROM sqlite_master WHERE (type IN ('table','index') AND (name LIKE 'app_smash_%' OR name LIKE 'app_tournament_%')) OR (type='trigger' AND name LIKE 'tr_smash_%')");
+  const expected=tournament.concat(read,store,smashExtraState?smashExtraDefinitions():[],smashManagedState?[smashManagedDefinition()]:[],smashSamplesState?smashSampleDefinitions():[]),actual=query(c,conf,"SELECT type,name,tbl_name,sql FROM sqlite_master WHERE (type IN ('table','index') AND (name LIKE 'app_smash_%' OR name LIKE 'app_tournament_%')) OR (type='trigger' AND name LIKE 'tr_smash_%') OR name='app_liff_sessions_live_browser' ORDER BY name");
+  const readIndexes=require('./q29-read-index-catalog.cjs'),indexOverlay=readIndexes.inspectOverlay(actual.filter(r=>readIndexes.definitions.some(d=>d.name===r.name)));
+  if(indexOverlay==='installed'){
+   if(!liff||!smashStoreState||!ledgerOverlay)stop('Q29_READ_INDEX_SCOPE');
+   expected.push(...readIndexes.definitions.map(d=>d.sql));
+  }
   const norm=x=>x.replace(/\s+/g,'').replace(/;$/,'');
   if(tournament.length!==10||smashReadState&&read.length!==2||actual.length!==expected.length||JSON.stringify(expected.map(norm).sort())!==JSON.stringify(actual.map(x=>norm(x.sql)).sort()))stop('SMASH_NAMESPACE_SCHEMA_DEFINITION_MISMATCH');
   const w=query(c,conf,tournamentWitnessSql());if(w.length!==1||w[0].settings!==1||w[0].bad!==0)stop('TOURNAMENT_WITNESS_MISMATCH');
  }
+ if(!tournamentState){const readIndexes=require('./q29-read-index-catalog.cjs');if(readIndexes.inspectOverlay(query(c,conf,readIndexes.inventorySql))!=='absent')stop('Q29_READ_INDEX_SCOPE');}
  if(smashReadState&&!smashMutationState){
   const w=query(c,conf,smashReadWitnessSql());if(w.length!==1||w[0].settings!==1||w[0].members!==0||w[0].inactive!==1)stop('SMASH_READ_WITNESS_MISMATCH');
  }
