@@ -143,6 +143,7 @@ jobs:
           node tests/check-production-t01-capacity.cjs
           node tests/check-production-t01-install.cjs
           node tests/check-production-t01-connected.cjs
+          node tests/check-production-t01-retain-connected.cjs
           node tests/check-production-t01-recovery.cjs
           node tests/check-production-t01-live-mock.cjs
           node tests/check-q29-stage-entry-capacity.cjs

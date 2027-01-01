@@ -23,6 +23,8 @@ const before={accountId:input.accountId,database:{uuid:input.databaseId,name:spe
 const pins={entryReleaseTransition:'retain',sourceRevision,priorTagPrefix:'zs-entry-offline-',activeNumber:32,targetHash:targetCommitment({accountId:input.accountId,workerId,databaseId:input.databaseId}),activeVersionHash:hash('zs-prod-version-v1\n'+old.id),activeDeploymentHash:hash('zs-prod-deployment-v1\n'+hist[0].id),packageDigest:oldDigest,assetDigest:pdf.digest,versionCount:31,deploymentCount:30,nrRefreshTransition:'retain',participationLockSchemaDigest:locks.afterDigest,parkingSchemaDigest:parking.afterDigest,miniappLinkTransition:'retain-a48',practiceRewardsTransition:'retain',practiceRewardsFrom};
 const candidateCode=code+'\n// EntryTransferCompute entry-transfer-apac-ne-v1 apac-ne',candidateMain='d1-staging/app-native/production-t01.offline-candidate.mjs',pack={main:candidateMain,modules:{[candidateMain]:candidateCode},bytes:Buffer.byteLength(candidateCode),digest:hash(candidateCode),pdf,activationAt,miniappLinkTransition:'retain-a48',releaseAllowed:false,deploymentAllowed:false};
 const namespace='2'.repeat(32),inventory=[{id:namespace,script:spec.worker,class:'EntryTransferCompute',use_sqlite:true}];
+const retainPriorCode=candidateCode+' // fixture V34 predecessor',retainPriorDigest=hash(retainPriorCode),retainBindings=sort([...bindings,{name:'APP_NATIVE_ENTRY_TRANSFER_COMPUTE',type:'durable_object_namespace',class_name:'EntryTransferCompute',namespace_id:namespace}]),retainPrior=vers(34,now-1000,retainPriorCode,retainBindings,tag(retainPriorDigest,bindings),{migration_tag:'zs-entry-transfer-compute-v1'}),retainDeploy=di(34,now-5000);
+
 
 const {DatabaseSync}=require('node:sqlite'),capacity=require('../scripts/q29-production-entry-capacity.cjs');
 const fixture=()=>{
@@ -57,7 +59,8 @@ const original=cp.execFileSync;cp.execFileSync=(cmd,args)=>{if(cmd==='git')retur
 const execPath=require.resolve('../scripts/app-native-production-normal-execution.cjs'),src=fs.readFileSync(execPath,'utf8'),start=src.indexOf('const t01Fixed=Object.freeze({'),end=src.indexOf('});',start)+3;
 let block=src.slice(start,end);
 for(const [key,value] of Object.entries({applicationRevision:revision,priorRevision:sourceRevision,priorVersionHash:pins.activeVersionHash,priorDeploymentHash:pins.activeDeploymentHash}))block=block.replace(new RegExp(key+":'[a-f0-9]{40,64}'"),key+':'+JSON.stringify(value));
-const compiled=new Module(execPath,module);compiled.filename=execPath;compiled.paths=module.paths;compiled._compile((src.slice(0,start)+block+src.slice(end)).replace(/const t01DirectAbsenceFixed=Object.freeze\(.*?\);/,'const t01DirectAbsenceFixed=Object.freeze('+JSON.stringify({sourceExecutionRevision:sr,absenceRunId:900020,absenceJobId:900021,absenceExecutionRevision:sr,absenceRunNumber:98,directRunNumber:99})+');')+'\nmodule.exports.fixtureReadback=options=>runAuthorizedPublicCandidate(options,false,"inspect");',execPath);const m=compiled.exports;
+const retainFixtureFixed={...require(execPath).t01RetainFixed,applicationRevision:revision,priorRevision:sourceRevision,priorVersionHash:reset.versionHash(retainPrior.id),priorDeploymentHash:hash('zs-prod-deployment-v1\n'+retainDeploy.id),priorPackageDigest:retainPriorDigest,assetDigest:pdf.digest,t01NamespaceHash:hash(namespace),previousProductionRevision:prod,activationAt,practiceRewardsFrom};
+const compiled=new Module(execPath,module);compiled.filename=execPath;compiled.paths=module.paths;compiled._compile((src.slice(0,start)+block+src.slice(end)).replace(/const t01RetainFixed=Object.freeze\(\{[\s\S]*?\}\);/,'const t01RetainFixed=Object.freeze('+JSON.stringify(retainFixtureFixed)+');').replace(/const t01DirectAbsenceFixed=Object.freeze\(.*?\);/,'const t01DirectAbsenceFixed=Object.freeze('+JSON.stringify({sourceExecutionRevision:sr,absenceRunId:900020,absenceJobId:900021,absenceExecutionRevision:sr,absenceRunNumber:98,directRunNumber:99})+');')+'\nmodule.exports.fixtureReadback=options=>runAuthorizedPublicCandidate(options,false,"inspect");',execPath);const m=compiled.exports;
 const scope={...m.t01Fixed,revision:sr,workflowId:442113753,runNumber,targetHash:prodTarget,priorPackageDigest:oldDigest,assetDigest:pdf.digest,previousProductionRevision:prod,participationLockSchemaDigest:locks.afterDigest,parkingSchemaDigest:parking.afterDigest};
 const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:sr,GITHUB_SHA:sr,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_EXPECTED_SHA:sr,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-token-not-a-real-secret',ZS_APP_PROD_ACCOUNT_ID:input.accountId,ZS_APP_PROD_BOOTSTRAP_TOKEN:token,ZS_APP_PROD_ZONE_READ_TOKEN:zoneToken,ZS_APP_PROD_ANALYTICS_TOKEN:analytics,ZS_OFFLINE_RUNTIME_DIR:'/fixture-runtime',ZS_RECEIPT_PDF_DIST:'/fixture-pdf'};
 const event={repository:{id:rid},sender:user,ref:'main',inputs:{v14_match_operation:'t01_upgrade',expected_sha:sr,permit_record:String(permitId)}};
@@ -89,8 +92,39 @@ function github(inspection=null){
  if(inspection){routes.set('/actions/runs/900010',{id:900010,workflow_id:442113753,run_attempt:1,run_number:98,head_sha:sr,head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'failure',actor:user,repository:{id:rid},updated_at:time(40000)});routes.set('/actions/jobs/900011',{id:900011,run_id:900010,head_sha:sr,name:'deploy_closed',status:'completed',conclusion:'failure'});}
  return async(url,o)=>{assert.equal(o.method,'GET');const p=url.slice(('https://api.github.com/repos/'+repo).length);if(!inspection&&url==='https://fixture.actions.githubusercontent.com/absence')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from('PRODUCTION_NORMAL_EXECUTION_PHASE T01_REGISTRATION_ABSENCE_PROOF '+JSON.stringify(absence).replace(/^\{/,'***').replace(/\}$/,'***'))]};if(!inspection&&p==='/actions/jobs/'+direct.absenceJobId+'/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/absence'})};if(inspection&&url==='https://fixture.actions.githubusercontent.com/recovery')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from(inspection)]};if(inspection&&p==='/actions/jobs/900011/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/recovery'})};if(url==='https://fixture.actions.githubusercontent.com/log')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from('WITNESS_COMPLETE')]};if(p==='/actions/jobs/'+scope.stageJobId+'/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/log'})};if(!routes.has(p))throw Error('fixture unexpected github path '+p);return {ok:true,redirected:false,status:200,headers:new Headers(),json:async()=>routes.get(p)};};
 }
-function provider(fault){
- const f=fixture(),versions=new Map([[32,old]]),depsLive=[...hist],requested=[],rateCalls=[];let active=32,number=32;
+function githubRetain(fault){
+ const f=m.t01RetainFixed,deviceId=900100,rs=m.retainApprovalScope(sr,runNumber,deviceId,'Sentinel_'+'a'.repeat(32));
+ const rec=(id,body,ago)=>record(id,745,body,ago);
+ const routes=new Map([
+ ['/issues/comments/'+permitId,rec(permitId,JSON.stringify({kind:'zs-prod-t01-retain-permit-v1',...rs,approvalRecord:approvalId,validUntil:time(-600000)}),20000)],
+ ['/issues/comments/'+approvalId,rec(approvalId,JSON.stringify({kind:'zs-prod-t01-retain-approval-v1',...rs}),30000)],
+ ['/actions/runs/'+runId,{id:runId,workflow_id:rs.workflowId,run_number:runNumber,run_attempt:1,head_sha:sr,head_branch:'main',event:'workflow_dispatch',path:workflow,status:'in_progress',conclusion:null,actor:user,triggering_actor:user,repository:{id:rid,full_name:repo},head_repository:{id:rid},created_at:time(10000)}],
+ ['/branches/production',{commit:{sha:prod},protected:true}],
+ ['/environments/'+name,{name,id:9,can_admins_bypass:false,deployment_branch_policy:{protected_branches:false,custom_branch_policies:true},protection_rules:[{type:'branch_policy'},{type:'required_reviewers',prevent_self_review:false,reviewers:[{type:'User',reviewer:user}]}]}],
+ ['/environments/'+name+'/deployment-branch-policies',{total_count:2,branch_policies:['main','production'].map(name=>({type:'branch',name}))}],
+ ['/actions/runs/'+runId+'/approvals',[{state:'approved',user,environments:[{id:9,name}]}]],
+ ['/actions/runs/'+runId+'/jobs?per_page=100',{total_count:jobs.length,jobs:jobs.map(name=>({name,run_id:runId,run_attempt:1,head_sha:sr,status:name==='deploy_closed'?'in_progress':'completed',conclusion:name==='deploy_closed'?null:name==='offline'?'success':'skipped'}))}],
+ ['/compare/'+f.applicationRevision+'...'+sr,{status:'ahead',behind_by:0,ahead_by:1,base_commit:{sha:f.applicationRevision},merge_base_commit:{sha:f.applicationRevision},files:[{filename:'scripts/app-native-production-normal-execution.cjs',status:'modified'}]}],
+ ['/actions/runs/'+f.stageRunId,{id:f.stageRunId,head_sha:f.applicationRevision,head_branch:'main',event:'push',status:'completed',conclusion:'success',run_attempt:1,repository:{id:rid},updated_at:time(50000)}],
+ ['/actions/jobs/'+f.stageJobId,{id:f.stageJobId,run_id:f.stageRunId,head_sha:f.applicationRevision,name:'manual-new-business-stage-only',status:'completed',conclusion:'success'}],
+ ['/issues/comments/'+f.stageEvidenceRecord,rec(f.stageEvidenceRecord,'53114806459 WITNESS_COMPLETE',45000)],
+ ['/issues/comments/'+deviceId,rec(deviceId,JSON.stringify({kind:'zs-q29-a03-stage-device-v1',applicationRevision:f.applicationRevision,result:'accepted',dotMessageId:'Sentinel_'+'b'.repeat(32),recordedBy:'Dot'}),40000)],
+ ['/actions/runs/'+f.priorRunId,{id:f.priorRunId,workflow_id:rs.workflowId,run_number:93,run_attempt:1,head_sha:f.priorExecutionRevision,head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'success',actor:user,repository:{id:rid},updated_at:time(60000)}],
+ ['/actions/jobs/'+f.priorJobId,{id:f.priorJobId,run_id:f.priorRunId,head_sha:f.priorExecutionRevision,name:'deploy_closed',status:'completed',conclusion:'success'}]
+ ]);
+ return async(url,o)=>{assert.equal(o.method,'GET');const p=url.slice(('https://api.github.com/repos/'+repo).length);
+  if(url==='https://fixture.actions.githubusercontent.com/retain-stage')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from('WITNESS_COMPLETE')]};
+  if(url==='https://fixture.actions.githubusercontent.com/retain-prior')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from('PRODUCTION_T01_RESULT '+JSON.stringify({state:'t01-production-installed-verified',activeVersion:34,versionHash:f.priorVersionHash,deploymentHash:f.priorDeploymentHash,packageDigest:f.priorPackageDigest,namespaceHash:f.t01NamespaceHash,revision:f.priorRevision,assetDigest:f.assetDigest,versionCount:f.versionCount,deploymentCount:f.deploymentCount,executionRevision:f.priorExecutionRevision,t01Mode:'activate',schemaPreserved:true,healthVerified:true,configurationWrites:0,rowsWritten:75,retryAllowed:false,migrated:{state:'installed'},registration:{versionHash:'fixture-registration'}}))]};
+  if(p==='/actions/jobs/'+f.stageJobId+'/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/retain-stage'})};
+  if(p==='/actions/jobs/'+f.priorJobId+'/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/retain-prior'})};
+  if(!routes.has(p))throw Error('fixture unexpected retain github path '+p);
+  return {ok:true,redirected:false,status:200,headers:new Headers(),json:async()=>routes.get(p)};
+ };
+}
+function provider(fault,retain=false){
+ const f=fixture(),versions=new Map(retain?[[34,retainPrior]]:[[32,old]]),depsLive=retain?[retainDeploy,di(33,now-8000),...hist]:[...hist],requested=[],rateCalls=[];let active=retain?34:32,number=active;
+ if(retain){for(const type of ['table','index','view','trigger'])for(const o of capacity.planCatalog().newObjects.filter(x=>x.type===type))f.d.exec(o.sql);}
+ if(retain&&fault==='catalog-drift')f.d.exec('CREATE TABLE unexpected_fixture(a INTEGER)');
  if(['fence','cleanup'].includes(fault))for(let i=0;i<4;i++){
   const tid='large'+i,op='large-op'+i,b=Buffer.alloc(800000,i+1),digest=hash(b);
   f.d.prepare('INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue) VALUES(?,?,?,?)').run(tid,'架空','2027-06-01','架空');
@@ -101,7 +135,7 @@ function provider(fault){
  const headers=new Headers({ratelimit:'"fixture";r=1000;t=60','ratelimit-policy':'"fixture";q=1200;w=300'});
  const response=(b,status=200)=>({ok:status<400,status,redirected:false,headers,json:async()=>b}),wrap=x=>response({success:true,errors:[],result:x}),page=a=>response({success:true,errors:[],result:a,result_info:{page:1,per_page:100,count:a.length,total_count:a.length,total_pages:1}});
  const fetcher=async(url,o)=>{
-  if(url.startsWith(spec.origin)){assert.equal(o.method,'GET');const h={'x-zs-q29-ledger-mode':'certified','x-zs-q29-source-revision':active===34?revision:sourceRevision,...(active===34?{'x-zs-entry-transfer-do':'active'}:{})};return url.endsWith('/health')?{...response({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}),headers:new Headers(h)}:response({ok:false,error:'unauthorized'},401);}
+  if(url.startsWith(spec.origin)){assert.equal(o.method,'GET');const h={'x-zs-q29-ledger-mode':'certified','x-zs-q29-source-revision':retain?(active===35?revision:sourceRevision):(active===34?revision:sourceRevision),...(active>=34?{'x-zs-entry-transfer-do':'active'}:{})};return url.endsWith('/health')?{...response({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}),headers:new Headers(h)}:response({ok:false,error:'unauthorized'},401);}
   assert.equal(o.redirect,'manual');rateCalls.push(o.method);
   if(url.startsWith('https://api.cloudflare.com/client/v4/zones?'))return page([]);
   assert.ok(url.startsWith(prefix));const p=url.slice(prefix.length),live=versions.get(active);
@@ -111,7 +145,7 @@ function provider(fault){
    if(p===sp+'/deployments?page=1&per_page=100')return wrap({deployments:depsLive});
    if(p===sp+'/subdomain')return wrap(before.subdomain);if(p.startsWith('workers/domains?'))return wrap([]);if(p===sp+'/schedules')return wrap({schedules:before.schedules});
    if(p==='workers/scripts')return wrap(before.scripts);if(p.startsWith('pages/projects?'))return page([]);if(p===sp+'/settings')return wrap({bindings:live.resources.bindings});
-   if(p===sp+'/secrets')return wrap(before.secrets);if(p==='workers/durable_objects/namespaces?page=1&per_page=100')return page(active>=33?inventory:[]);
+   if(p===sp+'/secrets')return wrap(before.secrets);if(p==='workers/durable_objects/namespaces?page=1&per_page=100')return page(active>=33?(retain&&fault==='namespace-drift'?[{...inventory[0],id:'4'.repeat(32)}]:inventory):[]);
    if(p.startsWith(wp+'/versions/')||p.startsWith(sp+'/versions/')){const id=p.match(/[a-f0-9]{8}-aaaa-aaaa-aaaa-aaaaaaaaaaaa/)[0];return wrap([...versions.values()].find(v=>v.id===id));}
    if(p==='d1/database/'+input.databaseId)return wrap({...databases[1],file_size:10000});if(p.startsWith('d1/database/'+input.databaseId+'/time_travel/bookmark?'))return wrap({bookmark:'fictional-point-value'});
    throw Error('unexpected GET '+p);
@@ -125,16 +159,16 @@ function provider(fault){
    return wrap(fault==='sparseAck'?{}:{id:spec.worker,has_assets:true,cache_options:{enabled:false}});
   }
   assert.equal(o.method,'POST');
-  if(p===sp+'/versions?bindings_inherit=strict'){assert.equal(number,33);
+  if(p===sp+'/versions?bindings_inherit=strict'){assert.equal(number,retain?34:33);
    requested.push('UPLOAD'+(number+1));const meta=JSON.parse(await o.body.get('metadata').text()),code=await o.body.get(main).text();
-   const b=meta.bindings.map(x=>x.type==='inherit'?{name:x.name,type:'secret_text'}:x),extra=meta.migrations?{migrations:meta.migrations}:{};
+   const b=meta.bindings.map(x=>x.type==='inherit'?{name:x.name,type:'secret_text'}:x),extra=meta.migrations?{migrations:meta.migrations}:{};if(retain){assert.equal(meta.migrations,undefined);assert.equal(meta.keep_assets,true);}
    number++;tick+=1000;versions.set(number,vers(number,tick,code,b,meta.annotations['workers/tag'],extra));
    if(fault==='upload'+number)throw Error('fixture outcome unknown');return wrap({id:vId(number),number});
   }
   if(p===sp+'/deployments'){requested.push('DEPLOY'+number);assert.equal(JSON.parse(o.body).versions[0].version_id,vId(number));active=number;tick+=1000;depsLive.unshift(di(active,tick));versions.set(active,{...versions.get(active),migration_tag:'zs-entry-transfer-compute-v1'});if(fault==='deploy'+number)throw Error('fixture outcome unknown');return wrap({id:depsLive[0].id});}
   if(p==='d1/database/'+input.databaseId+'/query'){
    const plan=JSON.parse(o.body).batch;
-   const ddl=plan.some(x=>/^CREATE |^DROP /m.test(x.sql)),fence=plan.some(x=>/^CREATE TRIGGER zs_t01_archive_fence_/.test(x.sql)),cleanup=ddl&&!fence&&plan.every(x=>!/^CREATE /m.test(x.sql));if(ddl)requested.push(fence?'D1_FENCE':cleanup?'D1_CLEANUP':'D1_INSTALL');
+   const ddl=plan.some(x=>/^CREATE |^DROP /m.test(x.sql)),fence=plan.some(x=>/^CREATE TRIGGER zs_t01_archive_fence_/.test(x.sql)),cleanup=ddl&&!fence&&plan.every(x=>!/^CREATE /m.test(x.sql));if(ddl)requested.push(fence?'D1_FENCE':cleanup?'D1_CLEANUP':'D1_INSTALL');if(retain)assert.ok(!ddl,'retain cannot apply DDL');
    if(fault==='cleanup'&&failAfterFence&&!ddl){failAfterFence=false;throw Error('fictional preinstall read failure');}
    if(fault==='budget'&&plan.length===1&&plan[0].sql.includes(' AS t0,')&&plan[0].sql.includes(' AS bytes')){const result=f.execute(plan);result[0][0].t0=5000;return wrap([{success:true,results:result[0],meta:{rows_read:1,rows_written:0}}]);}
    const result=f.execute(plan);if(fence&&fault==='cleanup')failAfterFence=true;if(fence&&fault==='fence'||cleanup&&fault==='cleanup'||ddl&&!fence&&!cleanup&&fault==='install')throw Error('fixture unknown database write');
@@ -163,6 +197,17 @@ function provider(fault){
     assert.equal(r.nextCandidate,next,fault);assert.equal(r.rowsWritten,0);assert.equal(r.retryAllowed,false);assert.deepEqual(p.requested,before);
    }
    p.f.d.close();
+  }
+  // Code-only forward retain starts at an already migrated V34 with the
+  // same DO, exact 319 catalog, credentials and native reviewer.
+  for(const fault of ['none','upload35','deploy35','catalog-drift','namespace-drift']){
+   drift=false;builds=0;tick=now;const g=githubRetain(fault),p=provider(fault,true),reports=[],retainEvent={...event,inputs:{...event.inputs,v14_match_operation:'t01_retain'}};
+   const opts={env,event:retainEvent,proveMain:async()=>true,fetcher:g,clock:()=>tick,report:(n,d)=>reports.push({n,d})};
+   const auth=await m.t01RetainAuthorization(opts),run=()=>m.runAuthorizedT01RetainCandidate({...opts,authorize:auth,fetcher:p.fetcher,githubFetcher:g});
+   if(fault==='none'){const x=await run();assert.equal(x.state,'t01-retain-code-only-verified');assert.equal(x.activeVersion,35);assert.equal(x.rowsWritten,0);assert.equal(x.configurationWrites,0);}
+   else await assert.rejects(run);
+   assert.deepEqual(p.requested,{none:['UPLOAD35','DEPLOY35'],upload35:['UPLOAD35'],deploy35:['UPLOAD35','DEPLOY35'],'catalog-drift':[],'namespace-drift':[]}[fault],fault);
+   const before=p.requested.slice();await assert.rejects(run);assert.deepEqual(p.requested,before);p.f.d.close();
   }
   console.log('T01 actual connected two-version + D1 runner mocked provider success, every unknown phase, package drift and no resend PASS');
  }finally{cp.execFileSync=original;}

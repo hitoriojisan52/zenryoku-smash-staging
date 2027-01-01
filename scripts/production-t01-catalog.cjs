@@ -34,4 +34,12 @@ function guardCatalog(expected,planGuard){
  for(const row of rows){if(Buffer.byteLength(JSON.stringify(row))>60000)fail('GUARD_ROW');if(part.length&&Buffer.byteLength(JSON.stringify([...part,row]))>60000)append();part.push(row);}
  append();return q;
 }
-module.exports={plan,verifyInventory,guardCatalog,query,digest};
+// Retain-only observation reuses the original bounded raw catalog check;
+ // no new index profile is permitted by this code-only operation.
+function retainRawQuery(){return require('./app-native-production-last-access-schema.cjs').ordinarySchemaPlan().query;}
+function verifyRetainCatalog(body){
+ const expected=require('./q29-production-entry-capacity.cjs').planCatalog().after;
+ const result=require('./app-native-production-last-access-schema.cjs').verifyExactCatalog(body,expected);
+ return Object.freeze({...result,mode:'certified'});
+}
+module.exports={retainRawQuery,verifyRetainCatalog,plan,verifyInventory,guardCatalog,query,digest};

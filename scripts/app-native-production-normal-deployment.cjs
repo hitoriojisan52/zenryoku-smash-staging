@@ -1151,7 +1151,7 @@ function t01Observation(x,mode,phase,namespace){
   const c=require('./q29-production-entry-capacity.cjs').planCatalog(),catalog=require('./production-t01-catalog.cjs');
   const actual=x.schema?.result?.[0]?.results;
   if(x.schema?.success!==true||x.schema.result.length!==1||x.schema.result[0].success!==true||x.schema.result[0].meta?.rows_written!==0)fail('T01_RETAIN_CATALOG');
-  catalog.verifyInventory(c.after,actual);
+  catalog.verifyRetainCatalog(x.schema);
   require('./q29-production-ledger-catalog.cjs').verifyCertifiedState(x.schema.ledgerState);
   projected.schema={...x.schema,result:[{...x.schema.result[0],results:c.before}]};
  }
