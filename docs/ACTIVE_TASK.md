@@ -1,6 +1,8 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2027-01-01 JST / 担当: Dot / 作業ID: Q29-A03 / #745
+確認日: 2027-01-02 JST / 担当: Dot / 作業ID: Q29-A03 / #745
+
+[最新再引継ぎと優先順位](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-8286436038)：1/1日計観測535万行（確定日計未確認）、1/2 09:05 JST リセット後復旧・F4等影響の既存ログ確認予定。固定V35 #1341 4e60aa5…、#1342 retain経路合格済み、現main b5db36b…（本候補の基準）を再利用。V35単独本番前の最終承認未取得、#1343 draft 2索引はV35後、実構造変更別承認。全体最適化とCI重複削減を先行オフライン検証中。詳しい状態は#745の最新記録を確認（下記は前日履歴を含む）。
 本番稼働 V34、app revision `c258d0b701d36864d86cac85be8466b6eaeaeea8`、versionHash `a3c33fc595bbb83c5e73fa8e0850b9eb6e02dee61531ae04507b2202622df2c4`、deploymentHash `c1f3df8d5d5aadd908ea93525a3f85d880734f422743e4f676c81bd8fdede60b`。配備・移行実行main `f1c8c33411255f0a0c03048c84b38bdec1acd367`。production旧管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は稼働根拠ではない。[本番配備#93](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/53087456091)・[#731証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8273090490)。F4 00:00 JST維持、PO 1/1 13:40 JST 本番PDF実機受入済。
 
 ## 未完了

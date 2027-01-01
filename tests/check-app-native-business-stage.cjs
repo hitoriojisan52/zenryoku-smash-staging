@@ -6,8 +6,8 @@ require('./check-1172-cash-count-entry.cjs');
 require('./check-match-scoreboard-1172.cjs');
 require('./check-stage-parking-schema-shape.cjs');
 require('./check-stage-parking-history-witness.cjs');
-require('./check-miniapp-menu-return.cjs');
 (async()=>{
+ await require('./check-miniapp-menu-return.cjs');
  await require('./check-stage-entry-transfer-do.cjs').run();
  await import('./check-schedule-parking.mjs');
  await import('./check-stage-parking-extended.mjs');
