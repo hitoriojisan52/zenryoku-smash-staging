@@ -53,7 +53,9 @@ export async function entryRecruitmentOpen(db,now=new Date()){
 // Use effective dates (including category/rank overrides), strictly after JST today.
 export async function entryMenuVisible(db,now=new Date()){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
- const [r]=await arr(db,[q(db,'SELECT EXISTS(SELECT 1 FROM app_entry_tournaments t JOIN app_entry_schedule_options o USING(tournament_id) WHERE t.published=1 AND o.event_date>?) AS visible',today)]);
+ // Future effective date must originate in tournament date or category/rank override.
+ // Preserve the current view for the final answer; deduplicate override tournaments to avoid fanout.
+ const [r]=await arr(db,[q(db,'WITH futureOverrides AS MATERIALIZED (SELECT tournament_id FROM app_entry_schedule_overrides WHERE event_date>?) SELECT EXISTS(SELECT 1 FROM app_entry_tournaments t CROSS JOIN app_entry_schedule_options o WHERE t.published=1 AND t.event_date>? AND o.tournament_id=t.tournament_id AND o.event_date>? UNION ALL SELECT 1 FROM (SELECT DISTINCT tournament_id FROM futureOverrides) v CROSS JOIN app_entry_tournaments t CROSS JOIN app_entry_schedule_options o WHERE t.tournament_id=v.tournament_id AND t.published=1 AND o.tournament_id=t.tournament_id AND o.event_date>?) AS visible',today,today,today,today)]);
  if(![0,1].includes(r[0]?.visible))throw Error('ENTRY_MENU_VISIBILITY_STATE');return r[0].visible===1;
 }
 // transport functions are injected by the future approved LINE adapter. A
