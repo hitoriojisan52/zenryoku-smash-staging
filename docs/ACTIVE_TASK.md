@@ -1,10 +1,11 @@
 # 現在の開発作業（全力☆スマッシュ）
 
-確認日: 2027-01-01 JST / 担当: Dot / 作業ID: Q29-1309
+確認日: 2027-01-01 JST / 担当: Dot / 作業ID: Q29-A03 / #745
 本番稼働 V34、app revision `c258d0b701d36864d86cac85be8466b6eaeaeea8`、versionHash `a3c33fc595bbb83c5e73fa8e0850b9eb6e02dee61531ae04507b2202622df2c4`、deploymentHash `c1f3df8d5d5aadd908ea93525a3f85d880734f422743e4f676c81bd8fdede60b`。配備・移行実行main `f1c8c33411255f0a0c03048c84b38bdec1acd367`。production旧管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は稼働根拠ではない。[本番配備#93](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/53087456091)・[#731証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8273090490)。F4 00:00 JST維持、PO 1/1 13:40 JST 本番PDF実機受入済。
 
 ## 未完了
-- **#1309 全体の処理配置・性能回帰比較（1/1 13:40 JST着手）**：POは大会PDFが検証同等と受入、その他リンク/画面遷移が微妙に遅いと報告（実測未確認）。V32 app 8fb832e vs V34 c258d0b、既存7経路の架空比較、クライアント・BFF・DB切り分けとDefault/東京近傍配置を必要最小限で検証。T01隔離は大会専用のため認証拡張せず、実DB・本番負荷・有料・設定変更なし。[承認と方針](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1309#issuecomment-8273240300)。
+- **#745 Q29-A03 D1消費削減（1/1 16:56 JST着手）**：PO包括承認 [範囲](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-8276465516)。本番D1は17:05 JST 4.21M/5M、会計定義照合約2.2M、LIFF失効約336k、ガチャ関連上位。公開ビルド資産GETのみ会計overlayの全体照合を省略、既存identity/marker/readyと限定読取、業務・会計・認証・Cronは従来保護。[PR #1341](https://github.com/hitoriojisan52/zenryoku-smash-staging/pull/1341)、初回コードHEAD 871e565efe421a3387b01f251f4d56e88a76ac49。架空・実生成workerd/SQLite・独立再評価P0/P1/P2=0、CI継続（チェックポイント不足是正）。次：全CI・現行main・検証配備条件を照合、合格なら検証統合/配備、実削減量は未確認。LIFF索引・ガチャを架空検証。実DB操作/本番変更・LINE実通信なし、本番はDot上の操作直前最終承認。[最新証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/745#issuecomment-8276783319)。
+- **#1309 全体配置性能比較 完了**：ユーザーは検証双方1秒未満、完了承認（1/1 16:45 JST）。[記録](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1309#issuecomment-8276245401)。本番設定/再配備なし。
 - #731 #1332以前の旧配置改善証跡：[固定main](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/c258d0b701d36864d86cac85be8466b6eaeaeea8/docs/ACTIVE_TASK.md)。再移行・旧許可の再実行禁止。
 - #731 #1328/1329 実機2.6秒→2.2秒、D1往復8→5、検証配備と既存安全条件は[前固定main](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/c4eeb84f415ab2c6fc8ffb7c800f667625152b64/docs/ACTIVE_TASK.md)と[#731証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8254511488)に保持。
 - #1309/#731 旧21条件429対・隔離Worker4ms/DO51ms合格、通常検証#1324・13資料7,202,087 bytes保全の移行#1325、および#1326直接読取の固定証跡は[前固定main](https://github.com/hitoriojisan52/zenryoku-smash-staging/blob/8406547056336847fae4f2f2f870c5ebbc2dbabc/docs/ACTIVE_TASK.md)に保持。既存試験・移行を再実行しない。
