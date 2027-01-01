@@ -1340,6 +1340,7 @@ require('./check-miniapp-menu-return.cjs');
  await memberChange('withdraw')({...opt,body:{memberId:mid,confirmMemberId:mid,operationId:'TEST-MANUAL-WITHDRAW-12345'}});assert.equal(ready(),'ready');
  console.log('Manual member registration deployment witness: actual registration, promotion, withdrawal, replay; missing/duplicate/orphan/forged receipt rejection PASS (offline)');
  }
+ await import('./check-q29-ledger-static-assets.mjs');
  db.close();console.log('New app business-stage auth-only deployment: schema, scoped upload, health and closed business routes PASS (offline)');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

@@ -13,8 +13,35 @@ export function inspectLedgerOverlay(rows){
  if(rows.length!==defs.size||new Set(rows.map(x=>x.name)).size!==defs.size||rows.some(x=>!defs.has(x.name)||x.sql!==defs.get(x.name)||x.type!==(x.name==='app_native_ledger_integrity'?'table':x.name.startsWith('tr_')?'trigger':'index')))fail();
  return true;
 }
-export async function stageLedgerEnvironment(env){
+function assertStageLedgerScope(env){
  if(!env||env.APP_NATIVE_BFF_ORIGIN!==Q29_STAGE_ORIGIN||env.APP_NATIVE_BFF_ENABLED!=='true'||env.APP_NATIVE_BUSINESS_ENABLED!=='false'||env.ZS_APP_STAGE_AUTH_ONLY!=='true'||env.APP_NATIVE_DB||!env.APP_NATIVE_BFF_DB||env.APP_NATIVE_LEDGER_INTEGRITY_V1!==undefined)fail();
+}
+// Exact, build-owned immutable assets only. HTML, private/database images,
+// arbitrary user paths and every method except GET keep the original bridge.
+export function isLedgerIndependentAsset(req,assets){
+ if(req.method!=='GET'||!assets||typeof assets!=='object')return false;
+ const u=new URL(req.url),match=/^\/d1-app\/(?:liff\/)?([a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:js|css|webp))$/.exec(u.pathname);
+ return !!match&&Object.hasOwn(assets,match[1])&&typeof assets[match[1]]==='string'&&(!u.search||/^\?v=[A-Za-z0-9_-]{1,200}$/.test(u.search));
+}
+// Keep the existing origin/marker/ready gates inside the ordinary handler.
+// The handler is not handed the D1 statement object or a transactional API:
+// even a future accidental asset-route fallthrough cannot read business rows
+// or execute any business write. There is no replay or fallback after a read.
+const readySql="SELECT generation FROM app_setup_state WHERE singleton_key='app' AND state='ready' AND generation=2";
+export function ledgerIndependentAssetEnvironment(env,scope){
+ const db=env.APP_NATIVE_BFF_DB;
+ const markerSql=scope==='stage'?'SELECT marker FROM zs_app_business_stage_guard WHERE marker=? AND auth_only=1':scope==='production'?'SELECT marker FROM zs_app_business_production_guard WHERE marker=? AND auth_only=1':null;
+ const marker=scope==='stage'?'ZS_APP_NATIVE_BUSINESS_STAGE_20261124':scope==='production'?'ZS_APP_NATIVE_BUSINESS_PRODUCTION_V1':null;
+ if(!markerSql||!marker)fail();
+ const limited=Object.freeze({prepare(sql){
+  if(sql===markerSql)return Object.freeze({bind(value,...rest){if(value!==marker||rest.length)fail();return Object.freeze({first(...args){if(args.length)fail();return db.prepare(markerSql).bind(marker).first();}});}});
+  if(sql===readySql)return Object.freeze({first(...args){if(args.length)fail();return db.prepare(readySql).first();}});
+  fail();
+ }});
+ return {...env,APP_NATIVE_BFF_DB:limited};
+}
+export async function stageLedgerEnvironment(env){
+ assertStageLedgerScope(env);
  const db=env.APP_NATIVE_BFF_DB,inventory=await db.prepare(ledgerNamespaceSql).all();
  if(inventory?.success!==true)fail();
  const enabled=inspectLedgerOverlay(inventory.results);
@@ -29,11 +56,15 @@ export async function stageLedgerEnvironment(env){
  // mutations; known completed operation receipts remain resolvable.
  return {env:{...env,APP_NATIVE_BFF_DB:wrapped,...(enabled?{APP_NATIVE_LEDGER_INTEGRITY_V1:'true'}:{})},mode:enabled?'certified':'legacy'};
 }
-export async function stageLedgerFetch(req,env,handler,buildInfo){
+export async function stageLedgerFetch(req,env,handler,buildInfo,assets){
  const u=new URL(req.url);
  // Do not probe a D1 for other hosts or invalid requests.
  if(u.origin!==Q29_STAGE_ORIGIN||env?.APP_NATIVE_BFF_ORIGIN!==Q29_STAGE_ORIGIN)return new Response(null,{status:503});
  try{
+  assertStageLedgerScope(env);
+  // Older developer configurations must retain their original catalog checks.
+  const dev=env.APP_NATIVE_DEVELOPER_ENABLED==='true',pin=env.APP_NATIVE_DEVELOPER_PIN_ENABLED==='true',master=env.APP_NATIVE_DEVELOPER_MASTER_ENABLED==='true';
+  if(!(dev&&!pin)&&!(pin&&!master)&&isLedgerIndependentAsset(req,assets))return await handler(req,ledgerIndependentAssetEnvironment(env,'stage'));
   const s=await stageLedgerEnvironment(env),health=req.method==='GET'&&u.pathname==='/d1-app/v1/health'&&!u.search;
   if(health&&s.mode==='certified')await ledgerEpoch(s.env.APP_NATIVE_BFF_DB);
   const result=await handler(req,s.env);
