@@ -52,12 +52,12 @@ function setup(fault,inspection=null){
  await a.rejects(()=>m.t01Authorization({env:{...env,GITHUB_RUN_ATTEMPT:'2'},event,proveMain:async()=>true}));
  await a.rejects(()=>m.runAuthorizedT01Candidate({authorize:async()=>true}),/RUNNER_AUTH/);
  const recScope={...scope,sourceExecutionRevision:revision};
- const readbackActive={revision:m.t01Fixed.applicationRevision,activeVersion:34,assetDigest:scope.assetDigest,versionHash:'a'.repeat(64),deploymentHash:'b'.repeat(64),packageDigest:'c'.repeat(64),namespaceHash:'d'.repeat(64)},regVersion='7'.repeat(64),regDeploy='8'.repeat(64);
+ const readbackActive={revision:m.t01Fixed.applicationRevision,activeVersion:34,versionHash:'a'.repeat(64),deploymentHash:'b'.repeat(64),packageDigest:'c'.repeat(64),assetDigest:scope.assetDigest,namespaceHash:'d'.repeat(64)},regVersion='7'.repeat(64),regDeploy='8'.repeat(64);
  const base={digest:'e'.repeat(64),count:5,raw:3200000},int={digest:'f'.repeat(64),statements:150};
  const log=(name,v)=>'PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' '+JSON.stringify(v);
  const marker=log('T01_UPGRADE_SCOPE',{executionRevision:revision,applicationRevision:scope.applicationRevision,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,assetDigest:scope.assetDigest});
- const pkgLog=log('PUBLIC_PACKAGE_VERIFIED',{revision:scope.applicationRevision,assetDigest:scope.assetDigest,packageDigest:readbackActive.packageDigest});
- const first={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,assetDigest:scope.assetDigest,packageDigest:'9'.repeat(64),activationAt:scope.activationAt,intentAt:now-60000};
+ const pkgLog=log('PUBLIC_PACKAGE_VERIFIED',{revision:scope.applicationRevision,packageDigest:readbackActive.packageDigest,assetDigest:scope.assetDigest,bytes:1000000});
+ const first={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,packageDigest:'9'.repeat(64),assetDigest:scope.assetDigest,intentAt:now-60000,activationAt:scope.activationAt,practiceRewardsTransition:scope.practiceRewardsTransition,practiceRewardsFrom:scope.practiceRewardsFrom};
  const second={...first,sourceVersionHash:regVersion,sourceDeploymentHash:regDeploy,packageDigest:readbackActive.packageDigest,intentAt:now-50000};
  const lines=[marker,pkgLog,log('PUBLIC_UPLOAD_INTENT',first),log('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:regVersion}),log('PUBLIC_DEPLOY_INTENT',first),log('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:regDeploy}),pkgLog,log('PUBLIC_UPLOAD_INTENT',second),log('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:readbackActive.versionHash}),log('PUBLIC_DEPLOY_INTENT',second),log('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:readbackActive.deploymentHash}),log('T01_PRODUCTION_ACTIVE_CODE_VERIFIED',readbackActive),log('T01_PRODUCTION_ARCHIVE_BASELINE',base),log('T01_PRODUCTION_INSTALL_INTENT',int)];
  a.deepEqual(m.parseT01RecoveryLog(lines.join('\n'),recScope).prior,base);
