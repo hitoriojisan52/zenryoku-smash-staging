@@ -80,9 +80,21 @@ function parse(log,scope){
 function projectEnvelope(body,result){return {...body,result,result_info:{page:1,count:result.length,total_count:result.length,total_pages:1}};}
 function projectDeployment(body,rows){const x={...body,result:{deployments:rows}};if(body.result_info!==undefined)x.result_info={page:1,count:rows.length,total_count:rows.length,total_pages:1};return x;}
 function verifyInventory({versions,deployments,scope,witness,now}){
- const vs=versions?.result,ds=deployments?.result?.deployments,info=versions?.result_info;
- if(versions?.success!==true||deployments?.success!==true||!Array.isArray(vs)||!Array.isArray(ds)||info?.page!==1||info.count!==vs.length||info.total_count!==vs.length||info.total_pages!==1||vs.length<31||vs.length>33||ds.length<30||ds.length>32||new Set(vs.map(v=>v.number)).size!==vs.length||new Set(vs.map(v=>v.id)).size!==vs.length||vs.some(v=>!uuid(v.id))||new Set(ds.map(v=>v.id)).size!==ds.length||ds.some(v=>!uuid(v.id)||v.strategy!=='percentage'||v.versions?.length!==1||v.versions[0].percentage!==100||!uuid(v.versions[0].version_id)))fail('INVENTORY');
- if(deployments.result_info&&(![1].includes(deployments.result_info.page)||deployments.result_info.count!==ds.length||deployments.result_info.total_count!==ds.length||deployments.result_info.total_pages!==1))fail('INVENTORY');
+ const vs=versions?.result,ds=deployments?.result?.deployments;
+ // Same positively complete page contract as the verified ordinary runner.
+ // Optional provider fields are not required, but contradictions, cursors
+ // or incomplete enumeration are terminal. No row/ID/value leaves logs.
+ if([versions,deployments].some(b=>b?.success!==true||b.errors!=null&&(!Array.isArray(b.errors)||b.errors.length)))fail('INVENTORY_ENVELOPE');
+ if(!Array.isArray(vs)||vs.length<31||vs.length>33)fail('INVENTORY_VERSION_COUNT');
+ if(!Array.isArray(ds)||ds.length<30||ds.length>32)fail('INVENTORY_DEPLOYMENT_COUNT');
+ try{gate.verifyOrdinaryPage(versions,vs.length);}catch{fail('INVENTORY_VERSION_PAGE')}
+ // The deployment endpoint may omit result_info. The exact linear
+ // historical suffix is verified by verifyOrdinaryPrior below; extras are
+ // bound to the source witness and exact immutable artifacts, not inferred.
+ if(deployments.result_info!==undefined)try{gate.verifyOrdinaryPage(deployments,ds.length);}catch{fail('INVENTORY_DEPLOYMENT_PAGE')}
+ if(vs.some(v=>!uuid(v?.id)||!Number.isSafeInteger(v.number)||v.number<1)||new Set(vs.map(v=>v.number)).size!==vs.length||new Set(vs.map(v=>v.id)).size!==vs.length)fail('INVENTORY_VERSION_IDENTITY');
+ if(ds.some(v=>!uuid(v?.id))||new Set(ds.map(v=>v.id)).size!==ds.length)fail('INVENTORY_DEPLOYMENT_IDENTITY');
+ if(ds.some(v=>v.strategy!=='percentage'||!Array.isArray(v.versions)||v.versions.length!==1||v.versions[0]?.percentage!==100||!uuid(v.versions[0]?.version_id)))fail('INVENTORY_DEPLOYMENT_TRAFFIC');
  const old=vs.find(v=>v.number===32),baseVs=vs.filter(v=>v.number<=32),baseDs=ds.slice(ds.length-30);
  if(!old||baseVs.length!==31||versionHash(old.id)!==scope.priorVersionHash||deploymentCommitment(baseDs[0].id)!==scope.priorDeploymentHash)fail('PRIOR');
  gate.verifyOrdinaryPrior({versions:projectEnvelope(versions,baseVs),deployments:projectDeployment(deployments,baseDs),priorId:old.id,priorRevision:scope.priorRevision,now});
