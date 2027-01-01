@@ -51,19 +51,26 @@ function setup(fault,inspection=null){
  for(const failure of ['native','stage','owner','prod','drift']){const x=await m.t01Authorization({env,event,proveMain:async()=>true,fetcher:setup(failure).fetcher,clock:()=>now});await a.rejects(x);await a.rejects(x,/AUTH_TERMINAL/);}
  await a.rejects(()=>m.t01Authorization({env:{...env,GITHUB_RUN_ATTEMPT:'2'},event,proveMain:async()=>true}));
  await a.rejects(()=>m.runAuthorizedT01Candidate({authorize:async()=>true}),/RUNNER_AUTH/);
- const readbackActive={revision:m.t01Fixed.applicationRevision,activeVersion:34,assetDigest:scope.assetDigest,versionHash:'a'.repeat(64),deploymentHash:'b'.repeat(64),packageDigest:'c'.repeat(64),namespaceHash:'d'.repeat(64)};
+ const recScope={...scope,sourceExecutionRevision:revision};
+ const readbackActive={revision:m.t01Fixed.applicationRevision,activeVersion:34,assetDigest:scope.assetDigest,versionHash:'a'.repeat(64),deploymentHash:'b'.repeat(64),packageDigest:'c'.repeat(64),namespaceHash:'d'.repeat(64)},regVersion='7'.repeat(64),regDeploy='8'.repeat(64);
  const base={digest:'e'.repeat(64),count:5,raw:3200000},int={digest:'f'.repeat(64),statements:150};
  const log=(name,v)=>'PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' '+JSON.stringify(v);
- const lines=[log('T01_PRODUCTION_ACTIVE_CODE_VERIFIED',readbackActive),log('T01_PRODUCTION_ARCHIVE_BASELINE',base),log('T01_PRODUCTION_INSTALL_INTENT',int)];
- a.deepEqual(m.parseT01RecoveryLog(lines.join('\n'),scope).prior,base);
- for(const invalid of [[lines[2],lines[1],lines[0]],lines.slice(1),[...lines,lines[2]],[...lines,'PRODUCTION_T01_RESULT {}']])a.throws(()=>m.parseT01RecoveryLog(invalid.join('\n'),scope));
- a.throws(()=>m.parseT01RecoveryLog(lines.join('\n'),{assetDigest:'1'.repeat(64)}));
+ const marker=log('T01_UPGRADE_SCOPE',{executionRevision:revision,applicationRevision:scope.applicationRevision,sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,assetDigest:scope.assetDigest});
+ const pkgLog=log('PUBLIC_PACKAGE_VERIFIED',{revision:scope.applicationRevision,assetDigest:scope.assetDigest,packageDigest:readbackActive.packageDigest});
+ const first={sourceVersionHash:scope.priorVersionHash,sourceDeploymentHash:scope.priorDeploymentHash,assetDigest:scope.assetDigest,packageDigest:'9'.repeat(64),activationAt:scope.activationAt,intentAt:now-60000};
+ const second={...first,sourceVersionHash:regVersion,sourceDeploymentHash:regDeploy,packageDigest:readbackActive.packageDigest,intentAt:now-50000};
+ const lines=[marker,pkgLog,log('PUBLIC_UPLOAD_INTENT',first),log('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:regVersion}),log('PUBLIC_DEPLOY_INTENT',first),log('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:regDeploy}),pkgLog,log('PUBLIC_UPLOAD_INTENT',second),log('PUBLIC_UPLOAD_ACK_NOT_FINAL',{digest:readbackActive.versionHash}),log('PUBLIC_DEPLOY_INTENT',second),log('PUBLIC_DEPLOY_ACK_NOT_FINAL',{digest:readbackActive.deploymentHash}),log('T01_PRODUCTION_ACTIVE_CODE_VERIFIED',readbackActive),log('T01_PRODUCTION_ARCHIVE_BASELINE',base),log('T01_PRODUCTION_INSTALL_INTENT',int)];
+ a.deepEqual(m.parseT01RecoveryLog(lines.join('\n'),recScope).prior,base);
+ // Any failed intermediate upload/deploy may be classified, but not replayed.
+ for(let n=3;n<lines.length;n++)a.ok(m.parseT01RecoveryLog(lines.slice(0,n).join('\n'),recScope).received);
+ for(const invalid of [[lines[13],lines[12],lines[11]],lines.slice(1),[...lines,lines[13]],[...lines,'PRODUCTION_T01_RESULT {}']])a.throws(()=>m.parseT01RecoveryLog(invalid.join('\n'),recScope));
+ a.throws(()=>m.parseT01RecoveryLog(lines.join('\n'),{...recScope,assetDigest:'1'.repeat(64)}));
  const inspectEvent={...event,inputs:{...event.inputs,v14_match_operation:'t01_inspect'}};
  a.equal(m.t01Mode(inspectEvent),true);
  const inspected=await m.t01Authorization({env,event:inspectEvent,proveMain:async()=>true,fetcher:setup(null,lines.join('\n')).fetcher,clock:()=>now});a.equal(await inspected(),true);
  // Readback grant may never enter the register/activate mutating route.
  await a.rejects(()=>m.runAuthorizedT01Candidate({env,authorize:inspected,proveMain:async()=>true,fetcher:async()=>{throw Error('unexpected provider request')}}),/T01_CLAIM/);
- const broken=await m.t01Authorization({env,event:inspectEvent,proveMain:async()=>true,fetcher:setup(null,lines.slice(1).join('\n')).fetcher,clock:()=>now});await a.rejects(broken,/T01_READBACK_LOG/);
+ const broken=await m.t01Authorization({env,event:inspectEvent,proveMain:async()=>true,fetcher:setup(null,lines.slice(1).join('\n')).fetcher,clock:()=>now});await a.rejects(broken,/T01_RECOVERY_SOURCE_SCOPE/);
 
  const {createBoundedReadRate,createT01BoundedReadRate}=require('../scripts/app-native-production-version-reset.cjs');
  const ordinary=createBoundedReadRate(),archive=createT01BoundedReadRate();for(let n=0;n<120;n++)ordinary.before();a.throws(ordinary.before,/REST_SCOPE/);for(let n=0;n<1100;n++)archive.before();a.throws(archive.before,/REST_SCOPE/);

@@ -17,7 +17,7 @@ function namespaceState(inventory,bindings,mode){
  if(mode==='before'){if(existing.length||matches.length)fail('ORPHAN');return null;}
  if(existing.length!==1||existing[0].class!==CLASS||existing[0].use_sqlite!==true)fail('NAMESPACE');
  if(mode==='registered'){if(matches.length)fail('EARLY_BINDING');return existing[0].id;}
- if(mode!=='active'||matches.length!==1||matches[0].name!==BINDING||matches[0].type!=='durable_object_namespace'||matches[0].class_name!==CLASS||matches[0].namespace_id!==existing[0].id||matches[0].script_name!=null&&matches[0].script_name!==WORKER||matches[0].environment!=null&&matches[0].environment!=='production'||matches[0].dispatch_namespace!=null)fail('BINDING');
+ if(mode!=='active'||matches.length!==1||matches[0].name!==BINDING||matches[0].type!=='durable_object_namespace'||matches[0].class_name!==CLASS||Object.hasOwn(matches[0],'namespace_id')&&matches[0].namespace_id!==existing[0].id||matches[0].script_name!=null&&matches[0].script_name!==WORKER||matches[0].environment!=null&&matches[0].environment!=='production'||matches[0].dispatch_namespace!=null)fail('BINDING');
  return existing[0].id;
 }
 function proposal({mode,inventory,bindings,main,priorCode,priorDigest,candidateCode,sourceRevision,targetRevision,metadata}={}){

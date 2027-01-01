@@ -96,15 +96,7 @@ function makeT01PackagePin(expectedAsset){
  if(!hex64(expectedAsset))fail('T01_PACKAGE_PIN');let digest=null;
  return Object.freeze({observe(pack){if(!pack||!hex64(pack.digest)||pack.assetDigest!==expectedAsset||digest!==null&&pack.digest!==digest)fail('T01_PACKAGE_PIN');digest=pack.digest;return true;},matches(d){return digest!==null&&digest===d;}});
 }
-function parseT01RecoveryLog(log,{assetDigest}={}){
- if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024||!hex64(assetDigest))fail('T01_READBACK_LOG');
- const lines=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
- const read=name=>{const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE '+name+' ',matches=lines.filter(l=>l.startsWith(prefix));if(matches.length!==1)fail('T01_READBACK_LOG');return {v:JSON.parse(matches[0].slice(prefix.length)),at:lines.indexOf(matches[0])};};
- const active=read('T01_PRODUCTION_ACTIVE_CODE_VERIFIED'),prior=read('T01_PRODUCTION_ARCHIVE_BASELINE'),intent=read('T01_PRODUCTION_INSTALL_INTENT'),a=active.v,b=prior.v,c=intent.v;
- if(!(active.at<prior.at&&prior.at<intent.at)||a?.revision!==t01Fixed.applicationRevision||a.activeVersion!==34||a.assetDigest!==assetDigest||![a.versionHash,a.deploymentHash,a.packageDigest,a.namespaceHash,b?.digest,c?.digest].every(hex64)||!Number.isSafeInteger(b.count)||b.count<0||b.count>400||!Number.isSafeInteger(b.raw)||b.raw<0||b.raw>262144000||!Number.isSafeInteger(c.statements)||c.statements<1||c.statements>300)fail('T01_READBACK_LOG');
- if(lines.some(l=>l.startsWith('PRODUCTION_T01_RESULT ')))fail('T01_READBACK_ALREADY_COMPLETE');
- return Object.freeze({active:a,prior:{digest:b.digest,count:b.count,raw:b.raw}});
-}
+function parseT01RecoveryLog(log,scope){return require('./production-t01-recovery.cjs').parse(log,scope);}
 function t01Mode(event){
  const i=event?.inputs??{};if(!['t01_upgrade','t01_inspect'].includes(i.v14_match_operation))return false;
  const allow=new Set(['v14_match_operation','expected_sha','permit_record']),choices=new Set(['entry_menu_recovery','entry_line_catalog']);
@@ -137,7 +129,7 @@ async function t01Authorization({env,event,proveMain,fetcher=fetch,clock=Date.no
    if(!pin){
     await verifyV14MatchWorkflowGate(get,runId,rev);
     const diff=await get('/compare/'+scope.applicationRevision+'...'+rev,'T01_ACCEPTED_SOURCE_DIFF');
-    const allowed=new Set(['scripts/app-native-production-normal-package.cjs','scripts/app-native-production-normal-deployment.cjs','scripts/app-native-production-normal-execution.cjs','scripts/q29-stage-entry-capacity.cjs','scripts/q29-production-entry-capacity.cjs','scripts/production-t01-catalog.cjs','scripts/production-t01-do-transition.cjs','scripts/production-t01-render-transfer.cjs','scripts/production-t01-install.cjs','scripts/app-native-production-version-reset.cjs','d1-staging/app-native/production-entry-transfer-compute.mjs','.github/workflows/app-native-production-normal-offline.yml','.github/workflows/app-native-production-normal-closed.yml']);
+    const allowed=new Set(['scripts/app-native-production-normal-package.cjs','scripts/app-native-production-normal-deployment.cjs','scripts/app-native-production-normal-execution.cjs','scripts/q29-stage-entry-capacity.cjs','scripts/q29-production-entry-capacity.cjs','scripts/production-t01-catalog.cjs','scripts/production-t01-do-transition.cjs','scripts/production-t01-render-transfer.cjs','scripts/production-t01-install.cjs','scripts/production-t01-recovery.cjs','scripts/app-native-production-version-reset.cjs','d1-staging/app-native/production-entry-transfer-compute.mjs','.github/workflows/app-native-production-normal-offline.yml','.github/workflows/app-native-production-normal-closed.yml']);
     if(diff?.status!=='ahead'||diff.behind_by!==0||!pos(diff.ahead_by)||diff.base_commit?.sha!==scope.applicationRevision||diff.merge_base_commit?.sha!==scope.applicationRevision||!Array.isArray(diff.files)||!diff.files.length||diff.files.length>=300||new Set(diff.files.map(f=>f.filename)).size!==diff.files.length||diff.files.some(f=>f.previous_filename||!['added','modified'].includes(f.status)||!(allowed.has(f.filename)||f.filename.startsWith('docs/')||f.filename.startsWith('tests/check-production-t01-')||f.filename==='tests/check-production-entry-transfer-compute.mjs'))||!diff.files.some(f=>f.filename==='d1-staging/app-native/production-entry-transfer-compute.mjs'&&f.status==='added'))fail('T01_ACCEPTED_SOURCE_DIFF');
     const s=await get('/actions/runs/'+scope.stageRunId,'T01_STAGE_RUN'),j=await get('/actions/jobs/'+scope.stageJobId,'T01_STAGE_JOB');
     if(s?.id!==scope.stageRunId||s.head_sha!==scope.applicationRevision||s.status!=='completed'||s.conclusion!=='success'||s.run_attempt!==1||s.repository?.id!==repositoryId||j?.id!==scope.stageJobId||j.run_id!==s.id||j.head_sha!==s.head_sha||j.status!=='completed'||j.conclusion!=='success'||Date.parse(s.updated_at)>times[0])fail('T01_STAGE_PROOF');
@@ -2861,6 +2853,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  // Never infer permission from a local file: it only adds a fail-closed check.
  if(matchOperation==='v16_ordinary'&&fs.existsSync(path.join(root,'d1-staging/app-native/schedule-participation-lock.mjs'))&&
   grant.activeNumber>=19&&!grant.approvalScope?.participationLockSchemaDigest)fail('PARTICIPATION_LOCK_SCHEMA_EVIDENCE');
+ if(t01Mode==='register')report('T01_UPGRADE_SCOPE',{executionRevision:grant.revision,applicationRevision:grant.applicationRevision,sourceVersionHash:grant.priorVersionHash,sourceDeploymentHash:grant.priorDeploymentHash,assetDigest:grant.assetDigest});
  const pin=restoring?Object.freeze({...grant,...entryPublicPrior,nrRefreshTransition:'retain'}):grant,account=env.ZS_APP_PROD_ACCOUNT_ID,token=env.ZS_APP_PROD_BOOTSTRAP_TOKEN,zoneToken=env.ZS_APP_PROD_ZONE_READ_TOKEN,analytics=env.ZS_APP_PROD_ANALYTICS_TOKEN;
  if(!/^[a-f0-9]{32}$/.test(account||'')||![token,zoneToken,analytics].every(x=>/^\S{20,500}$/.test(x||''))||pin.revision!==env.GITHUB_SHA)fail('PUBLIC_CONFIG');
  const {pins:apac}=require('./app-native-production-release-surface.cjs');
@@ -3201,18 +3194,17 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
   if(await authorize()!==true||auth.mayInspect()!==true)fail('T01_READBACK_AUTH');
   const q=await measure();verifyCombinedQuota(q,window());
   const {MAX_READ}=require('./q29-stage-entry-capacity.cjs');if(q.d1.rowsRead+MAX_READ>=3500000)fail('T01_READBACK_RESERVE');
+  const recovery=require('./production-t01-recovery.cjs'),main=require('./app-native-production-normal-package.cjs').entry1121ModuleName;
   const surface=async()=>{
    if(await authorize()!==true||auth.mayInspect()!==true)fail('T01_READBACK_AUTH');
-   const d=await get({path:sp+'/deployments?page=1&per_page=100'}),v=d?.result?.deployments?.[0];
-   if(!validUuid(v?.id)||deploymentCommitment(v.id)!==w.active.deploymentHash||v.versions?.length!==1||v.versions[0].percentage!==100||versionHash(v.versions[0].version_id)!==w.active.versionHash)fail('T01_READBACK_SURFACE');
-   const id=v.versions[0].version_id,view=await read(sp+'/versions/'+id),version=await read('workers/workers/'+workerId+'/versions/'+id+'?include=modules'),main=require('./app-native-production-normal-package.cjs').entry1121ModuleName,b=view?.resources?.bindings;
-   const ns=require('./production-t01-do-transition.cjs').namespaceState(await t01NamespaceInventory(),b,'active'),hash=x=>require('node:crypto').createHash('sha256').update(x).digest('hex'),code=version?.modules?.find(m=>m.name===main)?.content_base64;
-   if(view?.id!==id||version?.id!==id||version?.number!==34||version?.migration_tag!=='zs-entry-transfer-compute-v1'||hash(ns)!==w.active.namespaceHash||typeof code!=='string'||hash(Buffer.from(code,'base64'))!==w.active.packageDigest||b.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION')?.text!==input.revision)fail('T01_READBACK_ACTIVE');
-   // No app data request; only the existing public health and auth rejection.
-   await readPublicUpdateHealth({origin:target.origin,authorize,publicGet,window,t01:{active:true,revision:input.revision}});
-   return true;
+   const wp='workers/workers/'+workerId,versions=await get({path:wp+'/versions?page=1&per_page=100'}),deployments=await get({path:sp+'/deployments?page=1&per_page=100'});
+   const inv=recovery.verifyInventory({versions,deployments,scope:grant,witness:w,now:window()}),artifacts=[];
+   for(const x of [inv.old,...inv.extra]) artifacts.push({view:await read(sp+'/versions/'+x.id),version:await read(wp+'/versions/'+x.id+'?include=modules')});
+   const result=recovery.verifyArtifacts({inventory:inv,artifacts,namespaceInventory:await t01NamespaceInventory(),scope:grant,witness:w,main});
+   await authorize();await readPublicUpdateHealth({origin:target.origin,authorize,publicGet,window,t01:{active:result.activeNumber===34,revision:result.sourceRevision}});
+   return result;
   };
-  await surface();
+  const first=await surface();
   const readBatch=async plan=>{
    require('./q29-stage-entry-capacity.cjs').checkBatch(plan);
    if(!plan.length||plan.some(p=>!(/^SELECT /i.test(p.sql)||/^WITH manifest AS /.test(p.sql))||p.sql.includes(';'))||rowsRead>=MAX_READ)fail('T01_READBACK_SQL');
@@ -3224,9 +3216,11 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    if(!okEnvelope(b)||!Array.isArray(b.result)||b.result.length!==plan.length||b.result.some(x=>x.success!==true||!Array.isArray(x.results)||!Number.isSafeInteger(x.meta?.rows_read)||x.meta.rows_read<0||x.meta.rows_written!==0))fail('T01_READBACK_SQL_RESULT');
    rowsRead+=b.result.reduce((n,x)=>n+x.meta.rows_read,0);if(rowsRead>MAX_READ)fail('T01_READBACK_RESERVE');confirmBracket(pre,await fresh(),report);return b.result.map(x=>x.results);
   };
-  const r=await require('./q29-production-entry-capacity.cjs').inspect(readBatch,w.prior);
-  await surface();verifyCombinedQuota(await measure(),window());await authorize();
-  return {...r,state:'t01-production-readback-'+r.state,rowsRead,rowsWritten:0,apiCalls:calls,automaticRollbackAllowed:false,retryAllowed:false,remoteAuthorized:false};
+  const prior=w.prior??w.preFence??null,r=await require('./q29-production-entry-capacity.cjs').observe(readBatch,{prior});
+  const last=await surface();if(!same(first,last))fail('T01_READBACK_SURFACE_CHANGED');
+  verifyCombinedQuota(await measure(),window());await authorize();
+  const next=recovery.nextCandidate(last,r,w);
+  return {...r,runtime:last,...next,state:'t01-production-readback-'+r.state,rowsRead,rowsWritten:0,apiCalls:calls,automaticRollbackAllowed:false,retryAllowed:false,remoteAuthorized:false};
  }
  if(matchRollback){
   const w=pin.approvalScope;

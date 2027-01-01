@@ -20,7 +20,7 @@ function estimateArchiveRest(rows){
  // Every SQL request gets 2 REST bracket reads; +50 is fixed metadata,
  // quota samples, backup, mutation guards and local observation overhead.
  const one=20+4+archiveTables.length+counts.reduce((n,x)=>n+Math.ceil(x/16),0)+3+files;
- const archiveCalls=(r.bytes>3*1024*1024?2:3)*one*3+50;
+ const archiveCalls=(r.bytes>3*1024*1024?3:4)*one*3+50;
  return Object.freeze({archiveCalls,files,bytes:r.bytes});
 }
 function makeInstall({authorize,measure,readSurface,readDatabase,readBookmark,sendBatch,reserveArchive,clock=Date.now,report=()=>{}}={}){
@@ -87,8 +87,10 @@ function makeInstall({authorize,measure,readSurface,readDatabase,readBookmark,se
    if(typeof p!=='string'||!/^[-A-Za-z0-9_]{10,200}$/.test(p)||p!==p2)fail('BACKUP');
    report('T01_PRODUCTION_RESTORE_POINT',{at,digest:hash(p)});
    if(!ready){
+    const beforeFence=await planner.observe(read,{archive:true});if(beforeFence.state!=='not-installed')fail('FENCE_PRECONDITION');
+    report('T01_PRODUCTION_PRE_FENCE_BASELINE',{digest:beforeFence.digest,count:beforeFence.count,raw:beforeFence.raw});
     await batch(planner.makeFence().plan,'fence');fenced=true;
-    try{ready=await planner.prepare(read,{frozen:true});}
+    try{ready=await planner.prepare(read,{frozen:true});if(ready.before.digest!==beforeFence.digest||ready.before.count!==beforeFence.count||ready.before.raw!==beforeFence.raw)fail('FENCE_ARCHIVE_CHANGED');}
     catch(e){if(!installSent)await batch(planner.clearFence().plan,'cleanup');throw e;}
    }
    const prior=ready.before;
