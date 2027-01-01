@@ -8,20 +8,36 @@ const ARCHIVE_REST_CEILING=1100;
 // One bounded aggregate query. No records or payload bytes leave the runner.
 const archiveTables=require('./tournament-entry-deployment-witness.cjs').expectedEntrySchema('current').filter(x=>x[0]==='table').map(x=>x[1]).sort();
 const archiveBudgetQuery=()=>stage.q('SELECT '+archiveTables.map((t,i)=>'(SELECT COUNT(*) FROM (SELECT 1 FROM '+t+' LIMIT 5001)) AS t'+i).join(',')+','+['app_entry_guidance_originals','app_entry_originals','app_entry_submission_copies'].map(t=>'(SELECT COALESCE(SUM(length(file_base64)),0) FROM '+t+')').join('+')+' AS bytes');
-function estimateArchiveRest(rows){
+function estimateArchiveRest(rows,{budget=Infinity}={}){
+ if(!(budget===Infinity||Number.isSafeInteger(budget)&&budget>=0))fail('ARCHIVE_BUDGET');
  const r=rows?.[0];if(rows?.length!==1||!r||Object.keys(r).length!==archiveTables.length+1||!Number.isSafeInteger(r.bytes)||r.bytes<0||r.bytes>4*262144000/3+1600)fail('ARCHIVE_BUDGET');
  const counts=archiveTables.map((t,i)=>r['t'+i]);
  if(counts.some(n=>!Number.isSafeInteger(n)||n<0||n>5000))fail('ARCHIVE_BUDGET');
  const files=archiveTables.reduce((n,t,i)=>n+(['app_entry_guidance_originals','app_entry_originals','app_entry_submission_copies'].includes(t)?counts[i]:0),0);
  if(files>400)fail('ARCHIVE_BUDGET');
- // Upper bound: per snapshot witness <=20, fence/relational checks <=4,
- // one count + ceil(rows/16) pages per table, 3 manifests + one body per file.
- // Two snapshots normally, third only if direct plan size requires fencing.
- // Every SQL request gets 2 REST bracket reads; +50 is fixed metadata,
- // quota samples, backup, mutation guards and local observation overhead.
- const one=20+4+archiveTables.length+counts.reduce((n,x)=>n+Math.ceil(x/16),0)+3+files;
- const archiveCalls=(r.bytes>3*1024*1024?3:4)*one*3+50;
- return Object.freeze({archiveCalls,files,bytes:r.bytes});
+ const pages=counts.reduce((n,x)=>n+Math.ceil(x/16),0),guards=archiveTables.length+pages,rawGuardMinimum=files+Math.ceil(r.bytes/60000);
+ // The current direct plan allows at most floor((300-50-4-9-13)/2)
+ // metadata guards. Every table/page contributes at least one; every raw
+ // file contributes its length guard and at least ceil(total bytes/60000)
+ // equality guards. Reject an impossible direct plan before reading files.
+ const impossibleDirect=r.bytes>3*1024*1024||guards>112||2*guards+rawGuardMinimum+50+4+9+13>300;
+ // Production only: one fixed COUNT batch and one metadata-only manifest
+ // batch. Pages and file payloads still read individually. Strict full
+ // pages are required, so ceil(rows/16) is a real bound. Current witness
+ // has 5 exact reads; post capacity-upload has 11 exact reads. Include
+ // fence guard, relation batch, counts and manifests, and trailing fence
+ // guard for frozen snapshots. Direct fallback reserves a fourth snapshot.
+ const current=5+4+pages+files, frozen=current+1, post=11+4+pages+files;
+ const directCalls=3*(2*current+frozen+post)+90,fencedCalls=3*(current+frozen+post)+90;
+ const fenceRemainingCalls=3*(frozen+post)+60,installRemainingCalls=3*post+40;
+ const preferFence=impossibleDirect||directCalls>budget&&fencedCalls<=budget,archiveCalls=preferFence?fencedCalls:directCalls;
+ // +90 covers fixed non-snapshot physical requests conservatively:
+ // initial surface/db/quota/aggregate/bookmarks <=11; all four possible
+ // extra planner catalog/certificate reads <=18; two actual writes plus
+ // known pre-install refusal/cleanup preflight <=27; final surface/quota
+ // <=5; periodic quota pair (10 minute window, >60s interval) <=20.
+ // 81 total worst-case sum, rounded up; provider account rate remains measured. Existing physical 1100/70 cap remains.
+ return Object.freeze({archiveCalls,files,bytes:r.bytes,pages,rows:counts.reduce((n,x)=>n+x,0),preferFence,directCalls,fencedCalls,fenceRemainingCalls,installRemainingCalls});
 }
 function makeInstall({authorize,measure,readSurface,readDatabase,readBookmark,sendBatch,reserveArchive,clock=Date.now,report=()=>{}}={}){
  if([authorize,authorize?.assertLocal,measure,readSurface,readDatabase,readBookmark,sendBatch,reserveArchive,clock,report].some(v=>typeof v!=='function'))fail('SCOPE');
@@ -44,9 +60,23 @@ function makeInstall({authorize,measure,readSurface,readDatabase,readBookmark,se
    stage.checkBatch(plan);
    if(!write&&plan.some(p=>!(/^SELECT /i.test(p.sql)||/^WITH manifest AS /.test(p.sql))||p.sql.includes(';')))fail('READ_SCOPE');
    if(!plan.length||rowsRead>=MAX_READ||rowsWritten>=MAX_WRITE)fail('BATCH_RESERVE');
+   // A verified fence can be cleared by the pre-existing exact cleanup
+   // route before install is sent. Do not spend its physical request
+   // reserve on another read (3 bracket requests + possible quota pair).
+   if(fenced&&!installSent&&!cleanupSent&&!write&&reserveArchive(16,'fenced-read')!==true)fail('ARCHIVE_BUDGET');
+   if(write==='cleanup'&&reserveArchive(8,'cleanup')!==true)fail('ARCHIVE_BUDGET');
+   // Before the install preflight itself consumes the three surface and
+   // two quota reads, preserve the sixteen-request guarded-read reserve.
+   // A known refusal then leaves all eight exact cleanup calls available.
+   if(write==='install'&&fenced&&reserveArchive(21,'fenced-install-preflight')!==true)fail('ARCHIVE_BUDGET');
    if(write){
     await auth();await sameSurface();quota=await freshQuota();await auth();
     if(rowsRead>=MAX_READ/2&&write!=='cleanup')fail('BATCH_RESERVE');
+    if(write==='fence'||write==='install'){
+     const e=estimateArchiveRest((await batch([archiveBudgetQuery()]))[0]),required=write==='fence'?e.fenceRemainingCalls:e.installRemainingCalls,pass=reserveArchive(required,write)===true;
+     report('T01_PRODUCTION_ARCHIVE_MUTATION_BUDGET',{phase:write,estimatedRemainingCalls:required,files:e.files,rows:e.rows,pages:e.pages,decision:pass?'PASS':'STOP'});
+     if(!pass)fail('ARCHIVE_BUDGET');
+    }
     if(write==='fence'){if(fenceSent||installSent||cleanupSent)fail('FENCE_REPEAT');fenceSent=true;}
     else if(write==='install'){if(installSent||cleanupSent||fenceSent&&!fenced)fail('INSTALL_REPEAT');installSent=true;}
     else if(write==='cleanup'){if(!fenced||cleanupSent||installSent)fail('CLEANUP_SCOPE');cleanupSent=true;}
@@ -72,14 +102,17 @@ function makeInstall({authorize,measure,readSurface,readDatabase,readBookmark,se
    // Preflight only aggregate encoded archive size (no payload/count details
    // leave this runner). A large archive selects the existing bounded
    // fence before expensive exact-byte direct planning.
-   const estimate=estimateArchiveRest((await read([archiveBudgetQuery()]))[0]);
-   if(reserveArchive(estimate.archiveCalls)!==true)fail('ARCHIVE_BUDGET');
-   report('T01_PRODUCTION_ARCHIVE_BUDGET',{estimatedCalls:estimate.archiveCalls,files:estimate.files});
-   const size=[{bytes:estimate.bytes}];
+   const aggregate=(await read([archiveBudgetQuery()]))[0];
+   let estimate=estimateArchiveRest(aggregate),budgetPass=reserveArchive(estimate.archiveCalls,'initial')===true;
+   // If direct's conservative fallback bound cannot fit, the already
+   // approved archive fence may fit under exactly the same remaining cap.
+   if(!budgetPass&&!estimate.preferFence&&reserveArchive(estimate.fencedCalls,'initial')===true){estimate=estimateArchiveRest(aggregate,{budget:estimate.fencedCalls});budgetPass=true;}
+   report('T01_PRODUCTION_ARCHIVE_BUDGET',{estimatedCalls:estimate.archiveCalls,files:estimate.files,rows:estimate.rows,pages:estimate.pages,preferFence:estimate.preferFence,decision:budgetPass?'PASS':'STOP'});
+   if(!budgetPass)fail('ARCHIVE_BUDGET');
    // Use direct exact byte guards if the existing archive fits. Only the
    // explicit planner-size failure can select the fenced path; unrelated
    // integrity/authorization/API failures cannot initiate writes.
-   try{if(size[0].bytes<=3*1024*1024)ready=await planner.prepare(read);}
+   try{if(!estimate.preferFence)ready=await planner.prepare(read);}
    catch(e){
     if(!['T01_STAGE_RAW_BATCH_CAP_FENCE_REQUIRED','T01_STAGE_BATCH_CAP_EARLY','T01_STAGE_BATCH_CAP'].includes(e?.message))throw e;
    }
@@ -95,7 +128,13 @@ function makeInstall({authorize,measure,readSurface,readDatabase,readBookmark,se
    }
    const prior=ready.before;
    report('T01_PRODUCTION_ARCHIVE_BASELINE',{digest:prior.digest,count:prior.count,raw:prior.raw});
-   await batch(ready.plan,'install');
+   try{await batch(ready.plan,'install');}
+   catch(e){
+    // Known budget refusal before dispatch may clear only our verified
+    // fence via the existing cleanup route. Unknown results are never retried.
+    if(fenced&&!installSent&&e?.message==='T01_PRODUCTION_INSTALL_ARCHIVE_BUDGET')await batch(planner.clearFence().plan,'cleanup');
+    throw e;
+   }
    const result=await planner.inspect(read,prior);
    if(result.state!=='installed'||result.ledgerCertified!==true)fail('POSTCHECK');
    await sameSurface();await freshQuota();await auth();
