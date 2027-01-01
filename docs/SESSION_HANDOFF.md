@@ -1,6 +1,10 @@
 # 全力☆スマッシュ — 開発継続・現行仕様保護（SESSION_HANDOFF）
 
-## 最新 Q29-S01-A01（2026/12/30）
+## 最新 Q29-T01（2027/1/1 13:31 JST）
+- [ACTIVE_TASK](ACTIVE_TASK.md)を優先。本番稼働 V34、app revision `c258d0b701d36864d86cac85be8466b6eaeaeea8`、versionHash `a3c33fc595bbb83c5e73fa8e0850b9eb6e02dee61531ae04507b2202622df2c4`、deploymentHash `c1f3df8d5d5aadd908ea93525a3f85d880734f422743e4f676c81bd8fdede60b`。配備・移行実行main `f1c8c33411255f0a0c03048c84b38bdec1acd367`。production旧管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は稼働根拠ではない。[本番配備#93](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/53087456091)・[#731証跡](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/731#issuecomment-8273090490)。F4 00:00 JST維持、本番の実機受入待ち。
+- #731 #93：V33互換登録とV34稼働、原子的容量移行、既存3資料972963 bytes照合一致、復旧点04:26:37.682 UTC、無料枠／health合格。実機確認のみ未完。V32直接切戻し・旧POST再送・消費済み許可再利用禁止。POは本番操作直前にDotで最終承認、代理操作はDot代理と記録し強制保護維持。[恒久方針](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1286#issuecomment-8271368003)。[独立保全](https://drive.google.com/file/d/1vyroB0cGYLwmO4-IZnKR3D3MaTYxvvFI/view)。#1309全体配置比較は本番実機受入後。以下は過去記録。
+
+## Q29-S01-A01 当時の記録（2026/12/30）
 - [ACTIVE_TASK](ACTIVE_TASK.md)を優先。本番稼働 V32、app revision `8fb832ea73510d73788f62fc028f142928381cd1`、versionHash `ec1a7ab848b7ba5355dc4af6fb9e07f863f6c1d43e84174a853ccc7fac89dc11`、deploymentHash `0b33e52b18f38e7081bbd4e3ba1fc403c45d59926a9f8d5b7d8c7dfe6159990d`。配備・移行実行時 main `7bc71324c42a853b8fb4b854b8ee78187311ffd8`。最新mainはGit refを都度照合（この文書更新は配備対象外）。production旧管理ref `ff560791bba6e1bfb81ba0072b078c9dd2845b39` は稼働根拠ではない。 [本番配備#86](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52689079129)、[本番台帳移行#5](https://github.com/hitoriojisan52/zenryoku-smash-staging/actions/runs/52690369233)、[PO実機受入 17:29 JST](https://github.com/hitoriojisan52/zenryoku-smash-staging/issues/1261#issuecomment-8215025096)、[独立保全](https://docs.google.com/document/d/10vCCyHaBWe1AtCwvjzJeFWVGUyYU98fBB-i7xLId3-U)。直下のGEN1以下は当時の履歴。GEN8完了、旧許可再使用・旧V30/V31直接切戻し禁止。
 - S01：#1278・#1279・#1280の既存CI/独立評価合格、検証移行26行保全と実機合格、本番移行既存9行/残高/日程/監査/集金保全、復旧点2026-12-30T05:56:25.035Z、認証済世代 revision0、健康・無料枠合格。D1物理書込925はDDL・索引・初期認証を含み既存業務行の変更・削除0。PO本番閲覧受入合格。再UPLOAD・移行再実行・旧V31直接切戻しは禁止。互換復旧は別承認。LINE・設定変更なし。 [Q29設計・試験](Q29-S01-A01.md)・[本番移行・復旧経路](Q29-PRODUCTION-LEDGER-MIGRATION.md)。#1261親Issueは維持、他Q29改善は未承認実装。新規業務操作、復旧、配備、実DB/LINE変更は個別承認。
 
