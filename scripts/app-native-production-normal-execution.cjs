@@ -92,6 +92,8 @@ const t01Fixed=Object.freeze({
  entryReleaseTransition:'retain',miniappLinkTransition:'retain-a48',practiceRewardsTransition:'retain',
  practiceRewardsFrom:'2026-12-27T11:00:00.000Z',operation:'register-activate-install'
 });
+// #92 completed exact source-specific zero-write absence proof. Only its immediate #93 successor can enter the distinct registration PUT.
+const t01DirectAbsenceFixed=Object.freeze({sourceExecutionRevision:'6af9d59f613f745e6d09c7cbd5e5960b76d618de',absenceRunId:53085567476,absenceJobId:164385893646,absenceExecutionRevision:'28b3dd854b82fb31d51f14646088d34e20544d46',absenceRunNumber:92,directRunNumber:93});
 function makeT01PackagePin(expectedAsset){
  if(!hex64(expectedAsset))fail('T01_PACKAGE_PIN');let digest=null;
  return Object.freeze({observe(pack){if(!pack||!hex64(pack.digest)||pack.assetDigest!==expectedAsset||digest!==null&&pack.digest!==digest)fail('T01_PACKAGE_PIN');digest=pack.digest;return true;},matches(d){return digest!==null&&digest===d;}});
@@ -127,10 +129,10 @@ async function t01Authorization({env,event,proveMain,fetcher=fetch,clock=Date.no
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'T01_PERMIT');if(!record(c,id,517))fail('T01_PERMIT');
    const p=JSON.parse(c.body),scope={...t01Fixed,revision:rev,workflowId:ordinaryWorkflowId,runNumber,targetHash,
-    priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,previousProductionRevision:p.previousProductionRevision,...(isInspect?{operation:'readback-only',sourceRunId:p.sourceRunId,sourceJobId:p.sourceJobId,sourceExecutionRevision:p.sourceExecutionRevision}:{}),
+    priorPackageDigest:p.priorPackageDigest,assetDigest:p.assetDigest,previousProductionRevision:p.previousProductionRevision,...(isInspect?{operation:'readback-only',sourceRunId:p.sourceRunId,sourceJobId:p.sourceJobId,sourceExecutionRevision:p.sourceExecutionRevision}:{operation:'register-direct-activate-install',registrationDirect:true,sourceRunId:53078321422,sourceJobId:164362861286,sourceExecutionRevision:t01DirectAbsenceFixed.sourceExecutionRevision,absenceRunId:t01DirectAbsenceFixed.absenceRunId,absenceJobId:t01DirectAbsenceFixed.absenceJobId,absenceExecutionRevision:t01DirectAbsenceFixed.absenceExecutionRevision}),
     participationLockSchemaDigest:require('./app-native-production-participation-lock-schema.cjs').participationLockPlan().afterDigest,
     parkingSchemaDigest:require('./app-native-production-parking-schema.cjs').parkingSchemaPlan().afterDigest};
-   if(![scope.priorPackageDigest,scope.assetDigest].every(hex64)||!sha40(scope.previousProductionRevision)||rev===scope.previousProductionRevision||p.approvalRecord===id||!pos(p.approvalRecord)||isInspect&&(!pos(p.sourceRunId)||!pos(p.sourceJobId)||p.sourceRunId===runId||!sha40(p.sourceExecutionRevision))||!exactKeys(p,{kind:kind+'-permit-v1',...scope,approvalRecord:p.approvalRecord,validUntil:p.validUntil}))fail('T01_PERMIT');
+   if(![scope.priorPackageDigest,scope.assetDigest].every(hex64)||!sha40(scope.previousProductionRevision)||rev===scope.previousProductionRevision||p.approvalRecord===id||!pos(p.approvalRecord)||isInspect&&(!pos(p.sourceRunId)||!pos(p.sourceJobId)||p.sourceRunId===runId||!sha40(p.sourceExecutionRevision))||!isInspect&&(!sha40(scope.sourceExecutionRevision)||!sha40(scope.absenceExecutionRevision)||!pos(scope.absenceRunId)||!pos(scope.absenceJobId)||!pos(t01DirectAbsenceFixed.absenceRunNumber)||t01DirectAbsenceFixed.absenceRunNumber+1!==t01DirectAbsenceFixed.directRunNumber||runNumber!==t01DirectAbsenceFixed.directRunNumber||new Set([scope.sourceRunId,scope.absenceRunId,runId]).size!==3)||!exactKeys(p,{kind:kind+'-permit-v1',...scope,approvalRecord:p.approvalRecord,validUntil:p.validUntil}))fail('T01_PERMIT');
    const a=await get('/issues/comments/'+p.approvalRecord,'T01_APPROVAL'),r=await get('/actions/runs/'+runId,'T01_RUN'),prod=await get('/branches/production','T01_PRODUCTION_REF');
    if(!record(a,p.approvalRecord,517)||!exactKeys(JSON.parse(a.body),{kind:kind+'-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('T01_APPROVAL');
    const n=clock(),until=Date.parse(p.validUntil),times=[Date.parse(a.created_at),Date.parse(c.created_at),Date.parse(r.created_at),n];
@@ -157,6 +159,16 @@ async function t01Authorization({env,event,proveMain,fetcher=fetch,clock=Date.no
      if(sr?.id!==p.sourceRunId||sr.workflow_id!==ordinaryWorkflowId||sr.run_attempt!==1||sr.run_number>=runNumber||sr.head_sha!==p.sourceExecutionRevision||sr.head_branch!=='main'||sr.event!=='workflow_dispatch'||sr.status!=='completed'||sr.conclusion!=='failure'||sr.actor?.id!==ownerId||sr.repository?.id!==repositoryId||sj?.id!==p.sourceJobId||sj.run_id!==sr.id||sj.head_sha!==sr.head_sha||sj.name!=='deploy_closed'||sj.status!=='completed'||sj.conclusion!=='failure'||Date.parse(sr.updated_at)>times[0])fail('T01_READBACK_SOURCE');
      const l=await readPublicPushStageLog({fetcher,token:env.GITHUB_TOKEN,jobId:sj.id});if(l.requestedJobId!==sj.id)fail('T01_READBACK_SOURCE');
      witness=parseT01RecoveryLog(l.content,scope);
+    }else{
+     // A consumed legacy registration attempt never becomes retry authority.
+     // Require the exact failed source job plus a later successful read-only
+     // job proving absence, and a fresh owner permit for the DIFFERENT PUT.
+     const sr=await get('/actions/runs/'+scope.sourceRunId,'T01_DIRECT_FAILED_SOURCE'),sj=await get('/actions/jobs/'+scope.sourceJobId,'T01_DIRECT_FAILED_JOB');
+     const ar=await get('/actions/runs/'+scope.absenceRunId,'T01_DIRECT_ABSENCE_SOURCE'),aj=await get('/actions/jobs/'+scope.absenceJobId,'T01_DIRECT_ABSENCE_JOB');
+     const checked=(r,j,id,jid,sha,conclusion)=>r?.id===id&&r.workflow_id===ordinaryWorkflowId&&r.run_attempt===1&&r.head_sha===sha&&r.head_branch==='main'&&r.event==='workflow_dispatch'&&r.status==='completed'&&r.conclusion===conclusion&&r.actor?.id===ownerId&&r.repository?.id===repositoryId&&j?.id===jid&&j.run_id===id&&j.head_sha===sha&&j.name==='deploy_closed'&&j.status==='completed'&&j.conclusion===conclusion&&Number.isFinite(Date.parse(r.updated_at))&&Date.parse(r.updated_at)<=times[0];
+     if(!checked(sr,sj,scope.sourceRunId,scope.sourceJobId,scope.sourceExecutionRevision,'failure')||!checked(ar,aj,scope.absenceRunId,scope.absenceJobId,scope.absenceExecutionRevision,'success')||!pos(sr.run_number)||!pos(ar.run_number)||sr.run_number>=ar.run_number||ar.run_number!==t01DirectAbsenceFixed.absenceRunNumber||ar.run_number+1!==runNumber||!Number.isFinite(Date.parse(ar.created_at))||Date.parse(sr.updated_at)>Date.parse(ar.created_at)||Date.parse(ar.created_at)>Date.parse(ar.updated_at)||scope.sourceJobId===scope.absenceJobId)fail('T01_DIRECT_ABSENCE_SOURCE');
+     const l=await readPublicPushStageLog({fetcher,token:env.GITHUB_TOKEN,jobId:aj.id});if(l.requestedJobId!==aj.id)fail('T01_DIRECT_ABSENCE_SOURCE');
+     require('./production-t01-recovery.cjs').parseAbsenceProof(l.content,scope);
     }
     pin=Object.freeze({...scope,approvalScope:scope,runId,permitId:id,approvalId:p.approvalRecord,...(isInspect?{witness}:{} )});finalPackage=makeT01PackagePin(scope.assetDigest);
    }
@@ -175,9 +187,10 @@ async function t01Authorization({env,event,proveMain,fetcher=fetch,clock=Date.no
  };
  const mutation=async(phase,w)=>{
   const mode=step<2?'register':'activate',p=current;
-  if(isInspect||!claimed||phases[step]!==mode+':'+phase||!p||w?.t01Mode!==mode||w.revision!==t01Fixed.applicationRevision||w.sourceRevision!==p.priorRevision||w.sourceVersionHash!==p.priorVersionHash||w.sourceDeploymentHash!==p.priorDeploymentHash||w.assetDigest!==pin.assetDigest||w.activationAt!==pin.activationAt||!hex64(w.packageDigest)||mode==='activate'&&!finalPackage.matches(w.packageDigest)||phase==='DEPLOY'&&w.packageDigest!==phaseHash||await authorize()!==true)fail('T01_MUTATION_AUTH');
+  const direct=mode==='register'&&p?.registrationDirect===true;
+  if(isInspect||!claimed||(direct?step!==0||phase!=='REGISTER_DIRECT':phases[step]!==mode+':'+phase)||!p||w?.t01Mode!==mode||w.revision!==t01Fixed.applicationRevision||w.sourceRevision!==p.priorRevision||w.sourceVersionHash!==p.priorVersionHash||w.sourceDeploymentHash!==p.priorDeploymentHash||w.assetDigest!==pin.assetDigest||w.activationAt!==pin.activationAt||!hex64(w.packageDigest)||mode==='activate'&&!finalPackage.matches(w.packageDigest)||phase==='DEPLOY'&&w.packageDigest!==phaseHash||await authorize()!==true)fail('T01_MUTATION_AUTH');
   if(mode==='activate'&&w.t01NamespaceHash!==require('node:crypto').createHash('sha256').update(p.t01Namespace).digest('hex'))fail('T01_MUTATION_NAMESPACE');
-  phaseHash=w.packageDigest;step++;return true;
+  phaseHash=w.packageDigest;step+=direct?2:1;return true;
  };
  const pinPackage=pack=>{authorize.assertLocal();if(!pin||!finalPackage)fail('T01_PACKAGE_PIN');return finalPackage.observe(pack);};
  const registered=r=>{
@@ -1914,6 +1927,30 @@ function createPublicUpdateSequence({input,workerId,pack,pins,activationAt,recov
   await health();
   const before=snapshot(await readBefore()),recovering=recovery!==undefined||entryResume!==undefined||resuming,retained=retainResume??entryResume?.witness??recovery;
   const candidate=recovering?{sourceVersionHash:pins.activeVersionHash,sourceDeploymentHash:pins.activeDeploymentHash,packageDigest:retained.packageDigest,assetDigest:retained.assetDigest}:await prepare({input,workerId,before,pack,pins,...(entry1121||retain1121?{activationAt}:{})});
+  if(t01Mode==='register'&&pins.registrationDirect===true){
+   const path='workers/scripts/'+spec.worker+'?bindings_inherit=strict';
+   if(candidate.path!==path||candidate.method!=='PUT'||!(candidate.form instanceof FormData))fail('T01_DIRECT_SCOPE');
+   await auth();const q=await strictQuota();await auth();
+   if(await authorizeEntryMutation('REGISTER_DIRECT',Object.freeze({revision:target.revision,sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,activationAt,t01Mode,sourceRevision:pins.sourceRevision,...rewards.fields(pins)}))!==true)fail('T01_DIRECT_AUTHORITY');
+   if(reserve(1,36)!==true)fail('PUBLIC_BUDGET');
+   const pre=await fresh();requireFresh(pre,window());verifyCombinedQuota(q,window(),readPolicy);authorize.assertLocal();const at=window();
+   report('T01_DIRECT_REGISTER_INTENT',{sourceVersionHash:candidate.sourceVersionHash,sourceDeploymentHash:candidate.sourceDeploymentHash,packageDigest:candidate.packageDigest,assetDigest:candidate.assetDigest,intentAt:at,activationAt,...rewards.fields(pins)});
+   try{
+    let response,body;try{response=await request(prefix+path,{method:'PUT',redirect:'manual',body:candidate.form,signal:AbortSignal.timeout(60000)},'T01_DIRECT_REGISTER');if(response?.ok!==true||response.redirected!==false||response.headers?.get('retry-after')!=null)fail('T01_DIRECT_HTTP');body=await response.json();}catch{fail('T01_DIRECT_RESULT_UNKNOWN_NO_RETRY')}
+    // Optional response metadata must never contradict the exact readback.
+    // Only the mandatory immutable full observation below establishes V33.
+    const ack=body?.result,object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+    if(response.status!==200||!okEnvelope(body)||!object(ack)||
+       Object.hasOwn(ack,'id')&&ack.id!==spec.worker||Object.hasOwn(ack,'has_assets')&&ack.has_assets!==true||
+       Object.hasOwn(ack,'cache_options')&&(!object(ack.cache_options)||Object.hasOwn(ack.cache_options,'enabled')&&ack.cache_options.enabled!==false)||
+       Object.hasOwn(ack,'migration_tag')&&ack.migration_tag!==require('./production-t01-do-transition.cjs').TAG)fail('T01_DIRECT_ACK_UNKNOWN_NO_RETRY');
+    report('T01_DIRECT_REGISTER_ACK_NOT_FINAL',{status:response.status});mutationRate(response.headers,pre,report,0);confirmBracket(pre,await fresh(),report);
+    await auth();const after=snapshot(await readAfter(null)),observed=v16.verifyOfflineT01DirectRegistration({candidate,observation:after,notBefore:at});
+    await auth();await health(true);await strictQuota();await auth();
+    report('T01_DIRECT_REGISTER_VERIFIED',{versionHash:observed.versionHash,deploymentHash:observed.deploymentHash,packageDigest:candidate.packageDigest,namespaceHash:observed.namespaceHash});
+    return Object.freeze({...observed,state:'t01-register-offline-verified',healthVerified:true,unauthenticatedRefused:true,versionUploads:1,deploymentPosts:0,configurationWrites:0,versionBindingAdditions:0,activationAt,...rewards.fields(pins),rowsWritten:0,realDeviceVerified:false,remoteAuthorized:false,retryAllowed:false});
+   }catch(e){report('PUBLIC_STOP_NO_RETRY',{phase:'REGISTER_DIRECT',mutationAttempts:1,retryAllowed:false});throw e;}
+  }
   // Mutation calls are fixed to these two exact paths; never retry, issue
   // setup/configuration changes, or automatically roll back a live system.
   let phase=recovering?'CREATED_READBACK':'UPLOAD',sent=0;
@@ -2907,7 +2944,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  if(await verifyNormalReceiptCompatibility({input,seed:env.ZS_APP_PROD_KEY_SEED,report:name=>report(name,{})})!==true)fail('RECEIPT_COMPATIBILITY');
  await authorize();
  report('NORMAL_RECEIPT_COMPATIBILITY_VERIFIED',{protocol:2,probes:3});
- const pins={targetHash:targetCommitment({accountId:account,workerId,databaseId:target.databaseId}),sourceRevision:pin.priorRevision,activeVersionHash:pin.priorVersionHash,activeDeploymentHash:pin.priorDeploymentHash,packageDigest:pin.priorPackageDigest,assetDigest:pin.assetDigest,activeNumber:pin.activeNumber,versionCount:pin.versionCount,deploymentCount:pin.deploymentCount,priorTagPrefix:pin.priorTagPrefix,nrRefreshTransition:pin.nrRefreshTransition,...(pin.approvalScope?.participationLockSchemaDigest?{participationLockSchemaDigest:pin.approvalScope.participationLockSchemaDigest}:{}),...(pin.approvalScope?.parkingSchemaDigest?{parkingSchemaDigest:pin.approvalScope.parkingSchemaDigest}:{}),...(pin.approvalScope?.miniappLinkTransition?{miniappLinkTransition:pin.approvalScope.miniappLinkTransition}:{}),...(retain?{entryReleaseTransition:'retain'}:{}),...(t01Mode&&pin.t01Namespace?{t01Namespace:pin.t01Namespace}:{}),...rewards.fields(pin.approvalScope)};
+ const pins={targetHash:targetCommitment({accountId:account,workerId,databaseId:target.databaseId}),sourceRevision:pin.priorRevision,activeVersionHash:pin.priorVersionHash,activeDeploymentHash:pin.priorDeploymentHash,packageDigest:pin.priorPackageDigest,assetDigest:pin.assetDigest,activeNumber:pin.activeNumber,versionCount:pin.versionCount,deploymentCount:pin.deploymentCount,priorTagPrefix:pin.priorTagPrefix,nrRefreshTransition:pin.nrRefreshTransition,...(pin.approvalScope?.participationLockSchemaDigest?{participationLockSchemaDigest:pin.approvalScope.participationLockSchemaDigest}:{}),...(pin.approvalScope?.parkingSchemaDigest?{parkingSchemaDigest:pin.approvalScope.parkingSchemaDigest}:{}),...(pin.approvalScope?.miniappLinkTransition?{miniappLinkTransition:pin.approvalScope.miniappLinkTransition}:{}),...(retain?{entryReleaseTransition:'retain'}:{}),...(t01Mode&&pin.t01Namespace?{t01Namespace:pin.t01Namespace}:{}),...(t01Mode==='register'&&pin.registrationDirect===true?{registrationDirect:true}:{}),...rewards.fields(pin.approvalScope)};
  // Approved HEAD/tree only. Build tool receives no production credentials.
  let pack;
  if(t01Mode!=='inspect'&&!pin.nrRecovery&&!pin.resume57&&!restoring&&!matchRollback&&!retainedV16&&!resume1121){
@@ -3132,6 +3169,7 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
    if(!validUuid(created?.id)||versionHash(created.id)!==pin.approvalScope.sourceVersionHash)fail('ENTRY_V14_ROLLBACK_VERSION');
    id=created.id;
   }
+  if(t01Mode==='register'&&pin.registrationDirect===true&&expectedPhase==='DEPLOYED'){if(id!==null)fail('T01_DIRECT_SCOPE');id=vs.find(v=>v.number===pin.activeNumber+1)?.id;candidateId=id;}
   const activeId=['DEPLOYED','V14_CURRENT'].includes(expectedPhase)?id:prior.id;
   if(!validUuid(activeId)||expectedPhase!=='BEFORE'&&(!validUuid(id)||vs.find(v=>v.number===pin.activeNumber+1)?.id!==id))fail('PUBLIC_VERSION');
   const activeVersion=await read(sp+'/versions/'+activeId),version=await read(wp+'/versions/'+activeId+'?include=modules');
@@ -3185,8 +3223,9 @@ async function runAuthorizedPublicCandidate({env,authorize,proveMain,fetcher=fet
  };
  const request=async(url,o,kind)=>{
   const upload=!pin.nrRecovery&&!pin.resume57&&!resume1121&&kind==='PUBLIC_UPLOAD'&&phase==='UPLOAD_READY'&&url===prefix+sp+'/versions?bindings_inherit=strict'&&o.body instanceof FormData;
+  const direct=t01Mode==='register'&&pin.registrationDirect===true&&kind==='T01_DIRECT_REGISTER'&&phase==='UPLOAD_READY'&&url===prefix+sp+'?bindings_inherit=strict'&&o.body instanceof FormData;
   const deploy=kind==='PUBLIC_DEPLOY'&&phase==='DEPLOY_READY'&&url===prefix+sp+'/deployments'&&validUuid(candidateId)&&o.body===JSON.stringify({strategy:'percentage',versions:[{version_id:candidateId,percentage:100}]});
-  if((!upload&&!deploy)||o.method!=='POST'||o.redirect!=='manual')fail('PUBLIC_MUTATION_SCOPE');
+  if((!upload&&!deploy&&!direct)||o.method!==(direct?'PUT':'POST')||o.redirect!=='manual'||t01Mode==='register'&&pin.registrationDirect===true&&!direct)fail('PUBLIC_MUTATION_SCOPE');
   authorize.assertLocal();requireFresh(lastRate,window());rate.before();
   if(matchOperation==='update'&&deploy)report('V14_MATCH_DEPLOY_AUTHORIZED',{runId:pin.runId,executionRevision:pin.revision,applicationRevision:input.revision,
    sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,createdVersionHash:versionHash(candidateId),

@@ -8,11 +8,13 @@ const fail=s=>{throw Error('T01_RECOVERY_'+s)},hex=s=>typeof s==='string'&&/^[a-
 // records. Accept that exact shape, never recover any masked field/value.
 // The ordered key list and canonical JSON must match the original emitter.
 const logKeys={
+ T01_REGISTRATION_ABSENCE_PROOF:['sourceRunId','sourceJobId','sourceExecutionRevision','activeVersion','versionHash','deploymentHash','packageDigest','artifactCount','namespaceAbsent','schemaState','ledgerCertified','rowsWritten','retryAllowed'],
  T01_UPGRADE_SCOPE:['executionRevision','applicationRevision','sourceVersionHash','sourceDeploymentHash','assetDigest'],
  PUBLIC_PACKAGE_VERIFIED:['revision','packageDigest','assetDigest','bytes'],
  PUBLIC_UPLOAD_INTENT:['sourceVersionHash','sourceDeploymentHash','packageDigest','assetDigest','intentAt','activationAt','practiceRewardsTransition','practiceRewardsFrom'],
  PUBLIC_DEPLOY_INTENT:['sourceVersionHash','sourceDeploymentHash','packageDigest','assetDigest','intentAt','activationAt','practiceRewardsTransition','practiceRewardsFrom'],
  PUBLIC_UPLOAD_ACK_NOT_FINAL:['digest'],PUBLIC_DEPLOY_ACK_NOT_FINAL:['digest'],
+ T01_DIRECT_REGISTER_INTENT:['sourceVersionHash','sourceDeploymentHash','packageDigest','assetDigest','intentAt','activationAt','practiceRewardsTransition','practiceRewardsFrom'],T01_DIRECT_REGISTER_ACK_NOT_FINAL:['status'],T01_DIRECT_REGISTER_VERIFIED:['versionHash','deploymentHash','packageDigest','namespaceHash'],
  T01_PRODUCTION_ACTIVE_CODE_VERIFIED:['revision','activeVersion','versionHash','deploymentHash','packageDigest','assetDigest','namespaceHash'],
  T01_PRODUCTION_PRE_FENCE_BASELINE:['digest','count','raw'],T01_PRODUCTION_ARCHIVE_BASELINE:['digest','count','raw'],
  T01_PRODUCTION_FENCE_INTENT:['digest','statements'],T01_PRODUCTION_INSTALL_INTENT:['digest','statements'],T01_PRODUCTION_CLEANUP_INTENT:['digest','statements'],
@@ -26,6 +28,16 @@ function phaseJson(name,text){
  if(!x||Array.isArray(x)||typeof x!=='object'||JSON.stringify(x)!==raw)fail('LOG_JSON');
  if(!logKeys[name]||JSON.stringify(Object.keys(x))!==JSON.stringify(logKeys[name]))fail('LOG_KEYS');
  return x;
+}
+function parseAbsenceProof(log,scope){
+ const prefix='PRODUCTION_NORMAL_EXECUTION_PHASE T01_REGISTRATION_ABSENCE_PROOF ';
+ if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024)fail('ABSENCE_LOG');
+ const rows=log.split(/\r?\n/).map(l=>l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,'')).filter(l=>l.startsWith(prefix));
+ if(rows.length!==1)fail('ABSENCE_LOG');
+ const x=phaseJson('T01_REGISTRATION_ABSENCE_PROOF',rows[0].slice(prefix.length));
+ const expected={sourceRunId:scope.sourceRunId,sourceJobId:scope.sourceJobId,sourceExecutionRevision:scope.sourceExecutionRevision,activeVersion:32,versionHash:scope.priorVersionHash,deploymentHash:scope.priorDeploymentHash,packageDigest:scope.priorPackageDigest,artifactCount:1,namespaceAbsent:true,schemaState:'not-installed',ledgerCertified:true,rowsWritten:0,retryAllowed:false};
+ if(JSON.stringify(x)!==JSON.stringify(expected)||!hex(x.versionHash)||!hex(x.deploymentHash)||!hex(x.packageDigest))fail('ABSENCE_PROOF');
+ return Object.freeze(x);
 }
 function parse(log,scope){
  if(typeof log!=='string'||Buffer.byteLength(log)>2*1024*1024||![scope?.assetDigest,scope?.priorVersionHash,scope?.priorDeploymentHash].every(hex))fail('LOG');
@@ -49,8 +61,17 @@ function parse(log,scope){
    const x=phaseJson(name,text);if(packages.length>=2||received!==packages.length*4||x.revision!==scope.applicationRevision||x.assetDigest!==scope.assetDigest||!hex(x.packageDigest)||!Number.isSafeInteger(x.bytes)||x.bytes<1||x.bytes>32*1024*1024||packages.length&&(x.packageDigest!==packages[0].packageDigest||x.bytes!==packages[0].bytes))fail('PACKAGE');
    packages.push(x);continue;
   }
+  if(name==='T01_DIRECT_REGISTER_INTENT'){
+   const x=phaseJson(name,text);if(received||packages.length!==1||x.sourceVersionHash!==scope.priorVersionHash||x.sourceDeploymentHash!==scope.priorDeploymentHash||!hex(x.packageDigest)||x.assetDigest!==scope.assetDigest||x.activationAt!==scope.activationAt||x.practiceRewardsTransition!==scope.practiceRewardsTransition||x.practiceRewardsFrom!==scope.practiceRewardsFrom||!Number.isSafeInteger(x.intentAt)||x.intentAt<1)fail('DIRECT_INTENT');
+   phases[0]={direct:true,packageDigest:x.packageDigest,uploadAt:x.intentAt,deployAt:x.intentAt};received=1;continue;
+  }else if(name==='T01_DIRECT_REGISTER_ACK_NOT_FINAL'){
+   const x=phaseJson(name,text);if(!phases[0].direct||received!==1||x.status!==200)fail('DIRECT_ACK');received=2;continue;
+  }else if(name==='T01_DIRECT_REGISTER_VERIFIED'){
+   const x=phaseJson(name,text);if(!phases[0].direct||received!==2||![x.versionHash,x.deploymentHash,x.namespaceHash].every(hex)||x.packageDigest!==phases[0].packageDigest)fail('DIRECT_VERIFIED');
+   Object.assign(phases[0],{versionHash:x.versionHash,deploymentHash:x.deploymentHash,namespaceHash:x.namespaceHash});received=4;continue;
+  }
   if(seq.includes(name)){
-   if(received>=8||seq[received%4]!==name||active)fail('PHASE_ORDER');
+   if(received>=8||phases[0].direct&&received<4||seq[received%4]!==name||active)fail('PHASE_ORDER');
    const index=Math.floor(received/4),phase=phases[index],x=phaseJson(name,text),part=received%4;
    if(part===0||part===2){
     const sv=index?phases[0].versionHash:scope.priorVersionHash,sd=index?phases[0].deploymentHash:scope.priorDeploymentHash;
@@ -102,8 +123,8 @@ function verifyInventory({versions,deployments,scope,witness,now}){
  if(extra.some((v,i)=>v.number!==33+i)||activeNumber>32+extra.length||activeNumber<32+extra.length-1)fail('SEQUENCE');
  for(let i=0;i<2;i++){
   const p=witness.phases[i],v=extra[i],dep=i<activeNumber-32?ds[activeNumber-33-i]:null;
-  if(!v){if(p.versionHash||p.deployAt||p.deploymentHash)fail('ACK_MISSING');continue;}
-  if(!p.uploadAt||p.versionHash&&versionHash(v.id)!==p.versionHash||dep&&(!p.deployAt||dep.versions[0].version_id!==v.id||p.deploymentHash&&deploymentCommitment(dep.id)!==p.deploymentHash)||!dep&&p.deploymentHash)fail('PHASE_MISMATCH');
+  if(!v){if(p.versionHash||p.deployAt&&!p.direct||p.deploymentHash)fail('ACK_MISSING');continue;}
+  if(!p.uploadAt||p.direct&&!dep||p.versionHash&&versionHash(v.id)!==p.versionHash||dep&&(!p.deployAt||dep.versions[0].version_id!==v.id||p.deploymentHash&&deploymentCommitment(dep.id)!==p.deploymentHash)||!dep&&p.deploymentHash)fail('PHASE_MISMATCH');
  }
  if(ds[0].versions[0].version_id!==(activeNumber===32?old.id:extra[activeNumber-33].id))fail('ACTIVE');
  return {old,extra,activeNumber,activeDeployment:ds[0],deployments:ds};
@@ -117,7 +138,7 @@ function verifyArtifacts({inventory,artifacts,namespaceInventory,scope,witness,m
  const bindings=x=>x.view.resources?.bindings,withoutDo=b=>b.filter(v=>v.type!=='durable_object_namespace'&&v.name!==d.BINDING);
  gate.verifyT01RecoveryArtifact({...artifacts[0],assetDigest:scope.assetDigest,expectedDigest:scope.priorPackageDigest});
  if(activeNumber===32)d.namespaceState(namespaceInventory,base,'before');
- else d.namespaceState(namespaceInventory,base,'registered');
+ else {const ns=d.namespaceState(namespaceInventory,base,'registered');if(witness.phases[0].namespaceHash&&hash(ns)!==witness.phases[0].namespaceHash)fail('DIRECT_NAMESPACE');}
  if(extra.length){
   const x=artifacts[1],b=bindings(x);
   const proposal=d.proposal({mode:'register',inventory:[],bindings:base,main,priorCode:regCode.toString('utf8'),priorDigest:scope.priorPackageDigest,sourceRevision:scope.priorRevision,targetRevision:scope.priorRevision,metadata:{main_module:main,keep_assets:true}});
@@ -138,9 +159,9 @@ function nextCandidate(runtime,schema,witness){
  // a resend decision, even if a new version was not observed.
  if(runtime.activeNumber<34&&schema.state!=='not-installed'||schema.state==='installed'&&!witness.installIntent||schema.state==='fenced-not-installed'&&!witness.fenceIntent)fail('SCHEMA_PHASE');
  let next;
- if(runtime.activeNumber===32)next=runtime.artifacts.length===2? (witness.phases[0].deployAt?'registration-deploy-unresolved-no-replay':'registration-deploy-only-candidate'):'registration-result-unresolved-no-replay';
+ if(runtime.activeNumber===32)next=witness.phases[0].direct?'registration-direct-result-unresolved-no-replay':runtime.artifacts.length===2? (witness.phases[0].deployAt?'registration-deploy-unresolved-no-replay':'registration-deploy-only-candidate'):'registration-result-unresolved-no-replay';
  else if(runtime.activeNumber===33)next=runtime.artifacts.length===3?(witness.phases[1].deployAt?'activation-deploy-unresolved-no-replay':'activation-deploy-only-candidate'):witness.phases[1].uploadAt?'activation-upload-unresolved-no-replay':'activation-only-candidate';
  else next=schema.state==='installed'?'installed-readback':schema.state==='fenced-not-installed'?'fenced-archive-recovery-candidate':witness.installIntent?'migration-result-unresolved-no-replay':'first-capacity-install-candidate';
  return Object.freeze({nextCandidate:next,successorSeparatelyApprovedOnly:true,automaticRollbackAllowed:false,retryAllowed:false,remoteAuthorized:false});
 }
-module.exports={parse,verifyInventory,verifyArtifacts,nextCandidate};
+module.exports={parseAbsenceProof,parse,verifyInventory,verifyArtifacts,nextCandidate};

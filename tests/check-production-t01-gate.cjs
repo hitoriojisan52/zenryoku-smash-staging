@@ -37,6 +37,14 @@ const namespace='2'.repeat(32),inventory=[{id:namespace,script:spec.worker,class
  const regLive={...new33,migration_tag:'zs-entry-transfer-compute-v1'},hist33=[di(33,now+2000),...hist],after33={...created33,version:regLive,activeVersion:regLive,deployments:deps(hist33),now:now+2000,doNamespaces:inventory};
  const regResult=gate.verifyOfflineT01Activation({plan:regPlan,observation:after33,notBefore:now+1000});assert.equal(regResult.activeVersion,33);assert.equal(regResult.automaticRollbackAllowed,false);assert.equal(regResult.rollbackPlan,undefined);
  assert.throws(()=>gate.verifyOfflineT01Activation({plan:regPlan,observation:{...after33,doNamespaces:[]},notBefore:now+1000}));
+ const direct=await gate.prepareOfflineT01Upload({...args,mode:'register',pins:{...pins,registrationDirect:true}});
+ assert.equal(direct.method,'PUT');assert.equal(direct.path,'workers/scripts/'+spec.worker+'?bindings_inherit=strict');
+ assert.deepEqual(JSON.parse(await direct.form.get('metadata').text()),regMeta);assert.equal(await direct.form.get(main).text(),regCode);
+ const liveDirect={...after33,created:undefined,createdBindings:undefined};
+ const directResult=gate.verifyOfflineT01DirectRegistration({candidate:direct,observation:liveDirect,notBefore:now});
+ assert.equal(directResult.activeVersion,33);assert.equal(directResult.versionHash,regResult.versionHash);assert.equal(directResult.deploymentHash,regResult.deploymentHash);assert.equal(directResult.rollbackPlan,undefined);
+ assert.throws(()=>gate.verifyOfflineT01Created({candidate:direct,observation:created33}));
+ for(const change of [{doNamespaces:[]},{version:{...regLive,migration_tag:'wrong'}},{deployments:deps(hist)},{versions:vi([34,33,...ns])},{settings:{bindings:[]}},{schedules:[]},{schema:{...schema,result:[{...schema.result[0],results:[]}]}},{version:{...regLive,modules:old.modules}}])assert.throws(()=>gate.verifyOfflineT01DirectRegistration({candidate:direct,observation:{...liveDirect,...change},notBefore:now}));
  const registered={...after33,created:undefined,createdBindings:undefined,now:now+3000},newPins={...pins,activeNumber:33,activeVersionHash:regResult.versionHash,activeDeploymentHash:regResult.deploymentHash,packageDigest:reg.packageDigest,versionCount:32,deploymentCount:31,t01Namespace:namespace};
  const act=await gate.prepareOfflineT01Upload({...args,mode:'activate',before:registered,pins:newPins}),actMeta=JSON.parse(await act.form.get('metadata').text());
  assert.equal(actMeta.migrations,undefined);assert.equal(actMeta.bindings.find(b=>b.name==='ZS_APP_PRODUCTION_REVISION').text,revision);assert.deepEqual(actMeta.bindings.filter(b=>b.type==='durable_object_namespace'),[{name:'APP_NATIVE_ENTRY_TRANSFER_COMPUTE',type:'durable_object_namespace',class_name:'EntryTransferCompute'}]);
@@ -64,6 +72,20 @@ const namespace='2'.repeat(32),inventory=[{id:namespace,script:spec.worker,class
  // fictional and the direct request callback is only a recording stub.
  const {createOfflineT01UpdateSequence}=require('../scripts/app-native-production-normal-execution.cjs');
  assert.throws(()=>createOfflineT01UpdateSequence({t01Mode:'toString'}),/T01_MODE/);
+ for(const fault of ['none','sparse','sparse-cache','sparse-drift','denied','unknown','bad-ack','bad-assets','bad-cache','bad-cache-shape','bad-tag','bad-result','drift','quota']){
+  let tick=now,writes=0;const reports=[],authorize=async()=>true;authorize.assertLocal=()=>true;
+  const get=async url=>url.endsWith('/health')?Response.json({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true},{headers:{'x-zs-q29-ledger-mode':'certified','x-zs-q29-source-revision':sourceRevision}}):Response.json({ok:false,error:'unauthorized'},{status:401});
+  const run=createOfflineT01UpdateSequence({...args,t01Mode:'register',pins:{...pins,registrationDirect:true},authorize,
+   authorizeEntryMutation:async(phase,w)=>{assert.equal(phase,'REGISTER_DIRECT');assert.equal(w.packageDigest,direct.packageDigest);return fault!=='denied'},
+   measure:async()=>({d1:{observedAt:new Date(tick).toISOString(),day:new Date(tick).toISOString().slice(0,10),rowsRead:fault==='quota'?5000000:200,rowsWritten:10,withinReserve:fault!=='quota'},worker:{observedAt:new Date(tick).toISOString(),day:new Date(tick).toISOString().slice(0,10),requests:10,withinReserve:true}}),
+   clock:()=>tick,report:(n,d)=>reports.push({n,d}),readBefore:async()=>before,readCreated:async()=>assert.fail('direct must not use created phase'),
+   readAfter:async id=>{assert.equal(id,null);tick=liveDirect.now;return ['drift','sparse-drift'].includes(fault)?{...liveDirect,doNamespaces:[]}:liveDirect},
+   request:async(url,o,kind)=>{writes++;assert.equal(o.method,'PUT');assert.equal(kind,'T01_DIRECT_REGISTER');assert.ok(url.endsWith(direct.path));assert.equal(await o.body.get(main).text(),regCode);if(fault==='unknown')throw Error('unknown');const result=({sparse:{},'sparse-cache':{cache_options:{}},'sparse-drift':{},'bad-ack':{id:'wrong'},'bad-assets':{has_assets:false},'bad-cache':{cache_options:{enabled:true}},'bad-cache-shape':{cache_options:null},'bad-tag':{migration_tag:'wrong'},'bad-result':[]})[fault]??{id:spec.worker,has_assets:true,cache_options:{enabled:false}};return Response.json({success:true,errors:[],result});},
+   publicGet:get,fresh:async()=>({name:'fixture',remaining:100,seconds:60,at:tick}),reserve:()=>true});
+  if(['none','sparse','sparse-cache'].includes(fault)){const v=await run();assert.equal(v.activeVersion,33);assert.equal(v.deploymentPosts,0);assert.equal(v.versionUploads,1);assert.equal(v.healthVerified,true);}
+  else await assert.rejects(run);
+  assert.equal(writes,['denied','quota'].includes(fault)?0:1);await assert.rejects(run,/REPEAT_NO_RETRY/);
+ }
  for(const [t01Mode,pre,created,after,pp,expected] of [['register',before,created33,after33,pins,reg],['activate',registered,created34,after34,newPins,act]]){
   for(const fault of ['none','denied','unknown','quota','health']){
    let tick=pre.now;const writes=[],permits=[],reports=[];

@@ -1,6 +1,7 @@
 'use strict';
-const a=require('node:assert/strict'),m=require('../scripts/app-native-production-normal-execution.cjs'),{targetHash}=require('../scripts/app-native-production-version-reset.cjs');
+const a=require('node:assert/strict'),real=require('../scripts/app-native-production-normal-execution.cjs'),{targetHash}=require('../scripts/app-native-production-version-reset.cjs');
 const repo='hitoriojisan52/zenryoku-smash-staging',owner=repo.split('/')[0],id=357278270,rid=1459765623,workflow='.github/workflows/app-native-production-normal-closed.yml',revision='e'.repeat(40),prod='d'.repeat(40),runId=900001,runNumber=99,permitId=900002,approvalId=900003,name='app-native-business-production',user={id,login:owner,type:'User'};
+const fs=require('node:fs'),Module=require('node:module'),ep=require.resolve('../scripts/app-native-production-normal-execution.cjs'),compiled=new Module(ep,module);compiled.filename=ep;compiled.paths=module.paths;compiled._compile(fs.readFileSync(ep,'utf8').replace(/const t01DirectAbsenceFixed=Object.freeze\(.*?\);/,'const t01DirectAbsenceFixed=Object.freeze('+JSON.stringify({sourceExecutionRevision:revision,absenceRunId:900020,absenceJobId:900021,absenceExecutionRevision:revision,absenceRunNumber:98,directRunNumber:99})+');'),ep);const m=compiled.exports;
 const now=Date.parse('2027-01-01T10:00:00Z'),time=n=>new Date(now-n).toISOString();
 const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-token-not-a-real-secret'};
 const event={repository:{id:rid},sender:user,ref:'main',inputs:{v14_match_operation:'t01_upgrade',expected_sha:revision,permit_record:String(permitId)}};
@@ -8,7 +9,8 @@ const scope={...m.t01Fixed,revision,workflowId:442113753,runNumber,targetHash,pr
 const record=(number,issue,body,ago)=>({id:number,issue_url:'https://api.github.com/repos/'+repo+'/issues/'+issue,author_association:'OWNER',user,created_at:time(ago),updated_at:time(ago),body});
 const jobs=['offline','deploy_closed','deploy_production_candidate','prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'];
 function setup(fault,inspection=null){
- const actualScope=inspection?{...scope,operation:'readback-only',sourceRunId:900010,sourceJobId:900011,sourceExecutionRevision:revision}:scope,kind=inspection?'zs-prod-t01-inspect':'zs-prod-t01-upgrade';
+ const direct={operation:'register-direct-activate-install',registrationDirect:true,sourceRunId:53078321422,sourceJobId:164362861286,sourceExecutionRevision:revision,absenceRunId:900020,absenceJobId:900021,absenceExecutionRevision:revision};
+ const actualScope=inspection?{...scope,operation:'readback-only',sourceRunId:900010,sourceJobId:900011,sourceExecutionRevision:revision}:fault==='legacy'?scope:{...scope,...direct},kind=inspection?'zs-prod-t01-inspect':'zs-prod-t01-upgrade';
  const routes=new Map([
  ['/issues/comments/'+permitId,record(permitId,517,JSON.stringify({kind:kind+'-permit-v1',...actualScope,approvalRecord:approvalId,validUntil:time(-60000)}),20000)],
  ['/issues/comments/'+approvalId,record(approvalId,517,JSON.stringify({kind:kind+'-approval-v1',...actualScope}),30000)],
@@ -23,6 +25,19 @@ function setup(fault,inspection=null){
  ['/actions/jobs/'+scope.stageJobId,{id:scope.stageJobId,run_id:scope.stageRunId,head_sha:scope.applicationRevision,status:'completed',conclusion:'success'}],
  ...[scope.acceptanceRecord,scope.stageEvidenceRecord,scope.stageDeviceRecord].map(n=>['/issues/comments/'+n,record(n,731,'fixture accepted stage record',40000)])
  ]);
+ const absence={sourceRunId:direct.sourceRunId,sourceJobId:direct.sourceJobId,sourceExecutionRevision:revision,activeVersion:32,versionHash:scope.priorVersionHash,deploymentHash:scope.priorDeploymentHash,packageDigest:scope.priorPackageDigest,artifactCount:1,namespaceAbsent:true,schemaState:'not-installed',ledgerCertified:true,rowsWritten:0,retryAllowed:false};
+ if(!inspection){
+  for(const [rid2,jid,n,outcome] of [[direct.sourceRunId,direct.sourceJobId,95,'failure'],[direct.absenceRunId,direct.absenceJobId,98,'success']]){
+   routes.set('/actions/runs/'+rid2,{id:rid2,workflow_id:442113753,run_attempt:1,run_number:n,head_sha:revision,head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:outcome,actor:user,repository:{id:rid},created_at:time(n===95?70000:50000),updated_at:time(n===95?60000:40000)});
+   routes.set('/actions/jobs/'+jid,{id:jid,run_id:rid2,head_sha:revision,name:'deploy_closed',status:'completed',conclusion:outcome});
+  }
+  if(fault==='absence-other') {const c=routes.get('/issues/comments/'+permitId),a=routes.get('/issues/comments/'+approvalId);for(const v of [c,a]){const x=JSON.parse(v.body);x.absenceRunId=900030;x.absenceJobId=900031;v.body=JSON.stringify(x);}}
+  if(fault==='absence-reuse')routes.get('/actions/runs/'+direct.absenceRunId).run_number=97;
+  if(fault==='absence-run')routes.get('/actions/runs/'+direct.absenceRunId).conclusion='failure';
+  if(fault==='absence-job')routes.get('/actions/jobs/'+direct.absenceJobId).run_id=1;
+  if(fault==='absence-proof')absence.namespaceAbsent=false;
+  if(fault==='absence-hash')absence.packageDigest='f'.repeat(64);
+ }
  if(inspection){routes.set('/actions/runs/900010',{id:900010,workflow_id:442113753,run_attempt:1,run_number:98,head_sha:revision,head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'failure',actor:user,repository:{id:rid},updated_at:time(40000)});routes.set('/actions/jobs/900011',{id:900011,run_id:900010,head_sha:revision,name:'deploy_closed',status:'completed',conclusion:'failure'});}
  if(fault==='drift')routes.get('/compare/'+scope.applicationRevision+'...'+revision).files.push({filename:'d1-staging/app-native/member-route.mjs',status:'modified'});
  if(fault==='native')routes.set('/actions/runs/'+runId+'/approvals',[]);
@@ -31,9 +46,11 @@ function setup(fault,inspection=null){
  if(fault==='prod')routes.get('/branches/production').commit.sha='f'.repeat(40);
  let calls=0;
  const fetcher=async(url,o)=>{calls++;a.equal(o.method,'GET');a.equal(o.redirect,'manual');const prefix='https://api.github.com/repos/'+repo;
+  if(!inspection&&url==='https://fixture.actions.githubusercontent.com/absence')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from('PRODUCTION_NORMAL_EXECUTION_PHASE T01_REGISTRATION_ABSENCE_PROOF '+JSON.stringify(absence).replace(/^\{/,'***').replace(/\}$/,'***'))]};
   if(inspection&&url==='https://fixture.actions.githubusercontent.com/recovery')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from(inspection)]};
   if(url==='https://fixture.actions.githubusercontent.com/log')return {ok:true,redirected:false,headers:new Headers(),body:[Buffer.from('WITNESS_COMPLETE')]};
   const path=url.slice(prefix.length);
+  if(!inspection&&path==='/actions/jobs/'+direct.absenceJobId+'/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/absence'})};
   if(inspection&&path==='/actions/jobs/900011/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/recovery'})};
   if(path==='/actions/jobs/'+scope.stageJobId+'/logs')return {status:302,redirected:false,headers:new Headers({location:'https://fixture.actions.githubusercontent.com/log'})};
   if(!routes.has(path))throw Error('unapproved request '+path);
@@ -44,11 +61,16 @@ function setup(fault,inspection=null){
 (async()=>{
  a.equal(m.t01Mode(event),true);a.equal(m.t01Mode({inputs:{v14_match_operation:'none'}}),false);
  a.throws(()=>m.t01Mode({...event,inputs:{...event.inputs,ordinary_public_update:'true'}}),/T01_MODE/);
+ // Literal source #89 / successful #92 flat proof envelope, safe commitments only.
+ const readbackScope={sourceRunId:53078321422,sourceJobId:164362861286,sourceExecutionRevision:'6af9d59f613f745e6d09c7cbd5e5960b76d618de',priorVersionHash:'ec1a7ab848b7ba5355dc4af6fb9e07f863f6c1d43e84174a853ccc7fac89dc11',priorDeploymentHash:'0b33e52b18f38e7081bbd4e3ba1fc403c45d59926a9f8d5b7d8c7dfe6159990d',priorPackageDigest:'cd893702117b1ecfb30b2d9b93aa3ac1093c53e8e25a0fd82351292945fd07bc'};
+ const absence={sourceRunId:readbackScope.sourceRunId,sourceJobId:readbackScope.sourceJobId,sourceExecutionRevision:readbackScope.sourceExecutionRevision,activeVersion:32,versionHash:readbackScope.priorVersionHash,deploymentHash:readbackScope.priorDeploymentHash,packageDigest:readbackScope.priorPackageDigest,artifactCount:1,namespaceAbsent:true,schemaState:'not-installed',ledgerCertified:true,rowsWritten:0,retryAllowed:false},proofLog='PRODUCTION_NORMAL_EXECUTION_PHASE T01_REGISTRATION_ABSENCE_PROOF '+JSON.stringify(absence).replace(/^\{/,'***').replace(/\}$/,'***'),parse=require('../scripts/production-t01-recovery.cjs').parseAbsenceProof;
+ a.deepEqual(parse(proofLog,readbackScope),absence);a.throws(()=>parse(proofLog,{...readbackScope,sourceJobId:164379550042}));a.throws(()=>parse(proofLog+'\n'+proofLog,readbackScope));a.throws(()=>parse(proofLog.replace(readbackScope.priorPackageDigest,'***'),readbackScope));
+ const disabled=await real.t01Authorization({env,event,proveMain:async()=>true,fetcher:setup().fetcher,clock:()=>now});await a.rejects(disabled,/T01_PERMIT/);
  const z=setup(),auth=await m.t01Authorization({env,event,proveMain:async()=>true,fetcher:z.fetcher,clock:()=>now});
  a.equal(await auth(),true);a.equal(auth.assertLocal(),true);
  const initialCalls=z.calls;await auth();a.ok(z.calls-initialCalls<initialCalls,'reuse stage evidence');
  z.routes.get('/issues/comments/'+permitId).body+=' ';await a.rejects(auth,/T01_PERMIT_WINDOW/);a.throws(auth.assertLocal,/LOCAL_PROOF/);
- for(const failure of ['native','stage','owner','prod','drift']){const x=await m.t01Authorization({env,event,proveMain:async()=>true,fetcher:setup(failure).fetcher,clock:()=>now});await a.rejects(x);await a.rejects(x,/AUTH_TERMINAL/);}
+ for(const failure of ['native','stage','owner','prod','drift','legacy','absence-run','absence-other','absence-reuse','absence-job','absence-proof','absence-hash']){const x=await m.t01Authorization({env,event,proveMain:async()=>true,fetcher:setup(failure).fetcher,clock:()=>now});await a.rejects(x);await a.rejects(x,/AUTH_TERMINAL/);}
  await a.rejects(()=>m.t01Authorization({env:{...env,GITHUB_RUN_ATTEMPT:'2'},event,proveMain:async()=>true}));
  await a.rejects(()=>m.runAuthorizedT01Candidate({authorize:async()=>true}),/RUNNER_AUTH/);
  const recScope={...scope,sourceExecutionRevision:revision};
