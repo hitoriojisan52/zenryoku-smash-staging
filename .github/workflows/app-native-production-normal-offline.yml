@@ -29,6 +29,11 @@ on:
       - 'tests/check-app-native-production-developer.cjs'
       - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-normal-package.cjs'
+      - 'scripts/production-t01-*.cjs'
+      - 'scripts/q29-*-entry-capacity.cjs'
+      - 'd1-staging/app-native/production-entry-transfer-compute.mjs'
+      - 'tests/check-production-t01-*.cjs'
+      - 'tests/check-production-entry-transfer-compute.mjs'
       - 'scripts/app-native-production-menu-v4-sync-candidate.cjs'
       - 'scripts/app-native-production-menu-a48-sync-candidate.cjs'
       - 'tests/check-production-a48-sync-candidate.cjs'
@@ -133,6 +138,16 @@ jobs:
           ZS_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/zs-offline-runtime
         run: |
           node tests/check-app-native-production-normal-workerd.cjs
+          node --test tests/check-production-entry-transfer-compute.mjs tests/check-production-t01-do-transition.cjs
+          node tests/check-production-t01-gate.cjs
+          node tests/check-production-t01-capacity.cjs
+          node tests/check-production-t01-install.cjs
+          node tests/check-production-t01-connected.cjs
+          node tests/check-production-t01-recovery.cjs
+          node tests/check-production-t01-live-mock.cjs
+          node tests/check-q29-stage-entry-capacity.cjs
+          test -n "$ZS_RECEIPT_PDF_DIST"
+          node tests/check-production-t01-workerd.cjs
           node tests/check-production-v4-sync-candidate.cjs --bundle
           node tests/check-production-a48-sync-candidate.cjs --bundle
           node tests/check-tournament-entry-menu-sync.mjs

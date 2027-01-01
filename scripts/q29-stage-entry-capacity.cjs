@@ -22,9 +22,10 @@ const tables=v=>w.expectedEntrySchema(v).filter(x=>x[0]==='table').map(x=>x[1]).
 const FENCE_PREFIX='zs_t01_archive_fence_';
 function fenceDefinitions(v){if(!oldVersion(v))fail('FENCE_VERSION');return tables(v).flatMap(t=>['INSERT','UPDATE','DELETE'].map(op=>{if(!/^app_entry_[a-z_0-9]+$/.test(t))fail('FENCE_TABLE');const name=FENCE_PREFIX+t+'_'+op.toLowerCase();return ['trigger',name,t,"CREATE TRIGGER "+name+" BEFORE "+op+" ON "+t+" BEGIN SELECT RAISE(ABORT,'T01_ARCHIVE_FROZEN'); END"];}));}
 function fenceGuard(v=null){const rows=v===null?[]:fenceDefinitions(v);return guard("NOT EXISTS(SELECT type,name,tbl_name,trim(sql) FROM sqlite_master WHERE name GLOB 'zs_t01_archive_fence_*' EXCEPT SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),json_extract(value,'$[3]') FROM json_each(?)) AND (SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'zs_t01_archive_fence_*')=CAST(? AS INTEGER)",JSON.stringify(rows),rows.length);}
-const makeFence=v=>[guard(anchor),schemaGuard(v),fenceGuard(),...relationGuards(v),...fenceDefinitions(v).map(r=>q(r[3])),fenceGuard(v)];
+const makeFenceFor=(v,a)=>[guard(a),schemaGuard(v),fenceGuard(),...relationGuards(v),...fenceDefinitions(v).map(r=>q(r[3])),fenceGuard(v)];
 const dropFence=v=>fenceDefinitions(v).map(r=>q("DROP TRIGGER "+r[1]));
-const clearFence=v=>[guard(anchor),schemaGuard(v),fenceGuard(v),...dropFence(v),fenceGuard()];
+const clearFenceFor=(v,a)=>[guard(a),schemaGuard(v),fenceGuard(v),...dropFence(v),fenceGuard()];
+const makeFence=v=>makeFenceFor(v,anchor),clearFence=v=>clearFenceFor(v,anchor);
 const omitted={app_entry_guidance_originals:'file_base64',app_entry_originals:'file_base64',app_entry_submission_copies:'file_base64',app_entry_capacity_parts:'data'};
 function offline(v){const d=new DatabaseSync(':memory:');d.exec('PRAGMA foreign_keys=ON;CREATE TABLE members(member_id TEXT PRIMARY KEY,line_user_id TEXT,active INTEGER,is_admin INTEGER)');d.exec(fs.readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/tournament-entry-schema-candidate.sql'),'utf8'));d.exec(w.migrationSql());if(v==='capacity'||v==='capacity-upload')d.exec(fs.readFileSync(w.capacityMigrationFile,'utf8'));if(v==='capacity-upload')d.exec(fs.readFileSync(w.uploadMigrationFile,'utf8'));return d;}
 function statements(v){if(!oldVersion(v))fail('VERSION');const d=offline(v),out=[];try{for(const file of [...(v==='current'?[w.capacityMigrationFile]:[]),w.uploadMigrationFile]){let rest=fs.readFileSync(file,'utf8');while(rest.trim()){const p=d.prepare(rest),sql=p.sourceSQL;if(!sql||!rest.startsWith(sql)||!sql.trimEnd().endsWith(';')||!/^CREATE (TABLE|VIEW|INDEX|TRIGGER) app_entry_(capacity|upload)_/.test(sql.replace(/^(?:\s|--[^\n]*(?:\n|$))+/,'').trim()))fail('DDL');p.run();out.push(q(sql.trim()));rest=rest.slice(sql.length);}}if(out.length!==(v==='current'?50:22)||w.entrySchemaState(x=>d.prepare(x).all())!=='capacity-upload')fail('DDL_SCHEMA');return out;}finally{d.close();}}
@@ -54,8 +55,14 @@ for(const [kind,t] of [['guidance','app_entry_guidance_originals'],['original','
 if(frozen&&one((await read([fenceGuard(base)]))[0]).authorized!==1)fail('ARCHIVE_FENCE_STATE');return {guards,rawGuards,digest:h.digest('hex'),count:files,raw:bytes};}finally{d.close();}}
 function newTables(v){return tables('capacity-upload').filter(t=>!tables(v).includes(t));}
 const checkBatch=batch=>{if(batch.length>300||Buffer.byteLength(JSON.stringify({batch}))>4*1024*1024||batch.some(x=>Buffer.byteLength(x.sql)>100000||x.params.length>100||x.params.some(p=>Buffer.byteLength(p)>100000)))fail('BATCH_CAP');};
-async function prepare(read,v,{frozen=false}={}){if(v===undefined){const [inv]=await read([q(w.namespaceSql)]);v=w.entrySchemaState(()=>inv);}if(!oldVersion(v))fail('VERSION');const before=await snapshot(read,v,v,{frozen});const empty=guard(newTables(v).map(t=>'(SELECT COUNT(*) FROM '+t+')=0').join(' AND ')),lock=[fenceGuard(frozen?v:null)];
- const batch=[guard(anchor),schemaGuard(v),...lock,...relationGuards(v),...before.guards,...before.rawGuards,...statements(v),schemaGuard('capacity-upload'),...lock,...before.guards,...relationGuards('capacity-upload'),empty,...(frozen?[...dropFence(v),fenceGuard()]:[])];checkBatch(batch);return {before,plan:batch,digest:hash(JSON.stringify(batch)),newTables:newTables(v),version:v};}
+async function prepareForAnchor(read,v,{frozen=false}={},a=anchor){if(v===undefined){const [inv]=await read([q(w.namespaceSql)]);v=w.entrySchemaState(()=>inv);}if(!oldVersion(v))fail('VERSION');const before=await snapshot(read,v,v,{frozen});const empty=guard(newTables(v).map(t=>'(SELECT COUNT(*) FROM '+t+')=0').join(' AND ')),lock=[fenceGuard(frozen?v:null)];
+ const batch=[guard(a),schemaGuard(v),...lock,...relationGuards(v),...before.guards,...before.rawGuards,...statements(v),schemaGuard('capacity-upload'),...lock,...before.guards,...relationGuards('capacity-upload'),empty,...(frozen?[...dropFence(v),fenceGuard()]:[])];checkBatch(batch);return {before,plan:batch,digest:hash(JSON.stringify(batch)),newTables:newTables(v),version:v};}
+const prepare=(read,v,options)=>prepareForAnchor(read,v,options,anchor);
+// Separate fixed production anchor from the already reviewed ledger path;
+// no changes to the stage admission, execution, or permitted transports.
+const prodAnchor=require('./q29-stage-ledger-migration.cjs').productionAnchor;
+const prepareProduction=(read,v,options)=>prepareForAnchor(read,v,options,prodAnchor);
+const makeProductionFence=v=>makeFenceFor(v,prodAnchor),clearProductionFence=v=>clearFenceFor(v,prodAnchor);
 function authorize(env,event){
  const work=[INSTALL,INSPECT].find(x=>env.GITHUB_WORKFLOW_REF===REPO+'/'+x+'@refs/heads/main'),mode=work===INSTALL?'install':'inspect';
  const prefix='Q29-T01-STAGE-'+(mode==='install'?'INSTALL':'RECOVERY-INSPECT')+'-V2';
@@ -139,5 +146,5 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,quota=require('
  try{const post=await snapshot(read,'capacity-upload',p.version,{digestOnly:true});if(post.digest!==p.before.digest||post.raw!==p.before.raw||post.count!==p.before.count||await surface()!==sig)fail('POSTCHECK');assertMain(i.expected_sha);const summary={classification:'CAPACITY_UPLOAD_INSTALLED_RETAIN_COMPATIBLE_VERSION',files:post.count,raw:post.raw,rowsRead:usedRead,rowsWritten:usedWrite,retryAllowed:false};report('T01_STAGE_INSTALL_COMPLETE '+JSON.stringify(summary));return summary;}catch{fail('RESULT_UNKNOWN_NO_RETRY');}
 }
 if(require.main===module)Promise.resolve().then(()=>run({env:process.env,event:JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'))})).catch(e=>{console.error(/^T01_STAGE_[A-Z_]+$/.test(e?.message||'')?e.message:'T01_STAGE_STOP_NO_RETRY');process.exitCode=1;});
-module.exports={q,guard,anchor,schemaGuard,statements,fenceDefinitions,fenceGuard,makeFence,clearFence,snapshot,prepare,authorize,verifyPermit,permitText,run,INSTALL,INSPECT,MAX_READ,MAX_WRITE};
+module.exports={prepareProduction,makeProductionFence,clearProductionFence,checkBatch,q,guard,anchor,schemaGuard,statements,fenceDefinitions,fenceGuard,makeFence,clearFence,snapshot,prepare,authorize,verifyPermit,permitText,run,INSTALL,INSPECT,MAX_READ,MAX_WRITE};
 

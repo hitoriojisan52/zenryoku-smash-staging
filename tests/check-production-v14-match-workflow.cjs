@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const {v14MatchOperation}=require('../scripts/app-native-production-normal-execution.cjs');
+const {v14MatchOperation,t01Mode}=require('../scripts/app-native-production-normal-execution.cjs');
 
 const dir=path.join(__dirname,'../.github/workflows');
 const file='app-native-production-normal-closed.yml';
@@ -11,7 +11,7 @@ const workflow=fs.readFileSync(path.join(dir,file),'utf8');
 const triggers=workflow.split(/^permissions:/m)[0];
 assert.deepEqual([...triggers.matchAll(/^  ([a-z_]+):(?:\s|$)/gm)].map(m=>m[1]),['push','workflow_dispatch']);
 assert.match(triggers,/^  push:\n    branches: \[production\]$/m);
-assert.match(triggers,/v14_match_operation:\n(?:        [^\n]+\n){3}        default: 'none'\n        options: \['none', 'update', 'rollback', 'v16_update', 'v16_rollback', 'v16_recover', 'v16_ordinary', 'v16_ordinary_resume', 'v16_ordinary_rollback'\]/);
+assert.match(triggers,/v14_match_operation:\n(?:        [^\n]+\n){3}        default: 'none'\n        options: \['none', 'update', 'rollback', 'v16_update', 'v16_rollback', 'v16_recover', 'v16_ordinary', 'v16_ordinary_resume', 'v16_ordinary_rollback', 't01_upgrade', 't01_inspect'\]/);
 assert.match(workflow,/^concurrency:\n  group: app-native-business-production\n  cancel-in-progress: false$/m);
 
 const jobs=Object.fromEntries([...workflow.matchAll(/^  ([a-z_]+):\n([\s\S]*?)(?=^  [a-z_]+:\n|(?![\s\S]))/gm)]
@@ -31,19 +31,23 @@ const main={event_name:'workflow_dispatch',repository:'hitoriojisan52/zenryoku-s
 const defaults={...Object.fromEntries(flags.map(k=>[k,false])),expected_sha:sha,permit_record:'1',entry_menu_recovery:'none',entry_line_catalog:'none',v14_match_operation:'none'};
 const select=(github,patch={})=>Object.entries(jobs).filter(([,guard])=>guard.runInNewContext({github,inputs:{...defaults,...patch}},{timeout:500})).map(([name])=>name);
 const dispatch=(github,patch)=>({ref:github.ref,inputs:Object.fromEntries(Object.entries({...defaults,...patch}).map(([k,v])=>[k,String(v)]))});
-for(const v14_match_operation of ['update','rollback','v16_update','v16_rollback','v16_recover','v16_ordinary','v16_ordinary_resume','v16_ordinary_rollback']){
+for(const v14_match_operation of ['update','rollback','v16_update','v16_rollback','v16_recover','v16_ordinary','v16_ordinary_resume','v16_ordinary_rollback','t01_upgrade','t01_inspect']){
  const patch={v14_match_operation};
+ const t01=v14_match_operation.startsWith('t01_');
+ const parse=event=>t01?t01Mode(event):v14MatchOperation(event);
  assert.deepEqual(select(main,patch),['deploy_closed']);
- assert.equal(v14MatchOperation(dispatch(main,patch)),v14_match_operation);
+ assert.equal(parse(dispatch(main,patch)),t01?true:v14_match_operation);
+ if(t01)assert.throws(()=>v14MatchOperation(dispatch(main,patch)),/ENTRY_V14_MODE/);
+ else assert.equal(t01Mode(dispatch(main,patch)),false);
  for(const flag of flags){
   const mixed={...patch,[flag]:true};
   assert.deepEqual(select(main,mixed),[],flag);
-  assert.throws(()=>v14MatchOperation(dispatch(main,mixed)),/ENTRY_V14_MODE/);
+  assert.throws(()=>parse(dispatch(main,mixed)),t01?/T01_MODE/:/ENTRY_V14_MODE/);
  }
  for(const conflicted of [{entry_menu_recovery:'inspect'},{entry_menu_recovery:'restore'},{entry_line_catalog:'14'},{entry_line_catalog:'15'}]){
   const mixed={...patch,...conflicted};
   assert.deepEqual(select(main,mixed),[]);
-  assert.throws(()=>v14MatchOperation(dispatch(main,mixed)),/ENTRY_V14_MODE/);
+  assert.throws(()=>parse(dispatch(main,mixed)),t01?/T01_MODE/:/ENTRY_V14_MODE/);
  }
  for(const override of [{event_name:'push'},{event_name:'pull_request'},{event_name:'pull_request_target'},{event_name:'workflow_run'},
   {event_name:'workflow_call'},{event_name:'issue_comment'},{event_name:'repository_dispatch'},{event_name:'schedule'},
