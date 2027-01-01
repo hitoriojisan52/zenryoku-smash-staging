@@ -69,4 +69,46 @@ function productionPlan(counts){
  return Object.freeze({plan,digest:crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex'),beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,remoteAuthorized:false,retryAllowed:false});
 }
 const productionRawQuery=()=>require('./app-native-production-last-access-schema.cjs').ordinarySchemaPlan().query;
-module.exports={definitions,inventorySql,productionRawQuery,inspectOverlay,productionCatalogPlan,classifyProductionCatalog,verifyProductionCatalog,countSql,productionPlan,scopeLimits};
+// Stage has the same certified catalog identities as production except for
+// its dedicated marker. Rebuild and pin the exact definitions; never learn an
+// expected catalog from the live database.
+let stageMemo;
+function stageCatalogPlan(){
+ if(stageMemo)return stageMemo;
+ const before=productionCatalogPlan().before.map(x=>({...x})),marker='zs_app_business_stage_guard';
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../d1-staging/app-native/business-stage-marker.sql'),'utf8').match(/^CREATE TABLE .+;$/m)?.[0]?.slice(0,-1);
+ if(typeof source!=='string'||source!=="CREATE TABLE zs_app_business_stage_guard (marker TEXT PRIMARY KEY CHECK(marker='ZS_APP_NATIVE_BUSINESS_STAGE_20261124'), auth_only INTEGER NOT NULL CHECK(auth_only=1))"||before.filter(x=>x.name==='zs_app_business_production_guard').length!==1||before.some(x=>x.name===marker))fail('STAGE_BASELINE');
+ const old=before.find(x=>x.name==='zs_app_business_production_guard');
+ Object.assign(old,{name:marker,tbl_name:marker,sql:source});
+ before.sort((a,b)=>a.type<b.type?-1:a.type>b.type?1:a.name<b.name?-1:a.name>b.name?1:0);
+ const d=new DatabaseSync(':memory:');
+ try{
+  for(const t of ['table','index','view','trigger'])for(const x of before.filter(x=>x.type===t))d.exec(x.sql);
+  const beforeDigest=catalog.verifyInventory(before,d.prepare(catalog.query).all());
+  for(const def of definitions)d.exec(def.sql);
+  const after=d.prepare(catalog.query).all(),afterDigest=catalog.digest(after);
+  if(before.length!==319||after.length!==321||beforeDigest!=='954ad00b47c6171a6ceb59d283f58a641696c5cb2d29d5b93d915c3053203a0c'||afterDigest!=='0fca1e43b63b98ef07df9252c10789881b5d4a41fc0151ae903e5bb0d5b09678'||inspectOverlay(after.filter(x=>definitions.some(y=>y.name===x.name)))!=='installed')fail('STAGE_CATALOG');
+  catalog.verifyInventory(before,after.filter(x=>!definitions.some(y=>y.name===x.name)));
+  const freeze=xs=>Object.freeze(xs.map(x=>Object.freeze({...x})));
+  return stageMemo=Object.freeze({before:freeze(before),after:freeze(after),beforeDigest,afterDigest,query:catalog.query});
+ }finally{d.close();}
+}
+function verifyStageCatalog(body,expectedMode){
+ if(!['absent','installed'].includes(expectedMode))fail('STAGE_MODE');
+ const p=stageCatalogPlan();
+ return require('./app-native-production-last-access-schema.cjs').verifyExactCatalog(body,expectedMode==='absent'?p.before:p.after);
+}
+const stageIndexAnchor=require('./q29-stage-entry-capacity.cjs').anchor+' AND '+cleanLedger;
+function stageCounts(counts){
+ if(!counts||Object.keys(counts).length!==4||Object.keys(scopeLimits).some(k=>!Object.hasOwn(counts,k)||!Number.isSafeInteger(counts[k])||counts[k]<0||counts[k]>scopeLimits[k])||counts.liveRows>counts.liffRows||counts.managedRows>counts.adminRows)fail('COUNT_LIMIT');
+ const n=counts.liffRows+counts.adminRows;
+ // Conservative headroom reservation, not a measured D1 billing guarantee.
+ return Object.freeze({reads:8*n+20000,writes:2*n+1024});
+}
+function stagePlan(counts){
+ const reserve=stageCounts(counts),p=stageCatalogPlan(),countFence=guard("EXISTS(SELECT 1 FROM ("+countSql+") s WHERE "+Object.keys(scopeLimits).map(k=>"s."+k+"=CAST(? AS INTEGER)").join(" AND ")+")",...Object.keys(scopeLimits).map(k=>counts[k]));
+ const plan=[guard(stageIndexAnchor),...catalog.guardCatalog(p.before,guard),countFence,...definitions.map(d=>q(d.sql)),...catalog.guardCatalog(p.after,guard),countFence,guard(stageIndexAnchor)];
+ checkBatch(plan);
+ return Object.freeze({plan,digest:crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex'),beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,reserve,remoteAuthorized:false,retryAllowed:false});
+}
+module.exports={definitions,inventorySql,productionRawQuery,inspectOverlay,productionCatalogPlan,classifyProductionCatalog,verifyProductionCatalog,countSql,productionPlan,scopeLimits,stageCatalogPlan,verifyStageCatalog,stageIndexAnchor,stageCounts,stagePlan};

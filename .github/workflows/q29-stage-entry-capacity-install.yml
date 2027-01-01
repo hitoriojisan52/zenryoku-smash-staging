@@ -1,11 +1,13 @@
 name: Q29 T01 verification-only archive installation
-run-name: "${{ (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-INSTALL-V2 main={0} stageRun=', github.sha))) && format('T01 stage install {0}', github.event.comment.id) || 'T01 ignored / offline CI' }}"
+run-name: "${{ (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-INSTALL-V2 main={0} stageRun=', github.sha))) && format('T01 stage install {0}', github.event.comment.id) || ((github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 745 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && (startsWith(github.event.comment.body, format('Q29-A03-STAGE-READ-INDEX-INSTALL-V1 main={0} stageRun=', github.sha)) || startsWith(github.event.comment.body, format('Q29-A03-STAGE-READ-INDEX-INSPECT-V1 main={0} stageRun=', github.sha)))) && (startsWith(github.event.comment.body, 'Q29-A03-STAGE-READ-INDEX-INSTALL-V1 ') && format('Q29 A03 stage read-index-install {0}', github.event.comment.id) || format('Q29 A03 stage read-index-inspect {0}', github.event.comment.id))) || 'T01 ignored / offline CI' }}"
 on:
   pull_request:
     branches: [main]
     paths:
       - '.github/workflows/q29-stage-entry-capacity-*.yml'
       - 'scripts/q29-stage-entry-capacity.cjs'
+      - 'scripts/q29-read-index-catalog.cjs'
+      - 'tests/check-q29-read-index-catalog.cjs'
       - 'scripts/t01-isolated-*.cjs'
       - 'scripts/t01-isolated-worker.mjs'
       - 'tests/check-t01-isolated-runtime.cjs'
@@ -22,7 +24,7 @@ permissions:
   issues: read
 jobs:
   offline:
-    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-INSTALL-V2 main={0} stageRun=', github.sha)))
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-INSTALL-V2 main={0} stageRun=', github.sha))) || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 745 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && (startsWith(github.event.comment.body, format('Q29-A03-STAGE-READ-INDEX-INSTALL-V1 main={0} stageRun=', github.sha)) || startsWith(github.event.comment.body, format('Q29-A03-STAGE-READ-INDEX-INSPECT-V1 main={0} stageRun=', github.sha))))
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -34,18 +36,25 @@ jobs:
         with:
           node-version: '22'
       - name: Fictional archive, fixed authorization, atomic migration and compatible recovery
+        if: github.event_name == 'pull_request' || github.event.issue.number == 731
         run: node tests/check-q29-stage-entry-capacity.cjs
       - name: Isolated real BFF and private binding simulation (fictional only)
+        if: github.event_name == 'pull_request' || github.event.issue.number == 731
         run: node tests/check-t01-isolated-runtime.cjs
+      - name: Fixed read-index stage and production fictional schema, scope and recovery
+        if: github.event_name == 'pull_request' || github.event.issue.number == 745
+        run: node tests/check-q29-read-index-catalog.cjs
       - uses: actions/setup-node@v4
+        if: github.event_name == 'pull_request' || github.event.issue.number == 731
         with:
           node-version: '24.24.0'
       - name: Native strict Base64 (fictional only; explicit native branch)
+        if: github.event_name == 'pull_request' || github.event.issue.number == 731
         run: node --js-base-64 tests/check-t01-native-codec.cjs
   apply:
     needs: offline
     # Restricted issue-comment operation; no PR/push application.
-    if: github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-INSTALL-V2 main={0} stageRun=', github.sha))
+    if: github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 731 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && startsWith(github.event.comment.body, format('Q29-T01-STAGE-INSTALL-V2 main={0} stageRun=', github.sha)) || (github.event_name == 'issue_comment' && github.repository == 'hitoriojisan52/zenryoku-smash-staging' && github.event.repository.id == 1459765623 && github.actor_id == '357278270' && github.event.sender.id == 357278270 && github.event.issue.number == 745 && github.event.issue.state == 'open' && !github.event.issue.pull_request && github.event.comment.user.id == 357278270 && github.event.comment.author_association == 'OWNER' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.workflow_sha == github.sha && (startsWith(github.event.comment.body, format('Q29-A03-STAGE-READ-INDEX-INSTALL-V1 main={0} stageRun=', github.sha)) || startsWith(github.event.comment.body, format('Q29-A03-STAGE-READ-INDEX-INSPECT-V1 main={0} stageRun=', github.sha))))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: app-native-business-stage
@@ -61,8 +70,9 @@ jobs:
         with:
           node-version: '22'
       - name: Fixed offline proof
+        if: github.event.issue.number == 731
         run: node tests/check-q29-stage-entry-capacity.cjs
-      - name: Install exact archive overlay once on the exact verified stage target
+      - name: "${{ github.event.issue.number == 745 && 'Execute only the fixed two-index stage operation' || 'Install exact archive overlay once on the exact verified stage target' }}"
         run: node scripts/q29-stage-entry-capacity.cjs
         env:
           GH_TOKEN: ${{ github.token }}
