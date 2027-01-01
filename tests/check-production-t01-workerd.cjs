@@ -18,9 +18,9 @@ const activationAt='2026-12-17T15:00:00.000Z',builtAt='2027-01-01T00:00:00.000Z'
    fs.cpSync(path.join(root,'d1-staging'),path.join(out,'d1-staging'),{recursive:true});
    const gen={'production-normal.generated.mjs':g.worker,'production-auth.generated.mjs':g.auth,'production-rich-menu-tabs.generated.mjs':g.tabs,'production-rich-menu.generated.mjs':g.menus,'production-line-messaging.generated.mjs':g.messaging,'line-messaging.mjs':g.messagingAlias,'runtime-identity.mjs':g.runtimeIdentity,'tournament-entry-menu-sync.mjs':g.a48EpochSource,'line-friendship.mjs':g.friendship,'tournament-entry-navigation.mjs':g.navigation,'tournament-entry-native.mjs':g.entryNative,'miniapp-public-surface.generated.mjs':read('scripts/app-native-miniapp-public-surface.mjs')};
    for(const [f,s] of Object.entries(gen))fs.writeFileSync(path.join(out,'d1-staging/app-native',f),s);
-   const source=require('../scripts/production-t01-render-transfer.cjs').wrapProductionTransfer(pkg.renderWorkerEntry({initialRelease:true,miniappConnection:true,ledgerBridge:true,menuAssets:{},childOverrides:{},assets:{},initialOverrides:{},tags:{},t:g.target,builtAt,pdf:{manifest:{}}}),'active');
+   const source=require('../scripts/production-t01-render-transfer.cjs').wrapProductionTransfer(pkg.renderWorkerEntry({initialRelease:true,miniappConnection:true,ledgerBridge:true,menuAssets:{},childOverrides:{},assets:{"d1-sky-premium.css":"body{}","fixture.js":"void 0","sky-premium-icons.webp":"AA==","smash-nr-v2-N-01.webp":"AA=="},initialOverrides:{},tags:{"smash-nr-v2-N-01.webp":'"'+"a".repeat(64)+'"'},t:g.target,builtAt,pdf:{manifest:{}}}),'active');
    const b=await esbuild.build({stdin:{contents:source,resolveDir:out},format:'esm',platform:'browser',bundle:true,write:false,external:['cloudflare:workers']});script=b.outputFiles[0].text;
-   console.log('Exact generated backend with fictional empty static assets (production package assets NOT measured)');
+   console.log('Exact generated backend with fictional static assets (production package assets NOT measured)');
   }
   const id='U'+'1'.repeat(32),bots={messagingBotId:id,linkedBotId:id};
   const binds={...Object.fromEntries(pkg.publicBindingPlan(input,{lastAccessSchemaVerified:true}).bindings.filter(b=>b.type==='plain_text').map(b=>[b.name,b.text])),...pkg.initialReleaseConnectionPlan(input,bots).desiredPlain,...pkg.offlineEntryReleaseConnectionPlan(input,bots).entryFlags,...require('../scripts/app-native-production-1121.cjs').proposedBindings(activationAt),ZS_APP_PRODUCTION_RELEASE_ENABLED:'true',APP_NATIVE_MESSAGING_SECRET:'1'.repeat(32),APP_NATIVE_LINE_CHANNEL_SECRET:'2'.repeat(32),APP_NATIVE_AUTH_KEY_HEX:'3'.repeat(64),APP_NATIVE_AUDIT_HMAC_KEY:'4'.repeat(64),ZS_APP_PRODUCTION_MINIAPP_LINK_ENABLED:'true'};
@@ -31,6 +31,19 @@ const activationAt='2026-12-17T15:00:00.000Z',builtAt='2027-01-01T00:00:00.000Z'
   const health=await mf.dispatchFetch(spec.origin+'/d1-app/v1/health');a.equal(health.status,200);a.equal(health.headers.get('x-zs-entry-transfer-do'),'active');a.equal(health.headers.get('x-zs-q29-ledger-mode'),'certified');a.equal(health.headers.get('x-zs-q29-source-revision'),input.revision);a.equal((await health.json()).developerMasterEnabled,true);
   const bad=await mf.dispatchFetch(spec.origin+'/d1-app/v1/tournament-entry/upload-begin',{method:'POST',headers:{origin:'https://bad.invalid','x-zs-request':'1'},body:'{}'});a.equal(bad.status,403);
   const denied=await mf.dispatchFetch(spec.origin+'/d1-app/v1/tournament-entry/document-read',{method:'POST',headers:{origin:spec.origin,'x-zs-request':'1'},body:'{}'});a.equal(denied.status,401);
+  // Q29 A03: the generated router retains identical static responses even
+  // when the financial overlay is invalid; private/dynamic access remains closed.
+  const staticPaths=['/d1-app/d1-sky-premium.css','/d1-app/sky-premium-icons.webp','/d1-app/liff/smash-nr-v2-N-01.webp',...(process.env.ZS_RECEIPT_PDF_DIST?[]:['/d1-app/liff/fixture.js?v=abc'])];
+  const responses=new Map();
+  for(const p of staticPaths){const r=await mf.dispatchFetch(spec.origin+p);a.equal(r.status,200,p);responses.set(p,{body:Buffer.from(await r.arrayBuffer()),headers:[...r.headers].filter(([k])=>k!=='date')});}
+  const nr=staticPaths.find(p=>p.includes('smash-nr')),tag=responses.get(nr).headers.find(([k])=>k==='etag')?.[1];a.ok(tag);a.equal((await mf.dispatchFetch(spec.origin+nr,{headers:{'if-none-match':tag}})).status,304);
+  const trigger=defs.find(([name])=>name.startsWith('tr_'))[0];await db.prepare('DROP TRIGGER '+trigger).run();
+  a.equal((await mf.dispatchFetch(spec.origin+'/d1-app/v1/health')).status,503);
+  for(const p of staticPaths){const r=await mf.dispatchFetch(spec.origin+p);a.equal(r.status,200,p);a.deepEqual(Buffer.from(await r.arrayBuffer()),responses.get(p).body);a.deepEqual([...r.headers].filter(([k])=>k!=='date'),responses.get(p).headers);}
+  a.equal((await mf.dispatchFetch(spec.origin+'/d1-app/liff/unknown.js')).status,503);
+  await db.prepare("UPDATE app_setup_state SET generation=1").run();a.equal((await mf.dispatchFetch(spec.origin+staticPaths[0])).status,503);
+  await db.prepare("UPDATE app_setup_state SET generation=2").run();await db.prepare("DELETE FROM zs_app_business_production_guard").run();a.equal((await mf.dispatchFetch(spec.origin+staticPaths[0])).status,503);
+  console.log('Q29 A03 generated production static CSS/JS/WebP, ETag, dirty overlay, identity/ready fail closed PASS');
   console.log('Actual generated production A48/auth/ledger backend local SQLite DO and certified health, bad origin/auth refusal PASS');
  }finally{if(mf)await mf.dispose();fs.rmSync(out,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});
