@@ -29,7 +29,7 @@ async function observe(read,{prior=null,archive=false}={}){
  if(prior!==null&&(typeof prior.digest!=='string'||!/^[a-f0-9]{64}$/.test(prior.digest)||!Number.isSafeInteger(prior.count)||prior.count<0||!Number.isSafeInteger(prior.raw)||prior.raw<0))fail('PRIOR');
  const p=planCatalog(),actual=(await read([q(p.query)]))[0];
  let state;try{catalog.verifyInventory(p.after,actual);state='installed';}catch{try{catalog.verifyInventory(p.before,actual);state='not-installed';}catch{catalog.verifyInventory(fenced(p.before),actual);state='fenced-not-installed';}}
- const readback=archive||prior?await shared.snapshot(read,state==='installed'?'capacity-upload':version,version,{frozen:state==='fenced-not-installed',digestOnly:true}):null;
+ const readback=archive||prior?await shared.snapshot(read,state==='installed'?'capacity-upload':version,version,{frozen:state==='fenced-not-installed',digestOnly:true,batchedReads:true}):null;
  const status=(await read([ledger()]))[0]?.[0]?.authorized===1;
  if(!status||prior&&(readback.digest!==prior.digest||readback.raw!==prior.raw||readback.count!==prior.count))fail('ARCHIVE_OR_LEDGER');
  return Object.freeze({state,...(readback?{digest:readback.digest,count:readback.count,raw:readback.raw}:{}),archivePreservationVerified:prior!==null,ledgerCertified:true,automaticRollbackAllowed:false,retryAllowed:false,remoteAuthorized:false});

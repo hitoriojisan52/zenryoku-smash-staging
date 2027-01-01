@@ -130,12 +130,15 @@ function provider(fault){
 }
 (async()=>{
  try{
+  for(const code of ['PRODUCTION_NORMAL_EXECUTION_NO_GO_T01_ARCHIVE_BUDGET','T01_PRODUCTION_INSTALL_ARCHIVE_BUDGET','T01_STAGE_PAGE'])assert.equal(m.normalExecutionErrorCode(new Error(code)),code);
+  for(const code of ['provider token private details','PRODUCTION_NORMAL_EXECUTION_NO_GO_T01_HIDDEN 123'])assert.equal(m.normalExecutionErrorCode(new Error(code)),'PRODUCTION_NORMAL_EXECUTION_NO_GO_UNKNOWN');
   for(const fault of ['budget','upload33','deploy33','drift','upload34','deploy34','fence','cleanup','install','none']){
    drift=fault==='drift';builds=0;tick=now;const g=github(),p=provider(fault),reports=[];
    const opts={env,event,proveMain:async()=>true,fetcher:g,clock:()=>tick,report:(n,d)=>reports.push({n,d})};
    const auth=await m.t01Authorization(opts),run=()=>m.runAuthorizedT01Candidate({...opts,authorize:auth,fetcher:p.fetcher,githubFetcher:g});
    if(fault==='none'){const x=await run();assert.equal(x.state,'t01-production-installed-verified');assert.deepEqual(p.requested,['UPLOAD33','DEPLOY33','UPLOAD34','DEPLOY34','D1_INSTALL']);}
    else {await assert.rejects(run);const expected={budget:[],upload33:['UPLOAD33'],deploy33:['UPLOAD33','DEPLOY33'],drift:['UPLOAD33','DEPLOY33'],upload34:['UPLOAD33','DEPLOY33','UPLOAD34'],deploy34:['UPLOAD33','DEPLOY33','UPLOAD34','DEPLOY34'],fence:['UPLOAD33','DEPLOY33','UPLOAD34','DEPLOY34','D1_FENCE'],cleanup:['UPLOAD33','DEPLOY33','UPLOAD34','DEPLOY34','D1_FENCE','D1_CLEANUP'],install:['UPLOAD33','DEPLOY33','UPLOAD34','DEPLOY34','D1_INSTALL']}[fault];assert.deepEqual(p.requested,expected,fault);}
+   const decision=reports.find(x=>x.n==='T01_ARCHIVE_BUDGET_DECISION');assert.ok(decision, fault);assert.equal(decision.d.decision,fault==='budget'?'STOP':'PASS');assert.deepEqual(Object.keys(decision.d).sort(),['decision','estimatedArchiveCalls','files','pages','preferFence','remaining','reserved','rows','used'].sort());assert.equal(decision.d.reserved,200);if(fault==='budget')assert.equal(reports.some(x=>x.n==='T01_ARCHIVE_BUDGET_VERIFIED'),false);
    const before=p.requested.slice();await assert.rejects(run);assert.deepEqual(p.requested,before);assert.ok(p.rateCalls.length<=1100);const budget=reports.find(x=>x.n==='T01_ARCHIVE_BUDGET_VERIFIED');if(budget&&['none','fence','cleanup','install'].includes(fault))assert.ok(p.rateCalls.length<=budget.d.estimatedArchiveCalls+200);
    if(['upload33','deploy33','drift','upload34','deploy34','fence','cleanup','install'].includes(fault)){
     const log=reports.map(x=>'PRODUCTION_NORMAL_EXECUTION_PHASE '+x.n+' '+JSON.stringify(x.d)).join('\n'),g2=github(log),inspectEvent={...event,inputs:{...event.inputs,v14_match_operation:'t01_inspect'}},permit=await m.t01Authorization({...opts,event:inspectEvent,fetcher:g2});
