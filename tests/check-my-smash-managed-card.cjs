@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto');
 module.exports=async function(){
- const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
+ const {readManagedCard,saveManagedCard,readManagedCardImage,lookupManagedCardOperation,profileMetadataSql}=await import('../d1-staging/app-native/my-smash-managed-card.mjs');
  const {mySmashPoolQuery,mySmashPoolReady}=await import('../d1-staging/app-native/my-smash-store.mjs');const {smashManagedWitnessSql,smashSampleWitnessSql}=require('../scripts/app-native-business-stage.cjs');
  const {readMySmashAdmin,readMySmashAdminInventory,changeMySmashAdmin}=await import('../d1-staging/app-native/my-smash-admin.mjs');const {readMySmashWallet}=await import('../d1-staging/app-native/my-smash-wallet.mjs');const {readMySmashImage}=await import('../d1-staging/app-native/my-smash-image-read.mjs');
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
@@ -157,6 +157,32 @@ module.exports=async function(){
  assert.equal(sql.prepare("SELECT state FROM app_smash_draw_control WHERE singleton_key='smash'").get().state,'paused');
  assert.deepEqual(sql.prepare('SELECT * FROM app_smash_inventory ORDER BY member_id,card_id').all(),inventoryBeforeToggle);assert.deepEqual(sql.prepare('SELECT * FROM app_smash_ticket_journal ORDER BY rowid').all(),ticketsBeforeToggle);
  assert.equal(sql.prepare(smashManagedWitnessSql()).get().bad,0);
+ // #745: compare existing receipt semantics on isolated fictional histories.
+ sql.exec("SAVEPOINT q29_profile_meta");
+ try{
+  const addOwner=(id,response,kind='profile')=>sql.prepare("INSERT INTO app_smash_operations VALUES(?,?,?,?,?,?)").run(id,randomUUID(),kind,'b'.repeat(64),'2026-11-27T10:00:00.000Z',JSON.stringify(response));
+  const addEdit=(id,profileVersion,effect,cancelled=false)=>sql.prepare("INSERT INTO app_smash_admin_operations VALUES(?,?,?,?,?,?,?,?)").run(randomUUID(),'M-A','b'.repeat(64),'managedSr','2026-11-27T10:00:00.000Z','{}',JSON.stringify({detail:{memberId:id,profileVersion,effect}}),JSON.stringify({cancelled}));
+  const ids=['META-0','META-1','META-2','META-3','META-4','META-5'];
+  addEdit(ids[1],1,'warm');
+  addOwner(ids[2],{version:3,effect:'warm',creatorVisible:true});
+  const latest={version:3,effect:'cool',creatorVisible:false};
+  addOwner(ids[2],latest);addOwner(ids[2],{version:'99',effect:'gold'});addOwner(ids[2],{version:99,effect:'gold',cancelled:1});addOwner(ids[2],{version:100,effect:'none'},'draw');
+  addEdit(ids[2],3,'gold');addEdit(ids[2],50,'gold',true);
+  const owner={version:2,effect:'cool',creatorVisible:true};
+  addOwner(ids[3],owner);addEdit(ids[3],3,'warm');addEdit(ids[3],3,'mono');
+  addOwner(ids[4],owner);addEdit(ids[4],3,'warm');addEdit(ids[4],4,null);
+  addOwner(ids[5],owner);addEdit(ids[5],'3','gold');addEdit(ids[5],4,'warm');
+  const own="(SELECT o.response_json FROM app_smash_operations o WHERE o.member_id=m.member_id AND o.kind='profile' AND json_type(o.response_json,'$.version')='integer' AND COALESCE(json_extract(o.response_json,'$.cancelled'),0)=0 ORDER BY json_extract(o.response_json,'$.version') DESC,o.rowid DESC LIMIT 1)";
+  const edited="(SELECT json_extract(a.after_json,'$.detail.effect') FROM app_smash_admin_operations a WHERE a.kind='managedSr' AND COALESCE(json_extract(a.response_json,'$.cancelled'),0)=0 AND json_extract(a.after_json,'$.detail.memberId')=m.member_id AND json_extract(a.after_json,'$.detail.profileVersion')>COALESCE(json_extract("+own+",'$.version'),0) ORDER BY json_extract(a.after_json,'$.detail.profileVersion') DESC LIMIT 1)";
+  const legacy="(CASE WHEN "+edited+" IS NULL THEN "+own+" ELSE json_set(COALESCE("+own+",'{}'),'$.effect',"+edited+") END)";
+  const query=expr=>"WITH owners(member_id) AS (VALUES "+ids.map(()=>"(?)").join(",")+") SELECT "+expr+" AS meta FROM owners m ORDER BY m.member_id";
+  const next=sql.prepare(query(profileMetadataSql('m.member_id'))).all(...ids);
+  assert.deepEqual(next,sql.prepare(query(legacy)).all(...ids));
+  assert.equal(next[0].meta,null);assert.deepEqual(JSON.parse(next[1].meta),{effect:'warm'});
+  assert.deepEqual(JSON.parse(next[2].meta),latest);
+  const tie=JSON.parse(next[3].meta);assert.ok(['warm','mono'].includes(tie.effect));assert.equal(tie.creatorVisible,true);
+  assert.equal(next[4].meta,JSON.stringify(owner));assert.equal(JSON.parse(next[5].meta).effect,'gold');
+ }finally{sql.exec("ROLLBACK TO q29_profile_meta; RELEASE q29_profile_meta");}
  console.log('Managed card candidate: admin UR, developer fixed, sample/upload/keep, immutable replay, stale version, rollback and retained inventory PASS (SQLite only)');
  }finally{sql.close();}
 };

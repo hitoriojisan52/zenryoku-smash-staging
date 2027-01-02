@@ -177,7 +177,9 @@ export function groupMessages(ps,env){
  return messages;
 }
 export function followMessages(ps,env,name){if(!clean(name,100))fail('unavailable');const text='🏸 出欠登録のお願い\n\n'+name+'さん\n\n開催3日前です。以下の練習日程は未回答です。\n\n'+list(ps)+'\n\n参加・未定・欠席のいずれかを登録してください。';if(text.length>4800)fail('unavailable');return [{type:'text',text},button(env)];}
-const eligibleMembers="SELECT m.member_id,m.display_name,m.line_user_id FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed') ORDER BY m.member_id LIMIT 501";
+const eligibleMemberRows="SELECT m.member_id,m.display_name,m.line_user_id FROM members m WHERE m.active=1 AND COALESCE((SELECT follow_enabled FROM app_notification_preferences f WHERE f.member_id=m.member_id),1)=1 AND NOT EXISTS(SELECT 1 FROM withdrawal_history w WHERE w.member_id=m.member_id) AND NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed') ORDER BY m.member_id LIMIT 501";
+// Share the archive scan once for the whole roster. Keep the exact single-member probe below.
+const eligibleMembers=eligibleMemberRows.replace("NOT EXISTS(SELECT 1 FROM participant_action_archive x WHERE x.participant_id=m.member_id AND x.status<>'completed')","(m.member_id IS NULL OR m.member_id NOT IN (SELECT x.participant_id FROM participant_action_archive x WHERE x.status<>'completed' AND x.participant_id IS NOT NULL))");
 // Same selection SQL as the real scheduler. Aggregate counts only; no names or IDs.
 export function notificationFollowReadinessSql(day){
  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day+'T00:00:00Z'))||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day)fail('invalid_input');
@@ -189,7 +191,7 @@ export function validNotificationFollowReadiness(items){
 async function targetGroups(db,day,validationMember=undefined){
  const ps=rows(await (validationMember===undefined?q(db,practiceSql+' AND p.practice_date=? ORDER BY p.start_time,p.practice_id LIMIT 121',thirdDay(day)):q(db,practiceSql+" AND p.practice_date=? AND p.practice_id=? AND p.place='【架空検証】LINE個別フォロー' AND p.start_time='13:00' AND p.end_time='16:00' LIMIT 1",VALIDATION_DATE,VALIDATION_PRACTICE)).all());
  if(ps.length>120)fail('unavailable');if(!ps.length)return [];
- const ms=rows(await (validationMember===undefined?q(db,eligibleMembers):q(db,eligibleMembers.replace(' ORDER BY m.member_id',' AND m.member_id=? ORDER BY m.member_id'),validationMember)).all());if(ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
+ const ms=rows(await (validationMember===undefined?q(db,eligibleMembers):q(db,eligibleMemberRows.replace(' ORDER BY m.member_id',' AND m.member_id=? ORDER BY m.member_id'),validationMember)).all());if(ms.length>500||ms.some(m=>!id(m.member_id)||!sub(m.line_user_id)||!clean(m.display_name,100)))fail('unavailable');
  const answers=rows(await q(db,"SELECT a.participant_id,a.practice_id FROM attendances a JOIN practices p ON p.practice_id=a.practice_id WHERE p.practice_date=? AND p.enabled=1",thirdDay(day)).all());
  return missingGroups(ps,ms,answerKeys(answers));
 }

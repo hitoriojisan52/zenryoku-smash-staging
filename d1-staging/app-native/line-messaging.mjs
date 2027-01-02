@@ -104,9 +104,9 @@ export function queueRichMenu(env,sub,{fetchImpl=fetch,waitUntil,preserveTab=fal
 }
 
 // Bounded reconciliation uses the same validated bot, role and menu definitions.
-export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date()}={}){
+export function runEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),probeOnly=false}={}){
  const v4=stageV4Enabled(env);
- return reconcileEntryMenus({env,fetchImpl,clock,menuReady,issueToken:issueMessagingToken,stageCatalogEpoch:v4?stageCatalogEpoch(env):null,syncUser:(token,db,sub,fetcher,state)=>{const menuOptions={v4Active:stageV4CatalogActive(env),a48Active:stageA48CatalogActive(env),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true};return v4?syncStageV4Menu(token,db,sub,fetcher,developerPinEnabled(env),participantTallId(env),menuOptions):syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),menuOptions);}});
+ return reconcileEntryMenus({env,fetchImpl,clock,probeOnly,menuReady,issueToken:issueMessagingToken,stageCatalogEpoch:v4?stageCatalogEpoch(env):null,syncUser:(token,db,sub,fetcher,state)=>{const menuOptions={v4Active:stageV4CatalogActive(env),a48Active:stageA48CatalogActive(env),smashEnabled:env.APP_NATIVE_MY_SMASH_ENABLED==='true',smashMemberPublic:mySmashMemberPublicEnabled(env),preserveTab:true,entryMenuState:state,linkedOnly:true,requireEntryReady:true,requireRev4Ready:true};return v4?syncStageV4Menu(token,db,sub,fetcher,developerPinEnabled(env),participantTallId(env),menuOptions):syncMenu(token,db,sub,fetcher,null,developerPinEnabled(env),participantTallId(env),menuOptions);}});
 }
 export function queueEntryMenuSync(env,{fetchImpl=fetch,clock=()=>new Date(),waitUntil}={}){
  if(!entryMenuSyncEnabled(env)||typeof waitUntil!=='function')return;

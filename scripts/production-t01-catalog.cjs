@@ -42,4 +42,20 @@ function verifyRetainCatalog(body){
  const result=require('./app-native-production-last-access-schema.cjs').verifyExactCatalog(body,expected);
  return Object.freeze({...result,mode:'certified'});
 }
-module.exports={retainRawQuery,verifyRetainCatalog,plan,verifyInventory,guardCatalog,query,digest};
+// New, explicitly indexed profile only. Historical V35 retain stays exact319;
+ // never infer a deployment authorization or schema profile from live rows.
+ const INDEX_PROFILE='q29-a03-read-index-v1';
+ function verifyIndexedRetainCatalog(body){
+  const p=require('./q29-read-index-catalog.cjs'),plan=p.productionCatalogPlan(),v=p.verifyProductionCatalog(body);
+  if(v.readIndexMode!=='installed'||v.mode!=='certified'||v.catalogDigest!==plan.afterDigest)fail('INDEXED_RETAIN_CATALOG');
+  return v;
+ }
+ function projectIndexedRetainCatalog(body){
+  verifyIndexedRetainCatalog(body);
+  require('./q29-production-ledger-catalog.cjs').verifyCertifiedState(body.ledgerState);
+  const p=require('./q29-production-entry-capacity.cjs').planCatalog();
+  // Projection only after exact321 and clean certified state; ordinary
+  // verifier receives its historical certified269 only, not raw partial data.
+  return {...body,result:[{...body.result[0],results:p.before}]};
+ }
+module.exports={retainRawQuery,verifyRetainCatalog,plan,verifyInventory,guardCatalog,query,digest,INDEX_PROFILE,verifyIndexedRetainCatalog,projectIndexedRetainCatalog};

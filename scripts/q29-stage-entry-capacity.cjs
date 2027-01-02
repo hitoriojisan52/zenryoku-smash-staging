@@ -5,6 +5,9 @@ const w=require('./tournament-entry-deployment-witness.cjs'),{activeVersion}=req
 const {Q29_STAGE_ORIGIN:ORIGIN}=require('../d1-staging/app-native/stage-ledger-rollout.mjs');
 const REPO='hitoriojisan52/zenryoku-smash-staging',OWNER=357278270,ISSUE=731,NAME='zenryoku-smash-app-native-business-stage',DBNAME=NAME+'-d1',ACCOUNT='5817f07a73dbb56011012074ce1b11c5';
 const INSTALL='.github/workflows/q29-stage-entry-capacity-install.yml',INSPECT='.github/workflows/q29-stage-entry-capacity-inspect.yml';
+const indexMode=mode=>['read-index-install','read-index-inspect'].includes(mode);
+const indexPrefix=mode=>'Q29-A03-STAGE-READ-INDEX-'+(mode==='read-index-inspect'?'INSPECT':'INSTALL')+'-V1';
+const runLabel=mode=>indexMode(mode)?'Q29 A03 stage '+mode+' ':'T01 stage '+mode+' ';
 const fail=s=>{throw Error('T01_STAGE_'+s);},hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const sha=s=>typeof s==='string'&&/^[0-9a-f]{40}$/.test(s),uid=s=>typeof s==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s),num=s=>typeof s==='string'&&/^[1-9][0-9]{0,14}$/.test(s),token=s=>typeof s==='string'&&/^\S{20,500}$/.test(s);
 const MAX_READ=500000,MAX_WRITE=10000,MAX_DB_BYTES=400000000,MAX_BATCH=4*1024*1024,MAX_STATEMENTS=300,MAX_FILES=400,MAX_RAW=262144000;
@@ -76,34 +79,39 @@ const prodAnchor=require('./q29-stage-ledger-migration.cjs').productionAnchor;
 const prepareProduction=(read,v,options)=>prepareForAnchor(read,v,{...options,batchedReads:true},prodAnchor);
 const makeProductionFence=v=>makeFenceFor(v,prodAnchor),clearProductionFence=v=>clearFenceFor(v,prodAnchor);
 function authorize(env,event){
- const work=[INSTALL,INSPECT].find(x=>env.GITHUB_WORKFLOW_REF===REPO+'/'+x+'@refs/heads/main'),mode=work===INSTALL?'install':'inspect';
- const prefix='Q29-T01-STAGE-'+(mode==='install'?'INSTALL':'RECOVERY-INSPECT')+'-V2';
+ const work=[INSTALL,INSPECT].find(x=>env.GITHUB_WORKFLOW_REF===REPO+'/'+x+'@refs/heads/main');
+ // Keep the historical #731 permits and event path unchanged; the new fixed
+ // operations use distinct scopes, cannot dispatch arbitrary SQL or archive DDL.
+ const idx=work===INSTALL&&event?.issue?.number===745&&['read-index-install','read-index-inspect'].find(mode=>typeof event?.comment?.body==='string'&&event.comment.body.startsWith(indexPrefix(mode)+' main='));
+ const mode=idx||(work===INSTALL?'install':'inspect'),issue=indexMode(mode)?745:ISSUE;
+ const prefix=indexMode(mode)?indexPrefix(mode):'Q29-T01-STAGE-'+(mode==='install'?'INSTALL':'RECOVERY-INSPECT')+'-V2';
  const m=typeof event?.comment?.body==='string'&&event.comment.body.match(new RegExp('^'+prefix+' main=([0-9a-f]{40}) stageRun=([1-9][0-9]{0,14}) deployment=([a-f0-9-]{36}) version=([a-f0-9-]{36}) agent=Dot$'));
  const i=m?{expected_sha:m[1],stage_run_id:m[2],expected_deployment:m[3],expected_version:m[4],permit_record:String(event.comment.id)}:{},required=['expected_sha','stage_run_id','expected_deployment','expected_version','permit_record'];
 
- if(!work||Object.keys(i).sort().join()!==required.sort().join()||!sha(i.expected_sha)||!uid(i.expected_deployment)||!uid(i.expected_version)||!num(i.stage_run_id)||!num(i.permit_record)||env.GITHUB_REPOSITORY!==REPO||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='issue_comment'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_ACTOR_ID!==String(OWNER)||!num(env.GITHUB_RUN_ID)||env.GITHUB_SHA!==i.expected_sha||event?.sender?.id!==OWNER||event?.repository?.full_name!==REPO||event?.action!=='created'||event?.repository?.id!==1459765623||event?.issue?.number!==ISSUE||event.issue.state!=='open'||event.issue.pull_request||event.comment?.user?.id!==OWNER||event.comment?.author_association!=='OWNER')fail('OWNER_SCOPE');
+ if(!work||Object.keys(i).sort().join()!==required.sort().join()||!sha(i.expected_sha)||!uid(i.expected_deployment)||!uid(i.expected_version)||!num(i.stage_run_id)||!num(i.permit_record)||env.GITHUB_REPOSITORY!==REPO||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='issue_comment'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_ACTOR_ID!==String(OWNER)||!num(env.GITHUB_RUN_ID)||env.GITHUB_SHA!==i.expected_sha||event?.sender?.id!==OWNER||event?.repository?.full_name!==REPO||event?.action!=='created'||event?.repository?.id!==1459765623||event?.issue?.number!==issue||event.issue.state!=='open'||event.issue.pull_request||event.comment?.user?.id!==OWNER||event.comment?.author_association!=='OWNER')fail('OWNER_SCOPE');
+ if(indexMode(mode)&&(env.GITHUB_WORKFLOW_SHA!==env.GITHUB_SHA||env.GITHUB_REPOSITORY_ID!=='1459765623'||env.GITHUB_JOB!=='apply'))fail('INDEX_EXECUTION_SCOPE');
  const {ZS_APP_STAGE_ACCOUNT_ID:account,ZS_APP_STAGE_DB_ID:id,ZS_APP_STAGE_D1_TOKEN:d1Token,ZS_APP_STAGE_WORKER_TOKEN:workerToken,ZS_APP_STAGE_DO_METADATA_TOKEN:doMetadataToken,ZS_APP_STAGE_ANALYTICS_TOKEN:analytics,GH_TOKEN:gh}=env;
  if(env.ZS_APP_STAGE_ORIGIN!==ORIGIN||env.ZS_APP_STAGE_READY!=='true'||account!==ACCOUNT||!uid(id)||![d1Token,workerToken,doMetadataToken,analytics,gh].every(token)||new Set([d1Token,workerToken,doMetadataToken,analytics,gh]).size!==5)fail('TARGET');
- return {account,id,d1Token,workerToken,doMetadataToken,analytics,gh,inputs:i,runId:env.GITHUB_RUN_ID,workflow:work,mode:work===INSTALL?'install':'inspect'};
+ return {account,id,d1Token,workerToken,doMetadataToken,analytics,gh,inputs:i,runId:env.GITHUB_RUN_ID,workflow:work,mode};
 }
-const permitText=(i,mode)=>'Q29-T01-STAGE-'+(mode==='install'?'INSTALL':'RECOVERY-INSPECT')+'-V2 main='+i.expected_sha+' stageRun='+i.stage_run_id+' deployment='+i.expected_deployment+' version='+i.expected_version+' agent=Dot';
-function verifyPermit(c,comment,now){const at=Date.parse(comment?.created_at);if(comment?.id!==Number(c.inputs.permit_record)||comment?.user?.id!==OWNER||comment.issue_url!=='https://api.github.com/repos/'+REPO+'/issues/'+ISSUE||comment.body!==permitText(c.inputs,c.mode)||!Number.isFinite(at)||comment.updated_at!==comment.created_at||now-at<0||now-at>30*60000)fail('PERMIT');}
+const permitText=(i,mode)=>(indexMode(mode)?indexPrefix(mode):'Q29-T01-STAGE-'+(mode==='install'?'INSTALL':'RECOVERY-INSPECT')+'-V2')+' main='+i.expected_sha+' stageRun='+i.stage_run_id+' deployment='+i.expected_deployment+' version='+i.expected_version+' agent=Dot';
+function verifyPermit(c,comment,now){const at=Date.parse(comment?.created_at);if(comment?.id!==Number(c.inputs.permit_record)||comment?.user?.id!==OWNER||comment.issue_url!=='https://api.github.com/repos/'+REPO+'/issues/'+(indexMode(c.mode)?745:ISSUE)||indexMode(c.mode)&&comment.author_association!=='OWNER'||comment.body!==permitText(c.inputs,c.mode)||!Number.isFinite(at)||comment.updated_at!==comment.created_at||now-at<0||now-at>30*60000)fail('PERMIT');}
 function fixedMain(expected){const git=(...args)=>cp.execFileSync('git',args,{encoding:'utf8',timeout:15000,maxBuffer:65536}).trim();if(git('rev-parse','HEAD')!==expected||git('ls-remote','origin','refs/heads/main')!==expected+'\trefs/heads/main')fail('MAIN_MOVED');}
 async function run({env,event,fetcher=fetch,assertMain=fixedMain,quota=require('./d1-quota-preflight.cjs').checkQuota,clock=()=>new Date(),report=console.log}={}){
  const c=authorize(env,event),i=c.inputs,base='https://api.cloudflare.com/client/v4/accounts/'+c.account,rest='/d1/database/'+c.id,worker='/workers/scripts/'+NAME,github='https://api.github.com/repos/'+REPO+'/';
  let usedRead=0,usedWrite=0,attempt=false,fenceAttempt=false,cleanupAttempt=false,stageRevision=i.expected_sha;
- async function get(url,key,full=false){let res,b;try{res=await fetcher(url,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+key,accept:'application/json'},signal:AbortSignal.timeout(15000)});b=await res.json();}catch{fail('READ_UNKNOWN');}if(!res?.ok||res.redirected!==false||b?.success===false)fail('READ_UNKNOWN');return url.startsWith(base)&&!full?b.result:b;}
+ async function get(url,key,full=false){let res,b;try{res=await fetcher(url,{method:'GET',redirect:'manual',headers:{authorization:'Bearer '+key,accept:'application/json'},signal:AbortSignal.timeout(15000)});b=await res.json();}catch{fail('READ_UNKNOWN');}if(!res?.ok||res.redirected!==false||b?.success===false||indexMode(c.mode)&&url.startsWith(base)&&b?.success!==true)fail('READ_UNKNOWN');return url.startsWith(base)&&!full?b.result:b;}
  const gh=p=>get(github+p,c.gh),cf=(p,t=c.workerToken)=>get(base+p,t);
  const day=clock().toISOString().slice(0,10);
  function fresh(r){const age=clock().getTime()-Date.parse(r?.observedAt);if(!r?.withinReserve||r.day!==day||clock().toISOString().slice(0,10)!==day||!Number.isFinite(age)||age<0||age>60000||!Number.isSafeInteger(r.rowsRead)||r.rowsRead<0||!Number.isSafeInteger(r.rowsWritten)||r.rowsWritten<0||r.rowsRead+MAX_READ>=3500000||r.rowsWritten+MAX_WRITE>=70000)fail('QUOTA');return r;}
  let reserved;
- async function batch(plan,phase=null){const write=phase!==null;if(write&&(c.mode!=='install'||!['fence','install','cleanup'].includes(phase)||phase==='fence'&&(fenceAttempt||attempt||cleanupAttempt)||phase==='install'&&(attempt||cleanupAttempt)||phase==='cleanup'&&(!fenceAttempt||attempt||cleanupAttempt)))fail('NO_RETRY');if(write)checkBatch(plan);if(!reserved||usedRead>=MAX_READ||usedWrite>=MAX_WRITE||clock().toISOString().slice(0,10)!==day)fail('QUOTA');if(!write&&clock().getTime()-Date.parse(reserved.observedAt)>60000)reserved=fresh(await quota({account:c.account,token:c.analytics,fetcher,now:clock().getTime()}));if(phase==='fence')fenceAttempt=true;if(phase==='install')attempt=true;if(phase==='cleanup')cleanupAttempt=true;
+ async function batch(plan,phase=null,raw=false){const write=phase!==null;if(write&&((c.mode!=='install'&&!(c.mode==='read-index-install'&&phase==='install'))||!['fence','install','cleanup'].includes(phase)||phase==='fence'&&(fenceAttempt||attempt||cleanupAttempt)||phase==='install'&&(attempt||cleanupAttempt)||phase==='cleanup'&&(!fenceAttempt||attempt||cleanupAttempt)))fail('NO_RETRY');if(write)checkBatch(plan);if(!reserved||usedRead>=MAX_READ||usedWrite>=MAX_WRITE||clock().toISOString().slice(0,10)!==day)fail('QUOTA');if(!write&&clock().getTime()-Date.parse(reserved.observedAt)>60000)reserved=fresh(await quota({account:c.account,token:c.analytics,fetcher,now:clock().getTime()}));if(phase==='fence')fenceAttempt=true;if(phase==='install')attempt=true;if(phase==='cleanup')cleanupAttempt=true;
   let r,b;try{r=await fetcher(base+rest+'/query',{method:'POST',redirect:'manual',headers:{authorization:'Bearer '+c.d1Token,'content-type':'application/json'},body:JSON.stringify({batch:plan}),signal:AbortSignal.timeout(30000)});b=await r.json();}catch{fail(write?'RESULT_UNKNOWN_NO_RETRY':'READ_UNKNOWN');}
-  if(!r?.ok||r.redirected!==false||b?.success!==true||b?.errors?.length||!Array.isArray(b.result)||b.result.length!==plan.length)fail(write?'RESULT_UNKNOWN_NO_RETRY':'READ_UNKNOWN');
+  if(!r?.ok||r.redirected!==false||b?.success!==true||b?.errors?.length||indexMode(c.mode)&&!(b.errors==null||Array.isArray(b.errors)&&b.errors.length===0)||!Array.isArray(b.result)||b.result.length!==plan.length)fail(write?'RESULT_UNKNOWN_NO_RETRY':'READ_UNKNOWN');
   for(const [k,x] of b.result.entries()){if(x?.success!==true||!Array.isArray(x.results)||!Number.isSafeInteger(x.meta?.rows_read)||x.meta.rows_read<0||!Number.isSafeInteger(x.meta?.rows_written)||x.meta.rows_written<0||(!write&&x.meta.rows_written!==0)||plan[k].sql.endsWith('END AS authorized')&&x.results[0]?.authorized!==1)fail(write?'RESULT_UNKNOWN_NO_RETRY':'READ_UNKNOWN');usedRead+=x.meta.rows_read;usedWrite+=x.meta.rows_written;}
-  if(usedRead>MAX_READ||usedWrite>MAX_WRITE)fail(write?'RESULT_UNKNOWN_NO_RETRY':'QUOTA');return b.result.map(x=>x.results);
+  if(usedRead>MAX_READ||usedWrite>MAX_WRITE)fail(write?'RESULT_UNKNOWN_NO_RETRY':'QUOTA');return raw?b:b.result.map(x=>x.results);
  }
- const read=plan=>{if(plan.some(p=>!(/^SELECT |^WITH manifest AS /.test(p.sql))||p.sql.includes(';')&&p.sql!==schemaGuard('current').sql))fail('READ_ONLY');return batch(plan);};
+ const read=(plan,raw=false)=>{if(plan.some(p=>!(/^SELECT |^WITH manifest AS /.test(p.sql))||p.sql.includes(';')&&p.sql!==schemaGuard('current').sql))fail('READ_ONLY');return batch(plan,null,raw);};
  async function surface(){
   const d=activeVersion(await cf(worker+'/deployments'));if(d.version!==i.expected_version||d.deployment!==i.expected_deployment)fail('ACTIVE_VERSION');
   const s=await cf(worker+'/settings'),b=s?.bindings;if(!Array.isArray(b)||b.filter(x=>x.name==='APP_NATIVE_BFF_DB'&&x.type==='d1'&&(x.id??x.database_id)===c.id).length!==1||b.filter(x=>x.name==='APP_NATIVE_BFF_DB').length!==1||b.some(x=>x.name==='APP_NATIVE_DB'||x.name.startsWith('ZS_APP_PRODUCTION_'))||!w.entryStageCoreFromSurface({settings:s}))fail('BINDING');
@@ -114,12 +122,13 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,quota=require('
  }
  assertMain(i.expected_sha);
  const initial=await gh('issues/comments/'+i.permit_record);verifyPermit(c,initial,clock().getTime());const stage=await gh('actions/runs/'+i.stage_run_id),current=await gh('actions/runs/'+c.runId),jobs=await gh('actions/runs/'+i.stage_run_id+'/jobs?filter=latest&per_page=100'),prior=await gh('actions/workflows/'+c.workflow.split('/').at(-1)+'/runs?branch=main&event=issue_comment&head_sha='+i.expected_sha+'&per_page=100');
- const priorMatching=prior?.workflow_runs?.filter(x=>typeof x.display_title==='string'&&x.display_title.startsWith('T01 stage '+c.mode+' '));
- if(!Array.isArray(prior?.workflow_runs)||prior.total_count!==prior.workflow_runs.length||!Array.isArray(priorMatching)||priorMatching.length!==1||priorMatching[0].id!==current.id||current.event!=='issue_comment'||current.display_title!=='T01 stage '+c.mode+' '+i.permit_record)fail('PRIOR_ATTEMPT');
+ const priorMatching=prior?.workflow_runs?.filter(x=>typeof x.display_title==='string'&&x.display_title.startsWith(runLabel(c.mode)));
+ if(!Array.isArray(prior?.workflow_runs)||prior.total_count!==prior.workflow_runs.length||!Array.isArray(priorMatching)||priorMatching.length!==1||priorMatching[0].id!==current.id||current.event!=='issue_comment'||current.display_title!==runLabel(c.mode)+i.permit_record)fail('PRIOR_ATTEMPT');
  // Same proven existing stage/run guard, with event type verified above and normalized solely for the shared function.
  // Reuse a successful deployed app only for one migration-only successor.
  // Verify exact ancestry and all changed files; don't trigger a needless Worker
  // upload just to change the migration script or its tests.
+ if(indexMode(c.mode)&&(stage.head_sha!==i.expected_sha||current?.status!=='in_progress'||current?.conclusion!==null||current?.repository?.id!==1459765623||current?.head_repository?.id!==1459765623||stage?.repository?.id!==1459765623||stage?.head_repository?.id!==1459765623))fail('INDEX_STAGE_REVISION');
  if(stage.head_sha!==i.expected_sha){
   const allowed=new Set(['scripts/q29-stage-entry-capacity.cjs','tests/check-q29-stage-entry-capacity.cjs','docs/ACTIVE_TASK.md']);
   if(!sha(stage.head_sha))fail('STAGE_REVISION');
@@ -132,6 +141,41 @@ async function run({env,event,fetcher=fetch,assertMain=fixedMain,quota=require('
  const sig=await surface();reserved=fresh(await quota({account:c.account,token:c.analytics,fetcher,now:clock().getTime()}));
  if(c.mode==='inspect'){
   let version;try{const [inv]=await read([q(w.namespaceSql)]);version=w.entrySchemaState(()=>inv);if(!['current','capacity','capacity-upload'].includes(version))fail('RECOVERY_SCOPE');const [fences]=await read([q("SELECT type,name,tbl_name,trim(sql) sql FROM sqlite_master WHERE name GLOB 'zs_t01_archive_fence_*' ORDER BY name LIMIT 301")]);const frozen=fences.length!==0;if(frozen&&(!oldVersion(version)||JSON.stringify(fences.map(x=>[x.type,x.name,x.tbl_name,x.sql]))!==JSON.stringify(fenceDefinitions(version).sort((x,y)=>x[1]<y[1]?-1:x[1]>y[1]?1:0)))){if(await surface()!==sig)fail('SURFACE_CHANGED');assertMain(i.expected_sha);const summary={classification:'ARCHIVE_FENCE_UNRECOGNIZED_NO_RETRY',definitionCount:fences.length,rowsRead:usedRead,rowsWritten:0,retryAllowed:false};report('T01_STAGE_RECOVERY_RESULT '+JSON.stringify(summary));return summary;}const info=await snapshot(read,version,version==='capacity-upload'?'capacity':version,{digestOnly:true,frozen});if(await surface()!==sig)fail('SURFACE_CHANGED');assertMain(i.expected_sha);const summary={classification:frozen?'ARCHIVE_FENCE_RETAINED_NO_RETRY':version==='capacity-upload'?'CAPACITY_UPLOAD_RETAIN_COMPATIBLE_VERSION':'INCOMPLETE_SCHEMA_NO_RETRY',count:info.count,raw:info.raw,rowsRead:usedRead,rowsWritten:0,retryAllowed:false};report('T01_STAGE_RECOVERY_RESULT '+JSON.stringify(summary));return summary;}catch{fail('RECOVERY_STOP_NO_RETRY');}
+ }
+ // Q29 A03: only the fixed two-index additive overlay, using exactly the
+ // verified stage schema. Unlike the archive migration, no business data or
+ // archive bytes enter this one DDL plan and no fence/cleanup write exists.
+ if(indexMode(c.mode)){
+  const planner=require('./q29-read-index-catalog.cjs'),rawQuery=planner.productionRawQuery();
+  if(rawQuery.sql!=='SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY rowid LIMIT 512'||rawQuery.params.length!==0)fail('INDEX_READ_SCOPE');
+  async function inventory(withCounts=false){
+   const raw=await read([q(rawQuery.sql),...(withCounts?[q(planner.countSql)]:[]),guard(planner.stageIndexAnchor)],true);
+   // Carry the actual catalog statement result/metrics into the existing exact
+   // verifier; never normalize a live inventory into an expected schema.
+   const catalog={success:raw.success,errors:raw.errors,result:[raw.result[0]]};
+   return {catalog,counts:withCounts?one(raw.result[1].results):null};
+  }
+  if(c.mode==='read-index-inspect'){
+   const before=await inventory();let classification;
+   try{planner.verifyStageCatalog(before.catalog,'absent');classification='READ_INDEX_ABSENT_NO_RETRY';}
+   catch{try{planner.verifyStageCatalog(before.catalog,'installed');classification='READ_INDEX_INSTALLED_RETAIN';}catch{fail('INDEX_CATALOG_UNKNOWN_NO_RETRY');}}
+   if(await surface()!==sig)fail('SURFACE_CHANGED');assertMain(i.expected_sha);
+   const summary={classification,rowsRead:usedRead,rowsWritten:0,retryAllowed:false};report('Q29_STAGE_READ_INDEX_INSPECT '+JSON.stringify(summary));return summary;
+  }
+  const pre=await inventory(true);planner.verifyStageCatalog(pre.catalog,'absent');const p=planner.stagePlan(pre.counts);
+  if(p.reserve.reads+usedRead>=MAX_READ||p.reserve.writes+usedWrite>=MAX_WRITE)fail('INDEX_BUDGET');
+  const at=clock().toISOString(),pointPath=rest+'/time_travel/bookmark?timestamp='+encodeURIComponent(at),point=await cf(pointPath,c.d1Token),again=await cf(pointPath,c.d1Token);
+  if(typeof point?.bookmark!=='string'||!/^[-A-Za-z0-9_]{10,200}$/.test(point.bookmark)||again?.bookmark!==point.bookmark)fail('RESTORE_POINT');
+  report('Q29_STAGE_READ_INDEX_RESTORE_POINT '+JSON.stringify({at,digest:hash(point.bookmark)}));
+  await beforeWrite();
+  if(p.reserve.reads+usedRead>=MAX_READ||p.reserve.writes+usedWrite>=MAX_WRITE||reserved.rowsRead+p.reserve.reads>=3500000||reserved.rowsWritten+p.reserve.writes>=70000)fail('INDEX_BUDGET');
+  report('Q29_STAGE_READ_INDEX_INSTALL_INTENT_ONCE '+JSON.stringify({plan:p.digest,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,statements:p.plan.length,reserve:p.reserve}));
+  await batch(p.plan,'install');
+  try{
+   const after=await inventory();planner.verifyStageCatalog(after.catalog,'installed');
+   if(await surface()!==sig)fail('SURFACE_CHANGED');assertMain(i.expected_sha);
+   const summary={classification:'READ_INDEX_INSTALLED_RETAIN',beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,rowsRead:usedRead,rowsWritten:usedWrite,retryAllowed:false};report('Q29_STAGE_READ_INDEX_INSTALL_COMPLETE '+JSON.stringify(summary));return summary;
+  }catch{fail('RESULT_UNKNOWN_NO_RETRY');}
  }
  // Same-SHA initial installs keep the original compact direct path. The
  // independently checked migration-only successor is the large-archive route.

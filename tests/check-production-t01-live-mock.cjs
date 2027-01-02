@@ -60,7 +60,7 @@ const execPath=require.resolve('../scripts/app-native-production-normal-executio
 let block=src.slice(start,end);
 for(const [key,value] of Object.entries({applicationRevision:revision,priorRevision:sourceRevision,priorVersionHash:pins.activeVersionHash,priorDeploymentHash:pins.activeDeploymentHash}))block=block.replace(new RegExp(key+":'[a-f0-9]{40,64}'"),key+':'+JSON.stringify(value));
 const retainFixtureFixed={...require(execPath).t01RetainFixed,applicationRevision:revision,priorRevision:sourceRevision,priorVersionHash:reset.versionHash(retainPrior.id),priorDeploymentHash:hash('zs-prod-deployment-v1\n'+retainDeploy.id),priorPackageDigest:retainPriorDigest,assetDigest:pdf.digest,t01NamespaceHash:hash(namespace),previousProductionRevision:prod,activationAt,practiceRewardsFrom};
-const compiled=new Module(execPath,module);compiled.filename=execPath;compiled.paths=module.paths;compiled._compile((src.slice(0,start)+block+src.slice(end)).replace(/const t01RetainFixed=Object.freeze\(\{[\s\S]*?\}\);/,'const t01RetainFixed=Object.freeze('+JSON.stringify(retainFixtureFixed)+');').replace(/const t01DirectAbsenceFixed=Object.freeze\(.*?\);/,'const t01DirectAbsenceFixed=Object.freeze('+JSON.stringify({sourceExecutionRevision:sr,absenceRunId:900020,absenceJobId:900021,absenceExecutionRevision:sr,absenceRunNumber:98,directRunNumber:99})+');')+'\nmodule.exports.fixtureReadback=options=>runAuthorizedPublicCandidate(options,false,"inspect");',execPath);const m=compiled.exports;
+const compiled=new Module(execPath,module);compiled.filename=execPath;compiled.paths=module.paths;compiled._compile((src.slice(0,start)+block+src.slice(end)).replace(/const t01RetainFixed=Object.freeze\(\{[\s\S]*?\}\);/,'const t01RetainFixed=Object.freeze('+JSON.stringify(retainFixtureFixed)+');').replace(/const t01DirectAbsenceFixed=Object.freeze\(.*?\);/,'const t01DirectAbsenceFixed=Object.freeze('+JSON.stringify({sourceExecutionRevision:sr,absenceRunId:900020,absenceJobId:900021,absenceExecutionRevision:sr,absenceRunNumber:98,directRunNumber:99})+');')+'\nmodule.exports.fixtureReadback=options=>runAuthorizedPublicCandidate(options,false,"inspect");module.exports.fixtureGrants=t01Authorizations;',execPath);const m=compiled.exports;
 const scope={...m.t01Fixed,revision:sr,workflowId:442113753,runNumber,targetHash:prodTarget,priorPackageDigest:oldDigest,assetDigest:pdf.digest,previousProductionRevision:prod,participationLockSchemaDigest:locks.afterDigest,parkingSchemaDigest:parking.afterDigest};
 const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(ownerId),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:sr,GITHUB_SHA:sr,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_EXPECTED_SHA:sr,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-token-not-a-real-secret',ZS_APP_PROD_ACCOUNT_ID:input.accountId,ZS_APP_PROD_BOOTSTRAP_TOKEN:token,ZS_APP_PROD_ZONE_READ_TOKEN:zoneToken,ZS_APP_PROD_ANALYTICS_TOKEN:analytics,ZS_OFFLINE_RUNTIME_DIR:'/fixture-runtime',ZS_RECEIPT_PDF_DIST:'/fixture-pdf'};
 const event={repository:{id:rid},sender:user,ref:'main',inputs:{v14_match_operation:'t01_upgrade',expected_sha:sr,permit_record:String(permitId)}};
@@ -121,9 +121,11 @@ function githubRetain(fault){
   return {ok:true,redirected:false,status:200,headers:new Headers(),json:async()=>routes.get(p)};
  };
 }
-function provider(fault,retain=false){
+function provider(fault,retain=false,indexMode=null){
  const f=fixture(),versions=new Map(retain?[[34,retainPrior]]:[[32,old]]),depsLive=retain?[retainDeploy,di(33,now-8000),...hist]:[...hist],requested=[],rateCalls=[];let active=retain?34:32,number=active;
+ if(indexMode){active=35;number=35;versions.clear();versions.set(35,{...retainPrior,id:vId(35),number:35});depsLive.unshift(di(35,now-4000));}
  if(retain){for(const type of ['table','index','view','trigger'])for(const o of capacity.planCatalog().newObjects.filter(x=>x.type===type))f.d.exec(o.sql);}
+ if(indexMode==='retain'){for(const x of require('../scripts/q29-read-index-catalog.cjs').definitions)f.d.exec(x.sql);}
  if(retain&&fault==='catalog-drift')f.d.exec('CREATE TABLE unexpected_fixture(a INTEGER)');
  if(['fence','cleanup'].includes(fault))for(let i=0;i<4;i++){
   const tid='large'+i,op='large-op'+i,b=Buffer.alloc(800000,i+1),digest=hash(b);
@@ -135,7 +137,7 @@ function provider(fault,retain=false){
  const headers=new Headers({ratelimit:'"fixture";r=1000;t=60','ratelimit-policy':'"fixture";q=1200;w=300'});
  const response=(b,status=200)=>({ok:status<400,status,redirected:false,headers,json:async()=>b}),wrap=x=>response({success:true,errors:[],result:x}),page=a=>response({success:true,errors:[],result:a,result_info:{page:1,per_page:100,count:a.length,total_count:a.length,total_pages:1}});
  const fetcher=async(url,o)=>{
-  if(url.startsWith(spec.origin)){assert.equal(o.method,'GET');const h={'x-zs-q29-ledger-mode':'certified','x-zs-q29-source-revision':retain?(active===35?revision:sourceRevision):(active===34?revision:sourceRevision),...(active>=34?{'x-zs-entry-transfer-do':'active'}:{})};return url.endsWith('/health')?{...response({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}),headers:new Headers(h)}:response({ok:false,error:'unauthorized'},401);}
+  if(url.startsWith(spec.origin)){assert.equal(o.method,'GET');const h={'x-zs-q29-ledger-mode':'certified','x-zs-q29-source-revision':retain?(active===(indexMode?36:35)?revision:sourceRevision):(active===34?revision:sourceRevision),...(active>=34?{'x-zs-entry-transfer-do':'active'}:{})};return url.endsWith('/health')?{...response({ok:true,service:'production-normal-candidate',setupEnabled:false,d1:true,businessEnabled:true,scheduleEnabled:true,longSessionEnabled:true,developerEnabled:true,developerPinEnabled:true,developerMasterEnabled:true,lastAccessEnabled:true}),headers:new Headers(h)}:response({ok:false,error:'unauthorized'},401);}
   assert.equal(o.redirect,'manual');rateCalls.push(o.method);
   if(url.startsWith('https://api.cloudflare.com/client/v4/zones?'))return page([]);
   assert.ok(url.startsWith(prefix));const p=url.slice(prefix.length),live=versions.get(active);
@@ -159,17 +161,18 @@ function provider(fault,retain=false){
    return wrap(fault==='sparseAck'?{}:{id:spec.worker,has_assets:true,cache_options:{enabled:false}});
   }
   assert.equal(o.method,'POST');
-  if(p===sp+'/versions?bindings_inherit=strict'){assert.equal(number,retain?34:33);
+  if(p===sp+'/versions?bindings_inherit=strict'){assert.equal(number,indexMode?35:retain?34:33);assert.notEqual(indexMode,'install');
    requested.push('UPLOAD'+(number+1));const meta=JSON.parse(await o.body.get('metadata').text()),code=await o.body.get(main).text();
    const b=meta.bindings.map(x=>x.type==='inherit'?{name:x.name,type:'secret_text'}:x),extra=meta.migrations?{migrations:meta.migrations}:{};if(retain){assert.equal(meta.migrations,undefined);assert.equal(meta.keep_assets,true);}
    number++;tick+=1000;versions.set(number,vers(number,tick,code,b,meta.annotations['workers/tag'],extra));
    if(fault==='upload'+number)throw Error('fixture outcome unknown');return wrap({id:vId(number),number});
   }
-  if(p===sp+'/deployments'){requested.push('DEPLOY'+number);assert.equal(JSON.parse(o.body).versions[0].version_id,vId(number));active=number;tick+=1000;depsLive.unshift(di(active,tick));versions.set(active,{...versions.get(active),migration_tag:'zs-entry-transfer-compute-v1'});if(fault==='deploy'+number)throw Error('fixture outcome unknown');return wrap({id:depsLive[0].id});}
+  if(p===sp+'/deployments'){assert.notEqual(indexMode,'install');requested.push('DEPLOY'+number);assert.equal(JSON.parse(o.body).versions[0].version_id,vId(number));active=number;tick+=1000;depsLive.unshift(di(active,tick));versions.set(active,{...versions.get(active),migration_tag:'zs-entry-transfer-compute-v1'});if(fault==='deploy'+number)throw Error('fixture outcome unknown');return wrap({id:depsLive[0].id});}
   if(p==='d1/database/'+input.databaseId+'/query'){
    const plan=JSON.parse(o.body).batch;
-   const ddl=plan.some(x=>/^CREATE |^DROP /m.test(x.sql)),fence=plan.some(x=>/^CREATE TRIGGER zs_t01_archive_fence_/.test(x.sql)),cleanup=ddl&&!fence&&plan.every(x=>!/^CREATE /m.test(x.sql));if(ddl)requested.push(fence?'D1_FENCE':cleanup?'D1_CLEANUP':'D1_INSTALL');if(retain)assert.ok(!ddl,'retain cannot apply DDL');
+   const ddl=plan.some(x=>/^CREATE |^DROP /m.test(x.sql)),fence=plan.some(x=>/^CREATE TRIGGER zs_t01_archive_fence_/.test(x.sql)),cleanup=ddl&&!fence&&plan.every(x=>!/^CREATE /m.test(x.sql));if(ddl)requested.push(fence?'D1_FENCE':cleanup?'D1_CLEANUP':'D1_INSTALL');if(retain&&indexMode!=='install')assert.ok(!ddl,'retain cannot apply DDL');if(indexMode==='install'&&ddl){const ds=plan.filter(x=>/^CREATE |^DROP /m.test(x.sql));assert.deepEqual(ds.map(x=>x.sql),require('../scripts/q29-read-index-catalog.cjs').definitions.map(x=>x.sql));}
    if(fault==='cleanup'&&failAfterFence&&!ddl){failAfterFence=false;throw Error('fictional preinstall read failure');}
+   if(indexMode==='install'&&fault==='index-write-unknown'&&ddl){f.execute(plan);throw Error('fixture index write unknown');}
    if(fault==='budget'&&plan.length===1&&plan[0].sql.includes(' AS t0,')&&plan[0].sql.includes(' AS bytes')){const result=f.execute(plan);result[0][0].t0=5000;return wrap([{success:true,results:result[0],meta:{rows_read:1,rows_written:0}}]);}
    const result=f.execute(plan);if(fence&&fault==='cleanup')failAfterFence=true;if(fence&&fault==='fence'||cleanup&&fault==='cleanup'||ddl&&!fence&&!cleanup&&fault==='install')throw Error('fixture unknown database write');
    return wrap(result.map((r,i)=>({success:true,results:r,meta:{rows_read:1,rows_written:ddl&&/^CREATE |^DROP /m.test(plan[i].sql)?1:0}})));
@@ -209,6 +212,31 @@ function provider(fault,retain=false){
    assert.deepEqual(p.requested,{none:['UPLOAD35','DEPLOY35'],upload35:['UPLOAD35'],deploy35:['UPLOAD35','DEPLOY35'],'catalog-drift':[],'namespace-drift':[]}[fault],fault);
    const before=p.requested.slice();await assert.rejects(run);assert.deepEqual(p.requested,before);p.f.d.close();
   }
+  // Test-only fixture substitutions: the coordinator's hard-coded V35
+  // revision/digest pins are replaced with the fictional artifact; all
+  // provider, catalog, quota and mutation gates remain actual code.
+  const ip=require.resolve('../scripts/production-t01-install.cjs'),origIndex=require(ip),im=new Module(ip,module);im.filename=ip;im.paths=module.paths;
+  im._compile(fs.readFileSync(ip,'utf8').replace("const INDEX_SOURCE_REVISION='4e60aa5a9a1723c52d24ae22e2d9e93c85771fb2'","const INDEX_SOURCE_REVISION="+JSON.stringify(sourceRevision)).replace('4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',pdf.digest).replace('4ae326bfe0e8146b2535cb70dc3832515bef3d21b4a4f20b36dcaee40305c8b3',hash(namespace)),ip);
+  require.cache[ip].exports=im.exports;
+  try{
+   const cpPlan=require('../scripts/q29-read-index-catalog.cjs').productionCatalogPlan();
+   for(const [indexMode,fault] of [['install','none'],['install','index-write-unknown'],['install','catalog-drift'],['retain','none'],['retain','upload36'],['retain','deploy36'],['retain','catalog-drift']]){
+    builds=0;tick=now;drift=false;const p=provider(fault,true,indexMode),grant={...retainFixtureFixed,activeNumber:35,versionCount:34,deploymentCount:33,priorVersionHash:reset.versionHash(vId(35)),priorDeploymentHash:hash('zs-prod-deployment-v1\n'+di(35,now-4000).id),
+     revision:sr,approvalScope:{...scope,activationAt,miniappLinkTransition:'retain-a48',practiceRewardsTransition:'retain',practiceRewardsFrom},indexInstallOnly:indexMode==='install',beforeDigest:cpPlan.beforeDigest,afterDigest:cpPlan.afterDigest,...(indexMode==='retain'?{indexCatalogProfile:'q29-a03-read-index-v1'}:{})};
+    const auth=async()=>true;auth.assertLocal=()=>true;let claimed=false,step=0,intent=null,sent=false;
+    m.fixtureGrants.set(auth,{retainOnly:true,scopeFor:mode=>{assert.equal(claimed,false);assert.equal(mode,'retain');claimed=true;return grant;},pinPackage:()=>true,
+     mutation:async(phase)=>{assert.equal(indexMode,'retain');assert.equal(phase,['UPLOAD','DEPLOY'][step++]);return true;},
+     claimWrite:async w=>{assert.equal(indexMode,'install');assert.equal(intent,null);assert.equal(w.beforeDigest,cpPlan.beforeDigest);assert.equal(w.afterDigest,cpPlan.afterDigest);intent=w;return true;},
+     consumeWrite:(plan,target)=>{assert.equal(indexMode,'install');assert.equal(sent,false);assert.equal(intent.runtimeTargetHash,target);assert.equal(hash(JSON.stringify(plan)),intent.planDigest);sent=true;return true;},
+     complete:()=>{assert.ok(indexMode==='install'?sent:step===2);return true;}});
+    const run=()=>m.runAuthorizedT01RetainCandidate({env,authorize:auth,proveMain:async()=>true,fetcher:p.fetcher,githubFetcher:async()=>{throw Error('unexpected authorization HTTP from mocked test grant')},clock:()=>tick});
+    if(fault==='none'){const x=await run();assert.equal(x.state,indexMode==='install'?'installed-retain-v35':'t01-retain-code-only-verified');assert.equal(x.activeVersion,indexMode==='install'?35:36);assert.equal(x.configurationWrites,0);if(indexMode==='install')assert.equal(x.versionUploads,0);}
+    else await assert.rejects(run);
+    assert.deepEqual(p.requested,indexMode==='install'?fault==='catalog-drift'?[]:['D1_INSTALL']:fault==='catalog-drift'?[]:fault==='upload36'?['UPLOAD36']:['UPLOAD36','DEPLOY36'],indexMode+' '+fault);
+    const before=p.requested.slice();await assert.rejects(run);assert.deepEqual(p.requested,before);p.f.d.close();
+   }
+  }finally{require.cache[ip].exports=origIndex;}
+  console.log('T01 fixed index-only and indexed code-only connected provider fixture PASS');
   console.log('T01 actual connected two-version + D1 runner mocked provider success, every unknown phase, package drift and no resend PASS');
  }finally{cp.execFileSync=original;}
 })().catch(e=>{console.error(e);process.exitCode=1});
