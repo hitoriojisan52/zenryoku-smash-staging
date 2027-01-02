@@ -320,7 +320,7 @@ async function t01IndexedAuthorization({env,event,proveMain,fetcher=fetch,clock=
    const a=await get('/issues/comments/'+p.approvalRecord,'T01_INDEX_APPROVAL'),r=await get('/actions/runs/'+runId,'T01_INDEX_RUN'),prod=await get('/branches/production','T01_INDEX_PRODUCTION_REF');
    if(!ownerRecord(a,p.approvalRecord)||!exactKeys(JSON.parse(a.body),{kind:prefix+'-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('T01_INDEX_APPROVAL');
    const now=clock(),until=Date.parse(p.validUntil),times=[Date.parse(a.created_at),Date.parse(c.created_at),Date.parse(r.created_at),now],imm=JSON.stringify([a.body,a.created_at,c.body,c.created_at]);
-   if(!times.every(Number.isSafeInteger)||times.some((x,i)=>i>0&&x<times[i-1])||!Number.isFinite(until)||new Date(until).toISOString()!==p.validUntil||now>=until||until-times[1]>3600000||immutable&&immutable!==imm)fail('T01_INDEX_WINDOW');
+   if(!times.every(Number.isSafeInteger)||times.some((x,i)=>i>0&&x<times[i-1])||!Number.isFinite(until)||new Date(until).toISOString()!==p.validUntil||now>=until||until-times[0]>3600000||until-times[1]>3600000||immutable&&immutable!==imm)fail('T01_INDEX_WINDOW');
    if(!pin){
     await verifyV14MatchWorkflowGate(get,runId,rev);
     const diff=await get('/compare/'+scope.applicationRevision+'...'+rev,'T01_INDEX_SOURCE_DIFF');

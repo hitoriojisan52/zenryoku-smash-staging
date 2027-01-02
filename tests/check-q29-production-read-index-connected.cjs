@@ -44,6 +44,7 @@ function setup(mode,fault){
  if(fault==='device')routes.get('/issues/comments/'+deviceId).body='{}';
  if(fault==='old-kind'){const p=routes.get('/issues/comments/'+permitId);p.body=JSON.stringify({...JSON.parse(p.body),kind:'zs-prod-t01-retain-permit-v1'});}
  if(fault==='expired'){const p=routes.get('/issues/comments/'+permitId);p.body=JSON.stringify({...JSON.parse(p.body),validUntil:time(1)});}
+ if(fault==='old-approval'){const p=routes.get('/issues/comments/'+approvalId);p.created_at=p.updated_at=time(3600001);}
  if(fault==='drift')routes.get('/compare/'+scope.applicationRevision+'...'+revision).files.push({filename:'d1-staging/app-native/worker.mjs',status:'modified'});
  const fetcher=async(url,o)=>{
   a.equal(o.method,'GET');a.equal(o.redirect,'manual');
@@ -64,7 +65,7 @@ function setup(mode,fault){
   const intent={mode:'q29-a03-read-index-v1',purpose:'install-two-fixed-indexes',applicationRevision:pin.priorRevision,sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,runtimeTargetHash:target,beforeDigest:pin.beforeDigest,afterDigest:pin.afterDigest,planDigest:p.digest};
   if(pin.indexInstallOnly){await a.rejects(()=>g.mutation('UPLOAD',{}),/MUTATION_AUTH/);a.equal(await g.claimWrite(intent),true);a.throws(()=>g.consumeWrite(p.plan,'b'.repeat(64)),/WRITE_AUTH/);a.equal(g.consumeWrite(p.plan,target),true);a.throws(()=>g.consumeWrite(p.plan,target),/WRITE_AUTH/);a.equal(g.complete(),true);}
   else{await a.rejects(()=>g.claimWrite(intent),/WRITE_AUTH/);a.equal(pin.indexCatalogProfile,'q29-a03-read-index-v1');a.throws(()=>g.complete(),/COMPLETE/);}
-  for(const fault of ['native','wrong-stage','stage-log','source-log','stage-index-log','owner','device','old-kind','expired','drift',...(mode==='t01_index_retain'?['install-log']:[])]){
+  for(const fault of ['native','wrong-stage','stage-log','source-log','stage-index-log','owner','device','old-kind','expired','old-approval','drift',...(mode==='t01_index_retain'?['install-log']:[])]){
    const b=setup(mode,fault),x=await m.t01IndexedAuthorization(b.opts);await a.rejects(x,fault);await a.rejects(x,/TERMINAL/);
   }
   const ed=setup(mode),x=await m.t01IndexedAuthorization(ed.opts);a.equal(await x(),true);ed.routes.get('/issues/comments/'+permitId).updated_at=time(1);await a.rejects(x);
