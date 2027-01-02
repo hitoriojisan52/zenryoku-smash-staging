@@ -145,4 +145,108 @@ function makeInstall({authorize,measure,readSurface,readDatabase,readBookmark,se
   }
  };
 }
-module.exports={makeInstall,archiveBudgetQuery,estimateArchiveRest,ARCHIVE_REST_CEILING};
+// Q29 A03 fixed successor. Offline coordinator only until the exact V35
+// running-version proof and a NEW per-run owner permit are independently
+// connected to this operation by the existing production workflow.
+const INDEX_SOURCE_REVISION='4e60aa5a9a1723c52d24ae22e2d9e93c85771fb2';
+const INDEX_SOURCE_VERSION=35;
+const INDEX_MODE='q29-a03-read-index-v1';
+const indexHex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const indexKeys=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===keys.slice().sort().join(',');
+const ixFail=c=>{throw Error('T01_PRODUCTION_INSTALL_READ_INDEX_'+c);};
+const v35Keys=['applicationRevision','activeVersion','versionHash','deploymentHash','packageDigest','assetDigest','namespaceHash','runtimeTargetHash','versionCount','deploymentCount'];
+function validateReadIndexSource(p){
+ if(!indexKeys(p,v35Keys)||p.applicationRevision!==INDEX_SOURCE_REVISION||p.activeVersion!==INDEX_SOURCE_VERSION||
+  !['versionHash','deploymentHash','packageDigest','runtimeTargetHash'].every(k=>indexHex(p[k]))||
+  p.assetDigest!=='4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99'||
+  p.namespaceHash!=='4ae326bfe0e8146b2535cb70dc3832515bef3d21b4a4f20b36dcaee40305c8b3'||
+  p.versionCount!==34||p.deploymentCount!==33)ixFail('V35_SOURCE');
+ return Object.freeze({...p});
+}
+function readIndexPlan(counts){
+ const i=require('./q29-read-index-catalog.cjs'),p=i.productionPlan(counts),n=counts.liffRows+counts.adminRows;
+ const fences=p.plan.filter(s=>s.sql.includes(i.countSql));
+ if(fences.length!==1||p.plan.filter(s=>s.sql.startsWith('CREATE INDEX ')).length!==2||p.plan.filter(s=>s.sql.startsWith('CREATE INDEX ')).some((s,k)=>s.sql!==i.definitions[k].sql))ixFail('PLAN_SCOPE');
+ // Repeat the compact count guard after both CREATEs while still in the
+ // same D1 transaction. No business DML, no third DDL/fence or cleanup.
+ const plan=[...p.plan.slice(0,-1),fences[0],p.plan.at(-1)];
+ stage.checkBatch(plan);
+ return Object.freeze({...p,plan,digest:hash(JSON.stringify(plan)),reserve:Object.freeze({reads:8*n+20000,writes:2*n+1024}),remoteAuthorized:false,retryAllowed:false});
+}
+function makeReadIndexOperation({operation,source,authorize,authorizeWrite,measure,readSurface,readDatabase,readBookmark,sendBatch,reserve,clock=Date.now,report=()=>{}}={}){
+ if(!['install','inspect'].includes(operation)||[authorize,authorize?.assertLocal,measure,readSurface,readDatabase,sendBatch,reserve,clock,report].some(v=>typeof v!=='function')||
+  operation==='install'&&[authorizeWrite,readBookmark].some(v=>typeof v!=='function')||operation==='inspect'&&(authorizeWrite!==undefined||readBookmark!==undefined))ixFail('SCOPE');
+ const pin=validateReadIndexSource(source),pl=require('./q29-read-index-catalog.cjs'),ledger=require('./q29-production-ledger-catalog.cjs'),verifyQuota=require('./app-native-production-measured-quota.cjs').verifyCombinedQuota;
+ let consumed=false;
+ return async()=>{
+  if(consumed)ixFail('CONSUMED_NO_RETRY');consumed=true;
+  const start=clock(),day=new Date(start).toISOString().slice(0,10);
+  const now=()=>{const n=clock();if(!Number.isSafeInteger(n)||n<start||n-start>600000||new Date(n).toISOString().slice(0,10)!==day)ixFail('WINDOW');return n;};
+  const auth=async()=>{now();if(await authorize()!==true)ixFail('AUTH');return now();};
+  let rowsRead=0,rowsWritten=0,sent=false,readCalls=0,writeCalls=0,quota;
+  const freshQuota=async()=>{await auth();const q=await measure(),n=now();verifyQuota(q,n);if(n-Date.parse(q.d1.observedAt)>60000||n-Date.parse(q.worker.observedAt)>60000||q.d1.rowsRead+MAX_READ>=3500000||q.d1.rowsWritten+MAX_WRITE>=70000)ixFail('QUOTA_RESERVE');return q;};
+  const surfaceProof=async()=>{await auth();const s=await readSurface();if(!indexKeys(s,[...v35Keys,'mode','doActive','targetVerified','configurationDigest'])||
+    s.mode!=='certified'||s.doActive!==true||s.targetVerified!==true||!indexHex(s.configurationDigest)||v35Keys.some(k=>s[k]!==pin[k]))ixFail('SURFACE');return s.configurationDigest;};
+  const surface=await surfaceProof(),sameSurface=async()=>{if(await surfaceProof()!==surface)ixFail('SURFACE_CHANGED');};
+  const db=await readDatabase();if(!indexKeys(db,['targetVerified','file_size'])||db.targetVerified!==true||!Number.isSafeInteger(db.file_size)||db.file_size<0||db.file_size>400000000)ixFail('DB_SIZE');
+  quota=await freshQuota();
+  async function batch(plan,write=false){
+   stage.checkBatch(plan);
+   if(rowsRead>=MAX_READ||rowsWritten>=MAX_WRITE||!plan.length||write&&(operation!=='install'||sent||writeCalls!==0)||!write&&plan.some(s=>!s.sql.startsWith('SELECT ')||s.sql.includes(';')))ixFail('BATCH_SCOPE');
+   if(!write&&now()-Date.parse(quota.d1.observedAt)>60000)quota=await freshQuota();
+   if(await reserve(write?'write':'read',plan.length)!==true)ixFail('REST_RESERVE');
+   await auth();authorize.assertLocal();if(write){sent=true;writeCalls++;}else readCalls++;
+   const body=await sendBatch(plan,write?'install':null),rs=body?.result;
+   if(body?.success!==true||body.errors!=null&&(!Array.isArray(body.errors)||body.errors.length)||!Array.isArray(rs)||rs.length!==plan.length)ixFail('BATCH_RESULT');
+   for(const [j,r] of rs.entries()){
+    const ddl=write&&pl.definitions.some(d=>d.sql===plan[j].sql);
+    if(r?.success!==true||!Array.isArray(r.results)||!Number.isSafeInteger(r.meta?.rows_read)||r.meta.rows_read<0||!Number.isSafeInteger(r.meta?.rows_written)||r.meta.rows_written<0||!ddl&&r.meta.rows_written!==0||
+      plan[j].sql.endsWith('END AS authorized')&&(r.results.length!==1||r.results[0].authorized!==1))ixFail('BATCH_RESULT');
+    rowsRead+=r.meta.rows_read;rowsWritten+=r.meta.rows_written;
+   }
+   if(rowsRead>MAX_READ||rowsWritten>MAX_WRITE)ixFail('BATCH_RESERVE');
+   return body;
+  }
+  const rawQuery=pl.productionRawQuery();
+  if(rawQuery.sql!=='SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY rowid LIMIT 512'||rawQuery.params.length!==0)ixFail('CATALOG_SCOPE');
+  async function inventory(withCounts=false){
+   const body=await batch([rawQuery,ledger.stateQuery,...(withCounts?[stage.q(pl.countSql)]:[])]);
+   const catalog={success:body.success,errors:body.errors,result:[body.result[0]]};
+   ledger.verifyCertifiedState({success:body.success,errors:body.errors,result:[body.result[1]]});
+   const v=pl.verifyProductionCatalog(catalog);
+   const counts=withCounts?body.result[2].results:null;
+   if(withCounts&&(!Array.isArray(counts)||counts.length!==1))ixFail('COUNTS');
+   return {catalog:v,counts:counts?.[0]??null};
+  }
+  try{
+   if(operation==='inspect'){
+    const r=await inventory();await sameSurface();await auth();
+    return Object.freeze({state:r.catalog.readIndexMode==='installed'?'installed-retain-v35':'absent-no-retry',catalogDigest:r.catalog.catalogDigest,rowsRead,rowsWritten,readCalls,writeCalls,retryAllowed:false,automaticRollbackAllowed:false,remoteAuthorized:false});
+   }
+   const before=await inventory(true);
+   if(before.catalog.readIndexMode!=='absent')ixFail('PRECONDITION');
+   const p=readIndexPlan(before.counts);
+   const reserveOk=()=>rowsRead+p.reserve.reads<MAX_READ&&rowsWritten+p.reserve.writes<MAX_WRITE&&quota.d1.rowsRead+p.reserve.reads<3500000&&quota.d1.rowsWritten+p.reserve.writes<70000;
+   if(!reserveOk())ixFail('PLAN_RESERVE');
+   const at=new Date(now()).toISOString(),a=await readBookmark(at),b=await readBookmark(at);
+   if(typeof a!=='string'||!/^[-A-Za-z0-9_]{10,200}$/.test(a)||a!==b)ixFail('BACKUP');
+   report('Q29_PRODUCTION_READ_INDEX_RESTORE_POINT',{at,digest:hash(a)});
+   await sameSurface();quota=await freshQuota();await auth();
+   if(!reserveOk())ixFail('PLAN_RESERVE');
+   const intent=Object.freeze({mode:INDEX_MODE,purpose:'install-two-fixed-indexes',applicationRevision:pin.applicationRevision,sourceVersionHash:pin.versionHash,sourceDeploymentHash:pin.deploymentHash,runtimeTargetHash:pin.runtimeTargetHash,beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,planDigest:p.digest});
+   if(await authorizeWrite(intent)!==true)ixFail('WRITE_AUTHORITY');
+   await auth();authorize.assertLocal();
+   report('Q29_PRODUCTION_READ_INDEX_INTENT_ONCE',{...intent,statements:p.plan.length,reserve:p.reserve});
+   await batch(p.plan,true);
+   const post=await inventory();
+   if(post.catalog.readIndexMode!=='installed'||post.catalog.catalogDigest!==p.afterDigest)ixFail('POSTCHECK');
+   await sameSurface();quota=await freshQuota();await auth();
+   if(writeCalls!==1)ixFail('POSTCHECK');
+   return Object.freeze({state:'installed-retain-v35',beforeDigest:p.beforeDigest,afterDigest:p.afterDigest,rowsRead,rowsWritten,readCalls,writeCalls,retryAllowed:false,automaticRollbackAllowed:false,remoteAuthorized:false});
+  }catch(e){
+   if(sent){report('Q29_PRODUCTION_READ_INDEX_RESULT_UNKNOWN_NO_RETRY',{rowsRead,rowsWritten,readCalls,writeCalls,retryAllowed:false});ixFail('RESULT_UNKNOWN_NO_RETRY');}
+   throw e;
+  }
+ };
+}
+module.exports={makeInstall,archiveBudgetQuery,estimateArchiveRest,ARCHIVE_REST_CEILING,INDEX_SOURCE_REVISION,INDEX_SOURCE_VERSION,INDEX_MODE,validateReadIndexSource,readIndexPlan,makeReadIndexOperation};
