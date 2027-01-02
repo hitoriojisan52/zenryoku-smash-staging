@@ -7,8 +7,8 @@ const now=Date.parse('2027-01-02T06:00:00Z'),time=n=>new Date(now-n).toISOString
 const env={GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(rid),GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'deploy_closed',GITHUB_ACTOR_ID:String(id),GITHUB_ACTOR:owner,GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_WORKFLOW_SHA:revision,GITHUB_SHA:revision,GITHUB_RUN_ID:String(runId),GITHUB_RUN_NUMBER:String(runNumber),ZS_APP_PROD_EXPECTED_SHA:revision,ZS_APP_PROD_FREE_CONFIRMED:'true',ZS_APP_PROD_SCOPE_CONFIRMED:'true',ZS_APP_PROD_ZONE_SCOPE_CONFIRMED:'true',GITHUB_TOKEN:'fixture-token-not-a-real-secret'};
 const record=(number,body,ago)=>({id:number,issue_url:'https://api.github.com/repos/'+repo+'/issues/745',author_association:'OWNER',user,created_at:time(ago),updated_at:time(ago),body});
 const jobNames=['offline','deploy_closed','deploy_production_candidate','prepare_line_menu','migrate_apac','reserve_initial_developer','publish_initial_surface'];
-function setup(mode,fault){
- const retain=mode==='t01_index_retain',index=retain?{indexInstallRunId:900008,indexInstallJobId:900009,indexInstallRevision:'c'.repeat(40),indexInstallNumber:98}:{},scope=proof.indexScope({mode,revision,runNumber,stageDeviceRecord:deviceId,stageEvidenceRecord:evidenceId,dotApprovalMessageId:dot,...index}),prefix=retain?'zs-prod-t01-index-retain':'zs-prod-t01-index-install';
+function setup(mode,fault,successor=false){
+ const retain=mode==='t01_index_retain',index=retain?(successor?proof.installed:{indexInstallRunId:900008,indexInstallJobId:900009,indexInstallRevision:'c'.repeat(40),indexInstallNumber:98}):{},scope=proof.indexScope({mode,revision,applicationRevision:successor?proof.nextV37.applicationRevision:proof.next.applicationRevision,runNumber,stageDeviceRecord:deviceId,stageEvidenceRecord:evidenceId,dotApprovalMessageId:dot,...index}),prefix=retain?'zs-prod-t01-index-retain':'zs-prod-t01-index-install';
  const event={repository:{id:rid},sender:user,ref:'main',inputs:{v14_match_operation:mode,expected_sha:revision,permit_record:String(permitId)}};
  const routes=new Map([
   ['/issues/comments/'+permitId,record(permitId,JSON.stringify({kind:prefix+'-permit-v1',...scope,approvalRecord:approvalId,validUntil:time(-60000)}),20000)],
@@ -29,15 +29,17 @@ function setup(mode,fault){
   routes.set('/actions/jobs/'+job,{id:job,run_id:run,head_sha:sha,name,status:'completed',conclusion:'success'});
   logs.set(job,log);
  }
- const v=proof.v35,i=proof.stageIndex;
- source(scope.stageRunId,scope.stageJobId,scope.applicationRevision,'push','manual-new-business-stage-only','ZS_ENTRY_TRANSFER_DO_STAGE_READY: '+JSON.stringify({revision:proof.next.applicationRevision,deployment:proof.next.stageDeployment,version:proof.next.stageVersion,health:'active'})+'\nZS_APP_STAGE_WORKER_WITNESS_COMPLETE');
- source(v.runId,v.jobId,v.executionRevision,'workflow_dispatch','deploy_closed','PRODUCTION_T01_RETAIN_RESULT '+JSON.stringify({state:'t01-retain-code-only-verified',revision:v.applicationRevision,executionRevision:v.executionRevision,activeVersion:35,versionHash:v.versionHash,deploymentHash:v.deploymentHash,packageDigest:v.packageDigest,assetDigest:v.assetDigest,namespaceHash:v.namespaceHash,versionCount:v.versionCount,deploymentCount:v.deploymentCount,surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:true,unauthenticatedRefused:true,configurationWrites:0,versionBindingAdditions:0,rowsWritten:0,versionUploads:1,deploymentPosts:1,nrRefreshEnabled:true,t01Mode:'retain',practiceRewardsTransition:'retain',miniappLinkTransition:'retain-a48',retryAllowed:false}),94);
+ const v=successor?proof.v36:proof.v35,target=successor?proof.nextV37:proof.next,i=proof.stageIndex;
+ source(scope.stageRunId,scope.stageJobId,scope.applicationRevision,'push','manual-new-business-stage-only','ZS_ENTRY_TRANSFER_DO_STAGE_READY: '+JSON.stringify({revision:target.applicationRevision,deployment:target.stageDeployment,version:target.stageVersion,health:'active'})+'\nZS_APP_STAGE_WORKER_WITNESS_COMPLETE');
+ source(v.runId,v.jobId,v.executionRevision,'workflow_dispatch','deploy_closed',(successor?'PRODUCTION_T01_INDEX_RETAIN_RESULT ':'PRODUCTION_T01_RETAIN_RESULT ')+JSON.stringify({state:'t01-retain-code-only-verified',revision:v.applicationRevision,executionRevision:v.executionRevision,activeVersion:v.activeVersion,versionHash:v.versionHash,deploymentHash:v.deploymentHash,packageDigest:v.packageDigest,assetDigest:v.assetDigest,namespaceHash:v.namespaceHash,versionCount:v.versionCount,deploymentCount:v.deploymentCount,surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:true,unauthenticatedRefused:true,configurationWrites:0,versionBindingAdditions:0,rowsWritten:0,versionUploads:1,deploymentPosts:1,nrRefreshEnabled:true,t01Mode:'retain',practiceRewardsTransition:'retain',miniappLinkTransition:'retain-a48',retryAllowed:false}),v.runNumber);
  source(i.runId,i.jobId,i.applicationRevision,'issue_comment','apply','Q29_STAGE_READ_INDEX_INSTALL_COMPLETE '+JSON.stringify({classification:'READ_INDEX_INSTALLED_RETAIN',beforeDigest:i.beforeDigest,afterDigest:i.afterDigest,rowsRead:i.rowsRead,rowsWritten:i.rowsWritten,retryAllowed:false})+'\nQ29_STAGE_READ_INDEX_RESTORE_POINT '+JSON.stringify({at:'2027-01-02T03:33:06.907Z',digest:i.restoreDigest}));
- if(retain)source(index.indexInstallRunId,index.indexInstallJobId,index.indexInstallRevision,'workflow_dispatch','deploy_closed','PRODUCTION_T01_INDEX_INSTALL_RESULT '+JSON.stringify({state:'installed-retain-v35',revision:v.applicationRevision,executionRevision:index.indexInstallRevision,versionHash:v.versionHash,deploymentHash:v.deploymentHash,activeVersion:35,beforeDigest:scope.beforeDigest,afterDigest:scope.afterDigest,writeCalls:1,configurationWrites:0,versionUploads:0,deploymentPosts:0,healthVerified:true,schemaPreserved:true,retryAllowed:false,rowsRead:1024,rowsWritten:100}),index.indexInstallNumber);
+ if(retain)source(index.indexInstallRunId,index.indexInstallJobId,index.indexInstallRevision,'workflow_dispatch','deploy_closed','PRODUCTION_T01_INDEX_INSTALL_RESULT '+JSON.stringify({state:'installed-retain-v35',revision:proof.v35.applicationRevision,executionRevision:index.indexInstallRevision,versionHash:proof.v35.versionHash,deploymentHash:proof.v35.deploymentHash,activeVersion:35,beforeDigest:scope.beforeDigest,afterDigest:scope.afterDigest,writeCalls:1,configurationWrites:0,versionUploads:0,deploymentPosts:0,healthVerified:true,schemaPreserved:true,retryAllowed:false,rowsRead:1024,rowsWritten:100}),index.indexInstallNumber);
  if(fault==='native')routes.set('/actions/runs/'+runId+'/approvals',[]);
  if(fault==='wrong-stage')routes.get('/actions/runs/'+scope.stageRunId).head_sha='f'.repeat(40);
  if(fault==='stage-log')logs.set(scope.stageJobId,'wrong');
  if(fault==='source-log')logs.set(v.jobId,'wrong');
+ if(fault==='prior-no-ddl')logs.set(v.jobId,logs.get(v.jobId).replace('"rowsWritten":0','"rowsWritten":1'));
+ if(fault==='wrong-install-pin'){const p=routes.get('/issues/comments/'+permitId);p.body=JSON.stringify({...JSON.parse(p.body),indexInstallJobId:12345});}
  if(fault==='stage-index-log')logs.set(i.jobId,'wrong');
  if(fault==='install-log')logs.set(index.indexInstallJobId,'wrong');
  if(fault==='owner')routes.get('/issues/comments/'+permitId).user={...user,id:123};
@@ -57,20 +59,20 @@ function setup(mode,fault){
  return {opts:{env,event,proveMain:async()=>true,fetcher,clock:()=>now},scope,routes};
 }
 (async()=>{
- for(const mode of ['t01_index_install','t01_index_retain']){
-  const z=setup(mode),auth=await m.t01IndexedAuthorization(z.opts);a.equal(await auth(),true);
-  const g=m.testGrants.get(auth),pin=g.scopeFor('retain');a.equal(pin.indexInstallOnly,mode==='t01_index_install');
+ for(const [mode,successor] of [['t01_index_install',false],['t01_index_retain',false],['t01_index_retain',true]]){
+  const z=setup(mode,undefined,successor),auth=await m.t01IndexedAuthorization(z.opts);a.equal(await auth(),true);
+  const g=m.testGrants.get(auth),pin=g.scopeFor('retain');a.equal(pin.indexInstallOnly,mode==='t01_index_install');a.equal(pin.activeNumber,successor?36:35);
   a.throws(()=>g.scopeFor('retain'),/CLAIM/);a.throws(()=>g.mayInstall(),/NO_ARCHIVE_DDL/);
   const p=require('../scripts/production-t01-install.cjs').readIndexPlan({liffRows:5,adminRows:10,liveRows:2,managedRows:3}),target='a'.repeat(64);
   const intent={mode:'q29-a03-read-index-v1',purpose:'install-two-fixed-indexes',applicationRevision:pin.priorRevision,sourceVersionHash:pin.priorVersionHash,sourceDeploymentHash:pin.priorDeploymentHash,runtimeTargetHash:target,beforeDigest:pin.beforeDigest,afterDigest:pin.afterDigest,planDigest:p.digest};
   if(pin.indexInstallOnly){await a.rejects(()=>g.mutation('UPLOAD',{}),/MUTATION_AUTH/);a.equal(await g.claimWrite(intent),true);a.throws(()=>g.consumeWrite(p.plan,'b'.repeat(64)),/WRITE_AUTH/);a.equal(g.consumeWrite(p.plan,target),true);a.throws(()=>g.consumeWrite(p.plan,target),/WRITE_AUTH/);a.equal(g.complete(),true);}
   else{await a.rejects(()=>g.claimWrite(intent),/WRITE_AUTH/);a.equal(pin.indexCatalogProfile,'q29-a03-read-index-v1');a.throws(()=>g.complete(),/COMPLETE/);}
-  for(const fault of ['native','wrong-stage','stage-log','source-log','stage-index-log','owner','device','old-kind','expired','old-approval','drift',...(mode==='t01_index_retain'?['install-log']:[])]){
-   const b=setup(mode,fault),x=await m.t01IndexedAuthorization(b.opts);await a.rejects(x,fault);await a.rejects(x,/TERMINAL/);
+  for(const fault of ['native','wrong-stage','stage-log','source-log','stage-index-log','owner','device','old-kind','expired','old-approval','drift',...(mode==='t01_index_retain'?['install-log']:[]),...(successor?['prior-no-ddl','wrong-install-pin']:[])]){
+   const b=setup(mode,fault,successor),x=await m.t01IndexedAuthorization(b.opts);await a.rejects(x,fault);await a.rejects(x,/TERMINAL/);
   }
-  const ed=setup(mode),x=await m.t01IndexedAuthorization(ed.opts);a.equal(await x(),true);ed.routes.get('/issues/comments/'+permitId).updated_at=time(1);await a.rejects(x);
+  const ed=setup(mode,undefined,successor),x=await m.t01IndexedAuthorization(ed.opts);a.equal(await x(),true);ed.routes.get('/issues/comments/'+permitId).updated_at=time(1);await a.rejects(x);
   await a.rejects(()=>m.t01IndexedAuthorization({...z.opts,env:{...env,GITHUB_RUN_ATTEMPT:'2'}}),/AUTH/);
  }
  await a.rejects(()=>real.runAuthorizedT01RetainCandidate({authorize:async()=>true}),/RUNNER_AUTH/);
- console.log('Q29 indexed authorization: two exact grants; owner/native/source/stage/expiry/mode/one-write/ref drift rejection PASS');
+ console.log('Q29 indexed authorization: exact retained grants; owner/native/source/stage/expiry/mode/one-write/ref drift rejection PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
