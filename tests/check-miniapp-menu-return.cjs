@@ -140,7 +140,7 @@ async function scheduleDom(html,script,{role='admin',pending=false,parking=null,
 
 }
 
-;(async()=>{
+;module.exports=(async()=>{
  const menu=await import('../d1-staging/app-native/miniapp-menu.mjs');
  const result=menu.nextPractice({practices:[{practiceId:'synthetic-A',date:'2027-01-04',startTime:'09:00',endTime:'13:00',place:'架空会場',enabled:true},{practiceId:'synthetic-B',date:'2027-01-04',startTime:'15:00',endTime:'19:00',place:'架空会場',enabled:true}],answers:[]},new Date('2027-01-04T08:00:00+09:00'));
  assert.equal(result.practice?.practiceId,'synthetic-A','choose exact practice, not just date');

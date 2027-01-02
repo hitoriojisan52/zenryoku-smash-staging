@@ -20,7 +20,8 @@ function previous(sql){
  for(const [a,b] of edits){
   if(out.includes(b)){assert.equal(out.split(b).length,2,'exact witness predicate');out=out.replace(b,a);}
  }
- return out;
+ // Reverse the combined two-count audit scan to the previous independent counts.
+ return out.replace(/\(SELECT COUNT\(\*\) FILTER\(WHERE (operation NOT IN .*?)\)\+COUNT\(\*\) FILTER\(WHERE (\(operation='member\.apply'.*?)\) FROM operation_audit\)/s,(_m,u,v)=>'(SELECT COUNT(*) FROM operation_audit WHERE '+u+')+(SELECT COUNT(*) FROM operation_audit WHERE '+v+')');
 }
 function compareWitness(db,sql){
  const current=db.prepare(sql).all();
@@ -69,6 +70,23 @@ function run(d){
   const [table,cols]=specs[i],[before,after]=edits[i],query=p=>'SELECT '+cols+' FROM '+table+' WHERE '+p+' ORDER BY '+cols;
   assert.deepEqual(db.prepare(query(after)).all(),db.prepare(query(before)).all());
  }
+ // The two independent counts still count two violations on the same row.
+ const combined=full.match(/\(SELECT COUNT\(\*\) FILTER\(WHERE operation NOT IN .*?\+COUNT\(\*\) FILTER\(WHERE \(operation='member\.apply'.*? FROM operation_audit\)/s)?.[0];
+ assert.ok(combined,'combined audit scan exists');
+ const oldCombined=previous(combined);assert.notEqual(oldCombined,combined);
+ const auditTotal=()=>compareWitness(db,'SELECT '+combined+' AS violations')[0].violations;
+ db.exec('DELETE FROM operation_audit');
+ assert.equal(auditTotal(),0);
+ o.run('X-unknown','member.manage.evil',null,'t',null,'{}');
+ assert.equal(auditTotal(),2);
+ o.run('X-good','member.manage.edit','M-0','t','X-target',JSON.stringify({response:{operationId:'X-good',action:'member.manage.edit',targetId:'X-target'}}));
+ assert.equal(auditTotal(),2);
+ o.run('X-apply','member.apply','M-1','t','R-1','{}');
+ assert.equal(auditTotal(),3);
+ o.run('X-unrecognized','unrecognized',null,'t',null,'{}');
+ assert.equal(auditTotal(),4);
+ o.run('X-manual','member.manage.manual_register',null,'t',null,'{}');
+ assert.equal(auditTotal(),4); // developerState permits the existing distinct manual-registration check
  db.close();
  console.log('PASS stage witness exact three predicates, NULL/duplicate/wrong identity/empty/Unicode, list plan (offline)');
 }

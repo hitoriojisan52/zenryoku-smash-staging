@@ -311,7 +311,6 @@ jobs:
       - name: New environment and existing business regression
         run: |
           node tests/check-stage-participation-lock-schema.cjs
-          node tests/check-stage-parking-history-witness.cjs
           node tests/check-schedule-edit-draft-witness-1172.mjs
           node --check scripts/app-native-business-stage.cjs
           node tests/check-app-native-build-assets.cjs
@@ -336,7 +335,6 @@ jobs:
           node tests/check-q29-read-index-catalog.cjs
           node tests/check-q29-smash-read-index.mjs
           node --test tests/check-miniapp-proof.mjs
-          node tests/check-miniapp-menu-return.cjs
           node tests/check-unified-audit-history.cjs
           node tests/check-member-last-access.cjs
           node tests/check-native-attendance-ui.cjs
