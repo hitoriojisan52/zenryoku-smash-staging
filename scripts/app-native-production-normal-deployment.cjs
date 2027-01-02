@@ -1130,8 +1130,9 @@ function t01StripBindings(rows,namespace,expected){
  // the only additionally allowed binding independently against namespace.
  return rows.filter(b=>!found.includes(b));
 }
-function t01Observation(x,mode,phase,namespace){
+function t01Observation(x,mode,phase,namespace,catalogProfile){
  const {namespaceState}=require('./production-t01-do-transition.cjs');
+ if(catalogProfile!==undefined&&(mode!=='retain'||catalogProfile!==require('./production-t01-catalog.cjs').INDEX_PROFILE))fail('T01_CATALOG_PROFILE');
  if(!x||!Array.isArray(x.doNamespaces)||!['register','activate','retain'].includes(mode)||!['before','created','after'].includes(phase))fail('T01_OBSERVATION');
  const active=mode==='retain'||mode==='activate'&&phase==='after',created=(mode==='activate'||mode==='retain')&&phase==='created';
  const ns=namespaceState(x.doNamespaces,[],mode==='register'&&phase!=='after'?'before':'registered');
@@ -1151,9 +1152,12 @@ function t01Observation(x,mode,phase,namespace){
   const c=require('./q29-production-entry-capacity.cjs').planCatalog(),catalog=require('./production-t01-catalog.cjs');
   const actual=x.schema?.result?.[0]?.results;
   if(x.schema?.success!==true||x.schema.result.length!==1||x.schema.result[0].success!==true||x.schema.result[0].meta?.rows_written!==0)fail('T01_RETAIN_CATALOG');
-  catalog.verifyRetainCatalog(x.schema);
-  require('./q29-production-ledger-catalog.cjs').verifyCertifiedState(x.schema.ledgerState);
-  projected.schema={...x.schema,result:[{...x.schema.result[0],results:c.before}]};
+  if(catalogProfile!==undefined)projected.schema=catalog.projectIndexedRetainCatalog(x.schema);
+  else{
+   catalog.verifyRetainCatalog(x.schema);
+   require('./q29-production-ledger-catalog.cjs').verifyCertifiedState(x.schema.ledgerState);
+   projected.schema={...x.schema,result:[{...x.schema.result[0],results:c.before}]};
+  }
  }
  return {projected,namespace:ns};
 }
@@ -1179,7 +1183,7 @@ async function prepareOfflineT01Upload({mode,input,workerId,before,pack,pins,act
  verifyPack(pack,pack.main);
  const code=pack.modules[pack.main];
  const validated={...pack,main,modules:{[main]:code}};
- const {projected,namespace}=t01Observation(before,mode,'before',pins.t01Namespace);
+ const {projected,namespace}=t01Observation(before,mode,'before',pins.t01Namespace,pins.indexCatalogProfile);
  if(mode!=='register'&&(!pins.t01Namespace||namespace!==pins.t01Namespace||before.version?.migration_tag!=='zs-entry-transfer-compute-v1'))fail('T01_REGISTERED_SCOPE');
  // Use original exact preflight/package/binding/ledger/active predecessor
  // and candidate generation. The ordinary request below is NEVER returned.
@@ -1202,7 +1206,7 @@ async function prepareOfflineT01Upload({mode,input,workerId,before,pack,pins,act
  const codeBytes=Buffer.from(proposal.code);
  publicUpdates.set(candidate,{...p,expected,code:codeBytes,tag});
  releaseVersionCandidates.set(candidate,{...r,closed:{...r.closed,packageDigest:proposal.digest},expected,code:codeBytes});
- t01Uploads.set(candidate,{mode,namespace,direct});
+ t01Uploads.set(candidate,{mode,namespace,direct,...(pins.indexCatalogProfile!==undefined?{catalogProfile:pins.indexCatalogProfile}:{})});
  return candidate;
 }
 // Direct deploy is required for the first SQLite DO migration.  The
@@ -1226,19 +1230,19 @@ function verifyOfflineT01DirectRegistration({candidate,observation:x,notBefore}=
 }
 function verifyOfflineT01Created({candidate,observation}={}){
  const t=t01Uploads.get(candidate);if(!t||t.direct)fail('T01_SCOPE');
- const {projected}=t01Observation(observation,t.mode,'created',t.namespace);
+ const {projected}=t01Observation(observation,t.mode,'created',t.namespace,t.catalogProfile);
  return verifyOffline1121RetainCreated({candidate,observation:projected});
 }
 function prepareOfflineT01Activation({candidate,observation}={}){
  const t=t01Uploads.get(candidate);if(!t||t.direct)fail('T01_SCOPE');
- const {projected}=t01Observation(observation,t.mode,'created',t.namespace);
+ const {projected}=t01Observation(observation,t.mode,'created',t.namespace,t.catalogProfile);
  const plan=prepareOffline1121RetainActivation({candidate,observation:projected});
  t01Activations.set(plan,t);
  return plan;
 }
 function verifyOfflineT01Activation({plan,observation,notBefore}={}){
  const t=t01Activations.get(plan);if(!t)fail('T01_SCOPE');
- const {projected,namespace}=t01Observation(observation,t.mode,'after',t.namespace);
+ const {projected,namespace}=t01Observation(observation,t.mode,'after',t.namespace,t.catalogProfile);
  const verified=verifyOffline1121RetainActivation({plan,observation:projected,notBefore});
  // After first registration Cloudflare DO migration may prevent rollback;
  // no unsafe rollback plan is returned here. D1 capacity migration never

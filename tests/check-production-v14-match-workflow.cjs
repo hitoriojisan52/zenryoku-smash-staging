@@ -11,7 +11,7 @@ const workflow=fs.readFileSync(path.join(dir,file),'utf8');
 const triggers=workflow.split(/^permissions:/m)[0];
 assert.deepEqual([...triggers.matchAll(/^  ([a-z_]+):(?:\s|$)/gm)].map(m=>m[1]),['push','workflow_dispatch']);
 assert.match(triggers,/^  push:\n    branches: \[production\]$/m);
-assert.match(triggers,/v14_match_operation:\n(?:        [^\n]+\n){3}        default: 'none'\n        options: \['none', 'update', 'rollback', 'v16_update', 'v16_rollback', 'v16_recover', 'v16_ordinary', 'v16_ordinary_resume', 'v16_ordinary_rollback', 't01_upgrade', 't01_inspect', 't01_retain'\]/);
+assert.match(triggers,/v14_match_operation:\n(?:        [^\n]+\n){3}        default: 'none'\n        options: \['none', 'update', 'rollback', 'v16_update', 'v16_rollback', 'v16_recover', 'v16_ordinary', 'v16_ordinary_resume', 'v16_ordinary_rollback', 't01_upgrade', 't01_inspect', 't01_retain', 't01_index_install', 't01_index_retain'\]/);
 assert.match(workflow,/^concurrency:\n  group: app-native-business-production\n  cancel-in-progress: false$/m);
 
 const jobs=Object.fromEntries([...workflow.matchAll(/^  ([a-z_]+):\n([\s\S]*?)(?=^  [a-z_]+:\n|(?![\s\S]))/gm)]
@@ -31,7 +31,7 @@ const main={event_name:'workflow_dispatch',repository:'hitoriojisan52/zenryoku-s
 const defaults={...Object.fromEntries(flags.map(k=>[k,false])),expected_sha:sha,permit_record:'1',entry_menu_recovery:'none',entry_line_catalog:'none',v14_match_operation:'none'};
 const select=(github,patch={})=>Object.entries(jobs).filter(([,guard])=>guard.runInNewContext({github,inputs:{...defaults,...patch}},{timeout:500})).map(([name])=>name);
 const dispatch=(github,patch)=>({ref:github.ref,inputs:Object.fromEntries(Object.entries({...defaults,...patch}).map(([k,v])=>[k,String(v)]))});
-for(const v14_match_operation of ['update','rollback','v16_update','v16_rollback','v16_recover','v16_ordinary','v16_ordinary_resume','v16_ordinary_rollback','t01_upgrade','t01_inspect','t01_retain']){
+for(const v14_match_operation of ['update','rollback','v16_update','v16_rollback','v16_recover','v16_ordinary','v16_ordinary_resume','v16_ordinary_rollback','t01_upgrade','t01_inspect','t01_retain','t01_index_install','t01_index_retain']){
  const patch={v14_match_operation};
  const t01=v14_match_operation.startsWith('t01_');
  const parse=event=>t01?t01Mode(event):v14MatchOperation(event);

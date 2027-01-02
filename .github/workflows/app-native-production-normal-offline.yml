@@ -30,6 +30,8 @@ on:
       - 'tests/check-app-native-production-developer-package.cjs'
       - 'scripts/app-native-production-normal-package.cjs'
       - 'scripts/production-t01-*.cjs'
+      - 'scripts/q29-production-read-index-proof.cjs'
+      - 'tests/check-q29-production-read-index*.cjs'
       - 'scripts/q29-*-entry-capacity.cjs'
       - 'd1-staging/app-native/production-entry-transfer-compute.mjs'
       - 'tests/check-production-t01-*.cjs'
@@ -142,6 +144,9 @@ jobs:
           node tests/check-production-t01-gate.cjs
           node tests/check-production-t01-capacity.cjs
           node tests/check-production-t01-install.cjs
+          node tests/check-q29-production-read-index.cjs
+          node tests/check-q29-production-read-index-proof.cjs
+          node tests/check-q29-production-read-index-connected.cjs
           node tests/check-production-t01-connected.cjs
           node tests/check-production-t01-retain-connected.cjs
           node tests/check-production-t01-recovery.cjs
