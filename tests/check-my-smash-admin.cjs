@@ -90,6 +90,7 @@ module.exports=async function(){
  }finally{sql.close();}
 
  // Exact empty-production-like catalog case, using original build-verified image bytes.
+ await checkNrReceiptScalar();
  await checkInitialNrCatalog();
 };
 async function checkInitialNrCatalog(){
@@ -142,4 +143,22 @@ async function checkInitialNrCatalog(){
  const start=await changeMySmashAdmin(ctx({action:'start',operationId:randomUUID(),expectedVersion:2}));assert.equal(start.version,3);assert.equal((await read()).state.program,'active');assert.equal((await read()).state.drawState,'paused');
  console.log('Empty N/R catalog initialization: complete 80, explicit mode, authority/flag, partial/active denial, rollback, lost reply/replay, immutable true initial receipt and existing program start PASS (SQLite only)');
  }finally{sql.close();}
+}
+
+// #745: retain the former CASE short-circuit, even on deliberately malformed
+// fictional receipt rows that cannot be inserted into the normal checked table.
+async function checkNrReceiptScalar(){
+ const {nrCatalogReceiptCountSql,nrCatalogVersionSql}=await import('../d1-staging/app-native/my-smash-nr-catalog-state.mjs');
+ const d=new DatabaseSync(':memory:');try{
+ d.exec('CREATE TABLE app_smash_admin_operations(kind TEXT,response_json TEXT,after_json TEXT)');
+ const add=d.prepare('INSERT INTO app_smash_admin_operations VALUES(?,?,?)');
+ const valid={action:'nrCatalogRefresh',N:50,R:30},good={catalog:Array(80).fill(0),drawState:'paused'};
+ const legacy="(CASE WHEN "+nrCatalogReceiptCountSql+"=0 THEN 1 WHEN "+nrCatalogReceiptCountSql+"=1 AND EXISTS(SELECT 1 FROM app_smash_admin_operations o WHERE o.kind='nrCatalogRefresh' AND COALESCE(json_extract(o.response_json,'$.cancelled'),0)=0 AND json_extract(o.response_json,'$.action')='nrCatalogRefresh' AND json_extract(o.response_json,'$.N')=50 AND json_extract(o.response_json,'$.R')=30 AND json_type(o.after_json,'$.catalog')='array' AND json_array_length(o.after_json,'$.catalog')=80 AND json_extract(o.after_json,'$.drawState')='paused') THEN 2 ELSE 0 END)";
+ const row=(r=valid,a=good,kind='nrCatalogRefresh')=>[kind,typeof r==='object'&&r!==null?JSON.stringify(r):r,typeof a==='object'&&a!==null?JSON.stringify(a):a];
+ const v=row(),broken=row(valid,'{"broken"'),badResp=row('{bad',good),wrong=row({action:'wrong',N:50,R:30},'{bad'),c=row({...valid,cancelled:1},'{bad');
+ const cases=[[],[v],[broken],[v,broken],[broken,v],[broken,broken],[v,v],[wrong],[wrong,v],[c],[c,v],[badResp],[row(valid,null)],[row(valid,{...good,drawState:'running'})],[row({...valid,N:'50'})],[row({...valid,cancelled:'0'})],[row(valid,{...good,catalog:Array(79).fill(0)})],[row(valid,{...good,catalog:{length:80}})],[row({...valid,cancelled:null})],[row(valid,good,'managedSr')]];
+ const get=s=>{try{return d.prepare('SELECT '+s+' AS v').get().v;}catch(e){return 'ERROR:'+e.message;}};
+ for(let i=0;i<cases.length;i++){d.exec('DELETE FROM app_smash_admin_operations');for(const x of cases[i])add.run(...x);assert.equal(get(nrCatalogVersionSql),get(legacy),'receipt shape '+i);}
+ console.log('NR catalog receipt scalar: 20 exact old/new cases, malformed-after duplicate short circuit PASS');
+ }finally{d.close();}
 }

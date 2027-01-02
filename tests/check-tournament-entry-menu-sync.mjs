@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {entryMenuVisible} from '../d1-staging/app-native/tournament-entry-notice.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {reconcileEntryMenus,entryMenuSyncEnabled,entryMenuProviderStopUntil,entryMenuProviderAllowed,recordEntryMenuProviderStop} from '../d1-staging/app-native/tournament-entry-menu-sync.mjs';
@@ -107,3 +108,52 @@ for(const epoch of [2,1,2,0,2]){
  const g=raw.prepare('SELECT generation FROM app_entry_menu_sync').get().generation;assert(g>priorA48);assert.equal(Math.floor((g-1000000000000)/1000000)%3,epoch);assert.equal(calls.length,4);priorA48=g;
 }
 console.log('PASS generated production A48 epoch from real V26 parity to V4 rollback and reactivation on fictional SQLite; three users per tick; idle read-only');
+
+
+ // Existing exact effective-date view is still authoritative. Compare equal
+ // results against the former query under history growth and override edges.
+ {
+ const at=new Date('2027-01-01T15:00:00.000Z'),today='2027-01-02';
+ const previous=raw.prepare("SELECT EXISTS(SELECT 1 FROM app_entry_tournaments t JOIN app_entry_schedule_options o USING(tournament_id) WHERE t.published=1 AND o.event_date>?) AS visible");
+ const equivalent=async(expected)=>{const a=previous.get(today).visible===1,b=await entryMenuVisible(db,at);assert.equal(a,b);if(expected!==undefined)assert.equal(b,expected);};
+ raw.exec("UPDATE app_entry_tournaments SET published=0");
+ const insertT=raw.prepare("INSERT INTO app_entry_tournaments(tournament_id,name,event_date,venue,published) VALUES(?,?,?,?,?)");
+ const insertC=raw.prepare("INSERT INTO app_entry_categories(tournament_id,category_id,name,player_count,ranks_json) VALUES(?,?,?,?,?)");
+ const insertV=raw.prepare("INSERT INTO app_entry_schedule_overrides(tournament_id,category_id,rank_key,event_date,venue) VALUES(?,?,?,?,?)");
+ const addT=(tid,date,published=1)=>insertT.run(tid,tid,date,'架空',published);
+ const addC=(tid,cid,ranks)=>insertC.run(tid,cid,cid,1,JSON.stringify(ranks));
+ const override=(tid,cid,rank,date)=>insertV.run(tid,cid,rank,date,date===null?'架空':null);
+ let created=0;
+ for(const years of [1,3,5]){
+  for(;created<years*52;created++){
+   const tid='history-'+created,past='2027-01-01';addT(tid,past,created%7===0?0:1);
+   for(let j=0;j<5;j++){const cid='c'+j;addC(tid,cid,j===0?[]:['A','B','C','D']);if(j===1)override(tid,cid,'',past);if(j===2)override(tid,cid,'B',past);}
+  }
+  await equivalent(false);
+ }
+ addT('future','2027-01-03');await equivalent(false); // no categories
+ addC('future','empty',[]);await equivalent(true);
+ override('future','empty','','2027-01-02');await equivalent(false); // JST same day
+ raw.exec("DELETE FROM app_entry_schedule_overrides WHERE tournament_id='future';DELETE FROM app_entry_categories WHERE tournament_id='future';");
+ addC('future','ranked',['A','B']);override('future','ranked','','2027-01-01');
+ await equivalent(false);override('future','ranked','A','2027-01-03');await equivalent(true);
+ raw.exec("UPDATE app_entry_tournaments SET published=0 WHERE tournament_id='future'");await equivalent(false);
+ addT('rankOnly','2027-01-01');addC('rankOnly','ranked',['A','B']);override('rankOnly','ranked','B','2027-01-03');await equivalent(true);
+ raw.exec("UPDATE app_entry_categories SET ranks_json='[\"A\"]' WHERE tournament_id='rankOnly'");await equivalent(false); // stale rank no longer effective
+ override('rankOnly','ranked','',null);await equivalent(false); // null date inherits base
+ raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-03' WHERE tournament_id='rankOnly'");await equivalent(true);
+ override('rankOnly','ranked','A','2027-01-02');await equivalent(false); // exact rank priority
+ raw.exec("PRAGMA foreign_keys=OFF");addC('orphan','empty',[]);override('orphan','empty','','2027-01-03');await equivalent(false);
+ raw.exec("PRAGMA foreign_keys=ON");
+ // The prior SQL's comparison behavior is unchanged even for a length-10
+ // BLOB, which the SQL schema can represent but the application never emits.
+ addT('typed',Buffer.from('0000-00-00'));addC('typed','empty',[]);await equivalent(true);
+ raw.exec("UPDATE app_entry_tournaments SET published=0 WHERE tournament_id='typed'");await equivalent(false);
+ // Missing optional performance indexes must not become an availability gate.
+ raw.exec("DROP INDEX app_entry_published_date;DROP INDEX app_entry_override_date");await equivalent(false);
+ raw.exec("UPDATE app_entry_tournaments SET event_date='2027-01-03' WHERE tournament_id='rankOnly';DELETE FROM app_entry_schedule_overrides WHERE tournament_id='rankOnly';");await equivalent(true);
+ // The same view still has to exist; don't replace its semantics with an unchecked approximation.
+ raw.exec("DROP VIEW app_entry_schedule_options");await assert.rejects(()=>entryMenuVisible(db,at));
+ }
+ console.log('PASS visibility exact former SQL equality: 1/3/5-year history, future main/override, effective rank, empty/orphan/missing index/view, null and unusual types');
+
