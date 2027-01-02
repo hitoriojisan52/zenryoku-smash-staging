@@ -5,6 +5,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'tests/check-q29-read-index-catalog.cjs'
+      - 'tests/check-q29-smash-read-index.mjs'
+      - 'scripts/q29-read-index-catalog.cjs'
       - 'tests/exact-browser-fixture.cjs'
       - 'tests/check-follow-plan-browser.cjs'
       - 'scripts/ordinary-stage-recovery.cjs'
@@ -330,6 +333,8 @@ jobs:
           node tests/check-app-native-receipt-witness.cjs
           node tests/check-receipt-management-deployment.cjs
           node tests/check-app-native-business-stage.cjs
+          node tests/check-q29-read-index-catalog.cjs
+          node tests/check-q29-smash-read-index.mjs
           node --test tests/check-miniapp-proof.mjs
           node tests/check-miniapp-menu-return.cjs
           node tests/check-unified-audit-history.cjs
