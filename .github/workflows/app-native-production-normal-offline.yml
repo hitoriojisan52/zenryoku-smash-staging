@@ -84,7 +84,8 @@ concurrency:
 jobs:
   offline:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Full offline generated bundle and mock suite may exceed 15 minutes on hosted runners.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
