@@ -102,6 +102,23 @@ export async function tryLedgerIdleProbe(controller,env,scope,probe){
   return result===ENTRY_MENU_IDLE_PROOF&&step===order.length&&ledgerIdleProbeTick(controller)?result:null;
  }catch{return null;}
 }
+// #745: PO accepted the narrowly scoped auth/session residual risk on
+// 2027-01-02. This reads only the current certified state; it does NOT prove
+// the ledger trigger/index definitions. All other routes, actual ledger
+// operations and the existing hourly/F4 scheduled checks retain full proof.
+// No cross-request cache. Legacy, dirty, absent or malformed state falls back
+// before dispatch; the handler runs once only.
+export const ledgerAuthSessionCertificateSql="SELECT singleton,revision,certified_revision,write_open FROM app_native_ledger_integrity WHERE singleton=1";
+export async function tryLedgerAuthSessionEnvironment(req,env){
+ const u=new URL(req.url),origin=req.headers.get('origin'),site=req.headers.get('sec-fetch-site');
+ if(req.method!=='GET'||u.href!==env.APP_NATIVE_BFF_ORIGIN+'/d1-app/v1/auth/session'||req.headers.get('x-zs-request')!=='1'||(origin&&origin!==u.origin)||(site&&site!=='same-origin'))return null;
+ const db=env.APP_NATIVE_BFF_DB;
+ try{
+  const r=await db.prepare(ledgerAuthSessionCertificateSql).all(),a=r?.results,x=a?.[0];
+  if(r?.success!==true||!Array.isArray(a)||a.length!==1||!x||Object.keys(x).sort().join()!=='certified_revision,revision,singleton,write_open'||x.singleton!==1||!Number.isSafeInteger(x.revision)||x.revision<0||x.certified_revision!==x.revision||x.write_open!==0)return null;
+ }catch{return null;}
+ return {...env,APP_NATIVE_LEDGER_INTEGRITY_V1:'true',APP_NATIVE_BFF_DB:{ledgerIntegrityV1:true,prepare:sql=>db.prepare(sql),batch:statements=>db.batch(statements)}};
+}
 export async function stageLedgerEnvironment(env){
  assertStageLedgerScope(env);
  const db=env.APP_NATIVE_BFF_DB,inventory=await db.prepare(ledgerNamespaceSql).all();
@@ -129,6 +146,8 @@ export async function stageLedgerFetch(req,env,handler,buildInfo,assets,menuAsse
   if(!(dev&&!pin)&&!(pin&&!master)){
    if(isLedgerIndependentAsset(req,assets))return await handler(req,ledgerIndependentAssetEnvironment(env,'stage'));
    if(env.ZS_APP_STAGE_SETUP_ONLY==='true'&&env.ZS_APP_STAGE_MEMBER_ENABLED==='true'&&env.APP_NATIVE_LIFF_ENABLED==='true'&&typeof env.APP_NATIVE_LIFF_ID==='string'&&env.APP_NATIVE_LIFF_ID.startsWith(env.LINE_LOGIN_CHANNEL_ID+'-')&&isLedgerIndependentPublicMenu(req,menuAssets))return await handler(req,ledgerIndependentAssetEnvironment(env,'stage',{publicMenu:true}));
+   const auth=await tryLedgerAuthSessionEnvironment(req,env);
+   if(auth)return await handler(req,auth);
   }
   const s=await stageLedgerEnvironment(env),health=req.method==='GET'&&u.pathname==='/d1-app/v1/health'&&!u.search;
   if(health&&s.mode==='certified')await ledgerEpoch(s.env.APP_NATIVE_BFF_DB);
