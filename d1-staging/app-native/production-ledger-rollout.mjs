@@ -1,7 +1,7 @@
 // Fixed production-only bridge. An exact certified overlay is the sole
 // activation signal; no settings changes, user toggles or migration API.
 import {ledgerEpoch,ledgerGuard} from './ledger-integrity.mjs';
-import {inspectLedgerOverlay,ledgerNamespaceSql,ledgerAbsentSql,isLedgerIndependentAsset,isLedgerIndependentPublicMenu,ledgerIndependentAssetEnvironment,tryLedgerIdleProbe} from './stage-ledger-rollout.mjs';
+import {inspectLedgerOverlay,ledgerNamespaceSql,ledgerAbsentSql,isLedgerIndependentAsset,isLedgerIndependentPublicMenu,ledgerIndependentAssetEnvironment,tryLedgerIdleProbe,tryLedgerAuthSessionEnvironment} from './stage-ledger-rollout.mjs';
 export const Q29_PRODUCTION_ORIGIN='https://zenryoku-smash-app-prd.zensuma.workers.dev';
 const fail=()=>{throw Error('Q29_PRODUCTION_LEDGER_SCOPE');};
 function assertProductionLedgerScope(env,revision){
@@ -30,6 +30,8 @@ export async function productionLedgerFetch(req,env,handler,revision,assets,menu
   assertProductionLedgerScope(env,revision);
   if(isLedgerIndependentAsset(req,assets))return await handler(req,ledgerIndependentAssetEnvironment(env,'production'));
   if(isLedgerIndependentPublicMenu(req,menuAssets))return await handler(req,ledgerIndependentAssetEnvironment(env,'production',{publicMenu:true}));
+  const auth=await tryLedgerAuthSessionEnvironment(req,env);
+  if(auth)return await handler(req,auth);
   const {env:ready,mode}=await productionLedgerEnvironment(env,revision),u=new URL(req.url),
    health=req.method==='GET'&&u.pathname==='/d1-app/v1/health'&&!u.search;
   if(health&&mode==='certified')await ledgerEpoch(ready.APP_NATIVE_BFF_DB);

@@ -47,9 +47,17 @@ function checkFinance(p,pendingReject=false){
  if(p.finance_locked&&!(pendingReject&&p.finance_valid===1&&p.finance_status==='confirmed'))fail('conflict',p.finance_valid===1&&p.finance_status==='confirmed'?'FINANCE_CONFIRMED':'FINANCE_STATE');
 }
 const ledgerForPendingReject="("+openLedger+" OR EXISTS(SELECT 1 FROM ledger_rows l WHERE l.row_id='P-'||p.practice_id AND l.status='confirmed'))";
-function dateRow(p){
- if(!idOk(p.practice_id)||!/^\d{4}-\d\d-\d\d$/.test(p.practice_date)||!Number.isSafeInteger(p.version)||![2,3,4].includes(p.hours)||![0,1].includes(p.match_locked)||![0,1].includes(p.finance_locked))fail('unavailable');
+// Display-only consumers do not expose or act on the computed lock flags.
+// Retain the original inner query and its predicates/dependency resolution;
+// SQLite prunes the two unused computed projections, not the proxy filter.
+const dateDisplayProjection=(inner,order)=>"SELECT p.practice_id,p.practice_date,p.place,p.start_time,p.end_time,p.hours,p.remark,p.version FROM ("+inner+") p"+order;
+function dateDisplayRow(p){
+ if(!idOk(p.practice_id)||!/^\d{4}-\d\d-\d\d$/.test(p.practice_date)||!Number.isSafeInteger(p.version)||![2,3,4].includes(p.hours))fail('unavailable');
  return {practiceId:p.practice_id,date:p.practice_date,place:p.place,startTime:p.start_time,endTime:p.end_time,hours:p.hours,enabled:true,remark:p.remark,version:p.version};
+}
+function dateRow(p){
+ if(![0,1].includes(p.match_locked)||![0,1].includes(p.finance_locked))fail('unavailable');
+ return dateDisplayRow(p);
 }
 function checkAttendance(a){
  if(!a||!categories.includes(a.category)||![0,1].includes(a.attending)||!Number.isSafeInteger(a.version)||a.version<0||typeof a.remark!=='string')fail('unavailable');
@@ -105,13 +113,13 @@ function proxyReceipt(a,actorId,opId){
 export async function readProxyAttendanceCandidates({db,verifiedLineSubject:sub,body:b,developerEnabled,now}={},managed=false){
  exact(b,['practiceId']);if(b.practiceId!==''&&!idOk(b.practiceId))fail('invalid_input');
  const a=await proxyActor(db,sub,developerEnabled,managed),today=appNativeNowJst(now);
- const stmts=[proxyFence(db,sub,a.member_id,managed),q(db,proxyDates+' ORDER BY p.practice_date,p.start_time,p.practice_id',today)];
+ const stmts=[proxyFence(db,sub,a.member_id,managed),q(db,dateDisplayProjection(proxyDates,' ORDER BY p.practice_date,p.start_time,p.practice_id'),today)];
  if(b.practiceId)stmts.push(q(db,proxyMemberSql(db)+' ORDER BY m.name_kana,m.display_name,m.member_id LIMIT 1001',b.practiceId,b.practiceId));
  const out=await batch(db,stmts),practices=rows(out[1]),selected=practices.find(x=>x.practice_id===b.practiceId);
  if(b.practiceId&&!selected)fail('not_found');
  const candidates=b.practiceId?rows(out[2]):[];
  if(candidates.length>1000||candidates.some(m=>!personOk(m.member_id)||typeof m.display_name!=='string'||![0,1].includes(m.can_manage)))fail('unavailable');
- return done({today,practiceId:b.practiceId,practices:practices.map(dateRow),members:candidates.map(m=>({memberId:m.member_id,name:m.display_name,nameKana:m.name_kana||'',canChooseDuty:m.can_manage===1})),canChooseUndecided:!!selected&&selected.practice_date>today});
+ return done({today,practiceId:b.practiceId,practices:practices.map(dateDisplayRow),members:candidates.map(m=>({memberId:m.member_id,name:m.display_name,nameKana:m.name_kana||'',canChooseDuty:m.can_manage===1})),canChooseUndecided:!!selected&&selected.practice_date>today});
 }
 export async function addProxyAttendance({db,verifiedLineSubject:sub,body:b,developerEnabled,auditHmacKey,now}={},managed=false){
  exact(b,['operationId','practiceId','practiceVersion','participantId','attendanceStatus','category','memo']);
@@ -405,8 +413,8 @@ function visitorFields(b){
 const adminIdentity=(db,sub,id)=>guard(db,"EXISTS(SELECT 1 FROM members WHERE member_id=? AND line_user_id=? AND active=1 AND is_admin=1)",id,sub);
 async function visitorActor(db,sub,admin){const m=await actor(db,sub);if(admin&&m.is_admin!==1)fail('forbidden');return m;}
 export async function readVisitorPractices({db,verifiedLineSubject:sub,body,now}={}){
- exact(body,[]);const m=await actor(db,sub),r=await batch(db,[identity(db,sub,m.member_id),q(db,dates+' AND p.practice_date>=? ORDER BY p.practice_date,p.practice_id',appNativeNowJst(now))]);
- return done({practices:rows(r[1]).map(dateRow)});
+ exact(body,[]);const m=await actor(db,sub),r=await batch(db,[identity(db,sub,m.member_id),q(db,dateDisplayProjection(dates+' AND p.practice_date>=?',' ORDER BY p.practice_date,p.practice_id'),appNativeNowJst(now))]);
+ return done({practices:rows(r[1]).map(dateDisplayRow)});
 }
 export async function readVisitors({db,verifiedLineSubject:sub,body}={},admin=false){
  exact(body,[]);const m=await visitorActor(db,sub,admin);

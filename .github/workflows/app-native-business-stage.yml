@@ -338,6 +338,8 @@ jobs:
           node tests/check-unified-audit-history.cjs
           node tests/check-member-last-access.cjs
           node tests/check-native-attendance-ui.cjs
+          node tests/check-q29-practice-display-projection.mjs
+          node tests/check-q29-ledger-auth-session.mjs
           node tests/check-native-error-ui.cjs
           node tests/check-app-native-match-fixture.cjs
           node tests/check-app-native-line-messaging.cjs
