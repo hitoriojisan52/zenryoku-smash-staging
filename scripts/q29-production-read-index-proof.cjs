@@ -9,6 +9,16 @@ const v35=Object.freeze({
  assetDigest:'4294323b33e76357087687305fc112113b5ab0e709368236bb3511caf81d2a99',
  namespaceHash:'4ae326bfe0e8146b2535cb70dc3832515bef3d21b4a4f20b36dcaee40305c8b3',versionCount:34,deploymentCount:33
 });
+// Fixed observed indexed predecessor, not a new authority or DDL permission.
+const v36=Object.freeze({
+ applicationRevision:'6918f3fb42b951d42d4ccc865c4d4716e75016a5',
+ executionRevision:'7a7423be6aececf42c188f9c9f9c298254ea6ed5',runId:53261561485,jobId:164942381090,runNumber:96,
+ activeVersion:36,versionHash:'bfb09e737e9960ffeb83757158749500ba82501cc8e63d8c19b642d8b64fc1a8',
+ deploymentHash:'e4f71fea4a86022edca9ed5f0ddb09c3497f4463bbbaa714369d4ef6e2e65c7d',
+ packageDigest:'fbb9209c33497736f2be96f5025ff83709db7f9c01b637df23cc227289846221',
+ assetDigest:v35.assetDigest,namespaceHash:v35.namespaceHash,versionCount:35,deploymentCount:34
+});
+const installed=Object.freeze({indexInstallRunId:53251531724,indexInstallJobId:164910540139,indexInstallRevision:v36.executionRevision,indexInstallNumber:95});
 const stageIndex=Object.freeze({
  applicationRevision:'3de86ec6f2a4346c014cffeba9dd82fbfcf6ff4a',runId:53242573228,jobId:164881127344,permitRecord:8297897648,
  sourceStageRun:53240869866,sourceStageDeployment:'9b919fe0-321f-42d9-b6fc-65af8f8805ea',sourceStageVersion:'2b87f3e9-ac1c-4b97-b2dd-7dae40fbc140',
@@ -28,13 +38,15 @@ function scalarMarker(log,marker){
  return x;
 }
 const matches=(x,w)=>x!==null&&Object.entries(w).every(([k,v])=>Object.hasOwn(x,k)&&x[k]===v);
-function verifyV35Log(log){
- const x=scalarMarker(log,'PRODUCTION_T01_RETAIN_RESULT');
- const {applicationRevision:revision,executionRevision,activeVersion,versionHash,deploymentHash,packageDigest,assetDigest,namespaceHash,versionCount,deploymentCount}=v35;
+function verifyPriorLog(log,expected){
+ if(expected!==v35&&expected!==v36)return false;
+ const x=scalarMarker(log,expected===v36?'PRODUCTION_T01_INDEX_RETAIN_RESULT':'PRODUCTION_T01_RETAIN_RESULT');
+ const {applicationRevision:revision,executionRevision,activeVersion,versionHash,deploymentHash,packageDigest,assetDigest,namespaceHash,versionCount,deploymentCount}=expected;
  return matches(x,{state:'t01-retain-code-only-verified',revision,executionRevision,activeVersion,versionHash,deploymentHash,packageDigest,assetDigest,namespaceHash,versionCount,deploymentCount,
   surfaceConfigurationVerified:true,schemaPreserved:true,healthVerified:true,unauthenticatedRefused:true,configurationWrites:0,versionBindingAdditions:0,rowsWritten:0,
   versionUploads:1,deploymentPosts:1,nrRefreshEnabled:true,t01Mode:'retain',practiceRewardsTransition:'retain',miniappLinkTransition:'retain-a48',retryAllowed:false});
 }
+function verifyV35Log(log){return verifyPriorLog(log,v35);}
 function verifyStageIndexLog(log){
  return matches(scalarMarker(log,'Q29_STAGE_READ_INDEX_INSTALL_COMPLETE'),{classification:'READ_INDEX_INSTALLED_RETAIN',beforeDigest:stageIndex.beforeDigest,afterDigest:stageIndex.afterDigest,rowsRead:stageIndex.rowsRead,rowsWritten:stageIndex.rowsWritten,retryAllowed:false})&&
  matches(scalarMarker(log,'Q29_STAGE_READ_INDEX_RESTORE_POINT'),{at:'2027-01-02T03:33:06.907Z',digest:stageIndex.restoreDigest});
@@ -43,33 +55,44 @@ module.exports={v35,stageIndex,scalarMarker,verifyV35Log,verifyStageIndexLog};
 // The combined optimization application revision is immutable. The
 // verification job is fixed by the actual post-merge workflow inventory.
 const next=Object.freeze({applicationRevision:'6918f3fb42b951d42d4ccc865c4d4716e75016a5',stageRunId:53243914681,stageJobId:164886300819,stageDeployment:'bc04a128-0a21-41ce-9add-f77240ade93a',stageVersion:'fcb680e4-2073-4521-9049-b0f0bb2df651'});
-function verifyNextStageLog(log){
+// Fixed successful stage witness for the V37 application revision.
+const nextV37=Object.freeze({applicationRevision:'8ba4b9a73dd054d6be0176647c0dd30d669a824a',stageRunId:53270181781,stageJobId:164969815622,stageDeployment:'2b974c73-031d-497a-8d25-3491b595fb8e',stageVersion:'0231a831-ff11-4320-b846-11ce74e04c0f'});
+function releaseFor(applicationRevision){
+ if(applicationRevision===next.applicationRevision)return {target:next,prior:v35};
+ if(applicationRevision===nextV37.applicationRevision)return {target:nextV37,prior:v36};
+ return null;
+}
+function verifyNextStageLog(log,applicationRevision=next.applicationRevision){
+ const release=releaseFor(applicationRevision);if(!release)return false;
+ const target=release.target;
  if(typeof log!=='string')return false;
  const lines=log.split(/\r?\n/).map(x=>x.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /,''));
  if(lines.filter(x=>x==='ZS_APP_STAGE_WORKER_WITNESS_COMPLETE').length!==1)return false;
  const v=scalarMarker(log,'ZS_ENTRY_TRANSFER_DO_STAGE_READY:');
- return matches(v,{revision:next.applicationRevision,deployment:next.stageDeployment,version:next.stageVersion,health:'active'});
+ return matches(v,{revision:target.applicationRevision,deployment:target.stageDeployment,version:target.stageVersion,health:'active'});
 }
 const isPositive=x=>Number.isSafeInteger(x)&&x>0;
 const isHash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const isSha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const isDot=x=>typeof x==='string'&&/^Sentinel_[a-f0-9]{24,80}$/.test(x);
 const exact=(x,y)=>matches(x,y)&&Object.keys(x).length===Object.keys(y).length;
-function indexScope({mode,revision,runNumber,stageDeviceRecord,stageEvidenceRecord,dotApprovalMessageId,indexInstallRunId,indexInstallJobId,indexInstallRevision,indexInstallNumber}={}){
- if(!['t01_index_install','t01_index_retain'].includes(mode)||!isSha(revision)||revision===next.applicationRevision||
- !isPositive(runNumber)||runNumber<=v35.runNumber||![stageDeviceRecord,stageEvidenceRecord].every(isPositive)||
+function indexScope({mode,revision,applicationRevision=next.applicationRevision,runNumber,stageDeviceRecord,stageEvidenceRecord,dotApprovalMessageId,indexInstallRunId,indexInstallJobId,indexInstallRevision,indexInstallNumber}={}){
+ const release=releaseFor(applicationRevision),target=release?.target,prior=release?.prior;
+ if(!release||prior===v36&&mode!=='t01_index_retain'||!['t01_index_install','t01_index_retain'].includes(mode)||!isSha(revision)||revision===target.applicationRevision||
+ !isPositive(runNumber)||runNumber<=prior.runNumber||![stageDeviceRecord,stageEvidenceRecord].every(isPositive)||
  stageDeviceRecord===stageEvidenceRecord||!isDot(dotApprovalMessageId))throw Error('T01_INDEX_SCOPE');
  const retained=mode==='t01_index_retain';
  if(retained?(![indexInstallRunId,indexInstallJobId,indexInstallNumber].every(isPositive)||!isSha(indexInstallRevision)||indexInstallNumber<=v35.runNumber||indexInstallNumber>=runNumber):
  [indexInstallRunId,indexInstallJobId,indexInstallRevision,indexInstallNumber].some(v=>v!==undefined))throw Error('T01_INDEX_SCOPE');
+ if(prior===v36&&!exact({indexInstallRunId,indexInstallJobId,indexInstallRevision,indexInstallNumber},installed))throw Error('T01_INDEX_PREDECESSOR');
  const catalog=require('./q29-read-index-catalog.cjs').productionCatalogPlan();
  return Object.freeze({
-  ...next,stageDeviceRecord,stageEvidenceRecord,dotApprovalMessageId,
+  ...target,stageDeviceRecord,stageEvidenceRecord,dotApprovalMessageId,
   revision,runNumber,workflowId:442113753,targetHash:'de151acae789e817d8b40f764a45d36bd12142b61b1a1e8f2269c69f9d755667',
   previousProductionRevision:'ff560791bba6e1bfb81ba0072b078c9dd2845b39',
-  priorRevision:v35.applicationRevision,priorExecutionRevision:v35.executionRevision,priorVersionHash:v35.versionHash,priorDeploymentHash:v35.deploymentHash,priorPackageDigest:v35.packageDigest,
-  activeNumber:v35.activeVersion,versionCount:v35.versionCount,deploymentCount:v35.deploymentCount,priorRunId:v35.runId,priorJobId:v35.jobId,
-  assetDigest:v35.assetDigest,t01NamespaceHash:v35.namespaceHash,
+  priorRevision:prior.applicationRevision,priorExecutionRevision:prior.executionRevision,priorVersionHash:prior.versionHash,priorDeploymentHash:prior.deploymentHash,priorPackageDigest:prior.packageDigest,
+  activeNumber:prior.activeVersion,versionCount:prior.versionCount,deploymentCount:prior.deploymentCount,priorRunId:prior.runId,priorJobId:prior.jobId,
+  assetDigest:prior.assetDigest,t01NamespaceHash:prior.namespaceHash,
   stageIndexRunId:stageIndex.runId,stageIndexJobId:stageIndex.jobId,stageIndexRevision:stageIndex.applicationRevision,stageIndexBeforeDigest:stageIndex.beforeDigest,stageIndexAfterDigest:stageIndex.afterDigest,
   beforeDigest:catalog.beforeDigest,afterDigest:catalog.afterDigest,
   operation:retained?'retain-code-only-indexed':'install-two-fixed-indexes-v35-retain',approvalChannel:'Dot',
@@ -86,4 +109,4 @@ function verifyProductionIndexInstallLog(log,scope){
   writeCalls:1,configurationWrites:0,versionUploads:0,deploymentPosts:0,healthVerified:true,schemaPreserved:true,retryAllowed:false})&&
  Number.isSafeInteger(x.rowsRead)&&x.rowsRead>=0&&Number.isSafeInteger(x.rowsWritten)&&x.rowsWritten>=0;
 }
-Object.assign(module.exports,{next,indexScope,verifyNextStageLog,verifyProductionIndexInstallLog,isDot,exact});
+Object.assign(module.exports,{next,nextV37,v36,installed,releaseFor,indexScope,verifyNextStageLog,verifyPriorLog,verifyProductionIndexInstallLog,isDot,exact});

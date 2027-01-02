@@ -315,7 +315,7 @@ async function t01IndexedAuthorization({env,event,proveMain,fetcher=fetch,clock=
   try{
    if(await proveMain(rev)!==true)fail('MAIN_CHANGED');
    const c=await get('/issues/comments/'+id,'T01_INDEX_PERMIT');if(!ownerRecord(c,id))fail('T01_INDEX_PERMIT');
-   const p=JSON.parse(c.body),scope=proof.indexScope({mode,revision:rev,runNumber,stageDeviceRecord:p.stageDeviceRecord,stageEvidenceRecord:p.stageEvidenceRecord,dotApprovalMessageId:p.dotApprovalMessageId,indexInstallRunId:p.indexInstallRunId,indexInstallJobId:p.indexInstallJobId,indexInstallRevision:p.indexInstallRevision,indexInstallNumber:p.indexInstallNumber});
+   const p=JSON.parse(c.body),scope=proof.indexScope({mode,revision:rev,applicationRevision:p.applicationRevision,runNumber,stageDeviceRecord:p.stageDeviceRecord,stageEvidenceRecord:p.stageEvidenceRecord,dotApprovalMessageId:p.dotApprovalMessageId,indexInstallRunId:p.indexInstallRunId,indexInstallJobId:p.indexInstallJobId,indexInstallRevision:p.indexInstallRevision,indexInstallNumber:p.indexInstallNumber});
    if(!pos(p.approvalRecord)||new Set([id,p.approvalRecord,p.stageDeviceRecord,p.stageEvidenceRecord]).size!==4||!exactKeys(p,{kind:prefix+'-permit-v1',...scope,approvalRecord:p.approvalRecord,validUntil:p.validUntil}))fail('T01_INDEX_PERMIT');
    const a=await get('/issues/comments/'+p.approvalRecord,'T01_INDEX_APPROVAL'),r=await get('/actions/runs/'+runId,'T01_INDEX_RUN'),prod=await get('/branches/production','T01_INDEX_PRODUCTION_REF');
    if(!ownerRecord(a,p.approvalRecord)||!exactKeys(JSON.parse(a.body),{kind:prefix+'-approval-v1',...scope})||ordinaryRunMismatches(r,{runId,runNumber,rev}).length||prod?.commit?.sha!==scope.previousProductionRevision||prod.protected!==true)fail('T01_INDEX_APPROVAL');
@@ -327,13 +327,14 @@ async function t01IndexedAuthorization({env,event,proveMain,fetcher=fetch,clock=
     const allowed=new Set(['scripts/app-native-production-normal-deployment.cjs','scripts/app-native-production-normal-execution.cjs','scripts/production-t01-catalog.cjs','scripts/production-t01-install.cjs','scripts/q29-production-read-index-proof.cjs','.github/workflows/app-native-production-normal-offline.yml','.github/workflows/app-native-production-normal-closed.yml']);
     if(diff?.status!=='ahead'||diff.behind_by!==0||!pos(diff.ahead_by)||diff.base_commit?.sha!==scope.applicationRevision||diff.merge_base_commit?.sha!==scope.applicationRevision||!Array.isArray(diff.files)||!diff.files.length||diff.files.length>=300||new Set(diff.files.map(f=>f.filename)).size!==diff.files.length||diff.files.some(f=>f.previous_filename||!['added','modified'].includes(f.status)||!(allowed.has(f.filename)||f.filename.startsWith('docs/')||f.filename.startsWith('tests/check-production-t01-')||f.filename.startsWith('tests/check-q29-production-read-index')||f.filename==='tests/check-production-v14-match-workflow.cjs')))fail('T01_INDEX_SOURCE_DIFF');
     const stage=await completed(scope.stageRunId,scope.stageJobId,{revision:scope.applicationRevision,event:'push',name:'manual-new-business-stage-only',latest:times[0]});
-    if(!proof.verifyNextStageLog(stage.log))fail('T01_INDEX_STAGE_PROOF');
+    if(!proof.verifyNextStageLog(stage.log,scope.applicationRevision))fail('T01_INDEX_STAGE_PROOF');
     const ev=await get('/issues/comments/'+scope.stageEvidenceRecord,'T01_INDEX_STAGE_EVIDENCE'),dev=await get('/issues/comments/'+scope.stageDeviceRecord,'T01_INDEX_STAGE_DEVICE');
     if(!ownerRecord(ev,scope.stageEvidenceRecord)||!ownerRecord(dev,scope.stageDeviceRecord)||![ev.created_at,dev.created_at].every(finiteEvidenceTime)||Date.parse(stage.r.updated_at)>Date.parse(ev.created_at)||Date.parse(ev.created_at)>Date.parse(dev.created_at)||Date.parse(dev.created_at)>times[0])fail('T01_INDEX_STAGE_RECORD');
     const e=JSON.parse(ev.body),d=JSON.parse(dev.body);
     if(!exactKeys(e,{kind:'zs-q29-a03-index-stage-evidence-v1',applicationRevision:scope.applicationRevision,stageRunId:scope.stageRunId,stageJobId:scope.stageJobId,result:'WITNESS_COMPLETE',recordedBy:'Dot'})||!proof.isDot(d.dotMessageId)||!exactKeys(d,{kind:'zs-q29-a03-index-stage-device-v1',applicationRevision:scope.applicationRevision,result:'accepted',dotMessageId:d.dotMessageId,recordedBy:'Dot'}))fail('T01_INDEX_STAGE_RECORD');
-    const prior=await completed(scope.priorRunId,scope.priorJobId,{revision:scope.priorExecutionRevision,event:'workflow_dispatch',name:'deploy_closed',number:94,workflowId:ordinaryWorkflowId,actor:true,latest:times[0]});
-    if(!proof.verifyV35Log(prior.log))fail('T01_INDEX_V35_PROOF');
+    const predecessor=proof.releaseFor(scope.applicationRevision)?.prior;if(!predecessor)fail('T01_INDEX_PREDECESSOR');
+    const prior=await completed(scope.priorRunId,scope.priorJobId,{revision:scope.priorExecutionRevision,event:'workflow_dispatch',name:'deploy_closed',number:predecessor.runNumber,workflowId:ordinaryWorkflowId,actor:true,latest:times[0]});
+    if(!proof.verifyPriorLog(prior.log,predecessor))fail('T01_INDEX_PRIOR_PROOF');
     const si=await completed(scope.stageIndexRunId,scope.stageIndexJobId,{revision:scope.stageIndexRevision,event:'issue_comment',name:'apply',actor:true,latest:times[0]});
     if(!proof.verifyStageIndexLog(si.log))fail('T01_INDEX_STAGE_INSTALL_PROOF');
     if(retained){
