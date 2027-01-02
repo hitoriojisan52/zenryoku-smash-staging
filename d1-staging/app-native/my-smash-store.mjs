@@ -28,7 +28,7 @@ export const mySmashLrWeight="COALESCE((SELECT json_extract(w.value,'$.weight') 
 // Successful managed-UR receipts distinguish an independent operating card
 // from the old auto-created personal UR. No new table is required to read
 // old deployments, and the receipt is written atomically with the new content.
-export const managedUrReceipt="EXISTS(SELECT 1 FROM app_smash_admin_operations u WHERE u.kind IN ('managedUr','managedUrAuto','managedUrAll') AND COALESCE(json_extract(u.response_json,'$.cancelled'),0)=0 AND json_extract(u.response_json,'$.cardId')=c.card_id)";
+export const managedUrReceipt="EXISTS(SELECT 1 FROM app_smash_admin_operations u WHERE u.kind IN ('managedUr','managedUrAuto','managedUrAll') AND COALESCE(json_extract(u.response_json,'$.cancelled'),0)=0 AND CAST(json_extract(u.response_json,'$.cardId') AS TEXT)=c.card_id)";
 // #1259: only fixed and provably independent managed UR names may be
 // retained in immutable draw receipts. Personal SR and legacy UR are never
 // copied. Aliases c (card), f (fixed content), a (optional managed content).
